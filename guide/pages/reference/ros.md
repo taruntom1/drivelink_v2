@@ -44,6 +44,7 @@ Use `command.INTERFACE` and `mode.INTERFACE` to override the input and mode. Use
 | `device` | `dev` | Use your agent device alias or ID. |
 | `token_file` | `/etc/drivelink/token` | Point to the token on the ROS computer. |
 | `token` | Empty | Inline override for tests. |
-| `left_label`, `right_label`, `imu_label` | `left`, `right`, `imu` | Use the label of each running device instance. |
+| `left_label`, `right_label` | `left`, `right` | Use the labels of your wheel controllers. |
+| `imu_label` | `imu` | Use the device IMU label. For a robot without an IMU, pass `imu_label:="''"` on the command line. |
 | `controllers_file` | Installed `config/controllers.yaml` | Use a copy with your measured wheel radius and separation. |
-| `recovery_controllers` | `joint_state_broadcaster,imu_sensor_broadcaster,diff_drive_controller` | Comma-separated list of controllers to restore on recovery. Including the drive controller makes recovery arm the device. |
+| `recovery_controllers` | `joint_state_broadcaster,imu_sensor_broadcaster,diff_drive_controller` | Comma-separated list of controllers to restore on recovery. The launch skips `imu_sensor_broadcaster` when the IMU is disabled. Including the drive controller makes recovery arm the device. |

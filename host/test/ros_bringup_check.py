@@ -24,13 +24,14 @@ MOCK_WHEEL_SEPARATION = 0.42
 
 
 class BringupProbe(Probe):
-    def __init__(self):
+    def __init__(self, has_imu):
         from diagnostic_msgs.msg import DiagnosticArray
         from geometry_msgs.msg import TwistStamped
         from nav_msgs.msg import Odometry
         from sensor_msgs.msg import Imu
         from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
         from std_msgs.msg import String
+        self.has_imu = has_imu
         self.odom = self.imu = None
         self.description = None
         self.diagnostic = {}
@@ -98,7 +99,9 @@ def wait_for(predicate, description, seconds=10):
 
 def controllers_ready(probe, drive_state):
     states = {c.name: c.state for c in probe.controllers(timeout=2)}
-    return states.get(DRIVE) == drive_state and all(states.get(c) == 'active' for c in BROADCASTERS)
+    joint, imu = BROADCASTERS
+    imu_ready = states.get(imu) == 'active' if probe.has_imu else imu not in states
+    return states.get(DRIVE) == drive_state and states.get(joint) == 'active' and imu_ready
 
 
 def component_state(probe):
@@ -174,6 +177,8 @@ def check_mock_geometry(probe):
     actual = probe.call(GetParameters, f'/{DRIVE}/get_parameters', request, 3).values[0].double_value
     wait_for(lambda: probe.description is not None, 'robot description')
     robot = ET.fromstring(probe.description)
+    sensor = robot.find('./ros2_control/sensor[@name="imu"]')
+    require((sensor is not None) == probe.has_imu, 'unexpected ros2_control IMU sensor configuration')
     offsets = [float(robot.find(f"./joint[@name='{joint}']/origin").attrib['xyz'].split()[1])
                for joint in (LEFT, RIGHT)]
     require(math.isclose(actual, MOCK_WHEEL_SEPARATION) and math.isclose(offsets[0] - offsets[1], actual),
@@ -337,6 +342,7 @@ def check_take(args, probe, obs):
 
 def run(args, tmp):
     scenario = tmp / 'scenario'
+    has_imu = bool(args.imu_label)
     if 'microsoft' in os.uname().release.lower() and not Path('/.dockerenv').exists():
         os.environ.setdefault('FASTDDS_BUILTIN_TRANSPORTS', 'SHM')
     os.environ.setdefault('ROS_DOMAIN_ID', str(secrets.randbelow(100) + 1))
@@ -344,7 +350,8 @@ def run(args, tmp):
     require(args.cli, 'set --cli or DRIVELINK_CLI to the drivelink-cli executable')
     if args.mock:
         token = secrets.token_hex(16)
-        args.agent, args.device = start_mock(args, tmp, token, gains=MOCK_GAINS, scenario=scenario)
+        args.agent, args.device = start_mock(args, tmp, token, gains=MOCK_GAINS, scenario=scenario,
+                                            include_imu=has_imu)
         token_file = tmp / 'token'
         token_file.write_text(token + ' \t\r\n', encoding='ascii')
         token_file.chmod(0o600)
@@ -366,22 +373,25 @@ def run(args, tmp):
             limit = obs.duty_limit(obs.resolve(joint, label))
             require(0 < limit <= 0.2 + 1e-6, f'{label}: duty_limit {limit:g} must be positive and at most 0.2')
 
+    imu_label = args.imu_label if has_imu else "''"
     command = ['ros2', 'launch', 'drivelink_bringup', 'example.launch.py',
                f'agent:={args.agent}', f'device:={args.device}', f'token_file:={token_file}',
-               f'left_label:={args.left_label}', f'right_label:={args.right_label}', f'imu_label:={args.imu_label}']
+               f'left_label:={args.left_label}', f'right_label:={args.right_label}', f'imu_label:={imu_label}']
     if args.controllers_file:
         command.append(f'controllers_file:={args.controllers_file}')
-    probe = BringupProbe()
+    probe = BringupProbe(has_imu)
     launch = None
     try:
-        if args.mock:
+        if args.mock and has_imu:
             check_failed_recovery(args, probe, token_file)
         launch = Proc('bringup', command)
         wait_for(lambda: controllers_ready(probe, 'inactive'), 'state broadcasters and inactive drive', 50)
         require_disarmed(obs)
-        wait_for(lambda: probe.diagnostic.get('online') == 'true' and probe.imu is not None and
-                 all(map(math.isfinite, probe.wheels('position'))), 'diagnostics, joint states and IMU')
-        require(abs(math.hypot(*quaternion(probe.imu)) - 1.0) < 0.02, 'IMU quaternion is not normalized')
+        wait_for(lambda: probe.diagnostic.get('online') == 'true' and
+                 all(map(math.isfinite, probe.wheels('position'))), 'diagnostics and joint states')
+        if has_imu:
+            wait_for(lambda: probe.imu is not None, 'IMU data')
+            require(abs(math.hypot(*quaternion(probe.imu)) - 1.0) < 0.02, 'IMU quaternion is not normalized')
         report('launch', 'PASS', 'diagnostics and state topics live, device disarmed with drive controller inactive')
         if args.mock:
             check_mock_geometry(probe)
@@ -402,11 +412,15 @@ def run(args, tmp):
             measured = float(input('Enter the measured forward distance in metres: '))
             require(0 < measured and abs(distance - measured) <= max(0.03, 0.2 * measured),
                     f'odometry {distance:.3f} m differs from measured {measured:.3f} m')
-            before = yaw(probe.imu)
-            stream(probe, angular=0.25)
-            delta = math.remainder(yaw(probe.imu) - before, 2 * math.pi)
-            require(0.12 < delta < 0.70, f'positive yaw command changed IMU heading by {delta:.3f} rad')
-            report('floor odometry and heading', 'PASS', f'measured {measured:.3f} m, odom {distance:.3f} m, yaw {delta:.3f} rad')
+            if has_imu:
+                before = yaw(probe.imu)
+                stream(probe, angular=0.25)
+                delta = math.remainder(yaw(probe.imu) - before, 2 * math.pi)
+                require(0.12 < delta < 0.70, f'positive yaw command changed IMU heading by {delta:.3f} rad')
+                report('floor odometry and heading', 'PASS',
+                       f'measured {measured:.3f} m, odom {distance:.3f} m, yaw {delta:.3f} rad')
+            else:
+                report('floor odometry', 'PASS', f'measured {measured:.3f} m, odom {distance:.3f} m')
         check_fault(args, probe, obs, scenario)
         check_take(args, probe, obs)
     except (Fail, ValueError, OSError):
@@ -437,7 +451,7 @@ def main():
     parser.add_argument('--token-file', default='/etc/drivelink/token')
     parser.add_argument('--left-label', default='left')
     parser.add_argument('--right-label', default='right')
-    parser.add_argument('--imu-label', default='imu')
+    parser.add_argument('--imu-label', default='imu', help='device IMU label. Defaults to imu. Use an empty value to omit it.')
     parser.add_argument('--controllers-file', type=Path)
     parser.add_argument('--cli', default=os.getenv('DRIVELINK_CLI') or shutil.which('drivelink-cli'))
     parser.add_argument('--vdev', default=os.getenv('DRIVELINK_VDEV'))
