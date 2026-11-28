@@ -29,6 +29,8 @@ if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     ament_add_test(test_bringup TIMEOUT 240 GENERATE_RESULT_FOR_RETURN_CODE_ZERO
       COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/../../test/ros_bringup_check.py --mock)
+    ament_add_test(test_bringup_without_imu TIMEOUT 240 GENERATE_RESULT_FOR_RETURN_CODE_ZERO
+      COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/../../test/ros_bringup_check.py --mock --imu-label=)
   endif()
 endif()
 

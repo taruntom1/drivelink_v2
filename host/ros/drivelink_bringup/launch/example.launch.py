@@ -12,6 +12,9 @@ import xacro
 import yaml
 
 
+IMU_BROADCASTER = 'imu_sensor_broadcaster'
+
+
 def launch_robot(context, share):
     def arg(name):
         return LaunchConfiguration(name).perform(context)
@@ -19,6 +22,10 @@ def launch_robot(context, share):
     connection = {name: arg(name) for name in ('agent', 'device', 'token_file', 'token')}
     mapping = dict(connection, **{name: arg(name) for name in
                                 ('left_label', 'right_label', 'imu_label')})
+    # ros2 launch requires a value after :=, so accept Xacro's quoted empty string.
+    if mapping['imu_label'] == "''":
+        mapping['imu_label'] = ''
+    has_imu = bool(mapping['imu_label'])
     config = arg('controllers_file')
     with open(config, encoding='utf-8') as stream:
         params = yaml.safe_load(stream)['diff_drive_controller']['ros__parameters']
@@ -28,6 +35,8 @@ def launch_robot(context, share):
     mapping['wheel_separation'] = str(separation)
     description = xacro.process_file(str(share / 'urdf' / 'example.urdf.xacro'), mappings=mapping).toxml()
     controllers = [name.strip() for name in arg('recovery_controllers').split(',') if name.strip()]
+    if not has_imu:
+        controllers = [name for name in controllers if name != IMU_BROADCASTER]
     if not controllers:
         raise ValueError('recovery_controllers must name at least one controller')
     robot = Node(package='robot_state_publisher', executable='robot_state_publisher',
@@ -37,10 +46,11 @@ def launch_robot(context, share):
     diagnostics_params = {name: ParameterValue(value, value_type=str) for name, value in connection.items()}
     diagnostics = Node(package='drivelink_bringup', executable='diagnostics', output='screen',
                        parameters=[dict(diagnostics_params, hardware='drivelink', recovery_controllers=controllers)])
+    state_args = ['joint_state_broadcaster']
+    if has_imu:
+        state_args += [IMU_BROADCASTER, '--controller-ros-args', f'--ros-args -r /{IMU_BROADCASTER}/imu:=/imu']
     state = Node(package='controller_manager', executable='spawner', output='screen',
-                 arguments=['joint_state_broadcaster', 'imu_sensor_broadcaster',
-                            '--param-file', config,
-                            '--controller-ros-args', '--ros-args -r /imu_sensor_broadcaster/imu:=/imu',
+                 arguments=[*state_args, '--param-file', config,
                             '--controller-manager-timeout', '30'])
     drive = Node(package='controller_manager', executable='spawner', output='screen',
                  arguments=['diff_drive_controller', '--inactive', '--controller-manager-timeout', '30',
@@ -59,7 +69,7 @@ def generate_launch_description():
         'agent': 'tcp://127.0.0.1:47620', 'device': 'dev', 'token_file': '/etc/drivelink/token', 'token': '',
         'left_label': 'left', 'right_label': 'right', 'imu_label': 'imu',
         'controllers_file': str(share / 'config' / 'controllers.yaml'),
-        'recovery_controllers': 'joint_state_broadcaster,imu_sensor_broadcaster,diff_drive_controller',
+        'recovery_controllers': f'joint_state_broadcaster,{IMU_BROADCASTER},diff_drive_controller',
     }
     return LaunchDescription([
         *(DeclareLaunchArgument(name, default_value=value) for name, value in defaults.items()),

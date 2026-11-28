@@ -1,6 +1,6 @@
 # Describe your own robot
 
-You need a working [two-wheel example]({{base}}ros/example/), the ROS environment loaded, and the labels of your wheel controllers and IMU. You’ll copy the installed robot description and see how its names connect ROS to DriveLink.
+You need a working [two-wheel example]({{base}}ros/example/), the ROS environment loaded, and the labels of your wheel controllers and any IMU. You’ll copy the installed robot description and see how its names connect ROS to DriveLink.
 
 1. Copy the installed robot description and the DriveLink mapping into your own directory. URDF describes the robot’s links and joints. Xacro adds reusable pieces and values to the URDF. You should see both files in `robot-description`.
 
@@ -18,4 +18,6 @@ You need a working [two-wheel example]({{base}}ros/example/), the ROS environmen
    xacro "$HOME/robot-description/example.urdf.xacro" device:=base left_label:=left_drive right_label:=right_drive imu_label:=imu > "$HOME/robot-description/robot.urdf"
    ~~~
 
-Use the generated description in your own robot launch with `robot_state_publisher` and `ros2_control_node`. The [installed example launch]({{base}}reference/ros/#bringup-launch-arguments) uses its bundled description. It accepts your labels and controller YAML for changes that fit the example’s geometry. With your own launch, check the joint and IMU topics disarmed and follow the [stands test]({{base}}ros/drive/#check-motion-on-stands) before motion.
+   For a robot without an IMU, pass `imu_label:="''"` to `xacro` or use `imu_label=""` in your `drivelink_diff_drive` call. Verify that the `ros2_control` block includes both wheel joints and omits the sensor. Omit `imu_sensor_broadcaster` from your launch and recovery setup.
+
+Use the generated description in your own robot launch with `robot_state_publisher` and `ros2_control_node`. The [installed example launch]({{base}}reference/ros/#bringup-launch-arguments) uses its bundled description. It accepts your labels and controller YAML for changes that fit the example’s geometry. With your own launch, check the state topics while the device is disarmed and follow the [stands test]({{base}}ros/drive/#check-motion-on-stands) before motion.
