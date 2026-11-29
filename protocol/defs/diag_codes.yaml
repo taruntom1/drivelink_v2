@@ -593,3 +593,28 @@ codes:
     arg1: actual mode (255 when mode restoration failed)
     description: A mode or calibration bus operation failed. esp_err carries the first
       bus error.
+
+  # actuator.servo_pwm diagnostics
+  - source: actuator_servo_pwm
+    code: 1
+    name: InitFailed
+    severity: error
+    kind: record
+    clears: false
+    arg0: "stage (1 pwm_pin unset, 2 LEDC setup failed - esp_err ESP_ERR_NOT_FOUND when all 8 channels or 4 frequency timers are taken; core 0x100..0x103 retain their meaning)"
+    arg1: unused
+    description: Instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1.
+  - source: actuator_servo_pwm
+    code: 2
+    name: DriverFault
+    severity: error
+    kind: latched
+    disarms: true
+    description: An LEDC write or stop call failed; output is forced low. Clears on the next tick whose write and last stop both succeeded; ACK_FAULT is still required.
+  - source: actuator_servo_pwm
+    code: 3
+    name: ConfigInvalid
+    severity: warning
+    kind: latched
+    blocks_arm: true
+    description: Cross-parameter calibration/limit check failed; output is forced low (even in hold_park) and ARM is blocked until parameters are corrected. Clears automatically when valid.

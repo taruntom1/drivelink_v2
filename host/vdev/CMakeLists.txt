@@ -32,7 +32,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   # Match firmware/test/native's warning policy for the shared firmware code.
   target_compile_options(drivelink_native_core PUBLIC -Wno-unused-parameter -Wno-sign-compare)
 endif()
-add_executable(drivelink-vdev src/main.cpp)
+add_executable(drivelink-vdev
+  src/main.cpp
+  src/servo_hw_sim.cpp
+  ${COMPONENTS}/mod_servo/src/servo_pwm.cpp)
+target_include_directories(drivelink-vdev PRIVATE ${COMPONENTS}/mod_servo/include)
 target_link_options(drivelink_native_core INTERFACE -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc)
 target_link_libraries(drivelink-vdev PRIVATE drivelink_native_core drivelink_asio drivelink)
 if(WIN32)

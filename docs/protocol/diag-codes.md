@@ -75,5 +75,8 @@ Every code the firmware can report through `diag` (events on MSG_TYPE `0xC0`, en
 | `imu_bno055` (0x30) | 0x0001 | InitFailed | error | record | no | stage: 1 pins, 2 bus, 3 identity/config, 4 calibration restore; core stages 0x100 through 0x103 retain their meaning | unused | Instance failed to start; esp_err carries the underlying bus or driver error. |
 | `imu_bno055` (0x30) | 0x0002 | ReadFailed | warning | latched | yes | - | - | The latest sensor read failed; numeric values are retained and valid is false. Clears after a complete successful sample. |
 | `imu_bno055` (0x30) | 0x0003 | ActionFailed | error | record | no | action id | actual mode (255 when mode restoration failed) | A mode or calibration bus operation failed. esp_err carries the first bus error. |
+| `actuator_servo_pwm` (0x23) | 0x0001 | InitFailed | error | record | no | stage (1 pwm_pin unset, 2 LEDC setup failed - esp_err ESP_ERR_NOT_FOUND when all 8 channels or 4 frequency timers are taken; core 0x100..0x103 retain their meaning) | unused | Instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1. |
+| `actuator_servo_pwm` (0x23) | 0x0002 | DriverFault | error | latched | yes | - | - | An LEDC write or stop call failed; output is forced low. Clears on the next tick whose write and last stop both succeeded; ACK_FAULT is still required. |
+| `actuator_servo_pwm` (0x23) | 0x0003 | ConfigInvalid | warning | latched | yes | - | - | Cross-parameter calibration/limit check failed; output is forced low (even in hold_park) and ARM is blocked until parameters are corrected. Clears automatically when valid. |
 
 <!-- diag-codes:end -->
