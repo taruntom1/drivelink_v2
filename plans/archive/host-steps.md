@@ -1,10 +1,10 @@
 # Host steps
 
-The archived implementation briefs for the [host architecture](../host-architecture.md),
+The archived implementation briefs for the [host architecture](host-architecture.md),
 planned with the user on 2026-11-14. The workflow below records how the
 overhaul ran. Each implementation step used `/overhaul-step` and opened a
 PR into `host_overhaul`. The results and PRs are in
-[host status](../host-status.md) and
+[host status](host-status.md) and
 [the finished step archive](host-overhaul-done.md). Each step's own plan
 settled implementation details and recorded its choices.
 
@@ -14,7 +14,7 @@ settled implementation details and recorded its choices.
 - **Language and toolchains.** The host is C++23 with GCC 13.1 as the floor; `protocol/` stays C++20. Qt 6.12.0 on Windows, Qt 6.10 as the API floor. No module-specific code anywhere in the host.
 - **Validation.** `python tools/validate.py full` passes before the PR: `build/validate/summary.json` reports `full_gate_passed` for the revision pushed. Sessions read that report (`docs/development.md`, "JSON report") rather than console output or whole logs. A new test suite becomes a `Check`, and CI calls it by name; new checks (`agent`, `ros`, the version check) appear in the report automatically. CLI output and exit codes stay unchanged unless the step says otherwise; new JSON fields may be added.
 - **Docs in the same PR.** `host/README.md`, the READMEs of the parts touched, `host/CLAUDE.md` when a rule changes, `docs/protocol/` for any wire change, `docs/development.md` for new checks or tools.
-- **Hardware.** "Bare board" means the session runs it on the bench board after review (mock modules only). Motors, a real IMU, the Pi and the robot are deferred: the step writes and dry-runs the script and adds its row to "Deferred hardware checks" in [host-status.md](../host-status.md); results go to [hardware-log.md](../hardware-log.md). The bench is described in [docs/bench.md](../../docs/bench.md).
+- **Hardware.** "Bare board" means the session runs it on the bench board after review (mock modules only). Motors, a real IMU, the Pi and the robot are deferred: the step writes and dry-runs the script and adds the check to the [hardware checklist](../hardware-checklist.md); results go to [hardware-log.md](../hardware-log.md). The bench is described in [docs/bench.md](../../docs/bench.md).
 - **Review.** Planned and built on Opus 5.5 at high effort. An independent Opus review at high effort is **required** where the table says so (concurrency, wire or persistence, arm/disarm, command paths, lease and auth), and otherwise the session reviews its own diff unless the diff touches those paths.
 - **Size.** If a step passes about 4–5k lines, its plan proposes a split into rows (for example H3a-1 and H3a-2); the briefs below name the natural cut where one is likely.
 
@@ -146,6 +146,6 @@ Review: self.
 
 ## HW Hardware campaign
 
-Run the [open hardware checks](../host-status.md#deferred-hardware-checks)
+Run the [open hardware checks](../hardware-checklist.md)
 as hardware arrives. Correct any guide wiring, polarity, steps or values
 that differ from the real runs in the same PR as the fix.

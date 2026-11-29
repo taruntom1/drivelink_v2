@@ -1,0 +1,206 @@
+# Hardware checklist
+
+Run these checks as the equipment becomes available. [Bench instructions](../docs/bench.md) cover ports, wiring and recovery. The [development guide](../docs/development.md) covers builds and guarded bench firmware. Use host tools and firmware with matching protocol versions. Use a fresh PowerShell session for each GUI command block so bench settings carry over only when you set them.
+
+- Record each run in the [hardware log](hardware-log.md) with the build, setup and check IDs. Cite one result for multiple IDs where it meets each criterion. Retire checks after they pass and their results are logged.
+- Add future deferred checks here with the command, equipment, verification and pass criteria. Dry-run the same script against vdev or the bare board with mock modules.
+- Before each powered motor procedure, put the wheels off the ground, use a current-limited supply and a low duty cap, and keep a hand on the power switch. For floor bring-up, lower the wheels at the script's prompt after verifying polarity. Restore layouts, settings and normal firmware as each procedure requires.
+- Follow the [Pi setup](https://taruntom1.github.io/drivelink_v2/pi/prepare/) and [ROS 2 setup](https://taruntom1.github.io/drivelink_v2/ros/install/) for released packages. Correct the guide if a physical run exposes a difference.
+
+## Motor, encoder and scope
+
+Use one wiring setup for the base motor tests, sweep, capture and GUI checks. The CLI smoke scripts restore their temporary layouts. For the GUI checks, stage the equivalent real actuator, encoder and controller layout once and select the mode each check requires.
+
+### Default motor smoke and deliberate stall (F5a-1 / F5a-2 / F5b)
+
+- **Run.** `python host/test/motor_smoke.py --cli <cli> --endpoint serial://COM3 --modules real --confirm-first-run --pwm-pin P --dir-pin D --enc-a A --enc-b B --cpr C [--gear G] [--duty-cap 0.2] [gains/targets/tolerances]`, normal firmware (25 kHz PWM, 1000 ns filter). Run that baseline once, then the same with `--stall` on a `CONFIG_CORE_BENCH_CRASH=y` build (flash the normal firmware afterwards). Both passed on the bare board with `--no-motor` (`--pool-check` on the normal build)
+- **Needs.** Motor driver, motor and encoder
+- **Verify.** Follow the first-run procedure. Check encoder polarity in open loop before entering closed loop, then verify velocity and position tracking, watchdog force and longest tick. The `--stall` run stalls the control loop for 2 s in velocity mode.
+- **Pass.** Polarity is positive, tracking is within the specified tolerances and the normal run has zero overruns. The watchdog trip sets `forced` and zero applied duty, and the encoder moves at most 2 counts in 0.5 s. The stall raises Fault/LoopStalled and the encoder moves at most 25% of its free run at the pre-stall speed. After the stall, `forced` is set and duty is zero. The stall counts toward overruns.
+
+### PWM and encoder filter sweep (Runtime settings 3)
+
+- **Run.** Use the default motor smoke command above with `--pwm-freq F --glitch-ns N` on normal firmware. Cover F 5000, 20000 and 100000 Hz within the driver's rating, and N 0, 1000 and 10000 ns. Each sweep run covers the F5 motor-path criteria at those settings. Then, with the motor supply off and a scope on PWM and DIR, use the same real pin arguments with `--loop-rate 2000 --pwm-freq 5000 --no-motor` for reversal, and separately with `--no-motor --freq-check`. These workflows passed on the bare board using the chip's own frequency counter.
+- **Needs.** Motor driver, motor, encoder and scope.
+- **Verify.** Follow the first-run procedure and use each sweep run for F5 motor-path coverage at those settings. Measure PWM frequency and duty at the pin, and observe DIR against the PWM pulses on a reversal.
+- **Pass.** Tracking and stop meet the default motor smoke criteria at every tested frequency and at filter settings 0 and 1000 ns. At 10000 ns the encoder loses no counts while edges stay over 10 µs apart. Measured frequency is within 1% of the requested value and DIR never changes during a PWM pulse on a reversal.
+
+### Test generator and capture (F7b)
+
+- **Run.** `python host/test/testgen_smoke.py --cli <cli> --endpoint serial://COM3 --modules real --confirm-first-run --pwm-pin P --dir-pin D --enc-a A --enc-b B --cpr C [--gear G --duty-cap 0.2 --probe-duty 0.1 --min-response R] --loop-rate 1000` (normal firmware). Same workflow passed with mocks on vdev and bare board
+- **Needs.** Motor driver, motor and encoder
+- **Verify.** Follow the first-run procedure. Check for a positive step before the chirp, capture the generated input and response at 1 kHz, and verify STOP, hold, fresh-command handoff and watchdog cancellation.
+- **Pass.** The positive response exceeds the supplied minimum. The step and chirp stay bounded, with regular capture and zero overruns. A fresh command takes over after STOP. The original layout and settings are restored.
+
+### GUI manual commands (H2d-2)
+
+- **Run.** In PowerShell, substitute the binary path and hardware-specific values. Use normal firmware with controller `32:0` in `open_loop`. Set the minimum response `R` for the motor. The dry run passed on vdev with a mock actuator (`112:0:512` input, `112:0:256` response, minimum 0.5).
+
+   ```powershell
+   $env:DRIVELINK_GUI_BENCH_ENDPOINT = 'serial://COM3'
+   $env:DRIVELINK_GUI_BENCH_INPUT = '32:0:514'
+   $env:DRIVELINK_GUI_BENCH_VALUE = '0.1'
+   $env:DRIVELINK_GUI_BENCH_RESPONSE = '32:0:257'
+   $env:DRIVELINK_GUI_BENCH_MIN_RESPONSE = 'R'
+   & '<path to gui_monitor_tests.exe>' benchCommand
+   ```
+
+- **Needs.** Motor driver, motor and encoder
+- **Verify.** Follow the first-run procedure. Send `duty_sp` through the GUI value group and read it back over a Monitor subscription. Exercise the ramp to zero on release, Latch past the watchdog, Hold all and DISARM. In the GUI, manually drag and release, use Latch and press Esc while dragging.
+- **Pass.** Readback equals the sent value and velocity magnitude reaches at least R while commanded. The input is zero after release and after Hold all. The device stays armed after 0.5 s latched and is disarmed at the end. In manual checks, release ramps to rest and Esc stops the motor immediately.
+
+### GUI Tune and auto re-run (H2e-1 / H2e-2)
+
+- **Run.** In PowerShell, substitute the binary path and hardware-specific values. Use normal firmware with controller `32:0` in `velocity` with working gains. Set the step `S` and minimum response `R` for the motor. Dry runs passed on vdev, including the gain-change path, and on the bare board with `DRIVELINK_GUI_BENCH_STAGE_MOCK=1` for H2e-1.
+
+   ```powershell
+   $env:DRIVELINK_GUI_BENCH_ENDPOINT = 'serial://COM3'
+   $env:DRIVELINK_GUI_BENCH_TUNE = '32:0'
+   $env:DRIVELINK_GUI_BENCH_TARGET = '32:0:512'
+   $env:DRIVELINK_GUI_BENCH_RESPONSE = '32:0:257'
+   $env:DRIVELINK_GUI_BENCH_STEP = 'S'
+   $env:DRIVELINK_GUI_BENCH_MIN_RESPONSE = 'R'
+   $env:DRIVELINK_GUI_BENCH_GAIN = '32:0:32'
+   & '<path to gui_tune_tests.exe>' benchTune
+   ```
+
+- **Needs.** Motor driver, motor and encoder
+- **Verify.** Follow the first-run procedure. Run a Tune step on `velocity_sp` through capture configuration, arm, START, TestgenDone and readback. Check metrics, return to zero and Stop mid-run. For H2e-2, raise `vel.kp` by 10% to trigger an auto re-run, then return it to its original value during a 3 s run to cancel and re-run. Stop and disarm. In the GUI, manually try a gain drag between runs, F5, Stop, Esc mid-run, a slider drag mid-run with Auto re-run enabled, A/B and Restore.
+- **Pass.** A completed run has post-trigger samples, regular timing, response magnitude of at least R and a rise-time metric. `velocity_sp` reads zero after each run and after cancellation. Stop gives a stopped run. Auto re-run completes with the new gain, the canceled run is discarded, and `vel.kp` returns to its original value. The device finishes disarmed. In manual checks, Esc stops the motor immediately and marks the run with DISARM, while a gain drag stops the motor before the re-run.
+
+### GUI plant identification (H2e-3)
+
+- **Run.** In PowerShell, substitute the binary path and hardware-specific values. Use normal firmware with controller `32:0` in `velocity` with working gains. The test commands `duty_sp` during the step. Set the minimum gain `K` for the motor. Optional settings are `DRIVELINK_GUI_BENCH_FROM`, `DRIVELINK_GUI_BENCH_DURATION` and `DRIVELINK_GUI_BENCH_APPLY=0`. A dry run passed on vdev.
+
+   ```powershell
+   $env:DRIVELINK_GUI_BENCH_ENDPOINT = 'serial://COM3'
+   $env:DRIVELINK_GUI_BENCH_IDENTIFY = '32:0'
+   $env:DRIVELINK_GUI_BENCH_TO = '0.2'
+   $env:DRIVELINK_GUI_BENCH_MIN_GAIN = 'K'
+   & '<path to gui_tune_tests.exe>' benchIdentify
+   ```
+
+- **Needs.** Motor driver, motor and encoder
+- **Verify.** Follow the first-run procedure. Exercise the GUI's plant identification path, including the switch to `open_loop`, mode restoration, the return to zero and the FOPDT velocity fit. Apply the suggested gains and restore the originals. Stop another run mid-step and disarm. Manually check the tab, confirmation, Esc during a step and the speed choice.
+- **Pass.** The mode reads `velocity` after each step and after Stop, and `duty_sp` reads zero. The gain K is positive and meets the specified minimum. The fit is usable, T and L are plausible for the motor, and timing is regular. The device finishes disarmed. In the manual check, Esc stops the motor immediately and restores the previous mode.
+
+## BNO055 and GUI calibration
+
+Use the same physical BNO055 setup. The last logged run used SDA 41, SCL 42 and address 0x28. Keep the sensor connected and reuse its calibration if it still reports all four levels at 3. The firmware check restores its temporary layout, so verify the real IMU instance and calibrated samples before starting the GUI check.
+
+### Firmware calibration and persistence (F6)
+
+- **Run.** `python host/test/imu_smoke.py --cli <cli> --endpoint serial://COM3 --modules real --sda 41 --scl 42 --address 0x28 --calibration-wait 300` on normal firmware. Add `--stack-wait 45` for stack observation. The mock and `--missing-sensor` workflows passed on the bare board. On 2026-11-26 the real sensor passed with `--skip-calibration`. The full calibration attempt stayed at 0/3/3/3, as it did in a separate sensor app. Full calibration and exact profile readback from the calibrated sensor remain open. [Previous runs](hardware-log.md)
+- **Needs.** BNO055, suitable I2C wiring/pull-ups
+- **Verify.** Check the signal groups with the sensor stationary. Reach 3/3/3/3, apply the profile and test boot restore in CONFIG. Verify recovery to NDOF and restoration of the layout and settings.
+- **Pass.** Fresh samples have plausible quaternion, gravity and temperature values. All four levels reach 3 before capture. The CONFIG profile reads back exactly and all staged parameters survive SAVE and reboot. Mode changes and cleanup pass, and every task retains more than 1 KB of stack space. Check physical orientation and calibration quality on the sensor.
+
+### GUI calibration and orientation (H2f)
+
+- **Run.** In PowerShell, substitute the binary path and hardware-specific values. Use normal firmware and the real `imu.bno055` on the sensor loop in NDOF with no unsaved changes. Substitute its ref if different from `48:0`. The dry run passed on vdev with a calibrated `imu.mock` (`_IMU=114:0`, `_CAL_WAIT=30`).
+
+   ```powershell
+   $env:DRIVELINK_GUI_BENCH_ENDPOINT = 'serial://COM3'
+   $env:DRIVELINK_GUI_BENCH_IMU = '48:0'
+   $env:DRIVELINK_GUI_BENCH_CAL_WAIT = '300'
+   & '<path to gui_panel_tests.exe>' benchCalibration
+   ```
+
+- **Needs.** BNO055, suitable I2C wiring/pull-ups
+- **Verify.** Calibrate as needed while the script prints levels every 5 s. In the panel, Read at 3/3/3/3, Export and Import that file, and Apply (write, then apply). Check the new sample and staged `calibration.*` parameters, then REVERT. During calibration motions, manually check the levels, orientation preview against the physical axes and heading convention. Also try a file from another device, Cancel when applying, and Esc during Apply.
+- **Pass.** Read, Export and Apply succeed at 3/3/3/3. Re-importing the exported file shows no warnings. The panel reports "Applied" with fresh samples, staged parameters match the file, levels stay at 3 and cleanup leaves no unsaved changes. In manual checks, preview axes turn with the sensor, yaw increases clockwise, the other-device warning appears and Cancel sends nothing.
+
+## Pi UART, agent and published packages
+
+Use the same Pi 5 and ESP wiring for the UART checks. Connect 3.3 V TX and RX crossed to ESP RX 44 and TX 43 with a common ground. Disconnect the CH343 TX drive and disable the Pi serial console.
+
+1. Run the local-package install and reboot checks, then use that service for Windows discovery.
+2. Stop the agent for direct timing and direct CLI baud checks. Start it with automatic baud for the agent path. Restore 921600 on GPIO43/44 before moving on.
+3. Run the local-package removal and purge phase after the dependent UART and discovery checks. Start the published apt install on the resulting clean package state and use the apt-installed agent for the ROS checks. Preserve that apt install across releases for the upgrade phase.
+
+### Local package deployment and reboot (H3c)
+
+- **Run.** On the Pi 5 with Ubuntu 26.04 arm64, run `sudo python3 host/test/deploy_check.py --debs <dir with arm64 drivelink-cli and drivelink-agent .debs> --phase install --endpoint serial:///dev/ttyAMA0 --bind 0.0.0.0` (or `--endpoint auto` if it selects GPIO UART). Run `sudo reboot`, then repeat the deployment command with `--phase after-reboot`. Use the printed token and device `check` for [Windows discovery](#windows-discovery-h3b-2). Use the installed CLI with the agent stopped for [clock stability](#clock-stability-on-gpio-uart-f8). Repeat the deployment command with `--phase remove` after the dependent checks. Dry runs passed on WSL with vdev and the CH343.
+- **Needs.** The Pi 5 with Ubuntu 26.04, the ESP on its GPIO UART, a PC on the same LAN
+- **Verify.** The arm64 packages, the service as `drivelink` under its hardening on a real UART, `--list-ports` naming the UART, an upgrade that leaves the MainPID alone, the service after a reboot, a LAN bind found by the GUI
+- **Pass.** Every phase prints PASS. The enabled service initially has no devices. The configured device comes online through the agent, and `info` and `status` succeed with the device disarmed. The upgrade leaves MainPID unchanged. The enabled service and device are online after reboot. Remove keeps `/etc/drivelink`. Purge deletes it and the service user. The discovery and clock results below also cover those parts of H3c.
+
+### Windows discovery (H3b-2)
+
+- **Run.** In PowerShell, substitute the binary path and hardware-specific values. Advertise the LAN-bound Pi agent as `robot-pi` and use the deployment check's token and device. Also run `drivelink-cli agent-browse` and check the Agent tab by hand. Mirrored WSL found the agent from WSL, while `benchDiscovery` on the same PC ended in "not found" as expected. [Discovery bench notes](../docs/bench.md#finding-the-agent-mdns)
+
+   ```powershell
+   $env:DRIVELINK_GUI_BENCH_DISCOVER = 'robot-pi'
+   $env:DRIVELINK_GUI_BENCH_TOKEN = '<token>'
+   $env:DRIVELINK_GUI_BENCH_DEVICE = '<alias>'
+   & '<path to gui_remote_tests.exe>' benchDiscovery
+   ```
+
+- **Needs.** Pi with the agent installed and Windows PC on the same LAN.
+- **Verify.** The Windows GUI discovers the agent's instance, address and version, lists its devices with the token and connects as an observer. Check that `systemctl stop` sends the goodbye that removes the agent. Turning discovery off in Settings stops browsing.
+- **Pass.** The GUI finds the agent within 10 s with protocol 3. The device list answers and the GUI connects with no command groups. The agent disappears within two rounds of stopping.
+
+### Clock stability on GPIO UART (F8)
+
+- **Run.** `python host/test/time_smoke.py --cli ./drivelink-cli --endpoint serial:///dev/serial0 --duration 180 --jitter-us 100 --report time-pi-idle.json`, then repeat with `--traffic --report time-pi-traffic.json`. Shared workflow passed on TCP/PTY and bare-board CH343
+- **Needs.** Pi GPIO UART at 921600 with the serial console disabled. Use the 3.3 V wiring and CH343 disconnect procedure above.
+- **Verify.** Measure idle and loaded clock stability from production I/O timestamps. The metric is the p95 held-out low-RTT midpoint residual.
+- **Pass.** Both user-operated runs achieve at least 95% successful pings, a mature drift fit, a residual of at most 100 µs and a prediction change of at most 2 ms. Restore the original settings.
+
+### Baud trials on GPIO UART (Runtime settings 5b (Pi UART))
+
+- **Run.** On the Pi 5 over `/dev/ttyAMA0` (or `/dev/serial0`), with normal v12 firmware and `drivelink-agent` using `"baud": "auto"`: test every baud rate the Pi UART supports through `drivelink-cli` (`set 0:0:48=<rate>`, `save`, `reboot`, `link-confirm`), through `drivelink-agent` (auto-confirm on reconnect), and an unconfirmed trial reverting after 30 s. Restore 921600 on GPIO43/44. Dry run passed on CH343 (Windows and WSL) and Linux PTY vdev
+- **Needs.** Pi 5 GPIO UART wired to ESP32-S3 (3.3 V TX/RX crossed to GPIO 44/43, common GND)
+- **Verify.** Auto-baud detection on `/dev/ttyAMA0`, baud trials and confirmation through CLI and `drivelink-agent`, unconfirmed revert
+- **Pass.** Every supported rate confirms and survives reset. An unconfirmed trial reverts to 921600 within 30 s. The agent keeps the detected rate, and the link returns to 921600 on GPIO43/44 at the end.
+
+### Published apt install and upgrade (H3d)
+
+- **Run.** On the Pi 5 (Ubuntu 26.04 arm64) with DriveLink packages absent, run `sudo python3 host/test/apt_repo_smoke.py --url https://taruntom1.github.io/drivelink_v2 --phase install`. Keep that installation and, once a newer release is published, repeat with `--phase upgrade`. The install dry run passed on WSL against a locally signed repository. The upgrade phase needs two published versions. H3c tested the service-PID invariant during a local package upgrade.
+- **Needs.** Pi 5 with internet access. The upgrade needs a second published release.
+- **Verify.** Check the HTTPS key download and printed fingerprint, the deb822 source for the Pi's codename, and `apt install` of the release's arm64 agent and CLI. Check service state after installation and continuity during `apt upgrade`.
+- **Pass.** Every install step prints PASS. The fingerprint matches `packaging/apt/FINGERPRINT` and `systemctl is-active drivelink-agent` reports active. During upgrade, both versions increase, MainPID is unchanged and the restart notice prints.
+
+## Physical UART pin change
+
+Use one external jumper-wired UART adapter setup for all three client paths. Restore the original link between paths. Use the [link recovery procedure](../docs/bench.md#link-trial) if needed.
+
+### UART pin trial via CLI, direct GUI and agent (Runtime settings 5b (real pin change))
+
+- **Run.** Move UART wires during the 120 s pin trial: stage `link.tx_pin` / `link.rx_pin` (e.g., 17/18) via `drivelink-cli` (`set 0:0:49=17 0:0:50=18`, `save`, `reboot`, move wires, `link-confirm`) and through the GUI Device settings card (direct and through `drivelink-agent`), then restore to TX 43 / RX 44 the same way. Dry run passed on Linux PTY vdev (`wires 17 18` scenario) and bad-pin revert passed on bare board
+- **Needs.** External USB-UART adapter with jumper wires (disconnect CH343 TX drive, or a board exposing alternate UART headers)
+- **Verify.** Move TX/RX to the new GPIOs within the 120 s trial window. Check auto-detection and confirmation on the new pins, persistence after a power cycle and restoration to GPIO43/44.
+- **Pass.** `link-confirm` / GUI reports `Confirmed`, `get 0:0:49 0:0:50` reads 17/18 after a reset, then restores cleanly to 921600 on 43/44
+
+## ROS robot on stands and floor
+
+Use the same Pi and installed agent. Start with read-only state on stands, then controlled motion on stands, then floor bring-up. Include a calibrated IMU in these runs to cover orientation and yaw.
+
+### Read-only state on stands (H4a)
+
+- **Run.** On the Pi 5 with the packaged agent and the real ESP (robot on stands with wheels free) for a read-only check. Build the [ROS workspace](../host/ros/drivelink_bringup/README.md) with `colcon build --packages-up-to drivelink_hardware` and source it, then `python3 host/test/ros_state_check.py --device <alias> --token-file /etc/drivelink/token --joint left_wheel=<left label> --joint right_wheel=<right label> --imu imu=<imu label> --state-rate 100 --report ros-state-check.json` (the ROS user in the `drivelink` group). Dry run passed on Jazzy in Docker (2026-11-21): `--mock` against vdev behind the agent, checks 1, 2 and 5 PASS, 3 and 4 SKIPPED
+- **Needs.** The Pi with ROS Lyrical, the agent installed, the robot on stands
+- **Verify.** Run `ros2_control_node` with the plugin, `joint_state_broadcaster` and `imu_sensor_broadcaster`. Check `/joint_states` and IMU data at the state rate, with the IMU at rest, after turning each wheel one revolution forward by hand, and when tilting the robot nose up.
+- **Pass.** Exit 0 with finite values, streams at least 80% of the state rate and quaternion magnitude within 0.02 of 1. At rest, acceleration magnitude is 9.81 ± 0.5 m/s² and angular rate magnitude is below 0.05 rad/s. Each wheel reports +2π ± 15% and below 0.05 rad/s when still. A negative turn reading indicates inverted polarity. Pitch changes 20–40° with the REP 103 sign and the component remains active.
+
+### Command and lease checks on stands (H4b)
+
+- **Run.** On the Pi 5 with the packaged agent and the real ESP with the robot on stands and the wheels off the ground. Follow the first-run procedure and use a controller `duty_limit` of at most 0.2 or `--set-duty-limit`. Source ROS and the workspace, then run `python3 host/test/ros_command_check.py --device <alias> --token-file /etc/drivelink/token --joint left_wheel=<left label> --joint right_wheel=<right label> --confirm-first-run --report ros-command-check.json` as a ROS user in the `drivelink` group. When DDS on a single machine delivers nothing, use `FASTDDS_BUILTIN_TRANSPORTS=SHM`. Dry run passed on Lyrical in WSL (2026-11-21): `--mock` against vdev behind the agent, all 33 results PASS
+- **Needs.** The Pi with ROS Lyrical, the agent installed, the robot on stands, motors and encoders wired
+- **Verify.** The command path through `ros2_control_node` and `forward_command_controller` per wheel: velocity, position and duty (mode written, ARM on claim, DISARM on release), polarity, a NaN hold, a velocity → position switch while armed (5b), a GUI Take ending the component, the device disarmed on every exit
+- **Pass.** Exit 0 with positive velocity within 30% of +2 rad/s, then back under 0.2 rad/s. A +1 rad step reaches within 0.15 rad in 3 s, and duty +0.15 produces positive velocity. The device stays armed and still with no command. After the Take, the component leaves active state within 1 s and the device disarms. Cleanup reads disarmed.
+
+### Robot bring-up from the published packages (H4c / H4d)
+
+- **Install.** Use a release with the arm64 Lyrical packages and follow the [ROS apt setup](https://taruntom1.github.io/drivelink_v2/ros/install/). Install `ros-lyrical-ros-base ros-lyrical-drivelink-bringup` with apt. Source `/opt/ros/lyrical/setup.bash` in a fresh terminal. Verify that all four DriveLink ROS packages are at the release's arm64 version and that `ros2 pkg prefix drivelink_bringup` prints `/opt/ros/lyrical`.
+- **Run.** `python3 host/test/ros_bringup_check.py --device <alias> --token-file /etc/drivelink/token --left-label <left label> --right-label <right label> --imu-label <imu label> --controllers-file <robot YAML> --report ros-bringup-check.json` from an interactive terminal. The ROS user must be in the `drivelink` group
+- **Needs.** Pi, ESP, drive motors and encoders, calibrated IMU, GUI client, clear floor and stands
+- **Verify.** Confirm wheels off the floor, current-limited supply, duty cap and power switch. Check forward polarity, then floor travel, IMU yaw, a deliberate DISARM that raises component ERROR, explicit recovery and a GUI Take
+- **Pass.** Exit 0. Positive wheel travel, floor odometry within 20% or 3 cm of measured travel, positive IMU yaw after a positive turn, recovery restores drive with a fresh command, and status confirms disarmed after shutdown
+- **Record.** One run in the apt environment can supply both H4c's physical bring-up evidence and H4d's packaged launch evidence. For a source-built run, source the workspace and use the same command. Keep H4d open until the apt-installed launch passes. The packaged launch check passed on vdev in both amd64 ROS containers.
+
+## Board state
+
+The latest [BNO055 runs](hardware-log.md) on 2026-11-26 left the real sensor instance running on SDA 41 / SCL 42 at address 0x28, with zero overruns and no active errors. The full calibration gate timed out at 0/3/3/3.
+
+The earlier JTAG run that day recorded device `1cdbd446ff38` on normal firmware `0.2.0+g7f853ad` (ELF `13e58749eb3f3086`, core v12), booting from `ota_0` with UART at 921600 on GPIO43/44 and control/sensor loops at 1000/100 Hz. Verify the running build and saved layout before testing. See [bench ports and traps](../docs/bench.md) for COM3, COM4 and lending the CH343 to WSL.

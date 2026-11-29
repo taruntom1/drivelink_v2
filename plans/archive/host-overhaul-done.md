@@ -1,8 +1,7 @@
 # Host overhaul: finished steps
 
 Merged steps through H4d from [host-steps.md](host-steps.md) and
-[host-status.md](../host-status.md). Host status tracks H6 and the open
-hardware checks. Each step's own plan and
+[the host close-out](host-status.md). The [hardware checklist](../hardware-checklist.md) tracks open checks. Each step's own plan and
 results are the `h*-implementation.md` files in this folder; hardware results
 are in [hardware-log.md](../hardware-log.md).
 
@@ -160,7 +159,7 @@ Not in scope: the model snapshot and Windows CI (H1a-2); the async path, events,
 
 Tests: unit tests for parsing into the typed structs and error mapping; CLI golden output; the existing integration and installed-package smoke on the typed API.
 
-Hardware check (bare board): the CLI smokes that cover the moved services: `hardware_smoke.py`, motor, IMU, capture and testgen with mocks, loop affinity, and `ota_smoke.py` with an `ota-image` candidate. Restore the board to the "Board state" in [host-status.md](../host-status.md).
+Hardware check (bare board): the CLI smokes that cover the moved services: `hardware_smoke.py`, motor, IMU, capture and testgen with mocks, loop affinity, and `ota_smoke.py` with an `ota-image` candidate. Restore the board to the "Board state" in [host-status.md](host-status.md).
 
 Review: independent, because every service is rewritten.
 
@@ -230,7 +229,7 @@ descriptor defaults are not semantic holds. An already-armed device is
 observed until explicit DISARM acknowledgement, including watchdog expiry
 during discovery. Command groups are partitioned by owning loop and capacity.
 
-**Depends on** H1b, H1c. **Architecture:** "`drivelink-gui`", "Development environment". **Design:** [gui-design.md](../gui-design.md) Decisions (G2, G3), [gui-design-status.md](gui-design-status.md).
+**Depends on** H1b, H1c. **Architecture:** "`drivelink-gui`", "Development environment". **Design:** [gui-design.md](gui-design.md) Decisions (G2, G3), [gui-design-status.md](gui-design-status.md).
 
 Scope:
 - `host/gui/` in the superbuild (`windows-mingw` and `linux` presets; `linux-no-gui` without it), `COLCON_IGNORE`. host-windows CI installs Qt 6.12.0; host-linux installs Ubuntu's Qt 6 packages through `tools/setup_linux.sh`, which this step introduces with the full current host-linux package list (`ci.yml` keeps none).

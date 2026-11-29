@@ -79,6 +79,6 @@ After an active error, correct the logged cause and explicitly restore the hardw
 |---|---|
 | Pure mapping and configuration validation | [test_mapping.cpp](test/test_mapping.cpp) |
 | Plugin lifecycle and command switching through the agent | [test_integration.cpp](test/test_integration.cpp), enabled by `DRIVELINK_HW_INTEGRATION`. Run `python tools/validate.py --only ros` or `--only ros-jazzy` from the repository root. |
-| Physical state and command checks | [State check](../../test/ros_state_check.py) and [command check](../../test/ros_command_check.py). Use the H4a and H4b commands, equipment and pass criteria. Both scripts support `--mock` for vdev. [Hardware checklist](../../../plans/host-status.md#deferred-hardware-checks) |
+| Physical state and command checks | [State check](../../test/ros_state_check.py) and [command check](../../test/ros_command_check.py). Use the H4a and H4b commands, equipment and pass criteria. Both scripts support `--mock` for vdev. [Hardware checklist](../../../plans/hardware-checklist.md) |
 
 See the development guide for ROS prerequisites and container setup. [Validation matrix](../../../docs/development.md#validation-toolsvalidatepy)

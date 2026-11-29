@@ -29,4 +29,4 @@ source install/setup.bash
 |---|---|
 | Recovery logic and installed launch with and without an IMU against vdev behind the agent | Run `python tools/validate.py --only ros` from the repository root. Use `ros-jazzy` for the same check in the Jazzy container. [Recovery tests](test/test_recovery.cpp) |
 | Apt-installed launch | Select `ros-deb-install` and its required package inputs. The check uses signed test packages in clean containers. [Validation matrix](../../../docs/development.md#validation-toolsvalidatepy) |
-| Physical bringup | Run the H4c procedure from an interactive terminal with the specified equipment and operator confirmation. The same script supports a vdev dry run with `--mock`. [Hardware checklist](../../../plans/host-status.md#deferred-hardware-checks) · [Bringup check](../../test/ros_bringup_check.py) |
+| Physical bringup | Run the H4c procedure from an interactive terminal with the specified equipment and operator confirmation. The same script supports a vdev dry run with `--mock`. [Hardware checklist](../../../plans/hardware-checklist.md) · [Bringup check](../../test/ros_bringup_check.py) |

@@ -1,24 +1,26 @@
 # User guide status
 
+> Completed guide project. For maintenance, see the [guide rules](../../guide/CLAUDE.md).
+
 The guide shipped in v0.1.1. Its implementation briefs are in
-[the guide step archive](archive/guide-steps.md). See
-[guide writing rules](../guide/CLAUDE.md) for maintenance and
-[host status](host-status.md) for the open hardware checks.
+[the guide step archive](guide-steps.md). See
+[guide writing rules](../../guide/CLAUDE.md) for maintenance and
+[hardware checklist](../hardware-checklist.md) for the open hardware checks.
 
 ## Current
 
 - **Branches.** Branch from and target `main` for guide fixes.
 - **Publishing.** Release tags publish the guide and signed apt repository
-  through [GitHub Actions](../packaging/apt/README.md#how-it-is-built-and-published).
+  through [GitHub Actions](../../packaging/apt/README.md#how-it-is-built-and-published).
 
 ## Keeping this file short
 
 Keep product issues and decisions affecting future guide work here. Build
-and check instructions live in [development](../docs/development.md).
+and check instructions live in [development](../../docs/development.md).
 
 ## Hardware follow-up
 
-The [deferred hardware checks](host-status.md#deferred-hardware-checks)
+The [deferred hardware checks](../hardware-checklist.md)
 cover the Pi GPIO UART, discovery from a second computer, the physical IMU
 and motors, and floor driving. Update the guide if those runs differ from
 the package walkthroughs.

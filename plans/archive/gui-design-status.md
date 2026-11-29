@@ -1,6 +1,6 @@
 # GUI design status
 
-**The design phase is complete** (G0–G7b accepted; G8 folded into host step H2a on 2026-11-14 and done in H2a-1 on 2026-11-15). This file is now the Figma reference for the GUI steps H2a–H3b: the node ids, the rules to keep and the Figma traps. The plan, the decisions and the open issues are in [gui-design.md](../gui-design.md); the build is tracked in [host-status.md](../host-status.md).
+**The design phase is complete** (G0–G7b accepted; G8 folded into host step H2a on 2026-11-14 and done in H2a-1 on 2026-11-15). This file is now the Figma reference for the GUI steps H2a–H3b: the node ids, the rules to keep and the Figma traps. The plan, the decisions and the open issues are in [gui-design.md](gui-design.md); the build is tracked in [host-status.md](host-status.md).
 
 Last updated: 2026-11-14 (host re-plan). The last design PR was [#62](https://github.com/taruntom1/drivelink_v2/pull/62).
 
@@ -43,7 +43,7 @@ States: `planned`, `in progress`, `in review` (built, waiting for the user's acc
   - The mock actuator and feedback need a real-time loop. In wiring picker `85:4111`, move the scenario's `sim_motor` into second real-time loop `test`; its cross-loop entry stays disabled with a reason.
   - Read `docs/protocol/core.md`, `docs/protocol/types/loop.md` and `docs/protocol/types/fusion.mock.md`. The source target picker accepts signals and inputs of the required value type; `left_enc.count` is i32 and cannot feed fusion.mock's f32 feedback source. Use `left_enc.position` instead.
   - Source validity is derived from the age sentinel and discovered instance state; `fresh` is not a wire signal. Hide invalid values, distinguish telemetry unavailable from no valid sample, and do not infer that a producer is paused from age alone. Pending targets must not relabel current live values.
-- **Scope rules:** design only. No QML or C++. Don't touch `firmware/`, `protocol/` or `docs/protocol/`. Firmware needs found while designing go into a `plans/todo-*.md` file (like [todo-device-name.md](todo-device-name.md)) and a line in the Notes of [host-status.md](../host-status.md), after asking the user.
+- **Scope rules:** design only. No QML or C++. Don't touch `firmware/`, `protocol/` or `docs/protocol/`. Firmware needs found while designing go into a `plans/todo-*.md` file (like [todo-device-name.md](todo-device-name.md)) and a line in the Notes of [host-status.md](host-status.md), after asking the user.
 - **Things to check in G5** (from G2): plot series 2 (orange) is close to Armed amber, so never put it next to the arm state. The Light Unsaved contrast was fixed in G3.
 - **G5 rules to keep:** run colours are fixed per run; Run is disabled with "Arm first" while disarmed (no "Arm and run"); Auto re-run waits for a first manual Run; Tune has no Save of its own (status bar), only "Revert gains to saved"; a refused plot add says why next to the signal and offers a lower rate.
 - **G4 rules to keep:** pending (reboot-required) is violet and never looks live; a refused layout op is not staged and its row says why, naming the clashing instance; ARM blocked by the layout shows as ArmButton "Arm disabled" with the reason in the status bar, not as Fault; there is no per-change undo, only Discard all.

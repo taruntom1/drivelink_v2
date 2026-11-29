@@ -172,7 +172,7 @@ The guide’s writing rules are in [guide/CLAUDE.md](../guide/CLAUDE.md).
   ros-deb ros-deb-install`. The last check installs from a test-signed
   repository and tests the launch and recovery with vdev behind the installed
   agent on both Jazzy and Lyrical. See the deferred rows in
-  [host status](../plans/host-status.md#deferred-hardware-checks) for the Pi
+  [hardware checklist](../plans/hardware-checklist.md) for the Pi
   UART and floor runs.
 - The guide renders its module, result, detail, and diagnostic tables from
   `protocol/defs/` at build time using the protocol generator’s model and
@@ -252,7 +252,7 @@ CI runs every check on every pull request, so a PR needs only the local checks o
 - On Linux, `host-linux` takes the place of `host-win`. A check that cannot run on the PC is left to CI and named in the PR.
 - **Keep `native` local.** CI runs it only on Linux, the PC with UCRT64 GCC.
 - **Run `full`** when a check, a toolchain or the CI workflow changes, and before a release tag. A wording change in `tools/validate.py` needs only `gen`.
-- **Run the bare-board checks** of the affected area when firmware behavior on the device changes, not for comments, docs or a new descriptor hash alone. Ask before driving output pins, restore the configuration, and log the run. Without the board, motor or sensor the check becomes a deferred row in [host status](../plans/host-status.md) and does not block the PR.
+- **Run the bare-board checks** of the affected area when firmware behavior on the device changes, not for comments, docs or a new descriptor hash alone. Ask before driving output pins, restore the configuration, and log the run. Without the board, motor or sensor the check becomes a deferred item in the [hardware checklist](../plans/hardware-checklist.md) and does not block the PR.
 - **The PR says** which checks ran locally, at which commit, and which are left to CI.
 - **Every CI job must pass before a merge** (jobs that run only on a tag aside). Rerun a failure that looks unrelated and name it in the PR, whether or not the rerun passes.
 
@@ -470,8 +470,7 @@ held-out residual/drift gates; run idle and `--traffic` for the CH343.
 
 Use `python tools/bench_fw.py <mode>` rather than editing the normal sdkconfig.
 The helper exports IDF; flashing modes default to COM3 (`--port` overrides it).
-Read the ports and traps in [bench.md](bench.md) and the current board state in
-[host-status.md](../plans/host-status.md#board-state) before a run.
+Read the [bench ports and traps](bench.md) and check the [board state](../plans/hardware-checklist.md#board-state) before a run.
 `--dry-run` after a subcommand prints its commands without exporting IDF,
 building or flashing. Logs are in `build/bench_fw/<mode>.log`.
 

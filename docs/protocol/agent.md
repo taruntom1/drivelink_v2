@@ -4,8 +4,7 @@
 (the robot's Pi, or WSL on the PC) and lets several clients share each device
 over TCP. This file is the contract between the agent and its clients
 (`libdrivelink`'s agent client, the CLI, the GUI and later the ROS plugin).
-The design and its reasons are in
-[host-architecture.md](../../plans/host-architecture.md), "`drivelink-agent`".
+For service configuration and ownership, see the [agent README](../../host/agent/README.md).
 
 H3a-1 built the connection, access, routing and subscription groups (v1).
 H3a-2 added the control lease, command groups for the lease holder, exclusive

@@ -22,4 +22,4 @@ The ESP32-S3 has four PCNT units, so at most four encoders run at once. A FreeRT
 ## Rules
 
 - It returns `esp_err_t` or `bool` and never reports through `diag`; the calling module reports.
-- It has not run on a real encoder yet; see [Deferred hardware checks](../../../plans/host-status.md#deferred-hardware-checks).
+- It has not run on a real encoder yet; see [Deferred hardware checks](../../../plans/hardware-checklist.md).

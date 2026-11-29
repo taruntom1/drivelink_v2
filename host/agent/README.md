@@ -2,6 +2,10 @@
 
 Linux service for sharing device links with authenticated TCP clients. Client-visible routing and lease semantics are defined in the protocol. The agent rules cover thread ownership, shutdown ordering and the emergency path. [Wire contract](../../docs/protocol/agent.md) · [Agent rules](CLAUDE.md)
 
+## Device ownership
+
+Each configured device has its own session, group mappings, control lease, clock model and recent event history. A device that loses its port goes offline and retries independently. Running the agent as a service keeps those sessions available when a ROS client exits or restarts. [Agent runtime](src/agent.cpp) · [Agent protocol](../../docs/protocol/agent.md)
+
 ## Source map
 
 | Change | Owner |
