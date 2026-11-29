@@ -10,6 +10,8 @@ endforeach()
 add_library(drivelink_native_core STATIC ${SOURCES}
   ${COMPONENTS}/core_os/backend/native/src/ota_native.cpp
   ${COMPONENTS}/mod_mock/src/modules.cpp
+  ${COMPONENTS}/mod_flysky_receiver/src/module.cpp
+  ${COMPONENTS}/mod_flysky_receiver/src/receiver.cpp
   ${COMPONENTS}/mod_imu_bno055/src/state.cpp
   ${COMPONENTS}/mod_motor/src/controller.cpp
   ${COMPONENTS}/mod_motor/src/velocity_estimator.cpp
@@ -22,6 +24,7 @@ add_library(drivelink_native_core STATIC ${SOURCES}
   ${COMPONENTS}/diag/src/diag_table.cpp)
 target_include_directories(drivelink_native_core PUBLIC
   ${COMPONENTS}/core/include ${COMPONENTS}/mod_mock/include
+  ${COMPONENTS}/mod_flysky_receiver/include
   ${COMPONENTS}/mod_motor/include ${COMPONENTS}/pid/include
   ${COMPONENTS}/mod_imu_bno055/include
   ${COMPONENTS}/core_os/include ${COMPONENTS}/core_os/backend/native/include
@@ -32,7 +35,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   # Match firmware/test/native's warning policy for the shared firmware code.
   target_compile_options(drivelink_native_core PUBLIC -Wno-unused-parameter -Wno-sign-compare)
 endif()
-add_executable(drivelink-vdev src/main.cpp)
+add_executable(drivelink-vdev src/main.cpp src/flysky_source.cpp)
 target_link_options(drivelink_native_core INTERFACE -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc)
 target_link_libraries(drivelink-vdev PRIVATE drivelink_native_core drivelink_asio drivelink)
 if(WIN32)

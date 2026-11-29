@@ -13,6 +13,8 @@
 #include "drivelink/protocol/framing.hpp"
 #include "drivelink/protocol/time_codec.hpp"
 #include "drivelink/protocol/scanner.hpp"
+#include "flysky_source.hpp"
+#include "mod_flysky_receiver/module.hpp"
 #include "mod_mock/modules.hpp"
 #include "mod_motor/modules.hpp"
 #include <array>
@@ -239,6 +241,7 @@ struct Server
     p::DeviceId device_id{0x02, 0x44, 0x4C, 0, 0, 1};
     bool crash_enabled = false, stopping = false;
     bool test_setting = false;
+    bool flysky_receiver = false;
     // Opt-in, local test controls. No device wire operation is added.
     std::filesystem::path scenario_file;
     uint64_t scenario_sequence=0;
@@ -284,9 +287,12 @@ struct Server
         core::CoreConfig config;
         if (link_trial_ms) { config.link_trial = {link_trial_ms, link_trial_ms}; }
         if (test_setting) { config.system_type = &testSystemType(); }
-        static const std::array<const core::ModuleType *, 5> types{
-            mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2], mod_mock::kTypes[3], mod_motor::kTypes[0]};
-        core = core::bringUp(store, config, types).core;
+        vdev::setFlyskyInput(vdev::FlyskyInput::Silent);
+        static const std::array<const core::ModuleType *, 6> types{
+            mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2], mod_mock::kTypes[3], mod_motor::kTypes[0],
+            &mod_flysky_receiver::kType};
+        const auto registered = std::span{types}.first(flysky_receiver ? types.size() : types.size() - 1);
+        core = core::bringUp(store, config, registered).core;
         if (!core || !core->start().ok())
         {
             throw std::runtime_error("core boot failed");
@@ -481,6 +487,9 @@ struct Server
         else if(action=="fault-clear") {core_os::clearDiag(p::defs::diag::codes::core::kLoopStalled,0);}
         else if(action=="stall") {link_stalled=true;}
         else if(action=="resume") {link_stalled=false;}
+        else if (flysky_receiver && action == "flysky-stream") { vdev::setFlyskyInput(vdev::FlyskyInput::Valid); }
+        else if (flysky_receiver && action == "flysky-corrupt") { vdev::setFlyskyInput(vdev::FlyskyInput::Corrupt); }
+        else if (flysky_receiver && action == "flysky-pause") { vdev::setFlyskyInput(vdev::FlyskyInput::Silent); }
         else if(action=="slow") {unsigned ms=0;if(command>>ms && ms<=1000) {slow_ms=ms;}}
         else if(action=="drop-config-reply") {unsigned n=0;if(command>>n && n<=32) {drop_config_reply=n;}}
         else if(action=="drop-disarm") {unsigned n=0;if(command>>n && n<=32) {drop_disarm=n;}}
@@ -1088,7 +1097,7 @@ int main(int argc, char **argv)
         unsigned port = 8765;
         p::DeviceId device_id{0x02, 0x44, 0x4C, 0, 0, 1};
         bool pty = false, bench = false;
-        bool safe_mode=false, test_setting = false;
+        bool safe_mode=false, test_setting = false, flysky_receiver = false;
         uint32_t link_trial_ms = 0;
         std::filesystem::path scenario_file;
         int64_t fail_after = -1;
@@ -1128,6 +1137,7 @@ int main(int argc, char **argv)
             else if(arg=="--scenario-file") {scenario_file=value();}
             else if(arg=="--safe-mode") {safe_mode=true;}
             else if(arg=="--test-setting") {test_setting=true;}
+            else if(arg=="--flysky-receiver") {flysky_receiver=true;}
             else if(arg=="--link-trial-ms") {link_trial_ms=drivelink::parseUnsigned(value(),120000);}
             else if (arg == "--fail-writes-after")
             {
@@ -1137,7 +1147,7 @@ int main(int argc, char **argv)
             {
                 std::cout << "drivelink-vdev [--state DIR] [--port PORT | --pty] [--allow-crash] "
                              "[--device-id HEX12] [--fail-writes-after N] [--scenario-file PATH] [--safe-mode] [--test-setting] "
-                             "[--link-trial-ms N]\n";
+                             "[--link-trial-ms N] [--flysky-receiver]\n";
                 return 0;
             }
             else
@@ -1158,6 +1168,7 @@ int main(int argc, char **argv)
         Server s(bench);
         s.scenario_file=scenario_file;
         s.test_setting=test_setting;
+        s.flysky_receiver=flysky_receiver;
         s.link_trial_ms=link_trial_ms;
         s.device_id = device_id;
         if (core_os::native::openFileStore(s.store, state / "kv") != 0 ||

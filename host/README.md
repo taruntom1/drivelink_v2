@@ -71,6 +71,21 @@ Linux integration restarts the vdev on a serial PTY (with `--allow-crash`) for t
 
 `python host/test/imu_smoke.py --cli <cli> --endpoint <endpoint>` exercises `imu.mock` discovery, typed signal groups, paused calibration actions, rejection, SAVE/reboot restore and modes; integration runs it on vdev. It requires and restores a clean loops-only layout with idle groups. `--modules real --missing-sensor --sda 8 --scl 9` checks the bare board's failed start. With a BNO055 attached, use `--modules real --sda 41 --scl 42 --calibration-wait 300`; move the sensor as prompted until all four levels reach 3 (the script prints them every 5 s). `--skip-calibration` skips that wait and runs the profile, reboot and mode checks on the uncalibrated offsets. Exact profile comparisons run in CONFIG to avoid automatic recalibration. See the [IMU contract](../docs/protocol/imu.md) for profile encoding and timing.
 
+## FlySky receiver smoke
+
+`python host/test/flysky_smoke.py --cli <cli> --vdev <vdev>` starts an isolated
+[virtual receiver](vdev/README.md#scenario-controls). It checks all 23 signals
+in one stream, including channel order, frame coherence, rejection of bad
+i-BUS input, waiting and stale states, recovery, calibration, and Save and
+reboot persistence. Host CTest runs it as `host-flysky-smoke`.
+
+For a prepared bench board, use
+`python host/test/flysky_smoke.py --cli <cli> --endpoint serial://COM3 --uart <UART> --rx-pin <GPIO>`.
+Use the UART and pin you verified on the board. Start disarmed with actuators
+disconnected, a clean loops-only layout, idle groups and no i-BUS input. The
+script prompts for input and movement on each channel and restores the layout
+and saved settings. Follow the [FS-iA10B bench checklist](../plans/hardware-checklist.md#flysky-fs-ia10b-receiver).
+
 ## Capture smoke (F7a)
 
 `python host/test/capture_smoke.py --cli <cli> --endpoint <endpoint> [--loop-rate 1000] [--expect-psram]` adds three `actuator.mock` instances to the control loop and checks a step response captured around a threshold trigger on the commanded duty, a manual capture forced with `capture-trigger` at a divider (with the CaptureDone event), ABORT and the WrongState refusals, and the longest control tick with a 1-ref and a 16-ref capture. Sample spacing is proven from the captured loop tick counter. Integration runs it on vdev at 200 Hz; on the bare board use `--endpoint serial://COM3 --expect-psram`. It requires and restores a clean loops-only layout with idle groups.
