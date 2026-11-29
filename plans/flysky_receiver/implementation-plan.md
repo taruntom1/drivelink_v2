@@ -12,6 +12,19 @@ can start as soon as the firmware is ready and are required for final sign-off.
 | 4 | Dedicated receiver panel | The panel passes GUI checks against the virtual device. |
 | 5 | FS-iA10B bench sign-off | The actual receiver passes bench checks and the full validation gate passes. |
 
+## Phase planning and approval
+
+Start each phase by inspecting the current integration branch and drafting
+`plans/flysky_receiver/phase-N-plan.md` on the phase branch. Include the
+proposed changes, affected areas, open decisions, validation, and completion
+checks. Present the plan to the user and wait for their explicit approval.
+Record that approval before implementing the phase. If the scope changes
+materially, revise the plan and get approval for the new scope.
+
+Include the approved phase plan in that phase's PR to
+`codex/flysky-receiver`. A new session can resume work under an existing
+approved plan for the same scope.
+
 ## Phase 1 · Decoder and sample logic
 
 - Implement the incremental i-BUS channel decoder in pure C++. Validate frame
