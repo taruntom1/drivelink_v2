@@ -1191,7 +1191,9 @@ private slots:
         QVERIFY(fixture.stats().contains("reboots 0\n"));
         // No reply and no reboot: wait out the window; REBOOT is not sent again.
         c.setReconnectWindow(3000);fixture.command("drop-reboot 1");
-        c.inspectImage(writeImage(dir,"small.bin",32,"3.0.1"));c.startUpdate(true);
+        c.inspectImage(writeImage(dir,"small.bin",32,"3.0.1"));
+        QVERIFY2(waitFor([&]{return c.updateBlocked().isEmpty();}),qPrintable(c.updateBlocked()));
+        c.startUpdate(true);
         QVERIFY2(waitFor([&]{return c.ota()["phase"]=="failed";},20000),qPrintable(otaText(c)));
         QVERIFY(c.ota()["note"].toString().contains("did not reboot"));
         QVERIFY(fixture.stats().contains("reboots 1\n"));
