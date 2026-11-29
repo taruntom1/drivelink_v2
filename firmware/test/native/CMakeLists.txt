@@ -54,6 +54,7 @@ set(CORE_SOURCES
     ${COMPONENTS_DIR}/mod_imu_bno055/src/state.cpp
     ${COMPONENTS_DIR}/mod_imu_bno055/src/driver.cpp
     ${COMPONENTS_DIR}/mod_imu_bno055/src/module.cpp
+    ${COMPONENTS_DIR}/mod_flysky_receiver/src/receiver.cpp
     ${COMPONENTS_DIR}/mod_motor/src/hardware_types.cpp
     ${COMPONENTS_DIR}/core/src/core.cpp
     ${COMPONENTS_DIR}/core/src/safety.cpp
@@ -145,6 +146,7 @@ set(TEST_SOURCES
     tests/test_motor_modules.cpp
     tests/test_motor_hardware.cpp
     tests/test_imu_modules.cpp
+    tests/test_flysky_receiver.cpp
     tests/fake_imu_bus.cpp
     tests/fake_motor_hw.cpp
     tests/test_velocity_estimator.cpp
@@ -160,6 +162,7 @@ target_include_directories(native_tests PRIVATE
     ${COMPONENTS_DIR}/core_os/include
     ${COMPONENTS_DIR}/core_os/backend/native/include
     ${COMPONENTS_DIR}/core/include
+    ${COMPONENTS_DIR}/mod_flysky_receiver/include
     ${COMPONENTS_DIR}/mod_imu_bno055/include
     ${COMPONENTS_DIR}/mod_mock/include
     ${COMPONENTS_DIR}/mod_motor/include
