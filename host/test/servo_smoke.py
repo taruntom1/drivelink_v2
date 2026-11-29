@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from motor_smoke import Device, POOL_PINS, preflight, restore, set_rates
+from motor_smoke import Device, POOL_PINS, loop0_overruns, preflight, restore, set_rates
 
 SERVO = 0x23  # 35: actuator.servo_pwm
 
@@ -74,7 +74,7 @@ def expected_pulse_us(pos, min_us, max_us, min_angle=CAL_MIN_ANGLE, max_angle=CA
 
 
 class ServoIO:
-    """Command group 0 (position_sp) and subscription group 0 (all 5 signals)."""
+    """Command group 0 (position_sp) and subscription group 0 (5 servo signals + loop timing)."""
 
     def __init__(self, cli, instance, loop_rate, trace):
         self.cli = cli
@@ -85,7 +85,7 @@ class ServoIO:
         cli('cmd-config', 0, 0, f'{self.base}:{I_POSITION_SP}')
         signals = [f'{self.base}:{sig}' for sig in (
             S_TARGET_POSITION, S_APPLIED_POSITION, S_APPLIED_PULSE_US,
-            S_OUTPUT_ACTIVE, S_WAITING_FOR_COMMAND)]
+            S_OUTPUT_ACTIVE, S_WAITING_FOR_COMMAND)] + ['5:0:259', '5:0:257']
         cli('sub-config', 0, 0, max(1, loop_rate // 50), *signals)
 
     def command(self, values=None):
@@ -483,6 +483,13 @@ def run_functional(cli, args, trace):
         print('PASS ConfigInvalid interlock: forces low in hold_park, blocks ARM, clears when valid',
               flush=True)
 
+        stats = io.sample_frame()['typed_values']
+        max_run_us, overruns = stats[5], stats[6]
+        if args.modules == 'real':
+            assert overruns == 0, ('control loop overruns on real board', max_run_us, overruns)
+        print(f'control loop at {args.loop_rate} Hz: longest tick {max_run_us} us, {overruns} overruns',
+              flush=True)
+
         if args.stack_wait:
             time.sleep(args.stack_wait)
     finally:
@@ -515,7 +522,10 @@ def run_pool_check(cli, args):
         cli('cmd-config', 0, 0)
         refused = cli('arm', code=5)
         assert refused['result'] == 9 and refused['detail'] == 32, refused
-        print('PASS pool channel limit: 8 servos started on 1 timer, 9th failed (InitFailed) and ARM refused',
+        overruns = loop0_overruns(cli('status'))
+        if args.modules == 'real':
+            assert overruns == 0, ('pool channel check overruns', overruns)
+        print(f'PASS pool channel limit: 8 servos started on 1 timer, 9th failed (InitFailed) and ARM refused ({overruns} overruns)',
               flush=True)
     finally:
         restore(cli, created, original, refs, settings)
@@ -541,7 +551,10 @@ def run_pool_check(cli, args):
         cli('cmd-config', 0, 0)
         refused = cli('arm', code=5)
         assert refused['result'] == 9 and refused['detail'] == 32, refused
-        print('PASS pool timer limit: 4 distinct frequencies started, 5th failed (InitFailed) and ARM refused',
+        overruns = loop0_overruns(cli('status'))
+        if args.modules == 'real':
+            assert overruns == 0, ('pool timer check overruns', overruns)
+        print(f'PASS pool timer limit: 4 distinct frequencies started, 5th failed (InitFailed) and ARM refused ({overruns} overruns)',
               flush=True)
     finally:
         restore(cli, created, original, refs, settings)
@@ -577,7 +590,8 @@ def main():
     ap.add_argument('--pwm-freq', type=int, default=50, help='LEDC PWM frequency in Hz (50..333, default 50)')
     ap.add_argument('--min-us', type=int, default=1000, help='minimum pulse width in us (300..2700, default 1000)')
     ap.add_argument('--max-us', type=int, default=2000, help='maximum pulse width in us (300..2700, default 2000)')
-    ap.add_argument('--loop-rate', type=int, default=50, help='control loop rate in Hz (default 50)')
+    ap.add_argument('--loop-rate', type=int, default=None,
+                    help='control loop rate in Hz (default 50 on vdev, 1000 on real)')
     ap.add_argument('--pool-check', action='store_true',
                     help='also verify 8-channel and 4-frequency-timer LEDC pool exhaustion')
     ap.add_argument('--report', help='write JSON sample trace report to PATH')
@@ -593,6 +607,8 @@ def main():
         ap.error('need 300 <= --min-us < --max-us <= 2700')
     if args.max_us * args.pwm_freq >= 1_000_000:
         ap.error('--max-us must be strictly less than PWM period (1_000_000 / --pwm-freq)')
+    if args.loop_rate is None:
+        args.loop_rate = 1000 if args.modules == 'real' else 50
     if not 10 <= args.loop_rate <= 2000:
         ap.error('--loop-rate must be 10..2000 Hz')
     if not math.isfinite(args.stack_wait) or not 0 <= args.stack_wait <= 3600:

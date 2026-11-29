@@ -199,8 +199,31 @@ Use the same Pi and installed agent. Start with read-only state on stands, then 
 - **Pass.** Exit 0. Positive wheel travel, floor odometry within 20% or 3 cm of measured travel, positive IMU yaw after a positive turn, recovery restores drive with a fresh command, and status confirms disarmed after shutdown
 - **Record.** One run in the apt environment can supply both H4c's physical bring-up evidence and H4d's packaged launch evidence. For a source-built run, source the workspace and use the same command. Keep H4d open until the apt-installed launch passes. The packaged launch check passed on vdev in both amd64 ROS containers.
 
+## Servo (LEDC PWM)
+
+Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins; `servo_smoke.py` restores its temporary layout). For `S5-3`, power the servo from an external 5 V current-limited supply sharing GND with the ESP32-S3, keep the horn unobstructed, and verify safe pulse bounds before arming.
+
+### Servo bare-board & pool check (S5-1)
+
+- **Run.** `python host/test/servo_smoke.py --cli <cli> --endpoint serial://COM3 --modules real --no-servo --pwm-pin P --pool-check --stack-wait 45` on normal firmware with `COM4` console logging (`diag.stack_log_s`). On 2026-11-29 the full functional and 8-channel / 4-timer pool workflow passed on the bare board over `COM3` at 1000 Hz (longest tick 230 µs, 0 overruns, layout restored), while `COM4` was absent; only the `COM4` task stack high-water mark observation remains open. [Previous runs](hardware-log.md)
+- **Needs.** Bare ESP32-S3 board with `COM3` (protocol) and `COM4` (native USB console for stack marks; no servo required)
+- **Verify.** Add/configure/save/reload, unset-pin `InitFailed` stage 1 & ARM refusal (`StartFailed`), 8-channel / 4-timer LEDC pool exhaustion (`InitFailed` stage 2), `ConfigInvalid`, `stop_pwm` / `hold_park`, `release` / `park` actions, `testgen` handoff, watchdog disarm, zero overruns, task stack high-water marks > 1 KB on `COM4`, layout restored.
+- **Pass.** All smoke assertions pass, zero loop overruns, longest tick within budget, all task stack marks > 1 KB.
+
+### Servo PWM frequency & pulse-width scope check (S5-2)
+
+- **Run.** `python host/test/servo_smoke.py --cli <cli> --endpoint serial://COM3 --modules real --no-servo --pwm-pin P --pwm-freq F` at `F = 50, 100, 333` Hz with an oscilloscope or logic analyzer on pin `P` (normal firmware).
+- **Needs.** Bare ESP32-S3 board + oscilloscope or logic analyzer
+- **Verify.** Measure frequency accuracy, pulse width at `min_angle`, `0`, `max_angle`, `trim`, `invert`, clean low idle level in `stop_pwm` / after `release` / on `DriverFault` / on `ConfigInvalid`, and clean resumption of pulses on the next command after `ledc_stop`.
+- **Pass.** Measured frequency within 1% of target, pulse widths within ±3 µs of `applied_pulse_us` (14-bit quantization + clock tolerance), idle output stays cleanly low (0 V) with zero glitches on disarm/release/resume.
+
+### Physical servo bring-up, slew & failsafe (S5-3)
+
+- **Run.** `python host/test/servo_smoke.py --cli <cli> --endpoint serial://COM3 --modules real --confirm-first-run --pwm-pin P --min-us 1000 --max-us 2000` (with servo on an external 5 V current-limited supply sharing GND with ESP32-S3, horn unobstructed).
+- **Needs.** RC PWM servo + external 5 V current-limited supply
+- **Verify.** Confirm horn stays limp before ARM and on ARM before the first command; moves smoothly to center, limits, and under `max_speed` slew; `release` de-energizes the horn; `park` moves to `park_position`; watchdog timeout stops pulses in `stop_pwm` and holds `park_position` in `hold_park`.
+- **Pass.** Smooth, glitch-free mechanical motion matching polarity and limits; safe failsafe behavior verified in both `stop_pwm` and `hold_park`.
+
 ## Board state
 
-The latest [BNO055 runs](hardware-log.md) on 2026-11-26 left the real sensor instance running on SDA 41 / SCL 42 at address 0x28, with zero overruns and no active errors. The full calibration gate timed out at 0/3/3/3.
-
-The earlier JTAG run that day recorded device `1cdbd446ff38` on normal firmware `0.2.0+g7f853ad` (ELF `13e58749eb3f3086`, core v12), booting from `ota_0` with UART at 921600 on GPIO43/44 and control/sensor loops at 1000/100 Hz. Verify the running build and saved layout before testing. See [bench ports and traps](../docs/bench.md) for COM3, COM4 and lending the CH343 to WSL.
+The latest [Servo Phase 5 (`S5-1`) run](hardware-log.md) on 2026-11-29 left bare device `1cdbd446ff38` on normal firmware `0.2.1+ged14cd5.dirty` (ELF `bbb4c82f22f4831a`, core v12, descriptor hash `320486486`) with UART at 921600 on GPIO43/44, a clean saved loops-only layout (`control` at 1000 Hz realtime, `sensor` at 100 Hz non-realtime; previously saved `imu.bno055` removed with user approval), disarmed, zero overruns, no active errors, and `bench-stall` refused (`1/9`). Verify the running build and saved layout before testing. See [bench ports and traps](../docs/bench.md) for COM3, COM4 and lending the CH343 to WSL.
