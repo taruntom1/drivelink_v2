@@ -26,6 +26,8 @@ add_test(NAME host-async COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DI
 set_tests_properties(host-async PROPERTIES TIMEOUT 45)
 add_test(NAME host-identity COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/identity_smoke.py --cli $<TARGET_FILE:drivelink-cli> --vdev $<TARGET_FILE:drivelink-vdev> --probe $<TARGET_FILE:async_probe>)
 set_tests_properties(host-identity PROPERTIES TIMEOUT 120)
+add_test(NAME host-servo COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/servo_smoke.py --cli $<TARGET_FILE:drivelink-cli> --vdev $<TARGET_FILE:drivelink-vdev> --pool-check)
+set_tests_properties(host-servo PROPERTIES TIMEOUT 180)
 add_executable(host_concurrency_tests test_async.cpp)
 target_compile_definitions(host_concurrency_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
 target_include_directories(host_concurrency_tests SYSTEM PRIVATE ../../firmware/test/native/third_party/doctest)

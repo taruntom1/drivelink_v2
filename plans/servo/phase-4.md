@@ -61,7 +61,7 @@ Model after `host/test/motor_smoke.py` and `host/test/imu_smoke.py`:
      verify `InitFailed` stage 1 and ARM refused.
   3. **Basic `stop_pwm` + `waiting_for_command`**: Configure valid `pwm_pin`,
      save/reboot -> disarmed `output_active == false`, `applied_pulse_us == 0`,
-     `applied_position == NaN`. Configure command/sub groups, ARM ->
+     `applied_position == 0`. Configure command/sub groups, ARM ->
      `waiting_for_command == true`, still `output_active == false`.
   4. **Commanding, calibration, soft limits & live `trim`**: Send `position_sp`
      (center, min/max, out-of-range clamped to `limit_min`/`limit_max`), verify
@@ -96,7 +96,7 @@ Model after `host/test/motor_smoke.py` and `host/test/imu_smoke.py`:
 
 ## Exit Gate
 
-- [ ] `drivelink-vdev` builds with zero warnings and exposes `actuator.servo_pwm`.
-- [ ] `host/test/servo_smoke.py` passes cleanly against `vdev` (including `--pool-check`).
-- [ ] `python tools/validate.py quick` passes completely (generator, native tests, host unit & integration tests).
-- [ ] Update [status.md](status.md) Phase 4 -> `in review`, and open PR `servo_module-phase-4` -> `servo_module`.
+- [x] `drivelink-vdev` builds with zero warnings and exposes `actuator.servo_pwm`.
+- [x] `host/test/servo_smoke.py` passes cleanly against `vdev` (including `--pool-check`).
+- [x] `python tools/validate.py quick` passes completely (generator, native tests, host unit & integration tests).
+- [x] Update [status.md](status.md) Phase 4 -> `in review`, and open PR `servo_module-phase-4` -> `servo_module`.

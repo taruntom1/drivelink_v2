@@ -11,7 +11,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <limits>
 #include <memory>
 
 namespace mod_servo {
@@ -29,8 +28,6 @@ enum class DisarmMode : uint8_t {
     StopPwm = 0,
     HoldPark = 1,
 };
-
-constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
 static_assert(core_os::lockFreeAtomic<bool>() && core_os::lockFreeAtomic<uint32_t>());
 
@@ -236,12 +233,12 @@ public:
             m_sig_waiting_for_command = true;
         } else {
             m_energized = false;
-            m_target_pos = kNaN;
-            m_applied_pos = kNaN;
+            m_target_pos = 0.0F;
+            m_applied_pos = 0.0F;
             m_applied_pulse_us = 0.0F;
             m_sig_output_active = false;
-            m_sig_target_position = kNaN;
-            m_sig_applied_position = kNaN;
+            m_sig_target_position = 0.0F;
+            m_sig_applied_position = 0.0F;
             m_sig_applied_pulse_us = 0.0F;
             m_sig_waiting_for_command = !m_stopped.load(std::memory_order_acquire);
         }
@@ -283,12 +280,12 @@ public:
             m_waiting = true;
             m_has_target = false;
             m_boundary_us = std::max(m_position_receipt_us, core_os::nowUs());
-            m_target_pos = kNaN;
-            m_applied_pos = kNaN;
+            m_target_pos = 0.0F;
+            m_applied_pos = 0.0F;
             m_applied_pulse_us = 0.0F;
             m_sig_output_active = false;
-            m_sig_target_position = kNaN;
-            m_sig_applied_position = kNaN;
+            m_sig_target_position = 0.0F;
+            m_sig_applied_position = 0.0F;
             m_sig_applied_pulse_us = 0.0F;
             m_sig_waiting_for_command = true;
             return core::Status::success();
@@ -537,12 +534,12 @@ private:
         }
         updateFault(m_stop_failed.load(std::memory_order_seq_cst));
         m_energized = false;
-        m_target_pos = kNaN;
-        m_applied_pos = kNaN;
+        m_target_pos = 0.0F;
+        m_applied_pos = 0.0F;
         m_applied_pulse_us = 0.0F;
         m_sig_output_active = false;
-        m_sig_target_position = kNaN;
-        m_sig_applied_position = kNaN;
+        m_sig_target_position = 0.0F;
+        m_sig_applied_position = 0.0F;
         m_sig_applied_pulse_us = 0.0F;
         m_sig_waiting_for_command = waiting;
     }
@@ -550,12 +547,12 @@ private:
     void syncStoppedSignals()
     {
         m_energized = false;
-        m_target_pos = kNaN;
-        m_applied_pos = kNaN;
+        m_target_pos = 0.0F;
+        m_applied_pos = 0.0F;
         m_applied_pulse_us = 0.0F;
         m_sig_output_active = false;
-        m_sig_target_position = kNaN;
-        m_sig_applied_position = kNaN;
+        m_sig_target_position = 0.0F;
+        m_sig_applied_position = 0.0F;
         m_sig_applied_pulse_us = 0.0F;
         m_sig_waiting_for_command = false;
     }
@@ -644,13 +641,13 @@ private:
     bool m_has_target = false;
     bool m_energized = false;
     bool m_config_diag_raised = false;
-    float m_target_pos = kNaN;
-    float m_applied_pos = kNaN;
+    float m_target_pos = 0.0F;
+    float m_applied_pos = 0.0F;
     float m_applied_pulse_us = 0.0F;
 
     // Bound signals (loop-owned).
-    float m_sig_target_position = kNaN;
-    float m_sig_applied_position = kNaN;
+    float m_sig_target_position = 0.0F;
+    float m_sig_applied_position = 0.0F;
     float m_sig_applied_pulse_us = 0.0F;
     bool m_sig_output_active = false;
     bool m_sig_waiting_for_command = false;

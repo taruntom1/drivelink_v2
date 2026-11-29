@@ -4,7 +4,7 @@ Provides the standalone directly-commanded positional RC PWM servo actuator modu
 
 | Type | Generated reference | Definition | Registered by |
 |---|---|---|---|
-| `actuator.servo_pwm` | [actuator.servo_pwm.md](../../../docs/protocol/types/actuator.servo_pwm.md) | [YAML](../../../protocol/defs/actuator.servo_pwm.yaml) | `kServoPwmType`: `main` (vdev in Phase 4) |
+| `actuator.servo_pwm` | [actuator.servo_pwm.md](../../../docs/protocol/types/actuator.servo_pwm.md) | [YAML](../../../protocol/defs/actuator.servo_pwm.yaml) | `kServoPwmType`: `main`, `drivelink-vdev` |
 
 Diagnostic codes, stages and arguments are in [diag codes](../../../docs/protocol/diag-codes.md).
 
@@ -40,7 +40,7 @@ All angles use SI radians (`rad`), speeds use `rad/s`, frequency uses `Hz`, and 
 
 ## Safety, `disarm_mode` & `waiting_for_command`
 
-- **`disarm_mode = stop_pwm` (default)**: output is forced low from hardware creation, while disarmed, and on every `emergencyStop()`. Signals report `output_active = false`, `applied_pulse_us = 0.0`, `applied_position = NaN`, `target_position = NaN`.
+- **`disarm_mode = stop_pwm` (default)**: output is forced low from hardware creation, while disarmed, and on every `emergencyStop()`. Signals report `output_active = false`, `applied_pulse_us = 0.0`, `applied_position = 0.0`, `target_position = 0.0` (all wire `f32` signals stay finite; `output_active` indicates whether pulses are driven).
 - **`disarm_mode = hold_park`**: while disarmed (with valid config and no `DriverFault`) and on normal `emergencyStop()`, output holds the precomputed `park_position` pulse. On `DriverFault`, `ConfigInvalid`, or instance destruction, PWM is always forced low regardless of `disarm_mode`.
 - **`onArmTransition(true)`**: clears stale pre-ARM receipts and sets `waiting_for_command = true`, keeping the current disarmed output (`stop_pwm` stays low; `hold_park` keeps holding `park_position`) until a fresh `position_sp` command (group or `testgen`) or the `park` action arrives.
 - **Stop-epoch concurrency**: `emergencyStop()` may run on the monitor task concurrently with `tick()`, `onArmTransition()`, and `runAction()` on the owning loop. Every stop increments atomic `m_stop_epoch` and sets `m_stopped = true` before writing hardware; active writes and ARM releases re-check `m_stop_epoch` afterward and re-apply emergency output if a monitor stop raced them.

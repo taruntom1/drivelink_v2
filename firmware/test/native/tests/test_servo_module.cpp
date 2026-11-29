@@ -650,12 +650,12 @@ TEST_CASE("Servo safety state machine: stop_pwm, hold_park, waiting_for_command,
         ServoFixture f;
         auto &ch = channels[0];
 
-        // Disarmed: output forced low, applied_position NaN, applied_pulse_us 0.
+        // Disarmed: output forced low, applied_position 0, applied_pulse_us 0.
         CHECK(ch.stopped.load());
         CHECK_FALSE(f.getBool(srv::kOutputActive));
         CHECK_FALSE(f.getBool(srv::kWaitingForCommand));
-        CHECK(std::isnan(f.getFloat(srv::kTargetPosition)));
-        CHECK(std::isnan(f.getFloat(srv::kAppliedPosition)));
+        CHECK(f.getFloat(srv::kTargetPosition) == 0.0F);
+        CHECK(f.getFloat(srv::kAppliedPosition) == 0.0F);
         CHECK(f.getFloat(srv::kAppliedPulseUs) == 0.0F);
 
         // Pre-ARM command must never energize on ARM.
@@ -667,8 +667,8 @@ TEST_CASE("Servo safety state machine: stop_pwm, hold_park, waiting_for_command,
         CHECK(ch.stopped.load());
         CHECK_FALSE(f.getBool(srv::kOutputActive));
         CHECK(f.getBool(srv::kWaitingForCommand));
-        CHECK(std::isnan(f.getFloat(srv::kTargetPosition)));
-        CHECK(std::isnan(f.getFloat(srv::kAppliedPosition)));
+        CHECK(f.getFloat(srv::kTargetPosition) == 0.0F);
+        CHECK(f.getFloat(srv::kAppliedPosition) == 0.0F);
 
         // Keepalive does not clear waiting_for_command.
         REQUIRE(f.send(0.0F, 0, true));
@@ -697,7 +697,7 @@ TEST_CASE("Servo safety state machine: stop_pwm, hold_park, waiting_for_command,
         CHECK(ch.stopped.load());
         f.tick();
         CHECK_FALSE(f.getBool(srv::kOutputActive));
-        CHECK(std::isnan(f.getFloat(srv::kAppliedPosition)));
+        CHECK(f.getFloat(srv::kAppliedPosition) == 0.0F);
         CHECK(f.getFloat(srv::kAppliedPulseUs) == 0.0F);
     }
 
@@ -923,8 +923,8 @@ TEST_CASE("Servo actions: release and park armed/disarmed behavior, boundary fre
     CHECK(ch.stopped.load());
     CHECK_FALSE(f.getBool(srv::kOutputActive));
     CHECK(f.getBool(srv::kWaitingForCommand));
-    CHECK(std::isnan(f.getFloat(srv::kTargetPosition)));
-    CHECK(std::isnan(f.getFloat(srv::kAppliedPosition)));
+    CHECK(f.getFloat(srv::kTargetPosition) == 0.0F);
+    CHECK(f.getFloat(srv::kAppliedPosition) == 0.0F);
     CHECK(f.getFloat(srv::kAppliedPulseUs) == 0.0F);
 
     // Stale tick does not re-energize.

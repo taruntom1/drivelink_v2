@@ -16,8 +16,8 @@ items:
   - {id: 11, kind: param, name: park_position, type: f32, unit: rad, min: -6.2831855, max: 6.2831855, default: 0, flags: [locked_while_armed], description: "Safe/park angle used by hold_park and the park action."}
   - {id: 12, kind: param, name: trim, type: f32, unit: rad, min: -0.5, max: 0.5, default: 0, description: "Mechanical horn offset applied before mapping; pulse stays within [min_pulse_us, max_pulse_us]."}
   - {id: 13, kind: param, name: max_speed, type: f32, unit: rad/s, min: 0, max: 100, default: 0, description: "Optional slew-rate limit (0 = unlimited)."}
-  - {id: 256, kind: signal, name: target_position, type: f32, unit: rad, description: "Clamped target position after soft limits (NaN when inactive/waiting)."}
-  - {id: 257, kind: signal, name: applied_position, type: f32, unit: rad, description: "Position currently being output after slew limiting (NaN when stopped)."}
+  - {id: 256, kind: signal, name: target_position, type: f32, unit: rad, description: "Clamped target position after soft limits (0.0 when inactive/waiting)."}
+  - {id: 257, kind: signal, name: applied_position, type: f32, unit: rad, description: "Position currently being output after slew limiting (0.0 when stopped)."}
   - {id: 258, kind: signal, name: applied_pulse_us, type: f32, unit: us, description: "Pulse width written to the LEDC driver (0.0 when stopped)."}
   - {id: 259, kind: signal, name: output_active, type: bool, description: "True when PWM pulses are actively driven; false when forced low."}
   - {id: 260, kind: signal, name: waiting_for_command, type: bool, description: "True while armed and waiting for a fresh position_sp command or park action."}
