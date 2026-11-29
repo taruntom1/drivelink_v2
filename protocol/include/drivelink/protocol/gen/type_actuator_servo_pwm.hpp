@@ -42,9 +42,9 @@ inline constexpr uint16_t kParkPosition = 0x000B;
 inline constexpr uint16_t kTrim = 0x000C;
 /// param max_speed: Optional slew-rate limit (0 = unlimited).
 inline constexpr uint16_t kMaxSpeed = 0x000D;
-/// signal target_position: Clamped target position after soft limits (NaN when inactive/waiting).
+/// signal target_position: Clamped target position after soft limits (0.0 when inactive/waiting).
 inline constexpr uint16_t kTargetPosition = 0x0100;
-/// signal applied_position: Position currently being output after slew limiting (NaN when stopped).
+/// signal applied_position: Position currently being output after slew limiting (0.0 when stopped).
 inline constexpr uint16_t kAppliedPosition = 0x0101;
 /// signal applied_pulse_us: Pulse width written to the LEDC driver (0.0 when stopped).
 inline constexpr uint16_t kAppliedPulseUs = 0x0102;
@@ -334,7 +334,7 @@ inline constexpr std::array<ItemDesc, 21> kItems{{
         .flags = flagBits(),
         .name = "target_position",
         .unit = "rad",
-        .description = "Clamped target position after soft limits (NaN when inactive/waiting).",
+        .description = "Clamped target position after soft limits (0.0 when inactive/waiting).",
         .min_bits = 0x00000000,
         .max_bits = 0x00000000,
         .default_bits = 0x00000000,
@@ -354,7 +354,7 @@ inline constexpr std::array<ItemDesc, 21> kItems{{
         .flags = flagBits(),
         .name = "applied_position",
         .unit = "rad",
-        .description = "Position currently being output after slew limiting (NaN when stopped).",
+        .description = "Position currently being output after slew limiting (0.0 when stopped).",
         .min_bits = 0x00000000,
         .max_bits = 0x00000000,
         .default_bits = 0x00000000,

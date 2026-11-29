@@ -28,8 +28,8 @@ Standard positional RC PWM servo driven via ESP32-S3 LEDC (14-bit, 50-333 Hz).
 
 | Id | Name | Type | Unit | Range | Default | Flags | Description |
 |---|---|---|---|---|---|---|---|
-| 0x0100 | `target_position` | f32 | rad |  |  |  | Clamped target position after soft limits (NaN when inactive/waiting). |
-| 0x0101 | `applied_position` | f32 | rad |  |  |  | Position currently being output after slew limiting (NaN when stopped). |
+| 0x0100 | `target_position` | f32 | rad |  |  |  | Clamped target position after soft limits (0.0 when inactive/waiting). |
+| 0x0101 | `applied_position` | f32 | rad |  |  |  | Position currently being output after slew limiting (0.0 when stopped). |
 | 0x0102 | `applied_pulse_us` | f32 | us |  |  |  | Pulse width written to the LEDC driver (0.0 when stopped). |
 | 0x0103 | `output_active` | bool |  |  |  |  | True when PWM pulses are actively driven; false when forced low. |
 | 0x0104 | `waiting_for_command` | bool |  |  |  |  | True while armed and waiting for a fresh position_sp command or park action. |

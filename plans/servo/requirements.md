@@ -106,8 +106,8 @@ frequencies use **`Hz`**, and pulse widths use microseconds (**`us`**).
 
 | Signal | Type | Unit | Description |
 |---|---|---|---|
-| `target_position` | `f32` | `rad` | Clamped target position after soft limits (`NaN` while waiting for first command or when disarmed in `stop_pwm`? See §4.5). |
-| `applied_position` | `f32` | `rad` | Position currently being output after slew limiting (`park_position` when holding park; `NaN` when pulses are stopped). |
+| `target_position` | `f32` | `rad` | Clamped target position after soft limits (`0.0` when inactive/waiting; see §4.5). |
+| `applied_position` | `f32` | `rad` | Position currently being output after slew limiting (`park_position` when holding park; `0.0` when pulses are stopped). |
 | `applied_pulse_us` | `f32` | `us` | Pulse width written to the LEDC driver (`0.0` when pulses are stopped). |
 | `output_active` | `bool` | — | `true` when PWM pulses are actively driven; `false` when forced low / stopped. |
 | `waiting_for_command` | `bool` | — | `true` while armed and waiting for a fresh `position_sp` command (or `park` action). |
@@ -198,13 +198,15 @@ frequencies use **`Hz`**, and pulse widths use microseconds (**`us`**).
   - When already energized (e.g., transitioning out of `hold_park` at
     `park_position`), slew smoothly from the current `applied_position` to the
     new `target_position`.
-- **REQ-SIG-1**: Signal conventions:
-  - When `output_active == false`: `applied_position = NaN`,
+- **REQ-SIG-1**: Signal conventions (all wire `f32` signals remain finite per
+  `libdrivelink` decoding rules; `output_active` and `waiting_for_command`
+  indicate active/waiting state):
+  - When `output_active == false`: `applied_position = 0.0`,
     `applied_pulse_us = 0.0`.
   - When `output_active == true`: `applied_position` and `applied_pulse_us`
     reflect the angle and microsecond pulse width written on that tick.
   - `target_position` reflects the clamped active target (`park_position` while
-    holding park, `NaN` when disarmed in `stop_pwm` or armed and
+    holding park, `0.0` when disarmed in `stop_pwm` or armed and
     `waiting_for_command` with no active output).
 
 ---

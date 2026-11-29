@@ -15,6 +15,7 @@
 #include "drivelink/protocol/scanner.hpp"
 #include "mod_mock/modules.hpp"
 #include "mod_motor/modules.hpp"
+#include "mod_servo/modules.hpp"
 #include <array>
 #include <asio.hpp>
 #include <deque>
@@ -284,8 +285,9 @@ struct Server
         core::CoreConfig config;
         if (link_trial_ms) { config.link_trial = {link_trial_ms, link_trial_ms}; }
         if (test_setting) { config.system_type = &testSystemType(); }
-        static const std::array<const core::ModuleType *, 5> types{
-            mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2], mod_mock::kTypes[3], mod_motor::kTypes[0]};
+        static const std::array<const core::ModuleType *, 6> types{
+            mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2], mod_mock::kTypes[3],
+            mod_motor::kTypes[0], &mod_servo::kServoPwmType};
         core = core::bringUp(store, config, types).core;
         if (!core || !core->start().ok())
         {
