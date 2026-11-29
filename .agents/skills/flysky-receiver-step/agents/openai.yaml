@@ -1,0 +1,4 @@
+interface:
+  display_name: "FlySky Receiver Step"
+  short_description: "Plan and implement one approved FlySky receiver phase"
+  default_prompt: "Use $flysky-receiver-step to plan the next FlySky receiver phase for my approval."
