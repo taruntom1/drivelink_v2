@@ -113,7 +113,9 @@ std::unique_ptr<ByteSource> openByteSource(uint8_t port, uint8_t rx_pin, core_os
     }
 #endif
 #ifdef CONFIG_ESP_CONSOLE_UART_CUSTOM
-    if (rx_pin == CONFIG_ESP_CONSOLE_UART_RX_GPIO || rx_pin == CONFIG_ESP_CONSOLE_UART_TX_GPIO) {
+    // IDF uses the UART0 pins for -1. The core reserves those pins already.
+    if (rx_pin == static_cast<uint8_t>(CONFIG_ESP_CONSOLE_UART_RX_GPIO) ||
+        rx_pin == static_cast<uint8_t>(CONFIG_ESP_CONSOLE_UART_TX_GPIO)) {
         err = ESP_ERR_INVALID_ARG;
         return nullptr;
     }
