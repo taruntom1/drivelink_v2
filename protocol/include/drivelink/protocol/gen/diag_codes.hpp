@@ -22,6 +22,7 @@ enum class Source : uint8_t {
     Imu = 0x12,
     ActuatorPwmDir = 0x21,
     FeedbackQuadrature = 0x22,
+    ActuatorServoPwm = 0x23,
     ImuBno055 = 0x30,
     ActuatorMock = 0x70,
     FeedbackMock = 0x71,
@@ -149,6 +150,16 @@ inline constexpr Code kInitFailed{24, Source::FeedbackQuadrature, 0x0001, Severi
 inline constexpr Code kReadFailed{36, Source::FeedbackQuadrature, 0x0002, Severity::Error, CodeKind::Latched, true, "ReadFailed", false, true};
 } // namespace feedback_quadrature
 
+namespace actuator_servo_pwm {
+/// Instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1.
+/// arg0: stage (1 pwm_pin unset, 2 LEDC setup failed - esp_err ESP_ERR_NOT_FOUND when all 8 channels or 4 frequency timers are taken; core 0x100..0x103 retain their meaning). arg1: unused.
+inline constexpr Code kInitFailed{41, Source::ActuatorServoPwm, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
+/// An LEDC write or stop call failed; output is forced low. Clears on the next tick whose write and last stop both succeeded; ACK_FAULT is still required.
+inline constexpr Code kDriverFault{42, Source::ActuatorServoPwm, 0x0002, Severity::Error, CodeKind::Latched, true, "DriverFault", false, true};
+/// Cross-parameter calibration/limit check failed; output is forced low (even in hold_park) and ARM is blocked until parameters are corrected. Clears automatically when valid.
+inline constexpr Code kConfigInvalid{43, Source::ActuatorServoPwm, 0x0003, Severity::Warning, CodeKind::Latched, true, "ConfigInvalid", true, false};
+} // namespace actuator_servo_pwm
+
 namespace imu_bno055 {
 /// Instance failed to start; esp_err carries the underlying bus or driver error.
 /// arg0: stage: 1 pins, 2 bus, 3 identity/config, 4 calibration restore; core stages 0x100 through 0x103 retain their meaning. arg1: unused.
@@ -184,7 +195,7 @@ inline constexpr Code kInitFailed{25, Source::ImuMock, 0x0001, Severity::Error, 
 
 } // namespace codes
 
-inline constexpr size_t kSlotCount = 41;
+inline constexpr size_t kSlotCount = 44;
 
 /// Every live code, indexed by slot.
 inline constexpr std::array<Code, kSlotCount> kCodeTable = {{
@@ -229,6 +240,9 @@ inline constexpr std::array<Code, kSlotCount> kCodeTable = {{
     codes::imu_bno055::kInitFailed,
     codes::imu_bno055::kReadFailed,
     codes::imu_bno055::kActionFailed,
+    codes::actuator_servo_pwm::kInitFailed,
+    codes::actuator_servo_pwm::kDriverFault,
+    codes::actuator_servo_pwm::kConfigInvalid,
 }};
 
 } // namespace drivelink::protocol::defs::diag

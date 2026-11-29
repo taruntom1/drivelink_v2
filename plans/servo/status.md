@@ -57,7 +57,7 @@ States: `planned`, `in progress`, `in review`, `merged`.
 
 | Phase | Branch | Plan | Scope | Validation Gate | State | PR |
 |---|---|---|---|---|---|---|
-| Phase 1 | `servo_module-phase-1` | [phase-1.md](phase-1.md) | Protocol YAML (`actuator.servo_pwm.yaml`, `diag_codes.yaml`) & generator outputs | `python tools/validate.py --only gen` | planned | — |
+| Phase 1 | `servo_module-phase-1` | [phase-1.md](phase-1.md) | Protocol YAML (`actuator.servo_pwm.yaml`, `diag_codes.yaml`) & generator outputs | `python tools/validate.py --only gen` | in review | [#141](https://github.com/taruntom1/drivelink_v2/pull/141) |
 | Phase 2 | `servo_module-phase-2` | [phase-2.md](phase-2.md) | Pure `mod_servo` logic, `hardware.hpp` seam & native unit/RT/concurrency tests | `python tools/validate.py --only gen native` | planned | — |
 | Phase 3 | `servo_module-phase-3` | [phase-3.md](phase-3.md) | `servo_hal` (LEDC pool + spinlock), IDF backend, `main.cpp` registration & READMEs | `python tools/validate.py --only gen native fw fw-nolog` | planned | — |
 | Phase 4 | `servo_module-phase-4` | [phase-4.md](phase-4.md) | `vdev` simulated LEDC backend & `host/test/servo_smoke.py` integration | `python tools/validate.py quick` (host + vdev smoke) | planned | — |

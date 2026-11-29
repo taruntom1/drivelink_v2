@@ -5,7 +5,7 @@
     ],
     "json": false,
     "code": 0,
-    "stdout": "build_id: <identity>\ncapture_capacity: 4194304\ndescriptor_hash: 1080812097\ndevice_id: 02444c000001\nfirmware_version: <identity>\nflags: 0\nlink_trial_ms: 0\nloops:\n  [0]\n    flags: 1\n    id: 0\n    name: control\n    rate_hz: 1000\n    realtime: true\n  [1]\n    flags: 0\n    id: 1\n    name: sensor\n    rate_hz: 100\n    realtime: false\nmax_payload: 1024\nname: \nprotocol_version: 12\nrunning_instances: 2\n",
+    "stdout": "build_id: <identity>\ncapture_capacity: 4194304\ndescriptor_hash: 3712418568\ndevice_id: 02444c000001\nfirmware_version: <identity>\nflags: 0\nlink_trial_ms: 0\nloops:\n  [0]\n    flags: 1\n    id: 0\n    name: control\n    rate_hz: 1000\n    realtime: true\n  [1]\n    flags: 0\n    id: 1\n    name: sensor\n    rate_hz: 100\n    realtime: false\nmax_payload: 1024\nname: \nprotocol_version: 12\nrunning_instances: 2\n",
     "stderr": ""
   },
   {
@@ -14,7 +14,7 @@
     ],
     "json": false,
     "code": 0,
-    "stdout": "[0]\n  loop_mask: 0\n  name: system\n  type: 0\n[1]\n  loop_mask: 0\n  name: loop\n  type: 5\n[2]\n  loop_mask: 1\n  name: controller.cascade_pid\n  type: 32\n[3]\n  loop_mask: 1\n  name: actuator.pwm_dir\n  type: 33\n[4]\n  loop_mask: 1\n  name: feedback.quadrature\n  type: 34\n[5]\n  loop_mask: 2\n  name: imu.bno055\n  type: 48\n[6]\n  loop_mask: 1\n  name: actuator.mock\n  type: 112\n[7]\n  loop_mask: 1\n  name: feedback.mock\n  type: 113\n[8]\n  loop_mask: 2\n  name: imu.mock\n  type: 114\n[9]\n  loop_mask: 3\n  name: fusion.mock\n  type: 115\n",
+    "stdout": "[0]\n  loop_mask: 0\n  name: system\n  type: 0\n[1]\n  loop_mask: 0\n  name: loop\n  type: 5\n[2]\n  loop_mask: 1\n  name: controller.cascade_pid\n  type: 32\n[3]\n  loop_mask: 1\n  name: actuator.pwm_dir\n  type: 33\n[4]\n  loop_mask: 1\n  name: feedback.quadrature\n  type: 34\n[5]\n  loop_mask: 3\n  name: actuator.servo_pwm\n  type: 35\n[6]\n  loop_mask: 2\n  name: imu.bno055\n  type: 48\n[7]\n  loop_mask: 1\n  name: actuator.mock\n  type: 112\n[8]\n  loop_mask: 1\n  name: feedback.mock\n  type: 113\n[9]\n  loop_mask: 2\n  name: imu.mock\n  type: 114\n[10]\n  loop_mask: 3\n  name: fusion.mock\n  type: 115\n",
     "stderr": ""
   },
   {
@@ -64,7 +64,7 @@
     ],
     "json": false,
     "code": 0,
-    "stdout": "[0]\n  code: 1\n  flags: 0\n  kind: 1\n  name: CrcError\n  severity: 2\n  source: 2\n[1]\n  code: 2\n  flags: 0\n  kind: 1\n  name: PartialFrame\n  severity: 2\n  source: 2\n[2]\n  code: 3\n  flags: 0\n  kind: 1\n  name: FrameOrParityError\n  severity: 2\n  source: 2\n[3]\n  code: 4\n  flags: 0\n  kind: 1\n  name: RxOverflow\n  severity: 2\n  source: 2\n[4]\n  code: 5\n  flags: 0\n  kind: 1\n  name: LengthError\n  severity: 2\n  source: 2\n[5]\n  code: 6\n  flags: 0\n  kind: 1\n  name: DiscardedBytes\n  severity: 2\n  source: 2\n[6]\n  code: 7\n  flags: 0\n  kind: 1\n  name: HeaderCrcError\n  severity: 2\n  source: 2\n[7]\n  code: 1\n  flags: 0\n  kind: 1\n  name: RecordDropped\n  severity: 2\n  source: 3\n[8]\n  code: 2\n  flags: 0\n  kind: 1\n  name: EventTxDropped\n  severity: 2\n  source: 3\n[9]\n  code: 3\n  flags: 0\n  kind: 1\n  name: QueryDropped\n  severity: 2\n  source: 3\n[10]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 4\n[11]\n  code: 2\n  flags: 0\n  kind: 0\n  name: InstanceStartFailed\n  severity: 1\n  source: 4\n[12]\n  code: 3\n  flags: 0\n  kind: 0\n  name: TimerRestartFailed\n  severity: 1\n  source: 4\n[13]\n  code: 4\n  flags: 0\n  kind: 0\n  name: SafeModeEntered\n  severity: 1\n  source: 4\n[14]\n  code: 5\n  flags: 0\n  kind: 0\n  name: LayoutInvalid\n  severity: 1\n  source: 4\n[15]\n  code: 6\n  flags: 0\n  kind: 0\n  name: DependencyMissing\n  severity: 1\n  source: 4\n[16]\n  code: 7\n  flags: 0\n  kind: 0\n  name: ConfigLoadFailed\n  severity: 1\n  source: 4\n[17]\n  code: 8\n  flags: 0\n  kind: 0\n  name: NvsWriteFailed\n  severity: 1\n  source: 4\n[18]\n  code: 10\n  flags: 0\n  kind: 0\n  name: LinkReverted\n  severity: 1\n  source: 4\n[19]\n  code: 9\n  flags: 0\n  kind: 0\n  name: NvsInitFailed\n  severity: 1\n  source: 4\n[20]\n  code: 262\n  flags: 0\n  kind: 1\n  name: BadTimeRequest\n  severity: 2\n  source: 4\n[21]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 112\n[22]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 113\n[23]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 33\n[24]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 34\n[25]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 114\n[26]\n  code: 256\n  flags: 0\n  kind: 1\n  name: CommandDropped\n  severity: 2\n  source: 4\n[27]\n  code: 257\n  flags: 0\n  kind: 1\n  name: ResponseDropped\n  severity: 2\n  source: 4\n[28]\n  code: 8\n  flags: 0\n  kind: 1\n  name: StreamSkipped\n  severity: 2\n  source: 2\n[29]\n  code: 258\n  flags: 0\n  kind: 1\n  name: LoopOverBudget\n  severity: 2\n  source: 4\n[30]\n  code: 259\n  flags: 0\n  kind: 1\n  name: CommandFrameRejected\n  severity: 2\n  source: 4\n[31]\n  code: 260\n  flags: 5\n  kind: 2\n  name: LoopStalled\n  severity: 1\n  source: 4\n[32]\n  code: 261\n  flags: 5\n  kind: 2\n  name: WatchdogTimeout\n  severity: 2\n  source: 4\n[33]\n  code: 2\n  flags: 5\n  kind: 2\n  name: FaultInjected\n  severity: 1\n  source: 112\n[34]\n  code: 3\n  flags: 3\n  kind: 2\n  name: ArmBlocked\n  severity: 2\n  source: 112\n[35]\n  code: 2\n  flags: 5\n  kind: 2\n  name: DriverFault\n  severity: 1\n  source: 33\n[36]\n  code: 2\n  flags: 5\n  kind: 2\n  name: ReadFailed\n  severity: 1\n  source: 34\n[37]\n  code: 263\n  flags: 0\n  kind: 0\n  name: OtaFailed\n  severity: 1\n  source: 4\n[38]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 48\n[39]\n  code: 2\n  flags: 1\n  kind: 2\n  name: ReadFailed\n  severity: 2\n  source: 48\n[40]\n  code: 3\n  flags: 0\n  kind: 0\n  name: ActionFailed\n  severity: 1\n  source: 48\n",
+    "stdout": "[0]\n  code: 1\n  flags: 0\n  kind: 1\n  name: CrcError\n  severity: 2\n  source: 2\n[1]\n  code: 2\n  flags: 0\n  kind: 1\n  name: PartialFrame\n  severity: 2\n  source: 2\n[2]\n  code: 3\n  flags: 0\n  kind: 1\n  name: FrameOrParityError\n  severity: 2\n  source: 2\n[3]\n  code: 4\n  flags: 0\n  kind: 1\n  name: RxOverflow\n  severity: 2\n  source: 2\n[4]\n  code: 5\n  flags: 0\n  kind: 1\n  name: LengthError\n  severity: 2\n  source: 2\n[5]\n  code: 6\n  flags: 0\n  kind: 1\n  name: DiscardedBytes\n  severity: 2\n  source: 2\n[6]\n  code: 7\n  flags: 0\n  kind: 1\n  name: HeaderCrcError\n  severity: 2\n  source: 2\n[7]\n  code: 1\n  flags: 0\n  kind: 1\n  name: RecordDropped\n  severity: 2\n  source: 3\n[8]\n  code: 2\n  flags: 0\n  kind: 1\n  name: EventTxDropped\n  severity: 2\n  source: 3\n[9]\n  code: 3\n  flags: 0\n  kind: 1\n  name: QueryDropped\n  severity: 2\n  source: 3\n[10]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 4\n[11]\n  code: 2\n  flags: 0\n  kind: 0\n  name: InstanceStartFailed\n  severity: 1\n  source: 4\n[12]\n  code: 3\n  flags: 0\n  kind: 0\n  name: TimerRestartFailed\n  severity: 1\n  source: 4\n[13]\n  code: 4\n  flags: 0\n  kind: 0\n  name: SafeModeEntered\n  severity: 1\n  source: 4\n[14]\n  code: 5\n  flags: 0\n  kind: 0\n  name: LayoutInvalid\n  severity: 1\n  source: 4\n[15]\n  code: 6\n  flags: 0\n  kind: 0\n  name: DependencyMissing\n  severity: 1\n  source: 4\n[16]\n  code: 7\n  flags: 0\n  kind: 0\n  name: ConfigLoadFailed\n  severity: 1\n  source: 4\n[17]\n  code: 8\n  flags: 0\n  kind: 0\n  name: NvsWriteFailed\n  severity: 1\n  source: 4\n[18]\n  code: 10\n  flags: 0\n  kind: 0\n  name: LinkReverted\n  severity: 1\n  source: 4\n[19]\n  code: 9\n  flags: 0\n  kind: 0\n  name: NvsInitFailed\n  severity: 1\n  source: 4\n[20]\n  code: 262\n  flags: 0\n  kind: 1\n  name: BadTimeRequest\n  severity: 2\n  source: 4\n[21]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 112\n[22]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 113\n[23]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 33\n[24]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 34\n[25]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 114\n[26]\n  code: 256\n  flags: 0\n  kind: 1\n  name: CommandDropped\n  severity: 2\n  source: 4\n[27]\n  code: 257\n  flags: 0\n  kind: 1\n  name: ResponseDropped\n  severity: 2\n  source: 4\n[28]\n  code: 8\n  flags: 0\n  kind: 1\n  name: StreamSkipped\n  severity: 2\n  source: 2\n[29]\n  code: 258\n  flags: 0\n  kind: 1\n  name: LoopOverBudget\n  severity: 2\n  source: 4\n[30]\n  code: 259\n  flags: 0\n  kind: 1\n  name: CommandFrameRejected\n  severity: 2\n  source: 4\n[31]\n  code: 260\n  flags: 5\n  kind: 2\n  name: LoopStalled\n  severity: 1\n  source: 4\n[32]\n  code: 261\n  flags: 5\n  kind: 2\n  name: WatchdogTimeout\n  severity: 2\n  source: 4\n[33]\n  code: 2\n  flags: 5\n  kind: 2\n  name: FaultInjected\n  severity: 1\n  source: 112\n[34]\n  code: 3\n  flags: 3\n  kind: 2\n  name: ArmBlocked\n  severity: 2\n  source: 112\n[35]\n  code: 2\n  flags: 5\n  kind: 2\n  name: DriverFault\n  severity: 1\n  source: 33\n[36]\n  code: 2\n  flags: 5\n  kind: 2\n  name: ReadFailed\n  severity: 1\n  source: 34\n[37]\n  code: 263\n  flags: 0\n  kind: 0\n  name: OtaFailed\n  severity: 1\n  source: 4\n[38]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 48\n[39]\n  code: 2\n  flags: 1\n  kind: 2\n  name: ReadFailed\n  severity: 2\n  source: 48\n[40]\n  code: 3\n  flags: 0\n  kind: 0\n  name: ActionFailed\n  severity: 1\n  source: 48\n[41]\n  code: 1\n  flags: 0\n  kind: 0\n  name: InitFailed\n  severity: 1\n  source: 35\n[42]\n  code: 2\n  flags: 5\n  kind: 2\n  name: DriverFault\n  severity: 1\n  source: 35\n[43]\n  code: 3\n  flags: 3\n  kind: 2\n  name: ConfigInvalid\n  severity: 2\n  source: 35\n",
     "stderr": ""
   },
   {
@@ -299,7 +299,7 @@
       "data": {
         "build_id": "<identity>",
         "capture_capacity": 4194304,
-        "descriptor_hash": 1080812097,
+        "descriptor_hash": 3712418568,
         "device_id": "02444c000001",
         "firmware_version": "<identity>",
         "flags": 0,
@@ -361,6 +361,11 @@
           "loop_mask": 1,
           "name": "feedback.quadrature",
           "type": 34
+        },
+        {
+          "loop_mask": 3,
+          "name": "actuator.servo_pwm",
+          "type": 35
         },
         {
           "loop_mask": 2,
@@ -1551,6 +1556,30 @@
           "name": "ActionFailed",
           "severity": 1,
           "source": 48
+        },
+        {
+          "code": 1,
+          "flags": 0,
+          "kind": 0,
+          "name": "InitFailed",
+          "severity": 1,
+          "source": 35
+        },
+        {
+          "code": 2,
+          "flags": 5,
+          "kind": 2,
+          "name": "DriverFault",
+          "severity": 1,
+          "source": 35
+        },
+        {
+          "code": 3,
+          "flags": 3,
+          "kind": 2,
+          "name": "ConfigInvalid",
+          "severity": 2,
+          "source": 35
         }
       ],
       "ok": true

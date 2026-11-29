@@ -64,9 +64,9 @@ TEST_CASE("Descriptor hash is set, and the diag table comes through")
     CHECK(kDescriptorHash != 0);
     CHECK(diag::kCodeTable.size() == diag::kSlotCount);
     CHECK(diag::kSlotCount > 0);
-    // System, loop, the controller, the two hardware motor types and four
+    // System, loop, the controller, the hardware motor/servo/IMU types and four
     // mock types, ordered by type id.
-    REQUIRE(kTypeTable.size() == 10);
+    REQUIRE(kTypeTable.size() == 11);
     CHECK(kTypeTable[0] == &system::kDesc);
 }
 
