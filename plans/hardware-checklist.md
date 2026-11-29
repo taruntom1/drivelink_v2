@@ -199,6 +199,19 @@ Use the same Pi and installed agent. Start with read-only state on stands, then 
 - **Pass.** Exit 0. Positive wheel travel, floor odometry within 20% or 3 cm of measured travel, positive IMU yaw after a positive turn, recovery restores drive with a fresh command, and status confirms disarmed after shutdown
 - **Record.** One run in the apt environment can supply both H4c's physical bring-up evidence and H4d's packaged launch evidence. For a source-built run, source the workspace and use the same command. Keep H4d open until the apt-installed launch passes. The packaged launch check passed on vdev in both amd64 ROS containers.
 
+## FlySky FS-iA10B receiver
+
+### Bare-board stack high-water (Phase 2)
+
+- **Run.** Connect the native USB console as described in the [bench instructions](../docs/bench.md#serial-traps). Use normal firmware with one `receiver.flysky` instance on the 100 Hz sensor loop and an unconnected, free RX pin. Keep the device disarmed. Read the periodic `Stack high-water` lines during a waiting subscription, then restore the layout and firmware used before the run.
+- **Pass.** Each reported task has more than 1 KB free, including startup, config and both loop tasks. The sensor loop has zero overruns and its longest tick stays under 10 ms. The other Phase 2 checks passed on COM3. The native USB console was unavailable for that run. [Hardware log](hardware-log.md)
+
+### Real receiver and transmitter (Phase 5)
+
+- **Run.** Follow the [receiver bench phase](flysky_receiver/implementation-plan.md#phase-5--physical-receiver-verification-and-close-out) and use the Phase 3 receiver smoke procedure once available. Verify the signal pin and level before wiring the configured UART RX. Keep actuators disconnected.
+- **Needs.** ESP32-S3, FS-iA10B and a bound transmitter configured for all ten channels. Connect the native USB console for stack measurements.
+- **Pass.** All ten channels update coherently in order. Default and asymmetric scaling, clamping, invalid calibration rejection, and Save and reboot readback pass. Malformed or interrupted input keeps the previous values, the sample becomes stale at the configured timeout, and valid frames restore freshness. Record the receiver's output when the transmitter loses and regains radio link. At 100 Hz under normal receiver traffic, the longest sensor tick stays below 10 ms, RX loss and loop overruns stay at zero, and task stack margins exceed 1 KB. The panel agrees with the generic host readings and saves calibration. Restore the bench configuration and record the run.
+
 ## Board state
 
 The latest [BNO055 runs](hardware-log.md) on 2026-11-26 left the real sensor instance running on SDA 41 / SCL 42 at address 0x28, with zero overruns and no active errors. The full calibration gate timed out at 0/3/3/3.
