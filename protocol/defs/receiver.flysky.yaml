@@ -1,0 +1,72 @@
+type: receiver.flysky
+type_id: 0x31
+description: FlySky i-BUS channel receiver.
+realtime: forbidden
+items:
+  - {id: 0x0001, kind: param, name: uart.port, type: u8, min: 0, max: 2, default: 1, flags: [reboot_required]}
+  - {id: 0x0002, kind: param, name: uart.rx_pin, type: u8, gpio: true, flags: [reboot_required]}
+  - {id: 0x0003, kind: param, name: timeout_ms, type: u16, unit: ms, min: 1, max: 60000, default: 100}
+  # Minimum = center - below_center. Maximum = center + above_center.
+  - {id: 0x0020, kind: param, name: ch1.center, type: u16, min: 0, max: 4095, default: 1500}
+  - {id: 0x0021, kind: param, name: ch1.below_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0022, kind: param, name: ch1.above_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0023, kind: param, name: ch2.center, type: u16, min: 0, max: 4095, default: 1500}
+  - {id: 0x0024, kind: param, name: ch2.below_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0025, kind: param, name: ch2.above_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0026, kind: param, name: ch3.center, type: u16, min: 0, max: 4095, default: 1500}
+  - {id: 0x0027, kind: param, name: ch3.below_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0028, kind: param, name: ch3.above_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0029, kind: param, name: ch4.center, type: u16, min: 0, max: 4095, default: 1500}
+  - {id: 0x002a, kind: param, name: ch4.below_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x002b, kind: param, name: ch4.above_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x002c, kind: param, name: ch5.center, type: u16, min: 0, max: 4095, default: 1500}
+  - {id: 0x002d, kind: param, name: ch5.below_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x002e, kind: param, name: ch5.above_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x002f, kind: param, name: ch6.center, type: u16, min: 0, max: 4095, default: 1500}
+  - {id: 0x0030, kind: param, name: ch6.below_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0031, kind: param, name: ch6.above_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0032, kind: param, name: ch7.center, type: u16, min: 0, max: 4095, default: 1500}
+  - {id: 0x0033, kind: param, name: ch7.below_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0034, kind: param, name: ch7.above_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0035, kind: param, name: ch8.center, type: u16, min: 0, max: 4095, default: 1500}
+  - {id: 0x0036, kind: param, name: ch8.below_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0037, kind: param, name: ch8.above_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0038, kind: param, name: ch9.center, type: u16, min: 0, max: 4095, default: 1500}
+  - {id: 0x0039, kind: param, name: ch9.below_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x003a, kind: param, name: ch9.above_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x003b, kind: param, name: ch10.center, type: u16, min: 0, max: 4095, default: 1500}
+  - {id: 0x003c, kind: param, name: ch10.below_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x003d, kind: param, name: ch10.above_center, type: u16, min: 1, max: 4095, default: 500}
+  - {id: 0x0100, kind: signal, name: ch1.raw, type: u16, min: 0, max: 4095}
+  - {id: 0x0101, kind: signal, name: ch1.normalized, type: f32, min: -1, max: 1}
+  - {id: 0x0102, kind: signal, name: ch2.raw, type: u16, min: 0, max: 4095}
+  - {id: 0x0103, kind: signal, name: ch2.normalized, type: f32, min: -1, max: 1}
+  - {id: 0x0104, kind: signal, name: ch3.raw, type: u16, min: 0, max: 4095}
+  - {id: 0x0105, kind: signal, name: ch3.normalized, type: f32, min: -1, max: 1}
+  - {id: 0x0106, kind: signal, name: ch4.raw, type: u16, min: 0, max: 4095}
+  - {id: 0x0107, kind: signal, name: ch4.normalized, type: f32, min: -1, max: 1}
+  - {id: 0x0108, kind: signal, name: ch5.raw, type: u16, min: 0, max: 4095}
+  - {id: 0x0109, kind: signal, name: ch5.normalized, type: f32, min: -1, max: 1}
+  - {id: 0x010a, kind: signal, name: ch6.raw, type: u16, min: 0, max: 4095}
+  - {id: 0x010b, kind: signal, name: ch6.normalized, type: f32, min: -1, max: 1}
+  - {id: 0x010c, kind: signal, name: ch7.raw, type: u16, min: 0, max: 4095}
+  - {id: 0x010d, kind: signal, name: ch7.normalized, type: f32, min: -1, max: 1}
+  - {id: 0x010e, kind: signal, name: ch8.raw, type: u16, min: 0, max: 4095}
+  - {id: 0x010f, kind: signal, name: ch8.normalized, type: f32, min: -1, max: 1}
+  - {id: 0x0110, kind: signal, name: ch9.raw, type: u16, min: 0, max: 4095}
+  - {id: 0x0111, kind: signal, name: ch9.normalized, type: f32, min: -1, max: 1}
+  - {id: 0x0112, kind: signal, name: ch10.raw, type: u16, min: 0, max: 4095}
+  - {id: 0x0113, kind: signal, name: ch10.normalized, type: f32, min: -1, max: 1}
+  - {id: 0x0114, kind: signal, name: sample.present, type: bool, description: A valid frame has arrived since startup.}
+  - {id: 0x0115, kind: signal, name: sample.fresh, type: bool, description: The last valid frame is younger than timeout_ms.}
+  - {id: 0x0116, kind: signal, name: sample.age_us, type: u32, unit: us, description: Age of the last valid frame. UINT32_MAX indicates waiting.}
+  - id: 0x0300
+    kind: action
+    name: calibration_set
+    runs_in: paused
+    description: Apply one channel's ordered calibration. SAVE persists the edit.
+    args:
+      - {name: channel, type: u8}
+      - {name: minimum, type: i32}
+      - {name: center, type: i32}
+      - {name: maximum, type: i32}

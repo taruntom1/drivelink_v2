@@ -11,6 +11,7 @@
 #include "core/testgen_service.hpp"
 #include "core_os/periodic_task.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
+#include "drivelink/protocol/gen/type_receiver_flysky.hpp"
 
 namespace core {
 
@@ -26,6 +27,9 @@ constexpr size_t kSourceLink = 512;
 /// Copies of a pending entry that live at once while an op edits: the pending
 /// layout, the one before, and slack for the vectors' growth.
 constexpr size_t kConfigCopies = 3;
+/// Receiver object and UART driver, including the RX ring, ISR scratch,
+/// event queue, synchronization and interrupt state.
+constexpr size_t kFlySkyModuleRamBytes = 3072;
 
 /// The record of an instance of `type`, without its object.
 size_t recordBytes(const defs::TypeDesc &type)
@@ -78,7 +82,7 @@ size_t estimateRam(const CoreConfig &config, std::span<const LayoutEntry> entrie
         if (e.type_id == defs::kLoopTypeId) {
             total += sizeof(Loop) + (c.max_instances * 2U * sizeof(void *)) + kLoopTask + stackBytes(e) + (4U * kAlloc);
         } else {
-            total += kModuleRamBytes + kAlloc;
+            total += (e.type_id == defs::receiver_flysky::kTypeId ? kFlySkyModuleRamBytes : kModuleRamBytes) + kAlloc;
             for (const defs::ItemDesc &item : e.desc->items) {
                 total += (item.kind == defs::ItemKind::Input) ? Loop::inputBytes() : 0U;
             }

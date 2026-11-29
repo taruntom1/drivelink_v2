@@ -593,3 +593,19 @@ codes:
     arg1: actual mode (255 when mode restoration failed)
     description: A mode or calibration bus operation failed. esp_err carries the first
       bus error.
+  - source: receiver_flysky
+    code: 1
+    name: InitFailed
+    severity: error
+    kind: record
+    arg0: 'stage: 1 RX pin, 2 receiver already claimed, 3 UART setup; core stages
+      0x100 through 0x103 retain their meaning'
+    arg1: unused
+    description: The receiver failed to start. esp_err gives the setup error.
+  - source: receiver_flysky
+    code: 2
+    name: RxLost
+    severity: warning
+    kind: counter
+    description: RX lost continuity or had excessive backlog. The decoder drops
+      suspect bytes and keeps the last valid sample.

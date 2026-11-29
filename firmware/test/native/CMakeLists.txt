@@ -55,6 +55,7 @@ set(CORE_SOURCES
     ${COMPONENTS_DIR}/mod_imu_bno055/src/driver.cpp
     ${COMPONENTS_DIR}/mod_imu_bno055/src/module.cpp
     ${COMPONENTS_DIR}/mod_flysky_receiver/src/receiver.cpp
+    ${COMPONENTS_DIR}/mod_flysky_receiver/src/module.cpp
     ${COMPONENTS_DIR}/mod_motor/src/hardware_types.cpp
     ${COMPONENTS_DIR}/core/src/core.cpp
     ${COMPONENTS_DIR}/core/src/safety.cpp
