@@ -1,6 +1,7 @@
 #include "mod_servo/modules.hpp"
 #include "mod_servo/hardware.hpp"
 #include "core/instance.hpp"
+#include "core/ram_estimate.hpp"
 #include "core_os/atomics.hpp"
 #include "core_os/clock.hpp"
 #include "core_os/diag_sink.hpp"
@@ -654,6 +655,9 @@ private:
     bool m_sig_output_active = false;
     bool m_sig_waiting_for_command = false;
 };
+
+static_assert(sizeof(ServoPwm) + 128 <= core::kModuleRamBytes,
+              "ServoPwm plus HAL state must fit inside core::kModuleRamBytes");
 
 core::Instance *make(const core::InstanceConfig &)
 {
