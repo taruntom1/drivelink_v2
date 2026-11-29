@@ -23,6 +23,7 @@ enum class Source : uint8_t {
     ActuatorPwmDir = 0x21,
     FeedbackQuadrature = 0x22,
     ImuBno055 = 0x30,
+    ReceiverFlysky = 0x31,
     ActuatorMock = 0x70,
     FeedbackMock = 0x71,
     ImuMock = 0x72,
@@ -160,6 +161,14 @@ inline constexpr Code kReadFailed{39, Source::ImuBno055, 0x0002, Severity::Warni
 inline constexpr Code kActionFailed{40, Source::ImuBno055, 0x0003, Severity::Error, CodeKind::Record, false, "ActionFailed", false, false};
 } // namespace imu_bno055
 
+namespace receiver_flysky {
+/// The receiver failed to start. esp_err gives the setup error.
+/// arg0: stage: 1 RX pin, 2 receiver already claimed, 3 UART setup; core stages 0x100 through 0x103 retain their meaning. arg1: unused.
+inline constexpr Code kInitFailed{41, Source::ReceiverFlysky, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
+/// RX lost continuity or had excessive backlog. The decoder drops suspect bytes and keeps the last valid sample.
+inline constexpr Code kRxLost{42, Source::ReceiverFlysky, 0x0002, Severity::Warning, CodeKind::Counter, false, "RxLost", false, false};
+} // namespace receiver_flysky
+
 namespace actuator_mock {
 /// The module instance failed to start.
 /// arg0: stage (instance-specific below 0x100, core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound). arg1: unused.
@@ -184,7 +193,7 @@ inline constexpr Code kInitFailed{25, Source::ImuMock, 0x0001, Severity::Error, 
 
 } // namespace codes
 
-inline constexpr size_t kSlotCount = 41;
+inline constexpr size_t kSlotCount = 43;
 
 /// Every live code, indexed by slot.
 inline constexpr std::array<Code, kSlotCount> kCodeTable = {{
@@ -229,6 +238,8 @@ inline constexpr std::array<Code, kSlotCount> kCodeTable = {{
     codes::imu_bno055::kInitFailed,
     codes::imu_bno055::kReadFailed,
     codes::imu_bno055::kActionFailed,
+    codes::receiver_flysky::kInitFailed,
+    codes::receiver_flysky::kRxLost,
 }};
 
 } // namespace drivelink::protocol::defs::diag

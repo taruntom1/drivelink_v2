@@ -31,6 +31,7 @@
 #include "drivelink/protocol/gen/types.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "mod_flysky_receiver/module.hpp"
 #include "mod_imu_bno055/modules.hpp"
 #include "uart_comm.hpp"
 
@@ -80,9 +81,9 @@ void logStackHighWater(const core::Core *core = nullptr)
 
 /// The module types the core can instantiate. F3b adds the first ones. Each
 /// desc must be its generated kTypeTable entry (checked in startCore()).
-const std::array<const core::ModuleType *, 8> kModuleTypes{
+const std::array<const core::ModuleType *, 9> kModuleTypes{
     mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2], mod_mock::kTypes[3], mod_motor::kTypes[0],
-    mod_motor::kHardwareTypes[0], mod_motor::kHardwareTypes[1], &mod_imu_bno055::kType};
+    mod_motor::kHardwareTypes[0], mod_motor::kHardwareTypes[1], &mod_imu_bno055::kType, &mod_flysky_receiver::kType};
 
 /// `core.NvsInitFailed` arg0 values. Part of the diag contract
 /// (protocol/defs/diag_codes.yaml): never renumber.

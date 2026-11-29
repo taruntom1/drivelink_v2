@@ -75,5 +75,7 @@ Every code the firmware can report through `diag` (events on MSG_TYPE `0xC0`, en
 | `imu_bno055` (0x30) | 0x0001 | InitFailed | error | record | no | stage: 1 pins, 2 bus, 3 identity/config, 4 calibration restore; core stages 0x100 through 0x103 retain their meaning | unused | Instance failed to start; esp_err carries the underlying bus or driver error. |
 | `imu_bno055` (0x30) | 0x0002 | ReadFailed | warning | latched | yes | - | - | The latest sensor read failed; numeric values are retained and valid is false. Clears after a complete successful sample. |
 | `imu_bno055` (0x30) | 0x0003 | ActionFailed | error | record | no | action id | actual mode (255 when mode restoration failed) | A mode or calibration bus operation failed. esp_err carries the first bus error. |
+| `receiver_flysky` (0x31) | 0x0001 | InitFailed | error | record | no | stage: 1 RX pin, 2 receiver already claimed, 3 UART setup; core stages 0x100 through 0x103 retain their meaning | unused | The receiver failed to start. esp_err gives the setup error. |
+| `receiver_flysky` (0x31) | 0x0002 | RxLost | warning | counter | no | - | - | RX lost continuity or had excessive backlog. The decoder drops suspect bytes and keeps the last valid sample. |
 
 <!-- diag-codes:end -->

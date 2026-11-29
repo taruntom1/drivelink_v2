@@ -14,6 +14,7 @@
 #include "type_actuator_pwm_dir.hpp"
 #include "type_feedback_quadrature.hpp"
 #include "type_imu_bno055.hpp"
+#include "type_receiver_flysky.hpp"
 #include "type_actuator_mock.hpp"
 #include "type_feedback_mock.hpp"
 #include "type_imu_mock.hpp"
@@ -22,13 +23,14 @@
 namespace drivelink::protocol::defs {
 
 /// The system type (0x00, from system.yaml) and every module type, by type id.
-inline constexpr std::array<const TypeDesc *, 10> kTypeTable{{
+inline constexpr std::array<const TypeDesc *, 11> kTypeTable{{
     &system::kDesc,
     &loop::kDesc,
     &controller_cascade_pid::kDesc,
     &actuator_pwm_dir::kDesc,
     &feedback_quadrature::kDesc,
     &imu_bno055::kDesc,
+    &receiver_flysky::kDesc,
     &actuator_mock::kDesc,
     &feedback_mock::kDesc,
     &imu_mock::kDesc,
