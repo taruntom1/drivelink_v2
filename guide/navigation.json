@@ -29,6 +29,7 @@
     {"title": "Monitor", "slug": "pc/monitor", "source": "pc/monitor.md"},
     {"title": "Tune and identify", "slug": "pc/tune", "source": "pc/tune.md"},
     {"title": "Add and calibrate the IMU", "slug": "pc/imu", "source": "pc/imu.md"},
+    {"title": "Add and calibrate an RC servo", "slug": "pc/servo", "source": "pc/servo.md"},
     {"title": "Update firmware", "slug": "pc/update", "source": "pc/update.md"}
   ]},
   {"title": "Pi robot", "pages": [

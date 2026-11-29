@@ -6,7 +6,7 @@ Use this page when the app’s diagnostics or a ROS log shows a code. A request 
 
 | Arm state | What you can expect |
 | --- | --- |
-| Disarmed | Motor output is disabled. You can read the device and prepare a command. |
+| Disarmed | Motor output is disabled. You can read the device and prepare a command. An `actuator.servo_pwm` instance set to `hold_park` keeps holding `park_position` while disarmed unless a fault or `ConfigInvalid` forces output low. |
 | Armed | The device can act on fresh motion commands. |
 | Fault | Motor output has been disabled. Clear the cause and acknowledge the fault before arming. |
 

@@ -93,4 +93,43 @@ You can wire the IMU now or return when you’re ready to [add the sensor]({{bas
 
 Use the breakout’s default I²C address, `0x28`, for this layout. When you finish, check that the IMU is on the ESP’s low-voltage rail and the motor supply is still off.
 
+## RC servo
+
+You can wire a standard positional RC PWM servo now or return when you’re ready to [add and calibrate an RC servo]({{base}}pc/servo/). Servos use the ESP32-S3’s [LEDC]({{base}}concepts/glossary/) peripheral (up to 8 channels sharing up to 4 frequency timers), so they do not contend with DC motors on MCPWM.
+
+<figure class="wiring">
+<svg viewBox="0 0 480 240" role="group" aria-label="ESP32-S3, external 5 V supply, and RC servo wiring. Select a connection.">
+  <path d="M144 60H336 M80 96V144 M80 120H336 M144 180H336" />
+  <rect x="16" y="24" width="128" height="72" rx="8" />
+  <rect x="16" y="144" width="128" height="72" rx="8" />
+  <rect x="336" y="24" width="128" height="192" rx="8" />
+  <text x="80" y="67">ESP32-S3</text>
+  <text x="80" y="187">5 V supply</text>
+  <text x="400" y="127">RC servo</text>
+  <a href="#servo-pins" aria-label="Servo PWM signal pin">
+    <rect x="160" y="38" width="160" height="44" rx="8" />
+    <text x="240" y="67">PWM signal</text>
+  </a>
+  <a href="#servo-pins" aria-label="Shared ground between ESP32-S3, supply, and servo">
+    <rect x="160" y="98" width="160" height="44" rx="8" />
+    <text x="240" y="127">Shared GND</text>
+  </a>
+  <a href="#servo-pins" aria-label="External 5 V servo power">
+    <rect x="160" y="158" width="160" height="44" rx="8" />
+    <text x="240" y="187">5 V power</text>
+  </a>
+</svg>
+<figcaption>An external current-limited 5 V supply powers the servo while the ESP drives only the signal wire. Tie ESP ground to the servo supply ground.</figcaption>
+</figure>
+
+### Servo pins
+
+| Connection | Reference bench | Notes |
+| --- | --- | --- |
+| Servo PWM signal | ESP GPIO 14 → servo signal (often yellow, orange, or white) | Any free output-capable GPIO works. Avoid motor, encoder, IMU, UART, USB, flash, PSRAM, boot-strapping, and LED pins. |
+| Servo power (V+) | External 5 V supply + → servo V+ (often red) | Use a current-limited external supply rated for the servo’s stall current. Never power a servo from the ESP’s 3V3 or USB 5V pin. |
+| Shared ground | ESP GND, external supply −, and servo GND (often brown or black) | All three grounds must connect together so the 3.3 V PWM signal has a clean reference. |
+
+Leave the external servo supply off until you have saved the layout and checked that the horn is removed or unobstructed.
+
 [Build the layout]({{base}}pc/layout/) using the GPIO numbers above.

@@ -35,12 +35,14 @@ class GuideTest(unittest.TestCase):
         reference = guide.protocol_reference()
         modules = guide.markdown().render(reference['module_reference'])
         self.assertIn('<h2 id="actuator-pwm-dir">', modules)
+        self.assertIn('<h2 id="actuator-servo-pwm">', modules)
         self.assertIn('<th>Range</th>', modules)
         self.assertIn('| 9 | `Fault` |', reference['status_reference'])
         self.assertIn('| 38 | `FaultLatched` |', reference['detail_reference'])
         diagnostic = guide.markdown().render(reference['diagnostic_reference'])
         self.assertIn('<th>Severity</th>', diagnostic)
         self.assertIn('CrcError', diagnostic)
+        self.assertIn('ConfigInvalid', diagnostic)
 
     def test_unknown_page_and_no_search_fail(self):
         self.minimal_site()
