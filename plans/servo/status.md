@@ -61,8 +61,8 @@ States: `planned`, `in progress`, `in review`, `merged`.
 | Phase 2 | `servo_module-phase-2` | [phase-2.md](phase-2.md) | Pure `mod_servo` logic, `hardware.hpp` seam & native unit/RT/concurrency tests | `python tools/validate.py --only gen native` | merged | [#143](https://github.com/taruntom1/drivelink_v2/pull/143) |
 | Phase 3 | `servo_module-phase-3` | [phase-3.md](phase-3.md) | `servo_hal` (LEDC pool + spinlock), IDF backend, `main.cpp` registration & READMEs | `python tools/validate.py --only gen native fw fw-nolog` | merged | [#144](https://github.com/taruntom1/drivelink_v2/pull/144) |
 | Phase 4 | `servo_module-phase-4` | [phase-4.md](phase-4.md) | `vdev` simulated LEDC backend & `host/test/servo_smoke.py` integration | `python tools/validate.py quick` (host + vdev smoke) | merged | [#146](https://github.com/taruntom1/drivelink_v2/pull/146) |
-| Phase 5 | `servo_module-phase-5` | [phase-5.md](phase-5.md) | Deferred checks in `plans/hardware-checklist.md`, bare-board verification & `plans/hardware-log.md` | Bare-board checks + `python tools/validate.py full` | in review | [#147](https://github.com/taruntom1/drivelink_v2/pull/147) |
-| Promote | `servo_module` -> `main` | — | Merge completed `servo_module` feature branch into `main` | All CI jobs green on `servo_module` -> `main` PR | planned | — |
+| Phase 5 | `servo_module-phase-5` | [phase-5.md](phase-5.md) | Deferred checks in `plans/hardware-checklist.md`, bare-board verification & `plans/hardware-log.md` | Bare-board checks + `python tools/validate.py full` | merged | [#147](https://github.com/taruntom1/drivelink_v2/pull/147) |
+| Promote | `servo_module` -> `main` | — | Merge completed `servo_module` feature branch into `main` | All CI jobs green on `servo_module` -> `main` PR | in review | — |
 
 ---
 
