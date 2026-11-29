@@ -54,8 +54,10 @@ struct Fixture {
     QString endpoint;
     QByteArray output;
     uint64_t sequence=0;
-    explicit Fixture(bool safe=false,bool pty=false,bool bench=false,int linkTrialMs=0) {
+    explicit Fixture(bool safe=false,bool pty=false,bool bench=false,int linkTrialMs=0,
+                     const QStringList &extraArgs={}) {
         QStringList args={"--port","0","--state",directory.path()+"/state","--scenario-file",directory.path()+"/control"};
+        args.append(extraArgs);
         if(safe) {args<<"--safe-mode";}
         if(pty) {args<<"--pty";}
         if(bench) {args<<"--allow-crash";} // BENCH_STALL

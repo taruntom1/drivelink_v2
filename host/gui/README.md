@@ -12,7 +12,7 @@ Use the host superbuild for builds and the published guide for operator workflow
 | Layout, live values and actions | [Layout](app/LayoutPage.qml), [action row](app/ActionRow.qml) | [Layout operations](backend/connection_layout.cpp), [live operations](backend/connection_live.cpp) | `gui-backend`, QML layout tests |
 | Monitoring and manual command | [Monitor](app/MonitorPage.qml), [command control](style/DLCommandControl.qml) | [Monitor connection](backend/connection_monitor.cpp), [command planning](backend/command_model.cpp), [plot rendering](app/plot_item.cpp) | `gui-monitor` |
 | Tune and plant identification | [Tune](app/TunePage.qml), [identification cards](app/IdentifyCards.qml) | [Tune operations](backend/connection_tune.cpp), [session files](backend/tune_session.cpp), [identification](backend/identify_model.cpp) | `gui-tune` |
-| Module panels | Layout panel tab | [Panel registration](modules/register.cpp), [BNO055 panel](modules/imu.bno055/README.md) | `gui-panels` |
+| Module panels | Layout panel tab | [Panel registration](modules/register.cpp), [BNO055 panel](modules/imu.bno055/README.md), [FlySky panel](modules/receiver.flysky/README.md) | `gui-panels` |
 | Settings and components | [Settings](app/SettingsPage.qml), [gallery](gallery/Gallery.qml) | [Settings storage](backend/app_settings.cpp), [style registration](style/style.cpp) | `gui-settings`, QML component tests |
 
 ## Workflow boundaries
@@ -25,6 +25,15 @@ Use the host superbuild for builds and the published guide for operator workflow
 ## Monitor link budget
 
 Monitor estimates incoming serial load at the 921600 baud 8N1 baseline, or 92,160 bytes per second. A subscription with `k` values costs `9 + 12 + 4*k` bytes per frame. The estimate includes the status stream and active subscription groups at their stream rates. The firmware link task sends each group's latest sample at most once per millisecond. Monitor caps a group's rate at 1 kHz and refuses plot additions that would exceed the budget. Use on-device capture for higher-rate recording. [Budget model](backend/monitor_model.cpp) · [Streams and capture](../../docs/protocol/core.md)
+
+## FlySky receiver
+
+Select a `receiver.flysky` instance in Layout and open **Receiver** to view
+all ten channels, their calibration, and the age of the last valid i-BUS
+frame. Use **Edit** and **Apply** for a channel, then use the status bar's
+**Save** to persist the device's applied calibration. **Stale** keeps the
+receiver's last values visible. **Unavailable** means the GUI has no
+complete live telemetry sample to display. [Receiver panel](modules/receiver.flysky/README.md)
 
 ## Disconnect
 
