@@ -208,7 +208,7 @@ Use the same Pi and installed agent. Start with read-only state on stands, then 
 
 ### Real receiver and transmitter (Phase 5)
 
-- **Run.** Follow the [receiver bench phase](flysky_receiver/implementation-plan.md#phase-5--physical-receiver-verification-and-close-out) and use the Phase 3 receiver smoke procedure once available. Verify the signal pin and level before wiring the configured UART RX. Keep actuators disconnected.
+- **Run.** Follow the [receiver bench phase](flysky_receiver/implementation-plan.md#phase-5--physical-receiver-verification-and-close-out) and run the [receiver smoke script in physical mode](../host/README.md#flysky-receiver-smoke). Verify the signal pin and level before wiring the configured UART RX. Keep actuators disconnected.
 - **Needs.** ESP32-S3, FS-iA10B and a bound transmitter configured for all ten channels. Connect the native USB console for stack measurements.
 - **Pass.** All ten channels update coherently in order. Default and asymmetric scaling, clamping, invalid calibration rejection, and Save and reboot readback pass. Malformed or interrupted input keeps the previous values, the sample becomes stale at the configured timeout, and valid frames restore freshness. Record the receiver's output when the transmitter loses and regains radio link. At 100 Hz under normal receiver traffic, the longest sensor tick stays below 10 ms, RX loss and loop overruns stay at zero, and task stack margins exceed 1 KB. The panel agrees with the generic host readings and saves calibration. Restore the bench configuration and record the run.
 

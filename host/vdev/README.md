@@ -5,7 +5,7 @@ A virtual device that runs the firmware [core](../../firmware/components/core/RE
 ## Run
 
 ```sh
-drivelink-vdev [--state DIR] [--port PORT | --pty] [--allow-crash] [--device-id HEX12] [--fail-writes-after N] [--scenario-file PATH] [--safe-mode] [--test-setting] [--link-trial-ms N]
+drivelink-vdev [--state DIR] [--port PORT | --pty] [--allow-crash] [--device-id HEX12] [--fail-writes-after N] [--scenario-file PATH] [--safe-mode] [--test-setting] [--link-trial-ms N] [--flysky-receiver]
 ```
 
 | Option | Effect |
@@ -19,13 +19,15 @@ drivelink-vdev [--state DIR] [--port PORT | --pty] [--allow-crash] [--device-id 
 | `--scenario-file PATH`, `--safe-mode` | GUI test controls; see [Scenario controls](#scenario-controls) |
 | `--test-setting` | Adds one test-only `reboot_required` system param, `test.setting` (0:0:32512, u16, 1..100, default 10), for the pending-settings tests |
 | `--link-trial-ms N` | Length of every [link trial](../../docs/protocol/core.md#link-settings-and-trial) instead of 30 s and 120 s |
+| `--flysky-receiver` | Registers `receiver.flysky` with a synthetic i-BUS input controlled by `--scenario-file` |
 
 None of these options affect hardware firmware.
 
 ## What runs
 
 - The real core services, generated mock definitions and loop threads, including the factory layout, safe mode, arming, heartbeat and command monitor, mock emergency force, capture, the per-loop test generator and core events. There is no host-specific module table.
-- `mod_mock` modules: `actuator.mock` and `feedback.mock` with plant parameters (deadband, saturation, optional one-tick delay, seeded encoder noise), `imu.mock` on the shared IMU state and calibration codec, `fusion.mock`, and the real `controller.cascade_pid`. vdev does not register `imu.bno055` or any pin-based module.
+- `mod_mock` modules: `actuator.mock` and `feedback.mock` with plant parameters (deadband, saturation, optional one-tick delay, seeded encoder noise), `imu.mock` on the shared IMU state and calibration codec, `fusion.mock`, and the real `controller.cascade_pid`.
+- With `--flysky-receiver`, vdev also runs the [shared receiver module](../../firmware/components/mod_flysky_receiver/README.md). Add one `receiver.flysky` instance on the `sensor` loop, set `uart.rx_pin` to a free allowed GPIO such as 4 in the factory layout, then Save and reboot. The native source starts silent after each boot and accepts the scenario actions below.
 - The link settings, the trial, its timeout and LINK_CONFIRM, stored in the state directory like on a device.
 - Core v12, time v1, status and diag v3. CPU load reports 255 (unavailable). Diagnostics use fixed 254-slot identities and a bounded record queue; control loops never allocate them.
 - Time requests use the shared codecs, take RX time at dispatch, and patch TX time and CRC when their queued write begins. Malformed time requests are dropped and counted. See the [time contract](../../docs/protocol/time.md).
@@ -62,6 +64,9 @@ These are native test controls, not wire operations; without the options below v
 | `drop-confirm-reply N` | Suppress the Nth following LINK_CONFIRM reply after applying it, once (maximum 32) |
 | `wires TX RX` | Move the simulated wires of a PTY to these GPIOs |
 | `loop-stall LOOP MS` | Stall one tick of a running loop for 1..10000 ms (the bench stall, without its wire gate), so its sources age |
+| `flysky-stream` | Feed valid i-BUS channel frames using two repeating ten-channel patterns |
+| `flysky-corrupt` | Feed i-BUS channel frames with a different payload and an invalid checksum |
+| `flysky-pause` | Stop feeding bytes so the last valid sample ages and expires |
 | `stats` | Write `PATH.stats`: received prefix/value command-frame counts, fast DISARM, REBOOT, ACTION RUN and LINK_CONFIRM request counts, configured command group IDs/loops/widths |
 
 The `stats` counters let GUI tests prove they sent no input value frames and did not adopt another owner's groups. The GUI scenario runner `host/gui/tests/scenarios.py` creates isolated temporary state and control files and never sends these injections to a supplied physical endpoint; see [GUI screenshots and backend checks](../gui/README.md).
