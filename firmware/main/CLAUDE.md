@@ -2,7 +2,7 @@
 
 These add to [firmware rules](../CLAUDE.md).
 The bench and its ports are in [bench.md](../../docs/bench.md), the board's
-current state in [host-status.md](../../plans/host-status.md).
+current state in the [hardware checklist](../../plans/hardware-checklist.md#board-state).
 
 - Preserve startup order: diag, crash/safe-mode decision, NVS, link settings, UART,
   core, CoreLink, then Reporter. The UART opens on the link `core::loadBoot()` chose,
@@ -17,7 +17,7 @@ current state in [host-status.md](../../plans/host-status.md).
 - Core and other large startup objects belong on the heap. Instance `start()`
   runs on the main task's small stack. Measure its high-water mark on hardware
   when a change could increase peak stack use or reduce the available stack.
-  If hardware is unavailable, record the pending measurement in host status.
+  If hardware is unavailable, record the pending measurement in the hardware checklist.
 - Log loop stacks by configured id and other tasks by the explicit name list.
   Never use `uxTaskGetSystemState()`: scanning stacks in its critical section
   stalls the other core's control loop.

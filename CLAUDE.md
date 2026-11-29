@@ -1,9 +1,9 @@
 # Repository rules
 
 DriveLink is an ESP32-S3 motion stack with a self-describing device and generic
-host. Read [host status](plans/host-status.md) when the task depends on board
-state, deferred hardware checks, or the current host milestone. For work on the Pages website, see the
-[guide rules](guide/CLAUDE.md) and [guide status](plans/guide-status.md).
+host. Read the [hardware checklist](plans/hardware-checklist.md) when the task
+depends on bench state or deferred hardware checks. For work on the Pages
+website, see the [guide rules](guide/CLAUDE.md).
 
 ## Read for the task
 
@@ -49,5 +49,5 @@ the repository root through the file's containing directory.
   port is missing or the board is unresponsive, stop hardware-dependent work,
   report the blocker and pending checks, and continue independent work. A
   missing board, motor or sensor does not block a PR: the check becomes deferred.
-- Keep deferred checks and pass criteria in [host status](plans/host-status.md).
+- Keep deferred checks and pass criteria in the [hardware checklist](plans/hardware-checklist.md).
   Log actual runs in [the hardware log](plans/hardware-log.md).

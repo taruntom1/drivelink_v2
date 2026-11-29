@@ -1,7 +1,5 @@
-// drivelink_hardware/DriveLinkSystem (README.md; the design is
-// plans/host-architecture.md "drivelink_hardware (ROS 2)"). H4a: the state
-// path. H4b: the command path (command groups, the mode switch, ARM/DISARM,
-// write(), ERROR on a disarm while armed).
+// DriveLinkSystem handles ROS state, command groups and lifecycle transitions.
+// See host/ros/drivelink_hardware/README.md for the plugin contract.
 #include "drivelink_hardware/system.hpp"
 #include "drivelink_hardware/mapping.hpp"
 

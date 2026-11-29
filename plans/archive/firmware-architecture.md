@@ -1,6 +1,8 @@
 # Plan: firmware architecture v3 (self-describing core)
 
-Status: **implemented** (phases F1–F10, 2026-11-10 to 2026-11-14). This file is now the design record: it keeps the reasons behind the design and the decisions each phase made. It describes the code as planned, not as built; where it differs from `docs/protocol/` (the wire spec), the component READMEs or the `CLAUDE.md` files, those win. The firmware has not yet run on motors or a real IMU; the HW step runs those checks (see [host-status.md](host-status.md)). The per-phase implementation plans are in [archive/](archive).
+> Historical firmware design. For the current system, see [Architecture](../../docs/architecture.md) and the [firmware README](../../firmware/README.md).
+
+Status: **implemented** (phases F1–F10, 2026-11-10 to 2026-11-14). This file is now the design record: it keeps the reasons behind the design and the decisions each phase made. It describes the code as planned, not as built; where it differs from `docs/protocol/` (the wire spec), the component READMEs or the `CLAUDE.md` files, those win. The firmware has not yet run on motors or a real IMU; the HW step runs those checks (see [host-status.md](host-status.md)). The per-phase implementation plans are in [archive/](.).
 
 **Baseline.** This plan assumes:
 - `main` at `b72655b`
@@ -9,8 +11,8 @@ Status: **implemented** (phases F1–F10, 2026-11-10 to 2026-11-14). This file i
 
 The work ran on `firmware_overhaul` and merged into `main` after F10. The
 step list, decision log and hardware results are in
-[firmware status](archive/firmware-status.md). The
-[open hardware checks](host-status.md#deferred-hardware-checks) carry
+[firmware status](firmware-status.md). The
+[open hardware checks](../hardware-checklist.md) carry
 forward into HW.
 
 All paths below are relative to the repo root.
@@ -433,12 +435,12 @@ and checked at the IDF boundary; pure CommandService gets an injected id.
 - NVS and OTA writes disable the cache on both cores, so the loops can stall for several ms. That is why `SAVE` and OTA are refused while armed.
 - The status stream counts the overruns this causes while disarmed.
 - `CONFIG_UART_ISR_IN_IRAM` keeps the UART receiving during those stalls (set in F1).
-- `CONFIG_SPIRAM_XIP_FROM_PSRAM` could remove the stalls altogether by running code from PSRAM. F7b measured lower tick costs on the bench, but keeps it off by default in an isolated evaluation profile; see [F7b results](archive/f7b-implementation.md#measured-results-2026-11-14). SAVE/OTA armed restrictions remain.
+- `CONFIG_SPIRAM_XIP_FROM_PSRAM` could remove the stalls altogether by running code from PSRAM. F7b measured lower tick costs on the bench, but keeps it off by default in an isolated evaluation profile; see [F7b results](f7b-implementation.md#measured-results-2026-11-14). SAVE/OTA armed restrictions remain.
 
 **Boot sequence:**
 1. `diag::init()`
 2. the safe-mode check (below)
-3. NVS: load the layout and params, or the defaults, and decide the link ([core.md](../docs/protocol/core.md#link-settings-and-trial)); a trial is marked as used here
+3. NVS: load the layout and params, or the defaults, and decide the link ([core.md](../../docs/protocol/core.md#link-settings-and-trial)); a trial is marked as used here
 4. `UartComm` on that link, with its fallbacks
 5. core init: validate the layout, then create the instances in dependency order. An instance that fails is reported (`<source>.InitFailed`) and left out, and anything wired to it is left out too (`core.DependencyMissing`).
 6. start the loops and the safety monitor
@@ -634,7 +636,7 @@ CI adds three jobs: the native core and module tests, a vdev integration job, an
 
 ## Phases
 
-Each phase is one PR, or a short series of PRs. The steps are listed in [archive/firmware-status.md](archive/firmware-status.md). Each PR targets `firmware_overhaul`, builds with zero warnings, keeps CI green, and updates its docs (`docs/protocol/`, `CLAUDE.md`, `firmware/CLAUDE.md`, `firmware/components/CLAUDE.md`, the READMEs of new components, the status file) in the same PR. The repo restructure (S1) comes before F1.
+Each phase is one PR, or a short series of PRs. The steps are listed in [archive/firmware-status.md](firmware-status.md). Each PR targets `firmware_overhaul`, builds with zero warnings, keeps CI green, and updates its docs (`docs/protocol/`, `CLAUDE.md`, `firmware/CLAUDE.md`, `firmware/components/CLAUDE.md`, the READMEs of new components, the status file) in the same PR. The repo restructure (S1) comes before F1.
 
 | Phase | Content | Done when |
 |---|---|---|
@@ -650,7 +652,7 @@ Each phase is one PR, or a short series of PRs. The steps are listed in [archive
 | F8 Time | The ping on `0x02`, with TX-time stamping in the TX task. Delete `time_sync`. | The host's offset and drift estimate is stable over the bench's USB-UART adapter (USB-UART adapters add up to 1 ms of USB frame jitter; their target is a stable estimate, not a jitter bound). Deferred to HW: jitter below 100 µs over the Pi's GPIO UART |
 | F9 OTA | The partition table (NVS unchanged), the OTA family with sequential and idempotent writes, and rollback. | Updating with the CLI, a retried chunk is acknowledged, and rollback when `CONFIRM` isn't sent |
 | F10 Cleanup | Remove the leftover Kconfig and legacy registry entries. Rewrite `firmware/CLAUDE.md` for the new architecture and remove the temporary overhaul section from the root `CLAUDE.md`. A full docs consistency pass. Tag `main`'s last legacy commit `legacy-final`, then merge `firmware_overhaul` into `main`, marked as not yet run on motors or an IMU. | Every rule in the docs matches the code, and `main` holds the new firmware |
-| HW Hardware campaign | Run the [deferred hardware checks](host-status.md#deferred-hardware-checks). After H6 promotion, fixes go to `main` as PRs. | Every deferred check has passed on real motors, a real BNO055, the Pi and the robot |
+| HW Hardware campaign | Run the [deferred hardware checks](../hardware-checklist.md). After H6 promotion, fixes go to `main` as PRs. | Every deferred check has passed on real motors, a real BNO055, the Pi and the robot |
 
 Arming lands (F4) before any real motor is driven through the core, so the board is never driven by the new code without the watchdog and the monitor. From F3 to F5 the old `motor_manager` keeps working alongside the core. Each manager is deleted in the phase that ports it, so no module ever exists in both forms.
 

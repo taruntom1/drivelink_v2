@@ -20,6 +20,12 @@ Use the host superbuild for builds and the published guide for operator workflow
 - Before changing motion controls, read the authorization, lease-loss and hold rules. The Tune workflows below describe when a device-side run releases its hold. [GUI rules](CLAUDE.md)
 - For device requests and delivery semantics, see the library's caller contract. For message details and recovery, use the corresponding protocol specifications. [Library API](../libdrivelink/README.md) · [Protocol specifications](../../docs/protocol/)
 
+- Use the Figma handoff for the accepted screen designs, theme references and node IDs. Check the current source map and workflow rules when implementing changes. [Design record](../../plans/archive/gui-design.md) · [Figma handoff](../../plans/archive/gui-design-status.md)
+
+## Monitor link budget
+
+Monitor estimates incoming serial load at the 921600 baud 8N1 baseline, or 92,160 bytes per second. A subscription with `k` values costs `9 + 12 + 4*k` bytes per frame. The estimate includes the status stream and active subscription groups at their stream rates. The firmware link task sends each group's latest sample at most once per millisecond. Monitor caps a group's rate at 1 kHz and refuses plot additions that would exceed the budget. Use on-device capture for higher-rate recording. [Budget model](backend/monitor_model.cpp) · [Streams and capture](../../docs/protocol/core.md)
+
 ## Disconnect
 
 - Disconnect (above Settings in the connected rail) returns to Connect after teardown. Closing the window uses the same warnings and quits after teardown. One Cancel/Disconnect or Cancel/Quit dialog lists every applicable warning.
@@ -71,7 +77,7 @@ The style gallery runs interactively or writes both themes with `drivelink-style
 | `benchLinkTrial` | `DRIVELINK_GUI_BENCH_ENDPOINT` and `DRIVELINK_GUI_BENCH_LINK_TRIAL=1` (opt-in). Auto-detect connects, runs a baud trial + confirm and restores the original rate; with `DRIVELINK_GUI_BENCH_BAD_PINS=TX,RX` (ask before driving pins) also checks a 120 s bad-pin revert. |
 | `benchOta` | Endpoint plus `DRIVELINK_GUI_BENCH_OTA_IMAGE`, optionally `DRIVELINK_GUI_BENCH_OTA_RESTORE` to reinstall the original app. Start with clean saved configuration. |
 | `benchMonitor` | Endpoint. Compares delivered sample rate and losses at several loop rates and restores the board. |
-| `benchTune`, `benchIdentify`, calibration panel | Tune requires the endpoint and a mock fixture flag (`DRIVELINK_GUI_BENCH_STAGE_MOCK=1`) or a selected controller and target. Identify requires the endpoint and `DRIVELINK_GUI_BENCH_IDENTIFY`. Read the test functions for optional inputs and the hardware checklist for operator prerequisites. [Hardware checklist](../../plans/host-status.md#deferred-hardware-checks) |
+| `benchTune`, `benchIdentify`, calibration panel | Tune requires the endpoint and a mock fixture flag (`DRIVELINK_GUI_BENCH_STAGE_MOCK=1`) or a selected controller and target. Identify requires the endpoint and `DRIVELINK_GUI_BENCH_IDENTIFY`. Read the test functions for optional inputs and the hardware checklist for operator prerequisites. [Hardware checklist](../../plans/hardware-checklist.md) |
 
 Use the installer validation check for Windows staging and Inno Setup. Use the Debian and installed-package checks for Ubuntu packaging. Packaging commands and toolchain prerequisites are in the validation matrix. Distribution and licence rules live in the host rules. [Validation matrix](../../docs/development.md#validation-toolsvalidatepy) · [Host rules](../CLAUDE.md)
 

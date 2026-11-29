@@ -1,20 +1,14 @@
 # Bench board
 
-Reference for any step that runs a check on the bench board. The board's current
-firmware and saved state are in [host-status.md](../plans/host-status.md)
-("Board state"); open deferred checks are there too, and results go to
-[hardware-log.md](../plans/hardware-log.md). Build, flash and bench-build
-commands are in [development.md](development.md).
+Reference for bench setup and recovery. See the [board state](../plans/hardware-checklist.md#board-state),
+[hardware checklist](../plans/hardware-checklist.md) and [run log](../plans/hardware-log.md).
+Build, flash and bench-build commands are in the [development guide](development.md).
 
 ## The board
 
-- A bare ESP32-S3 (QFN56 rev 0.2, 8 MB PSRAM, 16 MB flash) with the dual-slot
-  OTA partition table. No motor and no BNO055 are attached. Real IMU
-  missing-sensor checks fail cleanly; mock IMU checks use explicit `imu.mock`
-  instances.
-- **Never run on hardware so far:** a real BNO055, motors, a board host other
-  than Windows. F4b armed only mock actuators on the bare board. These are the
-  deferred checks in the status file.
+- ESP32-S3 (QFN56 rev 0.2, 8 MB PSRAM, 16 MB flash) with the dual-slot OTA
+  partition table. The latest BNO055 run used SDA 41 and SCL 42. Check the
+  [board state](../plans/hardware-checklist.md#board-state) before using the bench.
 
 ## Ports on this PC
 

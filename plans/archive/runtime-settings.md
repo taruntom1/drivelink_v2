@@ -1,5 +1,7 @@
 # Runtime settings (issue 105)
 
+> Completed implementation plan. Remaining physical checks are in the [hardware checklist](../hardware-checklist.md).
+
 Plan for [issue 105](https://github.com/taruntom1/drivelink_v2/issues/105): change at
 run time, through the CLI, GUI and agent, what now needs a Kconfig edit and a
 rebuild. Five PRs, one per step, in order. State: **steps 1 to 5 done** (step 5a
@@ -126,7 +128,7 @@ with every instance still listed.
 
 **Done when** native tests pass, and on the bare board motors at different frequencies
 start, run and stop, with 6 allocated and a 7th refused. Real-motor and scope checks
-become a deferred row in [host-status.md](host-status.md).
+become a deferred check in the [hardware checklist](../hardware-checklist.md).
 
 ## Step 4: GUI settings card and docs
 
@@ -243,7 +245,7 @@ changing pins; restore the link settings.
 and agent; GUI tests cover each state locally and through the agent; and on the bare
 board (CH343), through these clients, every rate the adapter supports passes a baud
 trial, an unconfirmed one reverts, and a bad pin reverts. A real pin change and the Pi
-UART become deferred rows in [host-status.md](host-status.md). Then the PR is marked
+UART become deferred checks in the [hardware checklist](../hardware-checklist.md). Then the PR is marked
 ready with both parts' checks, and this plan says step 5 is done.
 
 ### Handoff from 5a
@@ -261,7 +263,7 @@ and `c6eb24e` (vdev, library), and the board runs `c6eb24e`.
 4. The UART opens on the trial, else the confirmed link, else the factory one, reported
    with `core.LinkReverted`; nothing is stored.
 
-**Wire.** [core.md](../docs/protocol/core.md#link-settings-and-trial) has the settings
+**Wire.** [core.md](../../docs/protocol/core.md#link-settings-and-trial) has the settings
 (0x0030 to 0x0032), the trial and every refusal.
 
 **Library for 5b** (`drivelink/link.hpp`, `drivelink/session.hpp`):
@@ -283,7 +285,7 @@ at another rate or on moved wires.
 **What ran.** Native tests (17 link cases: every write lost, timeout, crash, UART failure,
 late confirm). `host-link` (new): auto-detect, all eight rates, confirm, revert, lost
 request and reply, crash, moved wires; TCP on Windows and Linux, PTY on Linux. Local
-checks and board runs are in the PR and in [hardware-log.md](hardware-log.md): every rate,
+checks and board runs are in the PR and in [hardware-log.md](../hardware-log.md): every rate,
 an unconfirmed trial, a bad pin and a reset in a trial, from Windows and from WSL.
 
 **Beyond the plan.** Every rate already ran on the board through the library; 5b repeats
@@ -305,12 +307,12 @@ it through its clients. The 1500000 rate needed a serial option of our own on Li
 
 ## For every step
 
-- The [checks before a PR](../docs/development.md#checks-before-a-pr), zero warnings;
+- The [checks before a PR](../../docs/development.md#checks-before-a-pr), zero warnings;
   generated files, READMEs and
   `docs/protocol/` in the same PR; `cli-golden.json` follows the descriptor hash.
 - Delete `firmware/sdkconfig` and `firmware/test/uart_comm/sdkconfig` after a Kconfig
   removal. The UART test app sets its own pins and baud from step 5a.
-- Board runs go in [hardware-log.md](hardware-log.md).
+- Board runs go in [hardware-log.md](../hardware-log.md).
 - Steps 2, 3 and 4 may be reordered after step 1; step 4 is most useful after step 2.
   Step 5 needs 1 and 4; 5b needs 5a.
 
