@@ -51,6 +51,7 @@ set(CORE_SOURCES
     ${COMPONENTS_DIR}/mod_motor/src/velocity_estimator.cpp
     ${COMPONENTS_DIR}/mod_motor/src/pwm_dir.cpp
     ${COMPONENTS_DIR}/mod_motor/src/quadrature.cpp
+    ${COMPONENTS_DIR}/mod_servo/src/servo_pwm.cpp
     ${COMPONENTS_DIR}/mod_imu_bno055/src/state.cpp
     ${COMPONENTS_DIR}/mod_imu_bno055/src/driver.cpp
     ${COMPONENTS_DIR}/mod_imu_bno055/src/module.cpp
@@ -144,9 +145,11 @@ set(TEST_SOURCES
     tests/test_pid.cpp
     tests/test_motor_modules.cpp
     tests/test_motor_hardware.cpp
+    tests/test_servo_module.cpp
     tests/test_imu_modules.cpp
     tests/fake_imu_bus.cpp
     tests/fake_motor_hw.cpp
+    tests/fake_servo_hw.cpp
     tests/test_velocity_estimator.cpp
     tests/test_diag_protocol.cpp
     tests/test_diag_table.cpp
@@ -163,6 +166,7 @@ target_include_directories(native_tests PRIVATE
     ${COMPONENTS_DIR}/mod_imu_bno055/include
     ${COMPONENTS_DIR}/mod_mock/include
     ${COMPONENTS_DIR}/mod_motor/include
+    ${COMPONENTS_DIR}/mod_servo/include
     ${COMPONENTS_DIR}/pid/include
     ${COMPONENTS_DIR}/diag/include
     ${COMPONENTS_DIR}/diag/priv_include
