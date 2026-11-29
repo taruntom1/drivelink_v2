@@ -5,7 +5,8 @@
 qt_add_library(drivelink_gui_modules STATIC
   register.cpp register.hpp
   imu.bno055/calibration.cpp imu.bno055/calibration.hpp
-  imu.bno055/calibration_qml.cpp imu.bno055/calibration_qml.hpp)
+  imu.bno055/calibration_qml.cpp imu.bno055/calibration_qml.hpp
+  receiver.flysky/receiver_panel.cpp receiver.flysky/receiver_panel.hpp)
 target_include_directories(drivelink_gui_modules PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(drivelink_gui_modules PUBLIC Qt6::Core Qt6::Qml)
 qt_add_resources(drivelink_gui_modules drivelink_modules
@@ -20,4 +21,5 @@ qt_add_resources(drivelink_gui_modules drivelink_modules
     imu.bno055/FileCard.qml
     imu.bno055/OperationCard.qml
     imu.bno055/ApplyDialog.qml
-    imu.mock/Panel.qml)
+    imu.mock/Panel.qml
+    receiver.flysky/Panel.qml)

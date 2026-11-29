@@ -80,6 +80,8 @@ class Connection : public QObject {
     // countdown, active trial banner with confirm action, and outcomes
     // (confirmed, reverted, not_reachable, deferred, wrong_device, other_link).
     Q_PROPERTY(QVariantMap linkTrial READ linkTrial NOTIFY changed)
+    // Custom panels also get configuredParams by descriptor name, independently
+    // of the Params tab filter.
     Q_PROPERTY(QVariantMap layout READ layout NOTIFY changed)
     // The selected node's live data (its own signal, about 5 Hz): {note,
     // telemetry, hidden, signals[], statistics{}, sources{key: state}}.

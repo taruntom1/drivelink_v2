@@ -7,9 +7,12 @@
 #include "imu.bno055/calibration.hpp"
 #include "imu.bno055/calibration_qml.hpp"
 #include "layout_model.hpp"
+#include "receiver.flysky/receiver_panel.hpp"
 #include "safety_keys.hpp"
 #include "style.hpp"
 #include "test_support.hpp"
+#include <drivelink/protocol/gen/registry.hpp>
+#include <drivelink/protocol/gen/type_receiver_flysky.hpp>
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -18,6 +21,7 @@
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QPointer>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QtTest>
@@ -58,7 +62,8 @@ struct PanelShell {
     QQmlApplicationEngine engine;
     QQuickWindow *window=nullptr;
     QObject *panel=nullptr;
-    bool open(const QString &endpoint,const QString &node,const QString &settings,int timeout=15000) {
+    bool open(const QString &endpoint,const QString &node,const QString &settings,int timeout=15000,
+              const char *panelName="calibrationPanel") {
         registerShellTypes();
         connection.setSettingsPath(settings);
         if(!installStyle(engine)) {return false;}
@@ -76,7 +81,7 @@ struct PanelShell {
         auto *page=window->findChild<QObject *>("layoutPage");
         if(!page) {return false;}
         page->setProperty("tab",1);
-        return waitFor([&]{panel=window->findChild<QObject *>("calibrationPanel");return panel!=nullptr;});
+        return waitFor([&]{panel=window->findChild<QObject *>(panelName);return panel!=nullptr;});
     }
     QVariant call(const char *method,const QVariant &arg=QVariant()) {
         QVariant result;
@@ -145,7 +150,176 @@ private slots:
     void panelsInResources() {
         QVERIFY(QFile::exists(":/qt/qml/DriveLink/Modules/imu.bno055/Panel.qml"));
         QVERIFY(QFile::exists(":/qt/qml/DriveLink/Modules/imu.mock/Panel.qml"));
+        QVERIFY(QFile::exists(":/qt/qml/DriveLink/Modules/receiver.flysky/Panel.qml"));
+    }
 
+    void flySkyPanelLogic() {
+        ReceiverPanel panel;
+        QVariantMap values{{"sample.present",0},{"sample.fresh",0},{"sample.age_us",UINT32_MAX}};
+        for(int i=1;i<=10;++i) {
+            values.insert(QString("ch%1.raw").arg(i),i);
+            values.insert(QString("ch%1.normalized").arg(i),-0.5);
+        }
+        QCOMPARE(panel.sample(live(values,true)).value("state"),QVariant("waiting"));
+        QVERIFY(!panel.sample(live(values,true)).contains("channels"));
+        values["sample.present"]=1;values["sample.fresh"]=1;values["sample.age_us"]=50;
+        const auto fresh=panel.sample(live(values,true));
+        QCOMPARE(fresh.value("state"),QVariant("fresh"));
+        QCOMPARE(fresh.value("ageUs").toDouble(),50.0);
+        const auto channels=fresh.value("channels").toList();
+        QCOMPARE(channels.size(),10);
+        QCOMPARE(channels.back().toMap().value("raw").toInt(),10);
+        QCOMPARE(channels.back().toMap().value("normalized").toDouble(),-0.5);
+        values["sample.fresh"]=0;values["sample.age_us"]=200000;
+        QCOMPARE(panel.sample(live(values,true)).value("state"),QVariant("stale"));
+        QCOMPARE(panel.sample(live(values,true)).value("channels").toList(),channels);
+        QCOMPARE(panel.sample(live(values,false)).value("state"),QVariant("unavailable"));
+        auto small=live(values,true);small["entries"]=22;
+        QVERIFY(panel.sample(small).value("note").toString().contains("23"));
+        values.remove("ch10.normalized");
+        QCOMPARE(panel.sample(live(values,true)).value("state"),QVariant("unavailable"));
+
+        const auto cal=panel.calibration({{"ch1.center",4095},{"ch1.below_center",1},{"ch1.above_center",4095}});
+        QCOMPARE(cal.size(),10);
+        QCOMPARE(cal.front().toMap().value("minimum").toInt(),4094);
+        QCOMPARE(cal.front().toMap().value("maximum").toInt(),8190);
+        QVERIFY(cal.back().toMap().isEmpty());
+        QVERIFY(panel.validate("-4095","0","4095").isEmpty());
+        QVERIFY(panel.validate("4094","4095","8190").isEmpty());
+        QVERIFY(!panel.validate("-4096","0","1").isEmpty());
+        QVERIFY(!panel.validate("0","0","1").isEmpty());
+        QVERIFY(!panel.validate("4095","4096","4097").isEmpty());
+        QVERIFY(!panel.validate("1.5","2","3").isEmpty());
+    }
+
+    void flySkyPanelOnVdev() {
+        namespace flysky=drivelink::protocol::defs::receiver_flysky;
+        Fixture fixture(false,false,false,0,{"--flysky-receiver"});
+        const auto node=QString("%1:0").arg(flysky::kTypeId);
+        {
+            Session session(fixture.endpoint.toStdString());
+            Client client(session);
+            client.info();
+            const auto receiver=client.add(flysky::kTypeId,"receiver",1).instance;
+            QCOMPARE(receiver,uint8_t(0));
+            const std::array<Ref,1> refs{{{flysky::kTypeId,receiver,flysky::kUartRxPin}}};
+            const std::array<uint32_t,1> values{4};
+            client.set(refs,values);
+            client.system(uint8_t(defs::SystemOp::Save));
+            client.system(uint8_t(defs::SystemOp::Reboot));
+        }
+        QTemporaryDir settings;
+        PanelShell shell;
+        QVERIFY(shell.open(fixture.endpoint,node,settings.filePath("gui.ini"),15000,"flySkyPanel"));
+        auto &connection=shell.connection;
+        const auto panel=[&]{return shell.window->findChild<QObject *>("flySkyPanel");};
+        const auto status=[&]{return panel()?prop(panel(),"sample").value("state").toString():QString();};
+        const auto calibration=[&](int index){
+            return panel()->property("calibration").toList().at(index).toMap();
+        };
+        const auto sample=[&]{return prop(panel(),"sample");};
+        QVERIFY2(waitFor([&]{return status()=="waiting";}),qPrintable(sample().value("note").toString()));
+        QVERIFY(sample().value("channels").toList().isEmpty());
+        QVERIFY(!sample().contains("ageUs"));
+        QCOMPARE(shell.window->findChild<QObject *>("flySkyStatus")->property("text").toString(),QString("Waiting"));
+        QCOMPARE(calibration(0).value("minimum").toInt(),1000);
+        connection.setParamFilter(0,"no matching params");
+        QCOMPARE(connection.params()->rowCount(),0);
+        QCOMPARE(calibration(9).value("maximum").toInt(),2000);
+
+        fixture.command("flysky-stream");
+        QVERIFY(waitFor([&]{return status()=="fresh";}));
+        const auto channels=sample().value("channels").toList();
+        const auto generic=connection.live().value("signals").toList();
+        QCOMPARE(channels.size(),10);
+        QCOMPARE(generic.size(),23);
+        for(int i=0;i<channels.size();++i) {
+            const auto raw=generic[2*i].toMap();
+            const auto norm=generic[2*i+1].toMap();
+            QCOMPARE(raw.value("name").toString(),QString("ch%1.raw").arg(i+1));
+            QCOMPARE(channels[i].toMap().value("raw").toDouble(),raw.value("number").toDouble());
+            QCOMPARE(channels[i].toMap().value("normalized").toDouble(),norm.value("number").toDouble());
+        }
+        fixture.command("flysky-corrupt");
+        QVERIFY(waitFor([&]{return status()=="stale";}));
+        const auto stale=sample();
+        const auto retained=stale.value("channels").toList();
+        QCOMPARE(retained.size(),10);
+        const auto first=retained.front().toMap().value("raw").toInt();
+        QVERIFY(first==925 || first==1750);
+        QVERIFY(stale.value("ageUs").toDouble()>=100000);
+        fixture.command("flysky-pause");
+        QVERIFY(waitFor([&]{return sample().value("ageUs").toDouble()>stale.value("ageUs").toDouble();}));
+        QCOMPARE(sample().value("channels").toList(),retained);
+        fixture.command("flysky-stream");
+        QVERIFY(waitFor([&]{return status()=="fresh";}));
+
+        auto *edit=visualChild(qobject_cast<QQuickItem *>(panel()),"flySkyEdit1");
+        auto *apply=panel()->findChild<QObject *>("flySkyApply");
+        auto *minimum=panel()->findChild<QObject *>("flySkyMinimum");
+        QVERIFY(edit && apply && minimum);
+        QVERIFY(QMetaObject::invokeMethod(edit,"clicked"));
+        QCOMPARE(minimum->property("text").toString(),QString("1000"));
+        QVERIFY(minimum->setProperty("text","1500"));
+        QVERIFY(QMetaObject::invokeMethod(apply,"clicked"));
+        QCOMPARE(calibration(0).value("minimum").toInt(),1000);
+        QVERIFY(connection.actionResults().isEmpty());
+        QVERIFY(panel()->property("actionMessage").toString().contains("Minimum must be below center"));
+
+        QVERIFY(minimum->setProperty("text","700"));
+        QVERIFY(QMetaObject::invokeMethod(apply,"clicked"));
+        QVERIFY2(waitFor([&]{return panel()->property("readBack").toBool();}),
+                 qPrintable(panel()->property("actionMessage").toString()));
+        QCOMPARE(calibration(0).value("minimum").toInt(),700);
+        QVERIFY(waitFor([&]{
+            const auto current=sample().value("channels").toList();
+            if(current.isEmpty()) {return false;}
+            const auto firstChannel=current.front().toMap();
+            return firstChannel.value("raw").toInt()==925 &&
+                std::abs(firstChannel.value("normalized").toDouble()-((925.0-1500)/800))<1e-5;
+        }));
+        QVERIFY(waitFor([&]{return connection.unsaved();}));
+        connection.save();
+        QVERIFY(waitFor([&]{return !connection.unsaved() && !connection.configBusy();}));
+
+        const QPointer<QObject> beforeReboot=panel();
+        connection.reboot();
+        QVERIFY(waitFor([&]{return connection.ready() && connection.rebootNotice()["visible"].toBool();},20000));
+        QVERIFY(beforeReboot.isNull() || beforeReboot->property("channel").toInt()==0);
+        shell.window->setProperty("page",1);
+        connection.selectNode(node);
+        QVERIFY(waitFor([&]{return panel() && status()=="waiting";}));
+        QCOMPARE(calibration(0).value("minimum").toInt(),700);
+        QCOMPARE(calibration(0).value("center").toInt(),1500);
+        QCOMPARE(calibration(0).value("maximum").toInt(),2000);
+        QCOMPARE(panel()->property("channel").toInt(),0);
+        QVERIFY(panel()->property("actionMessage").toString().isEmpty());
+        const auto slot=connection.liveSubscription();
+        QVERIFY(slot);
+        shell.window->setProperty("page",0);
+        QVERIFY(waitFor([&]{return !connection.liveSubscription();}));
+        bool checked=false,configured=true;
+        QString listError;
+        connection.runOnDevice([&](Client &client){
+            for(const auto &group:client.groups().groups) {
+                if(group.kind==GroupKind::Subscription && group.id==*slot) {configured=group.configured;}
+            }
+        },[&](QString error){listError=error;checked=true;});
+        QVERIFY(waitFor([&]{return checked;}));
+        QVERIFY2(listError.isEmpty(),qPrintable(listError));
+        QVERIFY(!configured);
+
+        shell.window->setProperty("page",1);
+        QVERIFY(waitFor([&]{return status()=="waiting" && connection.liveSubscription().has_value();}));
+        connection.disconnectDevice();
+        QVERIFY(waitFor([&]{return !connection.linked() && !connection.closing();}));
+        QVERIFY(waitFor([&]{return !panel();}));
+        Session session(fixture.endpoint.toStdString());
+        Client client(session);
+        client.info();
+        for(const auto &group:client.groups().groups) {
+            QVERIFY(group.kind!=GroupKind::Subscription || !group.configured);
+        }
     }
 
     // The calibration panel's pure logic (imu.bno055/calibration.hpp).

@@ -208,6 +208,17 @@ QVariantMap LocalConnection::layout() const {
         const auto path=m_panelRoot+"/"+type+"/Panel.qml";
         if(!type.isEmpty() && !type.contains('/') && !type.contains('\\') && !type.contains("..") && QFile::exists(path)) {
             result["panel"]=path.startsWith(":/")?QString("qrc"+path):QUrl::fromLocalFile(path).toString();
+            QVariantMap configuredParams;
+            if(configured) {
+                const auto &items=s.types.at(node->first).items;
+                for(const auto &[id,value]:configured->params) {
+                    const auto it=items.find(id);
+                    if(it==items.end()) {continue;}
+                    const auto &d=it->second.descriptor;
+                    configuredParams.insert(QString::fromStdString(d.name),sampleValue(d.value_type,valueBits(value)));
+                }
+            }
+            result["configuredParams"]=configuredParams;
         }
     }
     return result;
