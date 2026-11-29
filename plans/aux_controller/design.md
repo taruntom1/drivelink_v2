@@ -503,23 +503,10 @@ tests), and `tools/version.py` must cover the aux builds.
 - **Next step up:** an STM32G474 (more timers, HRTIM, FDCAN) as another target,
   with no change to this design.
 
-## 12. Proposed phases
+## 12. Phases
 
-Each phase is one PR, with the checks of the areas it touches.
-
-1. **Link protocol library:** cyclic image, fragment stream and session codecs
-   in `protocol/`, with native tests.
-2. **Aux firmware, common + ESP32-S3 target:** session, watchdog, safe states,
-   reversal rule, pin table, SPI slave, motor/encoder/servo HAL; `aux_controller/` checks
-   in `validate.py` and CI.
-3. **DriveLink node and aux types:** the core end-of-tick hook; the
-   parameterised refactor of `mod_motor` and `mod_servo` with the seam changes;
-   the SPI master node; `actuator.aux_pwm_dir`, `feedback.aux_quadrature`,
-   `actuator.aux_servo_pwm`; diag codes; the simulated aux in vdev.
-4. **Two-devkit HIL:** bench checks and hardware-log entries.
-5. **STM32F411 target** and its HIL checks.
-6. **Aux updates:** the aux-update family (core v13) and STM32 ROM-bootloader
-   flashing.
+The phases, their scope and the workflow are in the
+[implementation plan](implementation.md); progress is in [status.md](status.md).
 
 Later: GPIO and ADC types, the closed-loop motor class, UART/RS485 and CAN
 transports.
