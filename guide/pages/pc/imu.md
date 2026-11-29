@@ -12,4 +12,4 @@ You need the Adafruit BNO055 breakout, a drive layout, and the app connected. Ke
 
 {{figure:layout-calibration-applied}}
 
-Continue to [Update firmware]({{base}}pc/update/) when a newer DriveLink release is available.
+If you are adding an RC PWM servo, continue to [Add and calibrate an RC servo]({{base}}pc/servo/). Otherwise, continue to [Update firmware]({{base}}pc/update/) when a newer DriveLink release is available.

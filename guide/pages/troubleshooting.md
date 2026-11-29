@@ -42,6 +42,20 @@ If **Add** on **Layout** is unavailable and says something like **4 of 4 loops: 
 
 Disarm first. If a positive command turns the wheel backwards, check the motor mapping and the actuator’s `invert` parameter. If the wheel turns forward but its position or velocity is negative, check the encoder’s `invert` parameter. If feedback stays at zero, check the encoder’s power, signals, and joint mapping. Repeat the safe [first-spin check]({{base}}pc/first-spin/) after each change.
 
+## An RC servo does not move or fails to start
+
+Check the diagnostic entries on **Device** and the servo’s signals in **Layout** or **Monitor**. Keep the servo horn clear and switch off the external 5 V supply before touching wiring.
+
+| Symptom | What to check |
+| --- | --- |
+| `actuator_servo_pwm.InitFailed` with `arg0 = 1` | `pwm_pin` is unset (`0xFF`). Set a free output-capable GPIO in **Layout → Params**, then **Save and reboot**. |
+| `actuator_servo_pwm.InitFailed` with `arg0 = 2` (`ESP_ERR_NOT_FOUND` or invalid arg) | All 8 LEDC channels or all 4 shared frequency timers are in use, or `pwm_pin` is invalid or already claimed. Servos at the same `pwm_freq_hz` share one timer, so align `pwm_freq_hz` across servos or free a channel/pin, then **Save and reboot**. |
+| `actuator_servo_pwm.ConfigInvalid` (blocks **ARM** and forces output low even in `hold_park`) | A cross-parameter check failed. While disarmed, verify `min_pulse_us < max_pulse_us`, `max_pulse_us` is strictly shorter than one PWM period (`1,000,000 / pwm_freq_hz` µs — for example `3,003` µs at `333` Hz), `min_angle < max_angle`, `min_angle <= limit_min <= limit_max <= max_angle`, and `park_position` is finite. The diagnostic clears automatically once the parameters are valid. |
+| Horn stays limp right after selecting **ARM** | Normal in the default `stop_pwm` mode. On **ARM**, the servo sets `waiting_for_command = true` and discards stale pre-arm values so the horn does not jump. Send a fresh `position_sp` command in **Monitor → Manual command** or run `park` in **Layout → Actions**. If it still does not move, verify the external 5 V supply is on, ESP and supply grounds are shared, and `output_active` turns `true` with a non-zero `applied_pulse_us`. |
+| `release` or `park` action refused with `NotArmed` (`WrongState`) | Both actions only run while the board is armed. Select **ARM** first, then run `park` or `release` from **Layout → Actions**. |
+| `actuator_servo_pwm.DriverFault` (disarms and forces output low even in `hold_park`) | An LEDC write or stop call failed. Inspect **Device** diagnostics and power/ground stability, wait for the active condition to clear (or reboot if it persists), and acknowledge the fault before arming again. |
+| `controller.cascade_pid` refuses to wire to `actuator.servo_pwm` | Expected. `actuator.servo_pwm` is a standalone directly-commanded actuator with its own internal position loop; command `position_sp` directly instead of wiring a controller to it. See [Add and calibrate an RC servo]({{base}}pc/servo/). |
+
 ## A fault or watchdog stop appears
 
 Open **Device** and note the diagnostic source and code. Look it up in [Diagnostic codes]({{base}}reference/codes/#diagnostic-codes). Investigate the cause before acknowledging the fault. A watchdog stop means fresh commands stopped arriving. Check the command publisher, the lease, and the serial or network connection before another run. In ROS 2, use the [recovery procedure]({{base}}ros/recover/).
