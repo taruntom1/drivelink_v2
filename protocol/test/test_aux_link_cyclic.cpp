@@ -1,0 +1,273 @@
+#include "doctest.h"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
+#include "drivelink/protocol/aux_link/cyclic.hpp"
+
+namespace al = drivelink::protocol::aux_link;
+
+namespace {
+
+/// Motor, encoder, servo, encoder: every class and two field sets in a row.
+al::Layout mixedLayout()
+{
+    al::Layout layout;
+    REQUIRE(layout.add(al::ChannelClass::Motor));
+    REQUIRE(layout.add(al::ChannelClass::Encoder));
+    REQUIRE(layout.add(al::ChannelClass::Servo));
+    REQUIRE(layout.add(al::ChannelClass::Encoder));
+    return layout;
+}
+
+al::CyclicCommand mixedCommand()
+{
+    al::CyclicCommand c;
+    c.arm_gen = 0x1234;
+    c.flags = al::command_flag::kMailboxFollows;
+    c.force_mask = 0x0001;
+    c.epoch = 0x0102;
+    c.channels[0].duty = -16384;
+    c.channels[2].output_us = 1500;
+    c.channels[2].fallback_us = 1450;
+    return c;
+}
+
+al::CyclicState mixedState()
+{
+    al::CyclicState s;
+    s.session_id = 0xBEEF;
+    s.epoch = 0x0102;
+    s.status = al::status_flag::kMailboxPending | al::status_flag::kWatchdogTripped;
+    s.fault_mask = 0x0004;
+    s.channels[1].count = -123456;
+    s.channels[1].sample_offset_us = 250;
+    s.channels[3].count = std::numeric_limits<int32_t>::max();
+    s.channels[3].sample_offset_us = 0xFFFFFFFF;
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("Aux layout: lengths follow the channel list")
+{
+    al::Layout empty;
+    CHECK(empty.commandFrameBytes() == 13);
+    CHECK(empty.stateFrameBytes() == 13);
+    CHECK(al::kEmptyCyclicFrameBytes == 13);
+
+    const al::Layout layout = mixedLayout();
+    CHECK(layout.size() == 4);
+    CHECK(layout.commandPayloadBytes() == 7 + 2 + 0 + 4 + 0);
+    CHECK(layout.statePayloadBytes() == 7 + 0 + 8 + 0 + 8);
+
+    al::Layout full;
+    for (size_t i = 0; i < al::kMaxChannels; ++i) {
+        REQUIRE(full.add(al::ChannelClass::Servo));
+    }
+    CHECK_FALSE(full.add(al::ChannelClass::Motor));
+    CHECK(full.commandFrameBytes() == al::kMaxCommandFrameBytes);
+    CHECK_FALSE(empty.add(static_cast<al::ChannelClass>(0)));
+    CHECK_FALSE(empty.add(static_cast<al::ChannelClass>(4)));
+    CHECK(empty.empty());
+    CHECK(layout == mixedLayout());
+    CHECK_FALSE(layout == empty);
+}
+
+TEST_CASE("Aux duty conversion")
+{
+    CHECK(al::dutyToWire(1.0F) == 32767);
+    CHECK(al::dutyToWire(-1.0F) == -32767);
+    CHECK(al::dutyToWire(2.0F) == 32767);
+    CHECK(al::dutyToWire(-5.0F) == -32767);
+    CHECK(al::dutyToWire(0.5F) == 16384);
+    CHECK(al::dutyToWire(std::nanf("")) == 0);
+    CHECK(al::dutyFromWire(-32767) == doctest::Approx(-1.0));
+    CHECK(al::dutyFromWire(al::dutyToWire(0.25F)) == doctest::Approx(0.25).epsilon(1e-4));
+}
+
+TEST_CASE("Aux cyclic command: round trip and exact length")
+{
+    const al::Layout layout = mixedLayout();
+    std::array<uint8_t, al::kMaxCommandFrameBytes> buf{};
+    const size_t n = al::encodeCommand(layout, 3, 200, mixedCommand(), buf.data(), buf.size());
+    REQUIRE(n == layout.commandFrameBytes());
+    CHECK(al::encodeCommand(layout, 3, 200, mixedCommand(), buf.data(), n - 1) == 0);
+
+    al::FrameHeader h;
+    al::CyclicCommand c;
+    REQUIRE(al::decodeCommand(layout, buf.data(), n, h, c) == al::FrameError::None);
+    CHECK(h.node_id == 3);
+    CHECK(h.seq == 200);
+    CHECK(c.arm_gen == 0x1234);
+    CHECK(c.flags == al::command_flag::kMailboxFollows);
+    CHECK(c.force_mask == 1);
+    CHECK(c.epoch == 0x0102);
+    CHECK(c.channels[0].duty == -16384);
+    CHECK(c.channels[2].output_us == 1500);
+    CHECK(c.channels[2].fallback_us == 1450);
+    CHECK(al::decodeCommand(layout, buf.data(), n - 1, h, c) == al::FrameError::Short);
+}
+
+TEST_CASE("Aux cyclic command: golden frame")
+{
+    // docs/protocol/aux-link.md, "Golden frames": one motor and one servo.
+    al::Layout layout;
+    layout.add(al::ChannelClass::Motor);
+    layout.add(al::ChannelClass::Servo);
+    al::CyclicCommand c;
+    c.arm_gen = 2;
+    c.flags = al::command_flag::kMailboxFollows;
+    c.force_mask = 0;
+    c.epoch = 1;
+    c.channels[0].duty = al::dutyToWire(-0.5F);
+    c.channels[1].output_us = 1500;
+    c.channels[1].fallback_us = 1500;
+    std::array<uint8_t, 19> buf{};
+    REQUIRE(al::encodeCommand(layout, 0, 5, c, buf.data(), buf.size()) == 19);
+    const std::array<uint8_t, 19> golden{0x01, 0x01, 0x00, 0x05, 0x02, 0x00, 0x01, 0x00, 0x00, 0x01,
+                                         0x00, 0x00, 0xC0, 0xDC, 0x05, 0xDC, 0x05, 0x24, 0xD3};
+    CHECK(buf == golden);
+}
+
+TEST_CASE("Aux cyclic state: round trip and exact length")
+{
+    const al::Layout layout = mixedLayout();
+    std::array<uint8_t, al::kMaxStateFrameBytes> buf{};
+    const size_t n = al::encodeState(layout, 3, 199, mixedState(), buf.data(), buf.size());
+    REQUIRE(n == layout.stateFrameBytes());
+
+    al::FrameHeader h;
+    al::CyclicState s;
+    REQUIRE(al::decodeState(layout, buf.data(), n, h, s) == al::FrameError::None);
+    CHECK(h.kind == al::Kind::CyclicReply);
+    CHECK(h.seq == 199);
+    CHECK(s.session_id == 0xBEEF);
+    CHECK(s.epoch == 0x0102);
+    CHECK(s.status == (al::status_flag::kMailboxPending | al::status_flag::kWatchdogTripped));
+    CHECK(s.fault_mask == 4);
+    CHECK(s.channels[1].count == -123456);
+    CHECK(s.channels[1].sample_offset_us == 250);
+    CHECK(s.channels[3].count == std::numeric_limits<int32_t>::max());
+    CHECK(s.channels[3].sample_offset_us == 0xFFFFFFFF);
+    CHECK(al::decodeState(layout, buf.data(), n - 1, h, s) == al::FrameError::Short);
+}
+
+TEST_CASE("Aux cyclic: malformed fields")
+{
+    const al::Layout layout = mixedLayout();
+    std::array<uint8_t, al::kMaxStateFrameBytes> buf{};
+    al::FrameHeader h{al::Kind::MailboxReply, 77, 66};
+
+    SUBCASE("command")
+    {
+        al::CyclicCommand got;
+        got.arm_gen = 0xAAAA;
+        auto expectMalformed = [&](const al::Layout &l, const al::CyclicCommand &c) {
+            const size_t n = al::encodeCommand(l, 1, 1, c, buf.data(), buf.size());
+            REQUIRE(n > 0);
+            CHECK(al::decodeCommand(l, buf.data(), n, h, got) == al::FrameError::Malformed);
+        };
+        auto c = mixedCommand();
+        c.flags = 0x02;
+        expectMalformed(layout, c);
+        c = mixedCommand();
+        c.force_mask = 0x0010; // channel 4 does not exist
+        expectMalformed(layout, c);
+        c = mixedCommand();
+        c.channels[0].duty = -32768;
+        expectMalformed(layout, c);
+        c = mixedCommand();
+        c.epoch = 0;
+        expectMalformed(layout, c);
+        al::CyclicCommand empty;
+        empty.epoch = 1;
+        expectMalformed(al::Layout{}, empty);
+        CHECK(got.arm_gen == 0xAAAA);
+    }
+    SUBCASE("state")
+    {
+        al::CyclicState got;
+        got.session_id = 0x5555;
+        auto expectMalformed = [&](const al::Layout &l, const al::CyclicState &s) {
+            const size_t n = al::encodeState(l, 1, 1, s, buf.data(), buf.size());
+            REQUIRE(n > 0);
+            CHECK(al::decodeState(l, buf.data(), n, h, got) == al::FrameError::Malformed);
+        };
+        auto s = mixedState();
+        s.status |= 0x08;
+        expectMalformed(layout, s);
+        s = mixedState();
+        s.fault_mask = 0x8000;
+        expectMalformed(layout, s);
+        s = mixedState();
+        s.status |= al::status_flag::kUnconfigured; // with a nonzero epoch
+        expectMalformed(layout, s);
+        al::CyclicState empty; // epoch 0 without "unconfigured"
+        expectMalformed(al::Layout{}, empty);
+        CHECK(got.session_id == 0x5555);
+    }
+    CHECK(h.node_id == 77);
+    CHECK(h.seq == 66);
+}
+
+TEST_CASE("Aux cyclic: a request is not a reply")
+{
+    const al::Layout layout = mixedLayout();
+    std::array<uint8_t, al::kMaxStateFrameBytes> buf{};
+    REQUIRE(al::encodeCommand(layout, 1, 1, mixedCommand(), buf.data(), buf.size()) > 0);
+    al::FrameHeader h;
+    al::CyclicState s;
+    CHECK(al::decodeState(layout, buf.data(), buf.size(), h, s) == al::FrameError::Kind);
+}
+
+TEST_CASE("Aux cyclic: decoding falls back to the empty image")
+{
+    const al::Layout layout = mixedLayout();
+    std::array<uint8_t, al::kMaxStateFrameBytes> buf{};
+    buf.fill(0xFF); // what a transport clocks past a shorter frame
+    al::FrameHeader h;
+    al::Image image = al::Image::Configured;
+
+    SUBCASE("DriveLink reads a reset aux")
+    {
+        al::CyclicState reset;
+        reset.session_id = 0x0042;
+        reset.status = al::status_flag::kUnconfigured;
+        REQUIRE(al::encodeState(al::Layout{}, 2, 0, reset, buf.data(), buf.size()) == 13);
+        al::CyclicState s;
+        REQUIRE(al::decodeReply(layout, buf.data(), layout.stateFrameBytes(), h, s, image) ==
+                al::FrameError::None);
+        CHECK(image == al::Image::Empty);
+        CHECK(s.session_id == 0x0042);
+        CHECK(s.epoch == 0);
+    }
+    SUBCASE("the aux reads a DriveLink without a session")
+    {
+        REQUIRE(al::encodeCommand(al::Layout{}, 2, 9, al::CyclicCommand{}, buf.data(), buf.size()) == 13);
+        al::CyclicCommand c;
+        REQUIRE(al::decodeRequest(layout, buf.data(), layout.commandFrameBytes(), h, c, image) ==
+                al::FrameError::None);
+        CHECK(image == al::Image::Empty);
+        CHECK(h.seq == 9);
+    }
+    SUBCASE("the configured layout comes first")
+    {
+        const size_t n = al::encodeState(layout, 2, 0, mixedState(), buf.data(), buf.size());
+        al::CyclicState s;
+        REQUIRE(al::decodeReply(layout, buf.data(), n, h, s, image) == al::FrameError::None);
+        CHECK(image == al::Image::Configured);
+    }
+    SUBCASE("garbage keeps the configured layout's error")
+    {
+        buf[0] = al::kVersion;
+        buf[1] = static_cast<uint8_t>(al::Kind::CyclicReply);
+        al::CyclicState s;
+        CHECK(al::decodeReply(layout, buf.data(), buf.size(), h, s, image) == al::FrameError::Crc);
+        al::CyclicCommand c;
+        buf[1] = static_cast<uint8_t>(al::Kind::CyclicRequest);
+        CHECK(al::decodeRequest(layout, buf.data(), buf.size(), h, c, image) == al::FrameError::Crc);
+    }
+}

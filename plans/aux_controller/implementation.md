@@ -262,7 +262,7 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
 - **Gate:** `gen native fw fw-nolog host-win` (the `protocol/` row: the host
   library builds `protocol/` too).
 
-Next: step 3, channels and the cyclic codecs.
+Next: step 4, the mailbox fragments and endpoint.
 
 **Decisions (2026-12-02):**
 
@@ -322,7 +322,7 @@ Next: step 3, channels and the cyclic codecs.
 - [x] 1. Record this plan; status `in progress`.
 - [x] 2. Frame codec (`frame.hpp`). Tests: round trip, exact length,
   padding, bad version, kind, CRC and short buffer.
-- [ ] 3. Channels and cyclic codecs (`channels.hpp`, `cyclic.hpp`). Tests:
+- [x] 3. Channels and cyclic codecs (`channels.hpp`, `cyclic.hpp`). Tests:
   layout lengths, round trip per class, epoch and node id fields, the
   empty-image fallback, malformed input.
 - [ ] 4. Mailbox fragments and the stop-and-wait endpoint (`mailbox.hpp`).
