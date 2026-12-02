@@ -25,7 +25,7 @@ TEST_CASE("Aux link frame: round trip at the exact length")
     CHECK(frame[8] == (crc >> 8));
 
     al::FrameHeader got;
-    REQUIRE(al::checkFrame(frame.data(), frame.size(), 3, al::Kind::MailboxReply, got) == al::FrameError::None);
+    REQUIRE(al::checkFrame(frame.data(), frame.size(), 3, al::Kind::MailboxReply, 0x2A, got) == al::FrameError::None);
     CHECK(got.kind == al::Kind::MailboxReply);
     CHECK(got.node_id == 0x2A);
     CHECK(got.seq == 7);
@@ -47,7 +47,7 @@ TEST_CASE("Aux link frame: trailing padding is ignored")
     const uint8_t payload = 0x5A;
     REQUIRE(al::encodeFrame(buf.data(), buf.size(), {al::Kind::CyclicReply, 1, 2}, &payload, 1) == 7);
     al::FrameHeader got;
-    CHECK(al::checkFrame(buf.data(), buf.size(), 1, al::Kind::CyclicReply, got) == al::FrameError::None);
+    CHECK(al::checkFrame(buf.data(), buf.size(), 1, al::Kind::CyclicReply, 1, got) == al::FrameError::None);
     CHECK(buf[7] == 0xFF);
 }
 
@@ -58,7 +58,7 @@ TEST_CASE("Aux link frame: sealFrame wraps a payload built in place")
     buf[al::kHeaderBytes + 1] = 0xCD;
     REQUIRE(al::sealFrame(buf.data(), buf.size(), {al::Kind::CyclicRequest, 3, 9}, 2) == 8);
     al::FrameHeader got;
-    REQUIRE(al::checkFrame(buf.data(), buf.size(), 2, al::Kind::CyclicRequest, got) == al::FrameError::None);
+    REQUIRE(al::checkFrame(buf.data(), buf.size(), 2, al::Kind::CyclicRequest, 3, got) == al::FrameError::None);
     CHECK(buf[al::kHeaderBytes] == 0xAB);
     CHECK(got.seq == 9);
 }
@@ -86,34 +86,41 @@ TEST_CASE("Aux link frame: malformed input is rejected in order")
 
     SUBCASE("short")
     {
-        CHECK(al::checkFrame(good.data(), 7, 2, al::Kind::CyclicReply, got) == al::FrameError::Short);
-        CHECK(al::checkFrame(nullptr, 8, 2, al::Kind::CyclicReply, got) == al::FrameError::Short);
+        CHECK(al::checkFrame(good.data(), 7, 2, al::Kind::CyclicReply, 4, got) == al::FrameError::Short);
+        CHECK(al::checkFrame(nullptr, 8, 2, al::Kind::CyclicReply, 4, got) == al::FrameError::Short);
     }
     SUBCASE("version")
     {
         auto bad = good;
         bad[0] = 2;
-        CHECK(al::checkFrame(bad.data(), bad.size(), 2, al::Kind::CyclicReply, got) == al::FrameError::Version);
+        CHECK(al::checkFrame(bad.data(), bad.size(), 2, al::Kind::CyclicReply, 4, got) == al::FrameError::Version);
     }
     SUBCASE("kind: the wrong direction, the wrong exchange, not a kind")
     {
-        CHECK(al::checkFrame(good.data(), good.size(), 2, al::Kind::CyclicRequest, got) == al::FrameError::Kind);
-        CHECK(al::checkFrame(good.data(), good.size(), 2, al::Kind::MailboxReply, got) == al::FrameError::Kind);
+        CHECK(al::checkFrame(good.data(), good.size(), 2, al::Kind::CyclicRequest, 4, got) == al::FrameError::Kind);
+        CHECK(al::checkFrame(good.data(), good.size(), 2, al::Kind::MailboxReply, 4, got) == al::FrameError::Kind);
         auto bad = good;
         bad[1] = 0x03;
-        CHECK(al::checkFrame(bad.data(), bad.size(), 2, al::Kind::CyclicReply, got) == al::FrameError::Kind);
+        CHECK(al::checkFrame(bad.data(), bad.size(), 2, al::Kind::CyclicReply, 4, got) == al::FrameError::Kind);
     }
     SUBCASE("crc: every byte is covered")
     {
         for (size_t i = 2; i < good.size(); ++i) {
             auto bad = good;
             bad[i] ^= 0x01;
-            CHECK(al::checkFrame(bad.data(), bad.size(), 2, al::Kind::CyclicReply, got) == al::FrameError::Crc);
+            CHECK(al::checkFrame(bad.data(), bad.size(), 2, al::Kind::CyclicReply, 4, got) == al::FrameError::Crc);
         }
+    }
+    SUBCASE("node id, checked after the CRC")
+    {
+        CHECK(al::checkFrame(good.data(), good.size(), 2, al::Kind::CyclicReply, 5, got) == al::FrameError::NodeId);
+        auto bad = good;
+        bad[2] = 5; // a corrupted node id is a CRC error first
+        CHECK(al::checkFrame(bad.data(), bad.size(), 2, al::Kind::CyclicReply, 5, got) == al::FrameError::Crc);
     }
     SUBCASE("decoded at another layout's length")
     {
-        CHECK(al::checkFrame(good.data(), good.size(), 1, al::Kind::CyclicReply, got) == al::FrameError::Crc);
+        CHECK(al::checkFrame(good.data(), good.size(), 1, al::Kind::CyclicReply, 4, got) == al::FrameError::Crc);
     }
     CHECK(got.node_id == 99);
     CHECK(got.seq == 98);

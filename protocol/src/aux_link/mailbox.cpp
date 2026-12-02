@@ -36,13 +36,14 @@ size_t encodeMailbox(uint8_t *out, size_t capacity, const FrameHeader &header, c
     return sealFrame(out, capacity, header, kMailboxPayloadBytes);
 }
 
-FrameError decodeMailbox(const uint8_t *data, size_t len, Kind expected, FrameHeader &header, Fragment &fragment)
+FrameError decodeMailbox(const uint8_t *data, size_t len, Kind expected, uint8_t node_id, FrameHeader &header,
+                         Fragment &fragment)
 {
     if (expected != Kind::MailboxRequest && expected != Kind::MailboxReply) {
         return FrameError::Kind;
     }
     FrameHeader h;
-    const FrameError error = checkFrame(data, len, kMailboxPayloadBytes, expected, h);
+    const FrameError error = checkFrame(data, len, kMailboxPayloadBytes, expected, node_id, h);
     if (error != FrameError::None) {
         return error;
     }
@@ -63,10 +64,18 @@ FrameError decodeMailbox(const uint8_t *data, size_t len, Kind expected, FrameHe
     return FrameError::None;
 }
 
-uint8_t MailboxEndpoint::nextFseq()
+size_t MailboxEndpoint::fragmentCount() const
 {
-    m_fseq_counter = static_cast<uint8_t>(m_fseq_counter == 255U ? 1U : m_fseq_counter + 1U);
-    return m_fseq_counter;
+    return m_tx_len == 0U ? 1U : (m_tx_len + kFragmentDataBytes - 1U) / kFragmentDataBytes;
+}
+
+uint8_t MailboxEndpoint::fseqOf(size_t index) const
+{
+    uint8_t fseq = m_base_fseq;
+    for (size_t i = m_base; i < index; ++i) {
+        fseq = nextFseq(fseq);
+    }
+    return fseq;
 }
 
 bool MailboxEndpoint::send(uint8_t msg_id, const uint8_t *data, size_t len)
@@ -79,47 +88,84 @@ bool MailboxEndpoint::send(uint8_t msg_id, const uint8_t *data, size_t len)
     }
     m_tx_len = len;
     m_tx_id = msg_id;
-    m_tx_index = 0;
-    m_tx_fseq = nextFseq();
+    m_base = 0;
+    m_next = 0;
+    m_high = 0;
+    m_base_fseq = nextFseq(m_fseq_counter);
+    m_backoff = 0;
     m_tx_active = true;
     return true;
 }
 
 Fragment MailboxEndpoint::outgoing()
 {
+    ++m_calls;
     Fragment f;
     f.ack = m_last_fseq;
     m_ack_owed = false;
     if (!m_tx_active) {
         return f;
     }
-    const size_t offset = m_tx_index * kFragmentDataBytes;
+    const size_t count = fragmentCount();
+    const size_t limit = (m_base + kMailboxWindow < count) ? m_base + kMailboxWindow : count;
+    size_t index = 0;
+    if (m_next < limit) {
+        index = m_next;
+    } else if (m_calls - m_sent_call[m_base % kMailboxWindow] >= 2U + m_backoff) {
+        // The base's ack should have come by now: go back. Each go-back
+        // without progress waits one exchange longer, so a periodic loss
+        // pattern can't hit every resend.
+        index = m_base;
+        if (m_backoff < kMaxBackoff) {
+            ++m_backoff;
+        }
+    } else {
+        return f; // its ack is still on the way
+    }
+    const size_t offset = index * kFragmentDataBytes;
     const size_t left = m_tx_len - offset;
-    f.fseq = m_tx_fseq;
+    f.fseq = fseqOf(index);
     f.msg_id = m_tx_id;
-    f.index = static_cast<uint8_t>(m_tx_index);
-    f.last = left <= kFragmentDataBytes;
+    f.index = static_cast<uint8_t>(index);
+    f.last = index + 1U == count;
     f.len = static_cast<uint8_t>(f.last ? left : kFragmentDataBytes);
     if (f.len > 0U) {
         std::memcpy(f.data.data(), &m_tx[offset], f.len);
+    }
+    m_sent_call[index % kMailboxWindow] = m_calls;
+    m_next = index + 1U;
+    if (index >= m_high) {
+        m_high = index + 1U;
+        m_fseq_counter = f.fseq;
     }
     return f;
 }
 
 void MailboxEndpoint::incoming(const Fragment &f)
 {
-    if (m_tx_active && f.ack == m_tx_fseq) {
-        if ((m_tx_index + 1U) * kFragmentDataBytes >= m_tx_len) {
-            m_tx_active = false;
-        } else {
-            ++m_tx_index;
-            m_tx_fseq = nextFseq();
+    if (m_tx_active && f.ack != 0U) {
+        size_t advance = 0;
+        for (size_t k = 0; k < kMailboxWindow; ++k) {
+            if (m_base + k < m_high && f.ack == fseqOf(m_base + k)) {
+                advance = k + 1U;
+            }
+        }
+        if (advance > 0U) {
+            m_backoff = 0;
+            m_base_fseq = fseqOf(m_base + advance);
+            m_base += advance;
+            if (m_next < m_base) {
+                m_next = m_base;
+            }
+            if (m_base >= fragmentCount()) {
+                m_tx_active = false;
+            }
         }
     }
     if (f.fseq == 0U) {
         return;
     }
-    if (f.fseq == m_last_fseq) {
+    if (m_synced && (f.fseq == m_last_fseq || f.fseq == m_prev_fseq)) {
         ++m_counters.duplicates;
         m_ack_owed = true;
         return;
@@ -127,7 +173,17 @@ void MailboxEndpoint::incoming(const Fragment &f)
     if (m_rx_complete) {
         return; // the owner has not taken the last message: hold the peer back
     }
+    if (m_synced ? f.fseq != nextFseq(m_last_fseq) : f.index != 0U) {
+        // Past a lost fragment, or (after a reset) not a message's first
+        // fragment: ignore it and keep the ack, so the sender goes back.
+        // Acking it would ack the lost one too.
+        ++m_counters.out_of_order;
+        m_ack_owed = true;
+        return;
+    }
+    m_prev_fseq = m_last_fseq;
     m_last_fseq = f.fseq;
+    m_synced = true;
     m_ack_owed = true;
     if (f.index == 0U) {
         if (m_rx_partial) {
@@ -164,12 +220,17 @@ void MailboxEndpoint::reset()
 {
     m_tx_active = false;
     m_tx_len = 0;
-    m_tx_index = 0;
-    m_tx_fseq = 0;
+    m_base = 0;
+    m_next = 0;
+    m_high = 0;
+    m_base_fseq = 0;
+    m_backoff = 0;
     m_rx_len = 0;
     m_rx_next_index = 0;
     m_rx_id = 0;
     m_last_fseq = 0;
+    m_prev_fseq = 0;
+    m_synced = false;
     m_rx_partial = false;
     m_rx_complete = false;
     m_ack_owed = false;

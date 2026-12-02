@@ -35,7 +35,8 @@ size_t encodeFrame(uint8_t *out, size_t capacity, const FrameHeader &header, con
     return sealFrame(out, capacity, header, payload_bytes);
 }
 
-FrameError checkFrame(const uint8_t *data, size_t len, size_t payload_bytes, Kind expected, FrameHeader &header)
+FrameError checkFrame(const uint8_t *data, size_t len, size_t payload_bytes, Kind expected, uint8_t node_id,
+                      FrameHeader &header)
 {
     if (data == nullptr || payload_bytes > len || len < frameBytes(payload_bytes)) {
         return FrameError::Short;
@@ -51,6 +52,9 @@ FrameError checkFrame(const uint8_t *data, size_t len, size_t payload_bytes, Kin
                                                (data[kHeaderBytes + payload_bytes + 1U] << 8U));
     if (crc != got) {
         return FrameError::Crc;
+    }
+    if (data[2] != node_id) {
+        return FrameError::NodeId;
     }
     header.kind = expected;
     header.node_id = data[2];

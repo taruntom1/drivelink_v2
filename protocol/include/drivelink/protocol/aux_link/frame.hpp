@@ -57,6 +57,7 @@ enum class FrameError : uint8_t {
     Version,   ///< another aux link version
     Kind,      ///< not a kind, or not the kind the caller expects
     Crc,       ///< CRC16 mismatch
+    NodeId,    ///< another node's frame
     Malformed, ///< the payload breaks its layout (reserved bits, out-of-range values)
 };
 
@@ -74,8 +75,10 @@ size_t encodeFrame(uint8_t *out, size_t capacity, const FrameHeader &header, con
 
 /// Check the frame of `payload_bytes` payload at the start of `data`, which
 /// may hold more bytes (transport padding). Checks length, version, kind
-/// (`expected`), then CRC. On success sets `header` and returns None; the
-/// payload is at `data + kHeaderBytes`. On failure `header` is unchanged.
-FrameError checkFrame(const uint8_t *data, size_t len, size_t payload_bytes, Kind expected, FrameHeader &header);
+/// (`expected`), CRC, then the node id (`node_id`). On success sets `header`
+/// and returns None; the payload is at `data + kHeaderBytes`. On failure
+/// `header` is unchanged.
+FrameError checkFrame(const uint8_t *data, size_t len, size_t payload_bytes, Kind expected, uint8_t node_id,
+                      FrameHeader &header);
 
 } // namespace drivelink::protocol::aux_link

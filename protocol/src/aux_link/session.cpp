@@ -19,7 +19,7 @@ bool capabilityValid(const Capability &c)
 
 bool helloValid(const Hello &h)
 {
-    if (h.unique_id_len > kMaxUniqueIdBytes || h.pin_count > kMaxPins || h.max_channels > kMaxChannels ||
+    if (h.link_version != kVersion || h.unique_id_len > kMaxUniqueIdBytes || h.pin_count > kMaxPins || h.max_channels > kMaxChannels ||
         !isMcu(static_cast<uint8_t>(h.mcu)) || !isTransport(static_cast<uint8_t>(h.transport)) ||
         !isProgram(static_cast<uint8_t>(h.program))) {
         return false;
@@ -369,6 +369,26 @@ bool decodeUnsupported(const uint8_t *data, size_t len, uint8_t &request_id)
         return false;
     }
     request_id = data[0];
+    return true;
+}
+
+size_t encodeRejected(const Rejected &rejected, uint8_t *out, size_t capacity)
+{
+    if (out == nullptr || capacity < 2U || !isRejectReason(static_cast<uint8_t>(rejected.reason))) {
+        return 0;
+    }
+    out[0] = rejected.request_id;
+    out[1] = static_cast<uint8_t>(rejected.reason);
+    return 2;
+}
+
+bool decodeRejected(const uint8_t *data, size_t len, Rejected &rejected)
+{
+    if (data == nullptr || len != 2U || !isRejectReason(data[1])) {
+        return false;
+    }
+    rejected.request_id = data[0];
+    rejected.reason = static_cast<RejectReason>(data[1]);
     return true;
 }
 

@@ -28,10 +28,20 @@ inline constexpr uint8_t kStartResponse = kStartRequest | kResponseBit;
 inline constexpr uint8_t kCountersResponse = kCountersRequest | kResponseBit;
 /// The answer to a request id the aux does not know. Body: that id.
 inline constexpr uint8_t kUnsupported = 0xFF;
+/// The answer to a known request it refuses. Body: the id and a RejectReason.
+inline constexpr uint8_t kRejected = 0xFE;
 
 constexpr bool isRequest(uint8_t id) { return id >= 0x01U && id <= 0x7EU; }
 constexpr uint8_t responseTo(uint8_t request) { return static_cast<uint8_t>(request | kResponseBit); }
 } // namespace msg
+
+/// A request fails when its response has not come after this many mailbox
+/// exchanges with no progress in either direction (no fragment accepted or
+/// acked); DriveLink then sends it again.
+inline constexpr uint32_t kRequestStallExchanges = 16;
+/// Sends of one request before DriveLink gives up (LinkDown) and restarts the
+/// session.
+inline constexpr uint32_t kRequestAttempts = 3;
 
 /// Bodies of HELLO and COUNTERS requests are empty.
 constexpr bool decodeEmptyRequest(const uint8_t * /*data*/, size_t len) { return len == 0U; }
@@ -185,5 +195,21 @@ bool decodeCounters(const uint8_t *data, size_t len, Counters &counters);
 
 size_t encodeUnsupported(uint8_t request_id, uint8_t *out, size_t capacity);
 bool decodeUnsupported(const uint8_t *data, size_t len, uint8_t &request_id);
+
+/// Why the aux refused a known request. Wire values; never renumber.
+enum class RejectReason : uint8_t {
+    Malformed = 1,  ///< the body does not decode
+    WrongState = 2, ///< not now (for example CONFIGURE while running the bootloader)
+};
+
+constexpr bool isRejectReason(uint8_t value) { return value == 1U || value == 2U; }
+
+struct Rejected {
+    uint8_t request_id = 0;
+    RejectReason reason = RejectReason::Malformed;
+};
+
+size_t encodeRejected(const Rejected &rejected, uint8_t *out, size_t capacity);
+bool decodeRejected(const uint8_t *data, size_t len, Rejected &rejected);
 
 } // namespace drivelink::protocol::aux_link

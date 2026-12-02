@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -98,7 +99,7 @@ TEST_CASE("Aux cyclic command: round trip and exact length")
 
     al::FrameHeader h;
     al::CyclicCommand c;
-    REQUIRE(al::decodeCommand(layout, buf.data(), n, h, c) == al::FrameError::None);
+    REQUIRE(al::decodeCommand(layout, 3, buf.data(), n, h, c) == al::FrameError::None);
     CHECK(h.node_id == 3);
     CHECK(h.seq == 200);
     CHECK(c.arm_gen == 0x1234);
@@ -108,7 +109,7 @@ TEST_CASE("Aux cyclic command: round trip and exact length")
     CHECK(c.channels[0].duty == -16384);
     CHECK(c.channels[2].output_us == 1500);
     CHECK(c.channels[2].fallback_us == 1450);
-    CHECK(al::decodeCommand(layout, buf.data(), n - 1, h, c) == al::FrameError::Short);
+    CHECK(al::decodeCommand(layout, 3, buf.data(), n - 1, h, c) == al::FrameError::Short);
 }
 
 TEST_CASE("Aux cyclic command: golden frame")
@@ -155,7 +156,7 @@ TEST_CASE("Aux cyclic state: round trip and exact length")
 
     al::FrameHeader h;
     al::CyclicState s;
-    REQUIRE(al::decodeState(layout, buf.data(), n, h, s) == al::FrameError::None);
+    REQUIRE(al::decodeState(layout, 3, buf.data(), n, h, s) == al::FrameError::None);
     CHECK(h.kind == al::Kind::CyclicReply);
     CHECK(h.seq == 199);
     CHECK(s.session_id == 0xBEEF);
@@ -166,7 +167,7 @@ TEST_CASE("Aux cyclic state: round trip and exact length")
     CHECK(s.channels[1].sample_offset_us == 250);
     CHECK(s.channels[3].count == std::numeric_limits<int32_t>::max());
     CHECK(s.channels[3].sample_offset_us == 0xFFFFFFFF);
-    CHECK(al::decodeState(layout, buf.data(), n - 1, h, s) == al::FrameError::Short);
+    CHECK(al::decodeState(layout, 3, buf.data(), n - 1, h, s) == al::FrameError::Short);
 }
 
 TEST_CASE("Aux cyclic: malformed fields")
@@ -182,10 +183,16 @@ TEST_CASE("Aux cyclic: malformed fields")
         auto expectMalformed = [&](const al::Layout &l, const al::CyclicCommand &c) {
             const size_t n = al::encodeCommand(l, 1, 1, c, buf.data(), buf.size());
             REQUIRE(n > 0);
-            CHECK(al::decodeCommand(l, buf.data(), n, h, got) == al::FrameError::Malformed);
+            CHECK(al::decodeCommand(l, 1, buf.data(), n, h, got) == al::FrameError::Malformed);
         };
         auto c = mixedCommand();
-        c.flags = 0x02;
+        c.flags = 0x04;
+        expectMalformed(layout, c);
+        c = mixedCommand();
+        c.force_mask = 0x0002; // channel 1 is an encoder
+        expectMalformed(layout, c);
+        c = mixedCommand();
+        c.force_mask = 0x0004; // channel 2 is a servo
         expectMalformed(layout, c);
         c = mixedCommand();
         c.force_mask = 0x0010; // channel 4 does not exist
@@ -208,7 +215,7 @@ TEST_CASE("Aux cyclic: malformed fields")
         auto expectMalformed = [&](const al::Layout &l, const al::CyclicState &s) {
             const size_t n = al::encodeState(l, 1, 1, s, buf.data(), buf.size());
             REQUIRE(n > 0);
-            CHECK(al::decodeState(l, buf.data(), n, h, got) == al::FrameError::Malformed);
+            CHECK(al::decodeState(l, 1, buf.data(), n, h, got) == al::FrameError::Malformed);
         };
         auto s = mixedState();
         s.status |= 0x08;
@@ -234,7 +241,7 @@ TEST_CASE("Aux cyclic: a request is not a reply")
     REQUIRE(al::encodeCommand(layout, 1, 1, mixedCommand(), buf.data(), buf.size()) > 0);
     al::FrameHeader h;
     al::CyclicState s;
-    CHECK(al::decodeState(layout, buf.data(), buf.size(), h, s) == al::FrameError::Kind);
+    CHECK(al::decodeState(layout, 1, buf.data(), buf.size(), h, s) == al::FrameError::Kind);
 }
 
 TEST_CASE("Aux cyclic: decoding falls back to the empty image")
@@ -252,7 +259,7 @@ TEST_CASE("Aux cyclic: decoding falls back to the empty image")
         reset.status = al::status_flag::kUnconfigured;
         REQUIRE(al::encodeState(al::Layout{}, 2, 0, reset, buf.data(), buf.size()) == 13);
         al::CyclicState s;
-        REQUIRE(al::decodeReply(layout, buf.data(), layout.stateFrameBytes(), h, s, image) ==
+        REQUIRE(al::decodeReply(layout, 2, buf.data(), layout.stateFrameBytes(), h, s, image) ==
                 al::FrameError::None);
         CHECK(image == al::Image::Empty);
         CHECK(s.session_id == 0x0042);
@@ -262,7 +269,7 @@ TEST_CASE("Aux cyclic: decoding falls back to the empty image")
     {
         REQUIRE(al::encodeCommand(al::Layout{}, 2, 9, al::CyclicCommand{}, buf.data(), buf.size()) == 13);
         al::CyclicCommand c;
-        REQUIRE(al::decodeRequest(layout, buf.data(), layout.commandFrameBytes(), h, c, image) ==
+        REQUIRE(al::decodeRequest(layout, 2, buf.data(), layout.commandFrameBytes(), h, c, image) ==
                 al::FrameError::None);
         CHECK(image == al::Image::Empty);
         CHECK(h.seq == 9);
@@ -271,7 +278,7 @@ TEST_CASE("Aux cyclic: decoding falls back to the empty image")
     {
         const size_t n = al::encodeState(layout, 2, 0, mixedState(), buf.data(), buf.size());
         al::CyclicState s;
-        REQUIRE(al::decodeReply(layout, buf.data(), n, h, s, image) == al::FrameError::None);
+        REQUIRE(al::decodeReply(layout, 2, buf.data(), n, h, s, image) == al::FrameError::None);
         CHECK(image == al::Image::Configured);
     }
     SUBCASE("garbage keeps the configured layout's error")
@@ -279,9 +286,150 @@ TEST_CASE("Aux cyclic: decoding falls back to the empty image")
         buf[0] = al::kVersion;
         buf[1] = static_cast<uint8_t>(al::Kind::CyclicReply);
         al::CyclicState s;
-        CHECK(al::decodeReply(layout, buf.data(), buf.size(), h, s, image) == al::FrameError::Crc);
+        CHECK(al::decodeReply(layout, 2, buf.data(), buf.size(), h, s, image) == al::FrameError::Crc);
         al::CyclicCommand c;
         buf[1] = static_cast<uint8_t>(al::Kind::CyclicRequest);
-        CHECK(al::decodeRequest(layout, buf.data(), buf.size(), h, c, image) == al::FrameError::Crc);
+        CHECK(al::decodeRequest(layout, 2, buf.data(), buf.size(), h, c, image) == al::FrameError::Crc);
+    }
+}
+
+TEST_CASE("Aux cyclic: the new-session flag and a node id mismatch")
+{
+    const al::Layout layout = mixedLayout();
+    std::array<uint8_t, al::kMaxStateFrameBytes> buf{};
+    auto c = mixedCommand();
+    c.flags = al::command_flag::kMailboxFollows | al::command_flag::kNewSession;
+    const size_t n = al::encodeCommand(layout, 6, 1, c, buf.data(), buf.size());
+    al::FrameHeader h;
+    al::CyclicCommand got;
+    REQUIRE(al::decodeCommand(layout, 6, buf.data(), n, h, got) == al::FrameError::None);
+    CHECK(got.flags == 0x03);
+    CHECK(al::decodeCommand(layout, 7, buf.data(), n, h, got) == al::FrameError::NodeId);
+    al::Image image = al::Image::Configured;
+    CHECK(al::decodeRequest(layout, 7, buf.data(), n, h, got, image) == al::FrameError::NodeId);
+
+    const size_t m = al::encodeState(layout, 6, 1, mixedState(), buf.data(), buf.size());
+    al::CyclicState s;
+    CHECK(al::decodeReply(layout, 5, buf.data(), m, h, s, image) == al::FrameError::NodeId);
+}
+
+TEST_CASE("Aux arm generation: newer with wrap-around")
+{
+    CHECK(al::armGenNewer(1, 0));
+    CHECK(al::armGenNewer(0, 0xFFFF));
+    CHECK(al::armGenNewer(0x8000, 1));
+    CHECK_FALSE(al::armGenNewer(5, 5));
+    CHECK_FALSE(al::armGenNewer(4, 5));
+    CHECK_FALSE(al::armGenNewer(0xFFFF, 0));
+    CHECK_FALSE(al::armGenNewer(0x8000, 0)); // half the range away is not newer
+    CHECK(al::armGenNewer(0x7FFF, 0));
+}
+
+TEST_CASE("Aux cyclic: 13-byte layouts that look like the empty image")
+{
+    std::array<uint8_t, al::kMaxStateFrameBytes> buf{};
+    al::FrameHeader h;
+    al::Image image = al::Image::Empty;
+
+    SUBCASE("an encoder-only command")
+    {
+        al::Layout layout;
+        layout.add(al::ChannelClass::Encoder);
+        REQUIRE(layout.commandFrameBytes() == al::kEmptyCyclicFrameBytes);
+        al::CyclicCommand c;
+        c.epoch = 9;
+        REQUIRE(al::encodeCommand(layout, 1, 1, c, buf.data(), buf.size()) == 13);
+        al::CyclicCommand got;
+        REQUIRE(al::decodeRequest(layout, 1, buf.data(), 13, h, got, image) == al::FrameError::None);
+        CHECK(image == al::Image::Configured);
+        CHECK(got.epoch == 9);
+        REQUIRE(al::encodeCommand(al::Layout{}, 1, 2, al::CyclicCommand{}, buf.data(), buf.size()) == 13);
+        REQUIRE(al::decodeRequest(layout, 1, buf.data(), 13, h, got, image) == al::FrameError::None);
+        CHECK(image == al::Image::Empty);
+    }
+    SUBCASE("a motor and servo state")
+    {
+        al::Layout layout;
+        layout.add(al::ChannelClass::Motor);
+        layout.add(al::ChannelClass::Servo);
+        REQUIRE(layout.stateFrameBytes() == al::kEmptyCyclicFrameBytes);
+        al::CyclicState s;
+        s.epoch = 3;
+        s.fault_mask = 0x0003;
+        REQUIRE(al::encodeState(layout, 1, 1, s, buf.data(), buf.size()) == 13);
+        al::CyclicState got;
+        REQUIRE(al::decodeReply(layout, 1, buf.data(), 13, h, got, image) == al::FrameError::None);
+        CHECK(image == al::Image::Configured);
+        CHECK(got.fault_mask == 3);
+        al::CyclicState reset;
+        reset.status = al::status_flag::kUnconfigured;
+        REQUIRE(al::encodeState(al::Layout{}, 1, 1, reset, buf.data(), buf.size()) == 13);
+        REQUIRE(al::decodeReply(layout, 1, buf.data(), 13, h, got, image) == al::FrameError::None);
+        CHECK(image == al::Image::Empty);
+    }
+}
+
+TEST_CASE("Aux cyclic: 16 channels use every mask bit")
+{
+    al::Layout layout;
+    for (size_t i = 0; i < al::kMaxChannels; ++i) {
+        REQUIRE(layout.add(al::ChannelClass::Motor));
+    }
+    std::array<uint8_t, al::kMaxStateFrameBytes> buf{};
+    al::CyclicCommand c;
+    c.epoch = 1;
+    c.force_mask = 0xFFFF;
+    for (size_t i = 0; i < al::kMaxChannels; ++i) {
+        c.channels[i].duty = static_cast<int16_t>(i * 1000 - 8000);
+    }
+    const size_t n = al::encodeCommand(layout, 0, 0, c, buf.data(), buf.size());
+    REQUIRE(n == layout.commandFrameBytes());
+    al::FrameHeader h;
+    al::CyclicCommand got;
+    REQUIRE(al::decodeCommand(layout, 0, buf.data(), n, h, got) == al::FrameError::None);
+    CHECK(got.force_mask == 0xFFFF);
+    CHECK(got.channels[15].duty == 7000);
+
+    al::CyclicState s;
+    s.epoch = 1;
+    s.fault_mask = 0xFFFF;
+    const size_t m = al::encodeState(layout, 0, 0, s, buf.data(), buf.size());
+    al::CyclicState gs;
+    REQUIRE(al::decodeState(layout, 0, buf.data(), m, h, gs) == al::FrameError::None);
+    CHECK(gs.fault_mask == 0xFFFF);
+}
+
+TEST_CASE("Aux cyclic: random bytes decode only as frames that re-encode exactly")
+{
+    const al::Layout layout = mixedLayout();
+    std::array<uint8_t, al::kMaxStateFrameBytes> buf{};
+    uint32_t lcg = 99;
+    for (int round = 0; round < 20000; ++round) {
+        for (auto &b : buf) {
+            lcg = lcg * 1664525U + 1013904223U;
+            b = static_cast<uint8_t>(lcg >> 24U);
+        }
+        // Give the header a fair chance so the CRC and field checks run.
+        buf[0] = al::kVersion;
+        buf[1] = static_cast<uint8_t>((round % 2) != 0 ? al::Kind::CyclicReply : al::Kind::CyclicRequest);
+        buf[2] = 1;
+        al::FrameHeader h;
+        al::Image image = al::Image::Configured;
+        al::CyclicCommand c;
+        al::CyclicState s;
+        const size_t len = static_cast<size_t>(round) % buf.size();
+        std::array<uint8_t, al::kMaxStateFrameBytes> again{};
+        if (al::decodeRequest(layout, 1, buf.data(), len, h, c, image) == al::FrameError::None) {
+            const al::Layout &used = image == al::Image::Empty ? al::Layout{} : layout;
+            const size_t n = al::encodeCommand(used, h.node_id, h.seq, c, again.data(), again.size());
+            REQUIRE(n > 0);
+            CHECK(std::equal(again.begin(), again.begin() + static_cast<long>(n), buf.begin()));
+        }
+        if (al::decodeReply(layout, 1, buf.data(), len, h, s, image) == al::FrameError::None) {
+            const al::Layout &used = image == al::Image::Empty ? al::Layout{} : layout;
+            const size_t n = al::encodeState(used, h.node_id, h.seq, s, again.data(), again.size());
+            REQUIRE(n > 0);
+            CHECK(std::equal(again.begin(), again.begin() + static_cast<long>(n), buf.begin()));
+        }
     }
 }

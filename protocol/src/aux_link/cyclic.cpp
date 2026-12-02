@@ -10,6 +10,17 @@ uint16_t channelMask(const Layout &layout)
     return static_cast<uint16_t>((1UL << layout.size()) - 1UL);
 }
 
+uint16_t motorMask(const Layout &layout)
+{
+    uint16_t mask = 0;
+    for (size_t i = 0; i < layout.size(); ++i) {
+        if (layout.at(i) == ChannelClass::Motor) {
+            mask = static_cast<uint16_t>(mask | (1U << i));
+        }
+    }
+    return mask;
+}
+
 bool epochFits(const Layout &layout, uint16_t epoch)
 {
     return layout.empty() == (epoch == 0U);
@@ -49,12 +60,12 @@ size_t encodeCommand(const Layout &layout, uint8_t node_id, uint8_t seq, const C
     return sealFrame(out, capacity, {Kind::CyclicRequest, node_id, seq}, payload);
 }
 
-FrameError decodeCommand(const Layout &layout, const uint8_t *data, size_t len, FrameHeader &header,
+FrameError decodeCommand(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
                          CyclicCommand &command)
 {
     const size_t payload = layout.commandPayloadBytes();
     FrameHeader h;
-    const FrameError error = checkFrame(data, len, payload, Kind::CyclicRequest, h);
+    const FrameError error = checkFrame(data, len, payload, Kind::CyclicRequest, node_id, h);
     if (error != FrameError::None) {
         return error;
     }
@@ -64,7 +75,7 @@ FrameError decodeCommand(const Layout &layout, const uint8_t *data, size_t len, 
     c.flags = r.readU8();
     c.force_mask = r.readU16Le();
     c.epoch = r.readU16Le();
-    if ((c.flags & ~command_flag::kKnown) != 0U || (c.force_mask & ~channelMask(layout)) != 0U ||
+    if ((c.flags & ~command_flag::kKnown) != 0U || (c.force_mask & ~motorMask(layout)) != 0U ||
         !epochFits(layout, c.epoch)) {
         return FrameError::Malformed;
     }
@@ -117,12 +128,12 @@ size_t encodeState(const Layout &layout, uint8_t node_id, uint8_t seq, const Cyc
     return sealFrame(out, capacity, {Kind::CyclicReply, node_id, seq}, payload);
 }
 
-FrameError decodeState(const Layout &layout, const uint8_t *data, size_t len, FrameHeader &header,
+FrameError decodeState(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
                        CyclicState &state)
 {
     const size_t payload = layout.statePayloadBytes();
     FrameHeader h;
-    const FrameError error = checkFrame(data, len, payload, Kind::CyclicReply, h);
+    const FrameError error = checkFrame(data, len, payload, Kind::CyclicReply, node_id, h);
     if (error != FrameError::None) {
         return error;
     }
@@ -151,30 +162,30 @@ FrameError decodeState(const Layout &layout, const uint8_t *data, size_t len, Fr
     return FrameError::None;
 }
 
-FrameError decodeRequest(const Layout &layout, const uint8_t *data, size_t len, FrameHeader &header,
+FrameError decodeRequest(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
                          CyclicCommand &command, Image &image)
 {
-    const FrameError error = decodeCommand(layout, data, len, header, command);
+    const FrameError error = decodeCommand(layout, node_id, data, len, header, command);
     if (error == FrameError::None) {
         image = Image::Configured;
         return error;
     }
-    if (!layout.empty() && decodeCommand(Layout{}, data, len, header, command) == FrameError::None) {
+    if (!layout.empty() && decodeCommand(Layout{}, node_id, data, len, header, command) == FrameError::None) {
         image = Image::Empty;
         return FrameError::None;
     }
     return error;
 }
 
-FrameError decodeReply(const Layout &layout, const uint8_t *data, size_t len, FrameHeader &header,
+FrameError decodeReply(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
                        CyclicState &state, Image &image)
 {
-    const FrameError error = decodeState(layout, data, len, header, state);
+    const FrameError error = decodeState(layout, node_id, data, len, header, state);
     if (error == FrameError::None) {
         image = Image::Configured;
         return error;
     }
-    if (!layout.empty() && decodeState(Layout{}, data, len, header, state) == FrameError::None) {
+    if (!layout.empty() && decodeState(Layout{}, node_id, data, len, header, state) == FrameError::None) {
         image = Image::Empty;
         return FrameError::None;
     }

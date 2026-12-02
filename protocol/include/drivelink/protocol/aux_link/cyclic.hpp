@@ -11,8 +11,9 @@
 ///   then per channel: encoder count i32, sample_offset_us u32; motor and
 ///   servo nothing.
 /// - The empty image (no channels) carries epoch 0, and only it does. Each
-///   side decodes with its own layout and, failing that, as the empty image,
-///   so it notices a peer that lost its configuration or never had one.
+///   side decodes with its own layout and, failing that, as the empty image.
+///   What a side does on an empty image is a one-time transition of its
+///   session (see the spec), never a reaction to every empty frame.
 
 #include <array>
 #include <cmath>
@@ -26,17 +27,34 @@ namespace drivelink::protocol::aux_link {
 
 /// Command flags. Reserved bits must be 0.
 namespace command_flag {
-inline constexpr uint8_t kMailboxFollows = 0x01; ///< a mailbox exchange follows in this tick
-inline constexpr uint8_t kKnown = 0x01;
+/// A mailbox exchange follows right after the **next** cyclic exchange (one
+/// tick ahead), so the aux has a whole tick to prepare that mailbox reply.
+inline constexpr uint8_t kMailboxFollows = 0x01;
+/// DriveLink has a new session (it booted): the aux resets its mailbox
+/// streams on every command with this bit. DriveLink clears it once a reply's
+/// SEQ echoes a command that carried it.
+inline constexpr uint8_t kNewSession = 0x02;
+inline constexpr uint8_t kKnown = 0x03;
 } // namespace command_flag
 
 /// State status bits. Reserved bits must be 0.
 namespace status_flag {
-inline constexpr uint8_t kWatchdogTripped = 0x01; ///< the aux watchdog put the channels in their safe states
-inline constexpr uint8_t kUnconfigured = 0x02;    ///< no configuration (set exactly when epoch is 0)
-inline constexpr uint8_t kMailboxPending = 0x04;  ///< the aux has a mailbox fragment to send
+/// The aux watchdog tripped. Latched: it stays set, and every motor channel
+/// stays forced, until a command carries an arm generation newer than the one
+/// at the trip (armGenNewer).
+inline constexpr uint8_t kWatchdogTripped = 0x01;
+inline constexpr uint8_t kUnconfigured = 0x02;   ///< no configuration (set exactly when epoch is 0)
+inline constexpr uint8_t kMailboxPending = 0x04; ///< the aux has a mailbox fragment to send
 inline constexpr uint8_t kKnown = 0x07;
 } // namespace status_flag
+
+/// True if arm generation `a` is newer than `b`, with u16 wrap-around:
+/// `a` is up to 32767 steps after `b`.
+constexpr bool armGenNewer(uint16_t a, uint16_t b)
+{
+    const uint16_t diff = static_cast<uint16_t>(a - b);
+    return diff != 0U && diff < 0x8000U;
+}
 
 /// Full-scale duty on the wire: ±32767 is ±1.0; -32768 is malformed.
 inline constexpr int16_t kDutyFullScale = 32767;
@@ -66,15 +84,18 @@ struct ChannelCommand {
 struct CyclicCommand {
     uint16_t arm_gen = 0;
     uint8_t flags = 0;
-    uint16_t force_mask = 0; ///< bit i: channel i is forced (motor PWM low)
+    uint16_t force_mask = 0; ///< bit i: motor channel i is forced (PWM low); only motor channels
     uint16_t epoch = 0;
     std::array<ChannelCommand, kMaxChannels> channels{};
 };
 
 /// One channel's state fields; only those of its class are encoded.
 struct ChannelState {
-    int32_t count = 0;             ///< encoder
-    uint32_t sample_offset_us = 0; ///< encoder: sample time after the previous exchange's start
+    int32_t count = 0; ///< encoder
+    /// Encoder: when `count` was sampled, in µs after the start of the
+    /// previous **cyclic** exchange (the one before the exchange carrying
+    /// this reply); mailbox exchanges between them don't count.
+    uint32_t sample_offset_us = 0;
 };
 
 struct CyclicState {
@@ -97,31 +118,31 @@ enum class Image : uint8_t {
 size_t encodeCommand(const Layout &layout, uint8_t node_id, uint8_t seq, const CyclicCommand &command, uint8_t *out,
                      size_t capacity);
 
-/// Decode a cyclic request with `layout`. Malformed: reserved flag bits, a
-/// force bit past the last channel, a duty of -32768, or epoch 0 with a
-/// nonempty layout (or nonzero with an empty one). On failure `header` and
-/// `command` are unchanged.
-FrameError decodeCommand(const Layout &layout, const uint8_t *data, size_t len, FrameHeader &header,
+/// Decode a cyclic request for `node_id` with `layout`. Malformed: reserved
+/// flag bits, a force bit on a channel that is not a motor (or past the
+/// last), a duty of -32768, or epoch 0 with a nonempty layout (or nonzero
+/// with an empty one). On failure `header` and `command` are unchanged.
+FrameError decodeCommand(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
                          CyclicCommand &command);
 
 /// Encode a cyclic reply (aux). @return The frame size, or 0 if it does not fit.
 size_t encodeState(const Layout &layout, uint8_t node_id, uint8_t seq, const CyclicState &state, uint8_t *out,
                    size_t capacity);
 
-/// Decode a cyclic reply with `layout`. Malformed: reserved status bits, a
-/// fault bit past the last channel, or an epoch that breaks the empty-image
-/// rule, or "unconfigured" not set exactly when the epoch is 0.
-FrameError decodeState(const Layout &layout, const uint8_t *data, size_t len, FrameHeader &header,
+/// Decode a cyclic reply from `node_id` with `layout`. Malformed: reserved
+/// status bits, a fault bit past the last channel, an epoch that breaks the
+/// empty-image rule, or "unconfigured" not set exactly when the epoch is 0.
+FrameError decodeState(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
                        CyclicState &state);
 
 /// The aux's decoder: `layout`, then the empty image. Returns the error of
 /// the `layout` attempt when both fail.
-FrameError decodeRequest(const Layout &layout, const uint8_t *data, size_t len, FrameHeader &header,
+FrameError decodeRequest(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
                          CyclicCommand &command, Image &image);
 
 /// DriveLink's decoder: `layout`, then the empty image. Returns the error of
 /// the `layout` attempt when both fail.
-FrameError decodeReply(const Layout &layout, const uint8_t *data, size_t len, FrameHeader &header,
+FrameError decodeReply(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
                        CyclicState &state, Image &image);
 
 } // namespace drivelink::protocol::aux_link

@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -112,6 +113,7 @@ TEST_CASE("Aux session: HELLO round trip, exact length and malformed input")
         bad[offset] = value;
         return al::decodeHello(bad.data(), n, untouched);
     };
+    CHECK_FALSE(corrupt(0, 2));                          // another link version
     CHECK_FALSE(corrupt(11, 3));                         // MCU kind
     CHECK_FALSE(corrupt(12, 17));                        // unique id too long
     CHECK_FALSE(corrupt(13 + 12, 0));                    // transport
@@ -308,4 +310,64 @@ TEST_CASE("Aux session: a CONFIGURE travels through the mailbox stream")
     al::ConfigureRequest got;
     REQUIRE(al::decodeConfigureRequest(aux.message(), aux.messageBytes(), got));
     CHECK(al::layoutOf(got).commandPayloadBytes() == 7 + 2 + 4);
+}
+
+TEST_CASE("Aux session: REJECTED")
+{
+    std::array<uint8_t, 4> buf{};
+    REQUIRE(al::encodeRejected({al::msg::kConfigureRequest, al::RejectReason::WrongState}, buf.data(), buf.size()) ==
+            2);
+    al::Rejected got;
+    REQUIRE(al::decodeRejected(buf.data(), 2, got));
+    CHECK(got.request_id == al::msg::kConfigureRequest);
+    CHECK(got.reason == al::RejectReason::WrongState);
+    CHECK_FALSE(al::decodeRejected(buf.data(), 1, got));
+    CHECK_FALSE(al::decodeRejected(buf.data(), 3, got));
+    buf[1] = 3;
+    CHECK_FALSE(al::decodeRejected(buf.data(), 2, got));
+    buf[1] = 0;
+    CHECK_FALSE(al::decodeRejected(buf.data(), 2, got));
+    CHECK(al::encodeRejected({1, static_cast<al::RejectReason>(0)}, buf.data(), buf.size()) == 0);
+    CHECK(al::encodeRejected({1, al::RejectReason::Malformed}, buf.data(), 1) == 0);
+    CHECK(al::msg::kRejected == 0xFE);
+    CHECK(al::kRequestStallExchanges > 2 * al::kMailboxWindow);
+}
+
+namespace {
+
+/// Feed random bodies to a decoder; whatever it accepts must encode back to
+/// exactly the same bytes.
+template <typename T, typename Decode, typename Encode>
+void fuzzBody(uint32_t seed, size_t max_len, Decode decode, Encode encode)
+{
+    std::vector<uint8_t> buf(max_len + 1);
+    std::vector<uint8_t> again(al::kMaxMessageBytes);
+    uint32_t lcg = seed;
+    for (int round = 0; round < 5000; ++round) {
+        const size_t len = static_cast<size_t>(round) % (max_len + 1);
+        for (auto &b : buf) {
+            lcg = lcg * 1664525U + 1013904223U;
+            // Small values, so counts and enums are often in range.
+            b = static_cast<uint8_t>((lcg >> 24U) % ((round % 3) == 0 ? 256U : 4U));
+        }
+        T value{};
+        if (decode(buf.data(), len, value)) {
+            const size_t n = encode(value, again.data(), again.size());
+            REQUIRE(n == len);
+            CHECK(std::equal(again.begin(), again.begin() + static_cast<long>(n), buf.begin()));
+        }
+    }
+}
+
+} // namespace
+
+TEST_CASE("Aux session: random bodies decode only as bodies that re-encode exactly")
+{
+    fuzzBody<al::Hello>(1, 120, al::decodeHello, al::encodeHello);
+    fuzzBody<al::ConfigureRequest>(2, 60, al::decodeConfigureRequest, al::encodeConfigureRequest);
+    fuzzBody<al::ConfigureResponse>(3, 20, al::decodeConfigureResponse, al::encodeConfigureResponse);
+    fuzzBody<al::StartRequest>(4, 4, al::decodeStartRequest, al::encodeStartRequest);
+    fuzzBody<al::StartResponse>(5, 5, al::decodeStartResponse, al::encodeStartResponse);
+    fuzzBody<al::Counters>(6, 40, al::decodeCounters, al::encodeCounters);
+    fuzzBody<al::Rejected>(7, 3, al::decodeRejected, al::encodeRejected);
 }
