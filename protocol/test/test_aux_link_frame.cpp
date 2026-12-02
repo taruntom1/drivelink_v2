@@ -31,9 +31,8 @@ TEST_CASE("Aux link frame: round trip at the exact length")
     CHECK(got.seq == 7);
 }
 
-TEST_CASE("Aux link frame: golden empty cyclic request")
+TEST_CASE("Aux link frame: a frame without payload")
 {
-    // docs/protocol/aux-link.md: a frame with no payload.
     std::array<uint8_t, al::kFrameOverhead> frame{};
     REQUIRE(al::encodeFrame(frame.data(), frame.size(), {al::Kind::CyclicRequest, 0, 0}, nullptr, 0) == 6);
     const uint16_t crc = drivelink::protocol::crc16Ccitt(frame.data(), 4);

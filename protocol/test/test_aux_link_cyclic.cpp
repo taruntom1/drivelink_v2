@@ -132,6 +132,20 @@ TEST_CASE("Aux cyclic command: golden frame")
     CHECK(buf == golden);
 }
 
+TEST_CASE("Aux cyclic: golden empty images")
+{
+    // docs/protocol/aux-link.md, "Golden frames".
+    std::array<uint8_t, 13> buf{};
+    REQUIRE(al::encodeCommand(al::Layout{}, 0, 0, al::CyclicCommand{}, buf.data(), buf.size()) == 13);
+    CHECK(buf == std::array<uint8_t, 13>{0x01, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x03, 0x63});
+
+    al::CyclicState reset;
+    reset.session_id = 0x0042;
+    reset.status = al::status_flag::kUnconfigured;
+    REQUIRE(al::encodeState(al::Layout{}, 0, 0, reset, buf.data(), buf.size()) == 13);
+    CHECK(buf == std::array<uint8_t, 13>{0x01, 0x81, 0, 0, 0x42, 0, 0, 0, 0x02, 0, 0, 0x58, 0x54});
+}
+
 TEST_CASE("Aux cyclic state: round trip and exact length")
 {
     const al::Layout layout = mixedLayout();

@@ -388,8 +388,10 @@ firmware `VERSION` is compared too (§4.5).
   write at once).
 - **Lengths** are fixed per session for each exchange kind and direction, so
   SPI and I2C masters always know how much to clock. Cyclic lengths follow the
-  configured channel list (CONFIGURE); the mailbox frame length is a constant
-  of the link version, so HELLO can travel before any configuration.
+  configured channel list (CONFIGURE); the mailbox frame length (32 bytes) is
+  a constant of the link version, so HELLO can travel before any
+  configuration. The byte layouts are in
+  [docs/protocol/aux-link.md](../../docs/protocol/aux-link.md).
 - **Two exchange kinds:**
   - **Cyclic**, every tick (§5.3 for its image).
   - **Mailbox**, only when needed (§5.4).
@@ -408,7 +410,13 @@ firmware `VERSION` is compared too (§4.5).
   §5.6; closed-loop motor: its basic or full signals, §9.3).
 - The **layout** of both images follows the configured channel list, which
   DriveLink sends in CONFIGURE. Both sides check the config epoch in every
-  frame, so a frame built for an old layout is never applied.
+  frame, so a frame built for an old layout is never applied. At most 16
+  channels per aux; force and fault bits are u16 masks.
+- **The empty image.** Before CONFIGURE, and whenever a side has no
+  configuration, the image has no channels and epoch 0. Each side decodes
+  with its own layout and, failing that, as the empty image: DriveLink so it
+  sees an aux that reset or lost its config, the aux so it sees a DriveLink
+  that rebooted (it then drops its config, outputs off, and answers empty).
 
 ### 5.4 Mailbox exchanges
 
@@ -425,12 +433,21 @@ index, last-fragment flag). Fragments travel only in **mailbox exchanges**:
 - An idle mailbox costs nothing on any bus.
 - A mailbox exchange is a request/reply pair like the cyclic one, so the same
   loss and retry rules apply; a lost fragment is resent.
+- **Stop-and-wait** per direction (decided in Phase 1): one fragment in
+  flight, a u8 fragment sequence and an ack of the peer's last accepted
+  fragment; duplicates are dropped and acked again, and a fragment out of
+  order drops the partial message. A mailbox reply acks the previous mailbox
+  request (replies are prepared first), so a message moves one fragment per
+  two mailbox exchanges: 21 data bytes each, messages up to 1024 bytes.
+- **Requests and responses only:** DriveLink sends every request, HELLO
+  included, and the aux answers each with one response; the aux never pushes.
 - CAN later maps the two kinds to message ids, the mailbox below the cyclic
   ids in priority.
 
 ### 5.5 Session
 
-1. **HELLO** (aux → DriveLink, after reset): link version, firmware `VERSION`
+1. **HELLO** (requested by DriveLink after an aux reset or when it finds the
+   aux unconfigured): link version, firmware `VERSION`
    and build id, MCU kind and unique id, transport, whether it runs its app or
    its bootloader (§8), maximum cyclic frame lengths, and the **pin table**:
    each pin's encoding (an STM32 pin as `port << 4 | pin`, an ESP32 pin as its
@@ -447,7 +464,8 @@ index, last-fragment flag). Fragments travel only in **mailbox exchanges**:
    channel, every output stays off.
 
 An aux reset (a new session id) while disarmed restarts the session
-automatically. Aux-side error counters run over the same mailbox.
+automatically. Aux-side error counters run over the same mailbox (COUNTERS),
+and an unknown request gets UNSUPPORTED.
 
 ### 5.6 Sampling and timestamps
 
@@ -814,8 +832,9 @@ onto `bus.i2c`, an aux-side high-rate capture (§13).
   flashing.
 - The ESP32-S3 SPI slave's re-arm time, the gap the bus inserts before a
   mailbox exchange, and the PCB's maximum SPI clock.
-- The maximum cyclic frame length and the mailbox frame length (a link
-  constant).
+- The maximum cyclic frame length a transport allows (the link itself caps
+  a layout at 16 channels: a 77-byte command and a 141-byte state). The
+  mailbox frame is 32 bytes (Phase 1).
 - The pin budget of a board with both an SPI and an I2C aux bus (10 pins with
   one aux each).
 - How the GUI shows aux pin numbers (STM32 port/pin names).

@@ -262,7 +262,7 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
 - **Gate:** `gen native fw fw-nolog host-win` (the `protocol/` row: the host
   library builds `protocol/` too).
 
-Next: step 6, the spec doc, README and design updates.
+Next: step 7, the gate.
 
 **Decisions (2026-12-02):**
 
@@ -330,7 +330,7 @@ Next: step 6, the spec doc, README and design updates.
   21-byte and 1024-byte limits, idle.
 - [x] 5. Session messages (`session.hpp`). Tests: round trip of each, a
   full pin table, truncated and oversized input, unknown ids.
-- [ ] 6. `docs/protocol/aux-link.md` with golden frames, the README source
+- [x] 6. `docs/protocol/aux-link.md` with golden frames, the README source
   map, design §5.2–5.5 and the open points.
 - [ ] 7. Gate: `python tools/validate.py --only gen native fw fw-nolog
   host-win`, zero warnings.
@@ -397,7 +397,9 @@ gate is green; the spec's golden frames match the tests.
     reply, an exchange started at t") and the slave side of both exchange
     kinds, including preparing the mailbox reply when flagged;
   - the session (HELLO, CONFIGURE validation of every record before any
-    change, START), the cyclic image handling and the config epoch;
+    change, START, COUNTERS, UNSUPPORTED for unknown ids), the cyclic image
+    handling and the config epoch, including the empty-image rule from
+    Phase 1 (an empty command drops the config, outputs off, empty replies);
   - the watchdog with safe states (motors PWM low and driver enable off,
     servos their fallback pulse), the **reversal rule**, sample timing from
     the exchange-start event;
@@ -426,7 +428,9 @@ gate is green; the spec's golden frames match the tests.
     with bounded blocking transfers in a non-real-time loop, stuck-bus
     recovery, `BusFault` and `BusRecovered`; the **bus budget** check and
     `BusOverloaded`; the optional BOOT0 pin (held low; used in Phases 10–11);
-  - the **node**: the tick pattern with the end-of-tick hook, the session,
+  - the **node**: the tick pattern with the end-of-tick hook, the session
+    (restarted on a new session id, "unconfigured" or an empty-image reply;
+    one request at a time with a retry when its response doesn't come),
     mailbox exchanges, `LinkDown` / `LinkLost` / `VersionMismatch` /
     `TimeoutTooShort`, the **automatic timeout**, node-id checks, NRST (held
     released; used for recovery later), encoder count continuity across aux
