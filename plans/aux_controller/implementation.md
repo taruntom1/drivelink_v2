@@ -177,6 +177,60 @@ counters, a GPIO toggled per exchange where a scope is not needed).
   filter at work on a PR into `aux_controller`.
 - **Gate:** `python tools/validate.py full` (a CI and validate.py change).
 
+Next: step 2, `--affected` and `CI_JOBS` in validate.py with their tests.
+
+**Decisions (2026-12-02):**
+
+- The check-to-job map lives in `tools/validate.py` as a `CI_JOBS` table
+  (job id, its checks, the jobs it `needs`). A selected job pulls in every
+  job it needs, transitively, so artifact consumers (guide-preview,
+  apt-repo, apt-install, linux-install) never run without their producers.
+  A test parses `ci.yml` and fails when the table and the workflow drift.
+- A matrix job runs whole when any of its checks is selected (the firmware
+  job's fw, fw-nolog and fw-hil-app).
+- Changed files are `git diff --name-only <rev>...HEAD` (committed changes
+  since the merge base). If git fails, every check is selected and a CI
+  warning is printed (fail open). No revision also selects everything.
+- Plans-only and skill-only PRs run only the `changes` job: the existing
+  scoped inputs leave `plans/`, `.claude/` and `.agents/` out of every check.
+
+**Plan:**
+
+- `tools/validate.py`: `CI_JOBS`; `affected(rev)` runs one `git diff` per
+  check with the fingerprint's pathspecs (inputs, minus `NOT_CODE`, minus
+  docs unless `reads_docs`); a change under `.github/` or to
+  `tools/validate.py` selects every check; `--affected [REV]` prints one JSON
+  line `{"checks": [...], "jobs": {...}}` and a readable summary on stderr.
+- `.github/workflows/ci.yml`: a first `changes` job (`ubuntu-latest`, full
+  history). For a PR whose base is `aux_controller` it runs
+  `--affected <base sha>`; every other event runs `--affected` without a
+  revision. Every other non-tag job gets `needs: changes` and an `if:` on its
+  flag. Tag-only jobs are unchanged.
+- Notes in `docs/development.md` (Checks before a PR, CI, adding a check) and
+  the root `CLAUDE.md` CI rule.
+
+**Steps:**
+
+- [x] 1. Record this plan; status `in progress`.
+- [ ] 2. `CI_JOBS`, `affected()` and `--affected` in validate.py. Tests
+  (`AffectedTest`, a temporary git repo): docs-only, plans-only, firmware,
+  protocol, host, workflow and validate.py changes; an unknown revision
+  (fail open); no revision; the needs closure (a guide-only change selects
+  host-linux-tests, firmware-package, apt-repo, linux-package and ros-deb).
+- [ ] 3. The `changes` job and the job gates in ci.yml. Test (`CiJobsTest`):
+  every non-tag job but `changes` is in `CI_JOBS` with the workflow's
+  `needs` (less `changes`), its `--only` checks (matrix values included) and
+  its gate expression.
+- [ ] 4. Notes in docs/development.md and the root `CLAUDE.md`.
+- [ ] 5. Gate: `python tools/validate.py full`, zero warnings; what the PC
+  can't run is left to CI.
+- [ ] 6. Status, handoff, PR into `aux_controller`.
+
+**Exit criteria:** the tests pass; on a PR into `aux_controller` the
+`changes` job prints the selection and unselected jobs report skipped; every
+other event runs every job. This PR changes `.github/` and validate.py, so
+its own CI selects everything; Phase 1's PR is the first filtered run.
+
 ### Phase 1 — Link protocol library
 
 - **Scope:** the transport-agnostic aux link in `protocol/` (pure C++20, no
