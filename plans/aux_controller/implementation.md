@@ -179,7 +179,9 @@ counters, a GPIO toggled per exchange where a scope is not needed).
   filter at work on a PR into `aux_controller`.
 - **Gate:** `python tools/validate.py full` (a CI and validate.py change).
 
-Next: step 5, the gate (`python tools/validate.py full`).
+Next: Phase 0 is done (in review). Deviation from the plan: the local gate left the
+three Docker checks to CI (Docker not running), and the aux checks and
+Promote scopes now name `CI_JOBS`.
 
 **Decisions (2026-12-02):**
 
@@ -224,9 +226,9 @@ Next: step 5, the gate (`python tools/validate.py full`).
   `needs` (less `changes`), its `--only` checks (matrix values included) and
   its gate expression.
 - [x] 4. Notes in docs/development.md and the root `CLAUDE.md`.
-- [ ] 5. Gate: `python tools/validate.py full`, zero warnings; what the PC
+- [x] 5. Gate: `python tools/validate.py full`, zero warnings; what the PC
   can't run is left to CI.
-- [ ] 6. Status, handoff, PR into `aux_controller`.
+- [x] 6. Status, handoff, PR into `aux_controller`.
 
 **Exit criteria:** the tests pass; on a PR into `aux_controller` the
 `changes` job prints the selection and unselected jobs report skipped; every
