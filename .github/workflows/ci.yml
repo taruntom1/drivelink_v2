@@ -17,10 +17,40 @@ concurrency:
 # The commands of every check are in tools/validate.py, which is also what
 # runs locally. A job here only provides the toolchain and names its checks.
 jobs:
+  # Temporary, for the aux controller: on a pull request into aux_controller,
+  # each job runs only when the PR's commits touch one of its checks' inputs
+  # or a running job needs it (tools/validate.py --affected and its CI_JOBS
+  # table); a skipped job counts as passing. Every other event runs every
+  # job. The promote PR of aux_controller into main removes this job.
+  changes:
+    name: Select the jobs to run
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.select.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Affected checks and jobs (PRs into aux_controller), or every job
+        id: select
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$BASE_REF" = aux_controller ]; then
+            run=$(python3 tools/validate.py --affected "$BASE_SHA")
+          else
+            run=$(python3 tools/validate.py --affected)
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   # Tests and packages are separate jobs: a test failure does not hide the
   # package's result, and each finishes sooner.
   host-windows-tests:
     name: Host Windows tests (Qt MinGW 13.1)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['host-windows-tests']
     runs-on: windows-2025
     env:
       CMAKE_PREFIX_PATH: C:/Qt/6.12.0/mingw_64
@@ -42,6 +72,8 @@ jobs:
 
   host-windows-package:
     name: Host Windows package (installer)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['host-windows-package']
     runs-on: windows-2025
     env:
       CMAKE_PREFIX_PATH: C:/Qt/6.12.0/mingw_64
@@ -75,6 +107,8 @@ jobs:
 
   host-linux-tests:
     name: Host Linux tests (Ubuntu 26.04)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['host-linux-tests']
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     steps:
@@ -108,6 +142,8 @@ jobs:
 
   agent:
     name: drivelink-agent build and tests (Ubuntu 26.04)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['agent']
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     steps:
@@ -131,6 +167,8 @@ jobs:
   # `ros-jazzy` the jazzy image through Docker; here both run `ros`.
   ros:
     name: ROS 2 ${{ matrix.distro }} (drivelink_hardware)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['ros']
     runs-on: ubuntu-latest
     container: ros:${{ matrix.distro }}
     strategy:
@@ -157,6 +195,8 @@ jobs:
   # each on its own architecture's runner. 24.04 also holds the GCC 13 floor.
   linux-package:
     name: Linux packages (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['linux-package']
     runs-on: ${{ matrix.runner }}
     container: ubuntu:${{ matrix.release }}
     strategy:
@@ -194,7 +234,8 @@ jobs:
 
   linux-install:
     name: Linux packages installed in a clean container (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
-    needs: linux-package
+    needs: [changes, linux-package]
+    if: fromJSON(needs.changes.outputs.run).jobs['linux-install']
     runs-on: ${{ matrix.runner }}
     container: ubuntu:${{ matrix.release }}
     strategy:
@@ -229,6 +270,8 @@ jobs:
 
   ros-deb:
     name: ROS packages (${{ matrix.distro }}, ${{ matrix.arch }})
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['ros-deb']
     runs-on: ${{ matrix.runner }}
     container: ros:${{ matrix.distro }}
     strategy:
@@ -266,7 +309,8 @@ jobs:
   # containers. Only apt-publish, on a tag, signs with the real key.
   apt-repo:
     name: apt repository (throwaway key)
-    needs: [linux-package, ros-deb]
+    needs: [changes, linux-package, ros-deb]
+    if: fromJSON(needs.changes.outputs.run).jobs['apt-repo']
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     steps:
@@ -304,7 +348,8 @@ jobs:
 
   apt-install:
     name: apt install from the repository (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
-    needs: apt-repo
+    needs: [changes, apt-repo]
+    if: fromJSON(needs.changes.outputs.run).jobs['apt-install']
     runs-on: ${{ matrix.runner }}
     container: ros:${{ matrix.distro }}
     strategy:
@@ -335,6 +380,8 @@ jobs:
 
   firmware:
     name: idf.py build (${{ matrix.name }})
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['firmware']
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.2
     strategy:
@@ -362,6 +409,8 @@ jobs:
 
   firmware-package:
     name: Firmware package (ESP32-S3)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['firmware-package']
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.2
     steps:
@@ -384,7 +433,8 @@ jobs:
 
   guide-preview:
     name: User guide preview and apt repository
-    needs: [host-linux-tests, firmware-package, apt-repo]
+    needs: [changes, host-linux-tests, firmware-package, apt-repo]
+    if: fromJSON(needs.changes.outputs.run).jobs['guide-preview']
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     steps:
@@ -564,6 +614,8 @@ jobs:
 
   native-tests:
     name: Native unit tests
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['native-tests']
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     steps:

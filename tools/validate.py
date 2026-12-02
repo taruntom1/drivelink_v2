@@ -5,6 +5,7 @@
     python tools/validate.py full           # every check below (docs/development.md says when)
     python tools/validate.py --only fw-nolog
     python tools/validate.py --list
+    python tools/validate.py --affected origin/aux_controller   # CI's filter for aux PRs
 
 Checks run one at a time, so a build never competes with another build or
 with a timing-sensitive test. Each check sets up its own toolchain. Logs and
@@ -660,6 +661,87 @@ CHECKS = [
 ]
 
 
+# CI jobs of .github/workflows/ci.yml (tag-only jobs aside): the checks each
+# runs and the jobs it needs. `--affected` turns changed files into these
+# jobs' run flags. Temporary: only PRs into aux_controller are filtered, and
+# that branch's promote PR removes the table, --affected and their tests.
+@dataclasses.dataclass(frozen=True)
+class CiJob:
+    checks: tuple
+    needs: tuple = ()
+
+
+CI_JOBS = {
+    'host-windows-tests': CiJob(('host-win',)),
+    'host-windows-package': CiJob(('installer',)),
+    'host-linux-tests': CiJob(('host-linux',)),
+    'agent': CiJob(('agent',)),
+    'ros': CiJob(('ros',)),
+    'linux-package': CiJob(('deb',)),
+    'linux-install': CiJob(('deb',), needs=('linux-package',)),  # installs the job's .deb
+    'ros-deb': CiJob(('ros-deb',)),
+    'apt-repo': CiJob(('apt-repo',), needs=('linux-package', 'ros-deb')),
+    'apt-install': CiJob(('ros-deb-install',), needs=('apt-repo',)),
+    'firmware': CiJob(('fw', 'fw-nolog', 'fw-hil-app')),
+    'firmware-package': CiJob(('fw-package',)),
+    'guide-preview': CiJob(('guide',), needs=('host-linux-tests', 'firmware-package', 'apt-repo')),
+    'native-tests': CiJob(('gen', 'native')),
+}
+
+# A change here selects every check: the commands or the jobs themselves moved.
+SELECTS_ALL = ['.github', 'tools/validate.py']
+
+
+def check_pathspec(check):
+    """The git pathspecs of the files a check covers (as `fingerprint` hashes them)."""
+    roots = list(check.inputs) if check.inputs is not None else ['.']
+    return [*roots, *(f':(exclude){path}' for path in NOT_CODE), *([] if check.reads_docs else DOCS)]
+
+
+def affected(rev):
+    """(check names, reason): the checks the commits since the merge base with
+    `rev` touch. No revision, a change in SELECTS_ALL, or a git error selects
+    every check (fail open)."""
+    everything = [c.name for c in CHECKS]
+    if rev is None:
+        return everything, 'no base revision: every check'
+
+    def changed(*spec):
+        return git('diff', '--name-only', f'{rev}...HEAD', '--', *spec).strip()
+    try:
+        if changed(*SELECTS_ALL):
+            return everything, f"{' or '.join(SELECTS_ALL)} changed: every check"
+        return [c.name for c in CHECKS if changed(*check_pathspec(c))], f'changes since {rev}'
+    except (OSError, subprocess.CalledProcessError) as error:
+        detail = getattr(error, 'stderr', b'') or b''
+        detail = detail.decode('utf-8', 'replace').strip() or str(error)
+        return everything, f'git diff failed ({detail}): every check'
+
+
+def ci_jobs(checks):
+    """{job: run} for CI_JOBS: a job runs when one of its checks is selected or
+    a running job needs it."""
+    run = {job for job, spec in CI_JOBS.items() if set(spec.checks) & set(checks)}
+    pending = list(run)
+    while pending:
+        for need in CI_JOBS[pending.pop()].needs:
+            if need not in run:
+                run.add(need)
+                pending.append(need)
+    return {job: job in run for job in CI_JOBS}
+
+
+def print_affected(rev):
+    checks, reason = affected(rev)
+    jobs = ci_jobs(checks)
+    if reason.startswith('git diff failed') and GROUPS:
+        print(f'::warning::validate.py --affected: {reason}', file=sys.stderr, flush=True)
+    print(f"Affected checks ({reason}): {', '.join(checks) or 'none'}", file=sys.stderr)
+    print(f"CI jobs to run: {', '.join(job for job, on in jobs.items() if on) or 'none'}", file=sys.stderr)
+    print(json.dumps({'checks': checks, 'jobs': jobs}, separators=(',', ':')), flush=True)
+    return 0
+
+
 def select(mode, only, skip, windows=WINDOWS):
     """The names to run, in order, and the names left out of a full run."""
     here = [c.name for c in CHECKS if windows or not c.windows_only]
@@ -686,10 +768,9 @@ def fingerprint(check):
     """
     if CI:
         return None
-    roots = list(check.inputs) if check.inputs is not None else ['.']
-    spec = [*roots, *(f':(exclude){path}' for path in NOT_CODE), *([] if check.reads_docs else DOCS)]
     try:
-        listing = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *spec)
+        listing = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
+                      *check_pathspec(check))
     except (OSError, subprocess.CalledProcessError):
         return None
     digest = hashlib.sha256()
@@ -832,8 +913,14 @@ def main(argv=None):
                         help='compile jobs for the CMake builds (default: all CPUs)')
     parser.add_argument('-v', '--verbose', action='store_true', help='show the command output')
     parser.add_argument('--list', action='store_true', help='list the checks and exit')
+    parser.add_argument('--affected', nargs='?', const='', metavar='REV',
+                        help='print (JSON) the checks and CI jobs the commits since the merge base '
+                             'with REV touch, and exit; without REV, all of them')
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(errors='replace')
+
+    if args.affected is not None:
+        return print_affected(args.affected or None)
 
     if args.list:
         for check in CHECKS:

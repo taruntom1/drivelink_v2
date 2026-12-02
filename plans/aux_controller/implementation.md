@@ -177,7 +177,7 @@ counters, a GPIO toggled per exchange where a scope is not needed).
   filter at work on a PR into `aux_controller`.
 - **Gate:** `python tools/validate.py full` (a CI and validate.py change).
 
-Next: step 2, `--affected` and `CI_JOBS` in validate.py with their tests.
+Next: step 4, the notes in docs/development.md and the root `CLAUDE.md`.
 
 **Decisions (2026-12-02):**
 
@@ -212,12 +212,12 @@ Next: step 2, `--affected` and `CI_JOBS` in validate.py with their tests.
 **Steps:**
 
 - [x] 1. Record this plan; status `in progress`.
-- [ ] 2. `CI_JOBS`, `affected()` and `--affected` in validate.py. Tests
+- [x] 2. `CI_JOBS`, `affected()` and `--affected` in validate.py. Tests
   (`AffectedTest`, a temporary git repo): docs-only, plans-only, firmware,
   protocol, host, workflow and validate.py changes; an unknown revision
   (fail open); no revision; the needs closure (a guide-only change selects
   host-linux-tests, firmware-package, apt-repo, linux-package and ros-deb).
-- [ ] 3. The `changes` job and the job gates in ci.yml. Test (`CiJobsTest`):
+- [x] 3. The `changes` job and the job gates in ci.yml. Test (`CiJobsTest`):
   every non-tag job but `changes` is in `CI_JOBS` with the workflow's
   `needs` (less `changes`), its `--only` checks (matrix values included) and
   its gate expression.

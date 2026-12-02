@@ -240,6 +240,207 @@ class FingerprintTest(unittest.TestCase):
                 self.assertFalse(validate.fw_version_matches())
 
 
+class AffectedTest(unittest.TestCase):
+    """--affected: the real CHECKS against a scratch repository's commits."""
+    FILES = ('firmware/main/app.cpp', 'firmware/components/core/core.cpp', 'protocol/frame.h',
+             'protocol/defs/core.yaml', 'host/gui/main.cpp', 'host/ros/node.cpp', 'docs/development.md',
+             'guide/index.md', 'plans/status.md', '.claude/skill.md', '.github/workflows/ci.yml',
+             'tools/validate.py', 'README.md')
+    EVERYTHING = [check.name for check in validate.CHECKS]
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        patch = mock.patch.object(validate, 'ROOT', self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.git('init', '-q')
+        for name in self.FILES:
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text('v1')
+        self.git('add', '.')
+        self.git('commit', '-q', '-m', 'base')
+        self.git('tag', 'base')
+
+    def git(self, *args):
+        subprocess.run(['git', '-c', 'user.name=test', '-c', 'user.email=test@example.com', *args],
+                       cwd=self.root, check=True, capture_output=True)
+
+    def change(self, *names):
+        for name in names:
+            (self.root / name).write_text('v2')
+        self.git('commit', '-q', '-am', 'change')
+        checks, reason = validate.affected('base')
+        return checks, validate.ci_jobs(checks), reason
+
+    def running(self, jobs):
+        return {job for job, on in jobs.items() if on}
+
+    def test_plans_and_skills_select_nothing(self):
+        checks, jobs, _ = self.change('plans/status.md', '.claude/skill.md')
+        self.assertEqual(checks, [])
+        self.assertEqual(self.running(jobs), set())
+
+    def test_docs_select_only_gen(self):
+        checks, jobs, _ = self.change('docs/development.md', 'README.md')
+        self.assertEqual(checks, ['gen'])
+        self.assertEqual(self.running(jobs), {'native-tests'})
+
+    def test_firmware_app_selects_the_firmware_builds(self):
+        checks, jobs, _ = self.change('firmware/main/app.cpp')
+        self.assertEqual(checks, ['gen', 'fw', 'fw-nolog', 'fw-package'])
+        self.assertEqual(self.running(jobs), {'native-tests', 'firmware', 'firmware-package'})
+
+    def test_firmware_components_reach_native_host_and_firmware(self):
+        checks, _, _ = self.change('firmware/components/core/core.cpp')
+        for name in ('native', 'host-win', 'host-linux', 'agent', 'fw', 'fw-hil-app', 'fw-package'):
+            self.assertIn(name, checks)
+        self.assertNotIn('guide', checks)
+        self.assertNotIn('ros-deb', checks)
+
+    def test_protocol_selects_everything_but_the_guide(self):
+        checks, _, _ = self.change('protocol/frame.h')
+        self.assertEqual(checks, [name for name in self.EVERYTHING if name != 'guide'])
+
+    def test_protocol_definitions_also_select_the_guide(self):
+        checks, _, _ = self.change('protocol/defs/core.yaml')
+        self.assertEqual(checks, self.EVERYTHING)
+
+    def test_gui_selects_the_host_builds_and_packages_only(self):
+        checks, jobs, _ = self.change('host/gui/main.cpp')
+        self.assertEqual(checks, ['gen', 'host-win', 'installer', 'host-linux', 'deb', 'apt-repo',
+                                  'ros-deb-install'])
+        self.assertFalse(jobs['agent'])
+        self.assertFalse(jobs['firmware'])
+        self.assertTrue(jobs['linux-install'])
+
+    def test_ros_selects_the_ros_checks(self):
+        checks, _, _ = self.change('host/ros/node.cpp')
+        self.assertEqual(checks, ['gen', 'ros', 'ros-jazzy', 'ros-deb', 'ros-deb-install'])
+
+    def test_the_workflow_or_validate_py_select_everything(self):
+        for name in ('.github/workflows/ci.yml', 'tools/validate.py'):
+            with self.subTest(name):
+                checks, jobs, reason = self.change(name)
+                self.assertEqual(checks, self.EVERYTHING)
+                self.assertIn('every check', reason)
+                self.assertTrue(all(jobs.values()))
+                self.git('reset', '-q', '--hard', 'base')
+
+    def test_a_job_pulls_in_the_jobs_it_needs(self):
+        checks, jobs, _ = self.change('guide/index.md')
+        self.assertEqual(checks, ['gen', 'guide'])
+        self.assertEqual(self.running(jobs), {'native-tests', 'guide-preview', 'host-linux-tests',
+                                              'firmware-package', 'apt-repo', 'linux-package', 'ros-deb'})
+
+    def test_only_commits_count(self):
+        (self.root / 'firmware/main/app.cpp').write_text('uncommitted')
+        self.assertEqual(validate.affected('base')[0], [])
+
+    def test_changes_on_the_base_after_the_fork_do_not_count(self):
+        self.git('checkout', '-q', '-b', 'topic')
+        self.change('docs/development.md')
+        self.git('checkout', '-q', '-B', 'main', 'base')
+        self.change('firmware/main/app.cpp')
+        self.git('checkout', '-q', 'topic')
+        self.assertEqual(validate.affected('main')[0], ['gen'])
+
+    def test_no_revision_or_a_git_error_selects_everything(self):
+        self.assertEqual(validate.affected(None)[0], self.EVERYTHING)
+        checks, reason = validate.affected('no-such-revision')
+        self.assertEqual(checks, self.EVERYTHING)
+        self.assertIn('git diff failed', reason)
+
+    def test_the_cli_prints_one_json_line(self):
+        self.change('firmware/main/app.cpp')
+        out, err = ReportTest.Output(), io.StringIO()
+        with mock.patch('sys.stdout', out), mock.patch('sys.stderr', err):
+            self.assertEqual(validate.main(['--affected', 'base']), 0)
+        result = json.loads(out.getvalue())
+        self.assertEqual(result['checks'], ['gen', 'fw', 'fw-nolog', 'fw-package'])
+        self.assertTrue(result['jobs']['firmware'])
+        self.assertFalse(result['jobs']['agent'])
+        self.assertIn('Affected checks', err.getvalue())
+
+
+class CiJobsTest(unittest.TestCase):
+    """CI_JOBS against .github/workflows/ci.yml, so the table and the jobs cannot drift."""
+    TAG_ONLY = "startsWith(github.ref, 'refs/tags/v')"
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import yaml
+        except ImportError:
+            raise unittest.SkipTest('PyYAML is missing') from None
+        workflow = validate.ROOT / '.github/workflows/ci.yml'
+        cls.jobs = yaml.safe_load(workflow.read_text(encoding='utf-8'))['jobs']
+        cls.filtered = {job: spec for job, spec in cls.jobs.items()
+                        if job != 'changes' and cls.TAG_ONLY not in str(spec.get('if', ''))}
+
+    @staticmethod
+    def needs(spec):
+        needs = spec.get('needs', [])
+        return [needs] if isinstance(needs, str) else list(needs)
+
+    def validated_checks(self, spec):
+        """The checks the job's steps pass to `validate.py --only`, matrix values expanded."""
+        include = spec.get('strategy', {}).get('matrix', {}).get('include', [])
+        found = set()
+        for step in spec.get('steps', []):
+            for line in str(step.get('run', '')).splitlines():
+                _, sep, rest = line.partition('validate.py --only ')
+                if not sep:
+                    continue
+                for word in rest.split():
+                    if word == '${{':
+                        continue
+                    if word.startswith('matrix.'):
+                        found.update(entry[word.removeprefix('matrix.')] for entry in include)
+                    elif word != '}}':
+                        found.add(word)
+        return found
+
+    def test_every_filtered_job_is_in_the_table(self):
+        self.assertEqual(set(self.filtered), set(validate.CI_JOBS))
+
+    def test_needs_match_and_start_with_changes(self):
+        for job, spec in self.filtered.items():
+            with self.subTest(job):
+                self.assertIn('changes', self.needs(spec))
+                self.assertEqual(set(self.needs(spec)) - {'changes'}, set(validate.CI_JOBS[job].needs))
+
+    def test_each_job_is_gated_on_its_flag(self):
+        for job, spec in self.filtered.items():
+            with self.subTest(job):
+                self.assertEqual(spec.get('if'), f"fromJSON(needs.changes.outputs.run).jobs['{job}']")
+
+    def test_the_table_names_the_checks_each_job_runs(self):
+        for job, spec in self.filtered.items():
+            with self.subTest(job):
+                expected = set(validate.CI_JOBS[job].checks)
+                found = self.validated_checks(spec)
+                if not found:  # a job that tests what a job it needs built
+                    found = {name for need in validate.CI_JOBS[job].needs
+                             for name in validate.CI_JOBS[need].checks}
+                self.assertEqual(found, expected)
+
+    def test_every_check_but_the_local_only_one_runs_in_ci(self):
+        in_ci = {name for spec in validate.CI_JOBS.values() for name in spec.checks}
+        self.assertEqual(in_ci, {check.name for check in validate.CHECKS} - {'ros-jazzy'})
+
+    def test_the_changes_job_filters_only_prs_into_aux_controller(self):
+        changes = self.jobs['changes']
+        self.assertIn('run', changes['outputs'])
+        script = '\n'.join(str(step.get('run', '')) for step in changes['steps'])
+        self.assertIn('aux_controller', script)
+        self.assertIn('--affected', script)
+        for job, spec in self.jobs.items():
+            if self.TAG_ONLY in str(spec.get('if', '')):
+                self.assertNotIn('changes', self.needs(spec), job)
+
+
 class RunTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
