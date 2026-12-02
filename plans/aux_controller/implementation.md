@@ -262,6 +262,83 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
 - **Gate:** `gen native fw fw-nolog host-win` (the `protocol/` row: the host
   library builds `protocol/` too).
 
+Next: step 2, the frame codec.
+
+**Decisions (2026-12-02):**
+
+- Layout: headers in `protocol/include/drivelink/protocol/aux_link/`, sources
+  in `protocol/src/aux_link/`, namespace `drivelink::protocol::aux_link`, all
+  in the existing `drivelink_protocol` library (firmware, host vdev and aux
+  targets link one library).
+- The byte-level spec is `docs/protocol/aux-link.md`, marked board-internal
+  and versioned on its own (aux link v1), with golden frames the tests check.
+- The mailbox frame is **32 bytes**, so an I2C mailbox exchange costs about
+  1.5 ms and two or three servo aux share a 400 kHz bus at 100 Hz.
+- The mailbox stream is **stop-and-wait** per direction: one fragment in
+  flight, a u8 fragment sequence and an ack, resend until acked, duplicates
+  dropped and acked again.
+- Session start: until CONFIGURE the cyclic image is **empty** (zero
+  channels, epoch 0). Every mailbox message is a DriveLink request with an
+  aux response, HELLO included; the aux never pushes.
+- At most **16 channels** per aux; force and fault bits are u16 masks in the
+  cyclic headers, as the design has them.
+- Messages: HELLO, CONFIGURE (per-channel answers), START, COUNTERS (eight
+  aux-side u32 counters) and UNSUPPORTED for an unknown request id.
+
+**Plan (wire format, all little-endian):**
+
+- Frame: `version u8 | kind u8 | node_id u8 | seq u8 | payload | crc16`, the
+  CRC-16/CCITT-FALSE over everything before it. Kinds: cyclic request `0x01`,
+  cyclic reply `0x81`, mailbox request `0x02`, mailbox reply `0x82` (bit 7 =
+  reply, which also catches a looped-back frame). A receiver decodes at the
+  length its own layout gives; trailing bytes (transport padding) are ignored.
+  A request carries DriveLink's sequence for that kind; a reply carries the
+  sequence of the last good request of its kind.
+- Cyclic command: `arm_gen u16 | flags u8 (bit0 mailbox follows) |
+  force_mask u16 | epoch u16`, then per channel: motor `duty i16` (±32767 =
+  ±1.0), encoder nothing, servo `output_us u16, fallback_us u16`.
+- Cyclic state: `session_id u16 | epoch u16 | status u8 (watchdog tripped,
+  unconfigured, mailbox pending) | fault_mask u16`, then per channel: encoder
+  `count i32, sample_offset_us u32` (from the previous exchange's start),
+  motor and servo nothing.
+- The empty layout gives 13-byte frames each way. The node decodes a reply
+  with its configured layout and, failing that, as the empty image at the
+  start of the buffer, so it notices an aux that reset or lost its config.
+- Mailbox frame, 32 bytes: after the frame header `fseq u8 | ack u8 | msg_id
+  u8 | index u8 (bit7 last) | len u8`, up to 21 data bytes, zero padded.
+  `fseq` 0 = no fragment. A fragment out of order drops the partial message.
+  Messages are at most 1024 bytes. A mailbox exchange is wanted only while a
+  side has a fragment or an ack to deliver.
+- Messages (response id = request id | 0x80): HELLO (link and firmware
+  version 3×u8 + u32 build id, MCU kind, unique id, transport, app or
+  bootloader, maximum cyclic lengths, the pin table: code, unsafe-at-reset
+  flag, and per capability function, peripheral kind, unit, channel);
+  CONFIGURE (timeout, epoch, channel records: motor pins + `pwm_freq_hz`,
+  encoder pins + pull-up + `glitch_ns`, servo pin + `pwm_freq_hz`; the answer
+  has a reason per channel); START (epoch); COUNTERS; UNSUPPORTED.
+
+**Steps:**
+
+- [x] 1. Record this plan; status `in progress`.
+- [ ] 2. Frame codec (`frame.hpp`). Tests: round trip, exact length,
+  padding, bad version, kind, CRC and short buffer.
+- [ ] 3. Channels and cyclic codecs (`channels.hpp`, `cyclic.hpp`). Tests:
+  layout lengths, round trip per class, epoch and node id fields, the
+  empty-image fallback, malformed input.
+- [ ] 4. Mailbox fragments and the stop-and-wait endpoint (`mailbox.hpp`).
+  Tests: loss each way, duplicates, reordering and reset mid-message, the
+  21-byte and 1024-byte limits, idle.
+- [ ] 5. Session messages (`session.hpp`). Tests: round trip of each, a
+  full pin table, truncated and oversized input, unknown ids.
+- [ ] 6. `docs/protocol/aux-link.md` with golden frames, the README source
+  map, design §5.2–5.5 and the open points.
+- [ ] 7. Gate: `python tools/validate.py --only gen native fw fw-nolog
+  host-win`, zero warnings.
+- [ ] 8. Status, handoff, PR into `aux_controller`.
+
+**Exit criteria:** every codec and the mailbox stream have native tests; the
+gate is green; the spec's golden frames match the tests.
+
 ### Phase 2 — Transport spike (SPI and I2C)
 
 - **Scope:** settle the open bus facts on two ESP32-S3 devkits before building
