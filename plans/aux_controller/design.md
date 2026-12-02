@@ -794,10 +794,11 @@ included.
 
 The phases, their scope and the workflow are in the
 [implementation plan](implementation.md); progress is in [status.md](status.md).
-The plan still describes the SPI-only, raw-I/O-only design and is revised
-after the design settles. Order agreed for that revision: the cascade and
-estimator libraries join the Phase 3 refactor, and the closed-loop motor gets
-its own phases straight after the two-devkit HIL and before the F411 target.
+In short: the protocol library and a spike of both buses first, then the core
+hook with the shared module, cascade and estimator libraries, the aux common
+code, DriveLink's buses and node with the raw-I/O types, the S3 target and the
+first two-devkit bring-up; then the closed-loop motor, the F411 target, the
+aux bootloader with updates (core v13), and ROM recovery.
 
 Later: GPIO and ADC types, UART/RS485 and CAN transports, moving `imu.bno055`
 onto `bus.i2c`, an aux-side high-rate capture (§13).
