@@ -262,7 +262,7 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
 - **Gate:** `gen native fw fw-nolog host-win` (the `protocol/` row: the host
   library builds `protocol/` too).
 
-Next: step 4, the mailbox fragments and endpoint.
+Next: step 5, the session messages.
 
 **Decisions (2026-12-02):**
 
@@ -325,7 +325,7 @@ Next: step 4, the mailbox fragments and endpoint.
 - [x] 3. Channels and cyclic codecs (`channels.hpp`, `cyclic.hpp`). Tests:
   layout lengths, round trip per class, epoch and node id fields, the
   empty-image fallback, malformed input.
-- [ ] 4. Mailbox fragments and the stop-and-wait endpoint (`mailbox.hpp`).
+- [x] 4. Mailbox fragments and the stop-and-wait endpoint (`mailbox.hpp`).
   Tests: loss each way, duplicates, reordering and reset mid-message, the
   21-byte and 1024-byte limits, idle.
 - [ ] 5. Session messages (`session.hpp`). Tests: round trip of each, a

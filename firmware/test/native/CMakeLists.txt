@@ -122,6 +122,7 @@ set(TEST_SOURCES
     ${PROTOCOL_DIR}/test/test_link.cpp
     ${PROTOCOL_DIR}/test/test_aux_link_cyclic.cpp
     ${PROTOCOL_DIR}/test/test_aux_link_frame.cpp
+    ${PROTOCOL_DIR}/test/test_aux_link_mailbox.cpp
     tests/test_core_commands.cpp
     tests/test_core_ota.cpp
     tests/test_core_link.cpp
