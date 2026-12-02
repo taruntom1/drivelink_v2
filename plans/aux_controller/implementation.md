@@ -262,7 +262,7 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
 - **Gate:** `gen native fw fw-nolog host-win` (the `protocol/` row: the host
   library builds `protocol/` too).
 
-Next: step 2, the frame codec.
+Next: step 3, channels and the cyclic codecs.
 
 **Decisions (2026-12-02):**
 
@@ -320,7 +320,7 @@ Next: step 2, the frame codec.
 **Steps:**
 
 - [x] 1. Record this plan; status `in progress`.
-- [ ] 2. Frame codec (`frame.hpp`). Tests: round trip, exact length,
+- [x] 2. Frame codec (`frame.hpp`). Tests: round trip, exact length,
   padding, bad version, kind, CRC and short buffer.
 - [ ] 3. Channels and cyclic codecs (`channels.hpp`, `cyclic.hpp`). Tests:
   layout lengths, round trip per class, epoch and node id fields, the
