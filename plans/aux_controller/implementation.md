@@ -262,7 +262,8 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
 - **Gate:** `gen native fw fw-nolog host-win` (the `protocol/` row: the host
   library builds `protocol/` too).
 
-Next: step 7, the gate.
+Next: Phase 1 is done (in review). No deviation from the plan; the spec added
+two golden empty-image frames and the Phase 4 and 5 scopes were edited.
 
 **Decisions (2026-12-02):**
 
@@ -332,9 +333,9 @@ Next: step 7, the gate.
   full pin table, truncated and oversized input, unknown ids.
 - [x] 6. `docs/protocol/aux-link.md` with golden frames, the README source
   map, design §5.2–5.5 and the open points.
-- [ ] 7. Gate: `python tools/validate.py --only gen native fw fw-nolog
+- [x] 7. Gate: `python tools/validate.py --only gen native fw fw-nolog
   host-win`, zero warnings.
-- [ ] 8. Status, handoff, PR into `aux_controller`.
+- [x] 8. Status, handoff, PR into `aux_controller`.
 
 **Exit criteria:** every codec and the mailbox stream have native tests; the
 gate is green; the spec's golden frames match the tests.
