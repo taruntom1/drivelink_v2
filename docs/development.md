@@ -231,12 +231,12 @@ One script holds the list of checks and their commands. CI calls it with `--only
   `--list`, argument errors and interrupted/unhandled failures do not publish a
   report; the file describes the last completed invocation. Check its timestamps
   and source before using it as evidence for current work.
-- **Adding a check:** one `Check` entry in `CHECKS`, and its name in the CI job that has its toolchain.
+- **Adding a check:** one `Check` entry in `CHECKS`, its name in the CI job that has its toolchain, and that job in `CI_JOBS` (a new job also gets the `changes` gate; see "CI"). `tools/tests` fails when `CI_JOBS` and `ci.yml` disagree.
 - **Hardware.** The script never flashes a board or opens a serial port. The HIL and smoke tests above stay separate and explicit.
 
 ### Checks before a PR
 
-CI runs every check on every pull request, so a PR needs only the local checks of the areas it touches. `gen` always runs; `native` too, unless the change is only docs or guide.
+CI runs every check on every pull request (a PR into `aux_controller` only those its changes touch; see "CI"), so a PR needs only the local checks of the areas it touches. `gen` always runs; `native` too, unless the change is only docs or guide.
 
 | What changes | Local checks besides `gen` and `native` |
 |---|---|
@@ -254,7 +254,7 @@ CI runs every check on every pull request, so a PR needs only the local checks o
 - **Run `full`** when a check, a toolchain or the CI workflow changes, and before a release tag. A wording change in `tools/validate.py` needs only `gen`.
 - **Run the bare-board checks** of the affected area when firmware behavior on the device changes, not for comments, docs or a new descriptor hash alone. Ask before driving output pins, restore the configuration, and log the run. Without the board, motor or sensor the check becomes a deferred item in the [hardware checklist](../plans/hardware-checklist.md) and does not block the PR.
 - **The PR says** which checks ran locally, at which commit, and which are left to CI.
-- **Every CI job must pass before a merge** (jobs that run only on a tag aside). Rerun a failure that looks unrelated and name it in the PR, whether or not the rerun passes.
+- **Every CI job must pass before a merge** (jobs that run only on a tag aside; on a PR into `aux_controller` a job the filter skipped counts as passing). Rerun a failure that looks unrelated and name it in the PR, whether or not the rerun passes.
 
 ### JSON report (schema version 1)
 
@@ -333,6 +333,9 @@ runs it first. `.gitattributes` keeps
 ## CI (`.github/workflows/ci.yml`)
 
 CI runs on every pull request, on pushes to `main` and on pushed release tags. Each job provides a toolchain and calls `tools/validate.py --only <checks>`; the commands are in the script. The Ubuntu jobs install only git for the checkout; their packages come from `tools/setup_linux.sh` ("Linux packages" below), so `ci.yml` holds no package list.
+
+**Path filter for `aux_controller` PRs (temporary).** The first job, `changes`, decides which jobs run. On a pull request whose base is `aux_controller` it runs `tools/validate.py --affected <base sha>`: the files changed since the merge base select the checks whose scoped inputs (the fingerprint's pathspecs) they touch, and the checks select the jobs of the `CI_JOBS` table in `validate.py`, plus every job a selected job needs. A change under `.github/` or to `tools/validate.py` selects everything, and so does a git error (with a warning). A plans-only PR runs only `changes`, and a docs-only one adds `native-tests` (for `gen`). A skipped job reports as skipped, which GitHub treats as passing. Every other event (PRs into `main`, pushes, tags) selects every job. Locally, `python tools/validate.py --affected origin/aux_controller` prints the same selection for the branch's commits. The aux controller's promote PR into `main` removes the `changes` job, `--affected`, `CI_JOBS` and these notes ([plan](../plans/aux_controller/implementation.md#validation-and-ci)).
+
 - `fw`, `fw-nolog` and `fw-hil-app`, one job each, in the `espressif/idf:v5.5.2` container.
 - `firmware-package` runs `fw-package` in the same container (git marked safe,
   so the version has its `+g<sha7>`) and uploads `drivelink-firmware`.

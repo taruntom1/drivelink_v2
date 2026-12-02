@@ -177,7 +177,7 @@ counters, a GPIO toggled per exchange where a scope is not needed).
   filter at work on a PR into `aux_controller`.
 - **Gate:** `python tools/validate.py full` (a CI and validate.py change).
 
-Next: step 4, the notes in docs/development.md and the root `CLAUDE.md`.
+Next: step 5, the gate (`python tools/validate.py full`).
 
 **Decisions (2026-12-02):**
 
@@ -221,7 +221,7 @@ Next: step 4, the notes in docs/development.md and the root `CLAUDE.md`.
   every non-tag job but `changes` is in `CI_JOBS` with the workflow's
   `needs` (less `changes`), its `--only` checks (matrix values included) and
   its gate expression.
-- [ ] 4. Notes in docs/development.md and the root `CLAUDE.md`.
+- [x] 4. Notes in docs/development.md and the root `CLAUDE.md`.
 - [ ] 5. Gate: `python tools/validate.py full`, zero warnings; what the PC
   can't run is left to CI.
 - [ ] 6. Status, handoff, PR into `aux_controller`.
