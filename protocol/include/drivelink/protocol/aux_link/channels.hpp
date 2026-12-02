@@ -50,7 +50,7 @@ inline constexpr size_t kStateHeaderBytes = 7;   // session_id u16, epoch u16, s
 
 /// The channel list both sides agreed at CONFIGURE, in channel order. It
 /// fixes the length and field order of both cyclic images. The default
-/// layout is empty: the image before CONFIGURE.
+/// layout is empty: the image until START.
 class Layout {
 public:
     /// Append a channel. False (no change) when full or not a class.

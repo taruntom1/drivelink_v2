@@ -392,31 +392,41 @@ firmware `VERSION` is compared too (§4.5).
   a constant of the link version, so HELLO can travel before any
   configuration. The byte layouts are in
   [docs/protocol/aux-link.md](../../docs/protocol/aux-link.md).
+- **Node id** in both directions; a receiver refuses another node's frame
+  (checked after the CRC).
 - **Two exchange kinds:**
   - **Cyclic**, every tick (§5.3 for its image).
   - **Mailbox**, only when needed (§5.4).
 
 ### 5.3 Cyclic image
 
-- **Command (DriveLink → aux):** header, arm generation, flags (including
-  "a mailbox exchange follows"), motor force bits, config epoch, then one
+- **Command (DriveLink → aux):** header, arm generation, flags ("a mailbox
+  exchange follows after the next cyclic exchange", §5.4; "new session",
+  §5.5), motor force bits (a force bit on a non-motor channel is
+  malformed), config epoch, then one
   fixed field set per configured channel (motor: duty as i16; servo: output
   and fallback as u16 µs; closed-loop motor: mode, active setpoint, command
   counter, §9.3).
 - **State (aux → DriveLink):** header (with the previous command's sequence),
   aux session id (changes on every aux boot), config epoch, status flags
-  (watchdog tripped, unconfigured, mailbox pending, per-channel fault bits),
+  (watchdog tripped, latched until a newer arm generation; unconfigured;
+  mailbox pending; per-channel fault bits),
   then one field set per channel (encoder: count as i32 and its sample time,
   §5.6; closed-loop motor: its basic or full signals, §9.3).
 - The **layout** of both images follows the configured channel list, which
   DriveLink sends in CONFIGURE. Both sides check the config epoch in every
   frame, so a frame built for an old layout is never applied. At most 16
   channels per aux; force and fault bits are u16 masks.
-- **The empty image.** Before CONFIGURE, and whenever a side has no
+- **The empty image.** Until START, and whenever a side has no
   configuration, the image has no channels and epoch 0. Each side decodes
-  with its own layout and, failing that, as the empty image: DriveLink so it
-  sees an aux that reset or lost its config, the aux so it sees a DriveLink
-  that rebooted (it then drops its config, outputs off, and answers empty).
+  with its own layout and, failing that, as the empty image. Acting on one is
+  a **one-time transition**, since both sides exchange empty images all
+  through HELLO, CONFIGURE and START: the aux drops its config (outputs off,
+  empty replies) only on an empty command after at least one good command
+  with its current epoch since START (DriveLink rebooted); DriveLink restarts
+  the session only from its running state, on a new session id or on an
+  empty or unconfigured reply after at least one good reply with the new
+  epoch.
 
 ### 5.4 Mailbox exchanges
 
@@ -426,28 +436,45 @@ index, last-fragment flag). Fragments travel only in **mailbox exchanges**:
 
 - The aux sets "mailbox pending" in its cyclic state when it has a fragment to
   send; DriveLink has its own queue.
-- When either side has something, the node sets "a mailbox exchange follows"
-  in the cyclic command and starts a mailbox exchange right after it, at most
-  one per tick per node. The flag lets the aux prepare its mailbox reply in
-  time, since replies are prepared before their exchange starts.
+- **One tick ahead** (decided in the Phase 1 review): when either side has
+  something, the node sets "a mailbox exchange follows" in cyclic command n,
+  and the mailbox exchange runs right after cyclic exchange n+1, at most one
+  per tick per node. The aux keeps both next replies ready; the mailbox reply
+  for tick n+1 is rebuilt after tick n's mailbox exchange, so its ack is one
+  exchange behind and no more. Phase 2 tests the back-to-back start on SPI
+  and I2C. If a bus can't do it, the mailbox exchange **replaces** cyclic
+  exchange n+1 instead: the aux must then know which kind to preload, and
+  that tick feeds no command to the aux watchdog.
 - An idle mailbox costs nothing on any bus.
 - A mailbox exchange is a request/reply pair like the cyclic one, so the same
   loss and retry rules apply; a lost fragment is resent.
-- **Stop-and-wait** per direction (decided in Phase 1): one fragment in
-  flight, a u8 fragment sequence and an ack of the peer's last accepted
-  fragment; duplicates are dropped and acked again, and a fragment out of
-  order drops the partial message. A mailbox reply acks the previous mailbox
-  request (replies are prepared first), so a message moves one fragment per
-  two mailbox exchanges: 21 data bytes each, messages up to 1024 bytes.
+- **A window of two** per direction (Phase 1 review; Phase 1 first had
+  stop-and-wait): a u8 fragment sequence and a cumulative ack of the peer's
+  last fragment accepted in order. The ack arrives one mailbox exchange late,
+  so two fragments in flight move one fragment per mailbox exchange without
+  loss: 21 data bytes each, messages up to 1024 bytes. A sender goes back to
+  its oldest unacked fragment when its ack is overdue, waiting a little
+  longer after each go-back without progress; a receiver drops duplicates
+  and acks them again, ignores fragments past a gap, and drops a partial
+  message on an index out of order.
 - **Requests and responses only:** DriveLink sends every request, HELLO
-  included, and the aux answers each with one response; the aux never pushes.
+  included, one at a time, and the aux answers each with one response; the
+  aux never pushes. A known request with a body it refuses gets REJECTED
+  (malformed, wrong state), an unknown one UNSUPPORTED. A request fails
+  after 16 mailbox exchanges without progress and is sent at most 3 times;
+  then `LinkDown` and a session restart.
 - CAN later maps the two kinds to message ids, the mailbox below the cyclic
   ids in priority.
 
 ### 5.5 Session
 
-1. **HELLO** (requested by DriveLink after an aux reset or when it finds the
-   aux unconfigured): link version, firmware `VERSION`
+0. **New session**: from boot, DriveLink sets the "new session" flag in
+   every command, and the aux resets its mailbox streams on each one.
+   DriveLink clears the flag once a reply's sequence echoes a flagged
+   command, then starts the mailbox. This keeps a DriveLink that reboots
+   mid-session from having its first fragments taken as duplicates.
+1. **HELLO** (requested by DriveLink at the start of each session): link
+   version, firmware `VERSION`
    and build id, MCU kind and unique id, transport, whether it runs its app or
    its bootloader (§8), maximum cyclic frame lengths, and the **pin table**:
    each pin's encoding (an STM32 pin as `port << 4 | pin`, an ESP32 pin as its
@@ -460,8 +487,9 @@ index, last-fragment flag). Fragments travel only in **mailbox exchanges**:
    peripheral free, frequency compatible with the timer's other channels)
    before it changes anything, and answers per channel.
 3. **START** (DriveLink → aux): cyclic exchange begins with the new config
-   epoch. Until frames carry the current arm generation and release a
-   channel, every output stays off.
+   epoch. Every output stays off until commands drive it: a motor needs a
+   clear force bit (and after a watchdog trip a newer arm generation), a
+   servo a nonzero output pulse.
 
 An aux reset (a new session id) while disarmed restarts the session
 automatically. Aux-side error counters run over the same mailbox (COUNTERS),
@@ -481,8 +509,10 @@ started**:
 | UART (later) | start of the request frame |
 | CAN (later) | the request's RX timestamp |
 
-The aux samples its inputs when it prepares the next reply, and reports each
-sample's time as an offset from the **previous** exchange's start. DriveLink's
+The aux samples its inputs when it prepares the next cyclic reply, and
+reports each sample's time as an offset from the start of the **previous
+cyclic** exchange (the one before the cyclic exchange carrying the reply);
+mailbox exchanges between them don't count. DriveLink's
 bus records when it started every exchange, and the node converts. Interrupt
 latency adds a few µs of jitter on I2C, negligible at its rates. The host
 sees ordinary DriveLink timestamps; no clock sync exists.

@@ -43,16 +43,22 @@ everything, and a matrix job runs whole. No deviation from the design.
 **Phase 1 (link library).** The aux link v1 is in `protocol/` as
 `drivelink::protocol::aux_link`, part of `drivelink::protocol`: frame codec,
 channel model and layouts, cyclic command and state codecs with the
-empty-image fallback, 32-byte mailbox frames with a stop-and-wait
-`MailboxEndpoint`, and the HELLO, CONFIGURE, START, COUNTERS and UNSUPPORTED
-bodies. The contract is [docs/protocol/aux-link.md](../../docs/protocol/aux-link.md);
+empty-image fallback and `armGenNewer()`, 32-byte mailbox frames with a
+`MailboxEndpoint` that keeps a window of two fragments, and the HELLO,
+CONFIGURE, START, COUNTERS, REJECTED and UNSUPPORTED bodies with the request
+stall and attempt constants. The contract is [docs/protocol/aux-link.md](../../docs/protocol/aux-link.md);
 the source map is in the [protocol README](../../protocol/README.md). Limits:
 16 channels per aux, 48 pins with 4 capabilities each in HELLO, messages up
 to 1024 bytes, one mailbox message in flight per direction. No timing, retry
-or watchdog logic: the session state machines are Phases 4 and 5. Deviation
-from the design: HELLO is requested by DriveLink (the aux never pushes), and
-a side that decodes only the empty image restarts the session (design §5.3–5.5
-updated).
+or watchdog logic: the session state machines are Phases 4 and 5. Deviations
+from the design, all now in design §5.2–5.6: HELLO is requested by DriveLink
+(the aux never pushes); an empty image is a one-time session transition; a
+new-session flag (cleared when a reply's SEQ echoes it) resets the aux's
+mailbox streams; the mailbox exchange is announced one tick ahead; the
+watchdog trip latches until a newer arm generation; REJECTED and the request
+timeout are defined; `sample_offset_us` is from the previous cyclic
+exchange. These came from the PR #152 review (Phase 1 section of the plan,
+"Review decisions").
 
 ## Notes for later phases
 
@@ -75,20 +81,21 @@ updated).
   (docs/development.md, "Build and preview the user guide").
 - Phase 9 must route the F411's link on the ROM bootloader's pins for each bus
   (AN2606), or Phase 11 can't recover it.
-- Phase 1 edited the Phase 4 scope (the empty-image rule: an aux that decodes
-  an empty command drops its config, outputs off, and answers empty) and the
-  Phase 5 scope (the node restarts the session on a new session id,
-  "unconfigured" or an empty reply, and retries a request whose response
-  doesn't come).
-- Phases 2 and 5: a mailbox message moves one 21-byte fragment per two
-  mailbox exchanges (stop-and-wait, replies prepared first). A full HELLO
-  (949 bytes, 46 fragments) takes about 92 mailbox exchanges: ~0.1 s at
-  1 kHz, ~0.9 s on I2C at 100 Hz. The spike should check whether that is
-  acceptable at bring-up, or whether the node should issue mailbox exchanges
-  faster while disarmed.
-- Phase 2: the encoder `sample_offset_us` is from the start of the exchange
-  before the one carrying the reply; the spike measures how well each
-  transport's exchange-start event serves it.
+- Phase 1 edited the Phase 2 scope (the one-tick-ahead mailbox back to back
+  on both buses, `sample_offset_us`), the Phase 4 scope (the one-time
+  empty-image rule, the new-session stream reset, the latched watchdog, the
+  sequence rule, REJECTED) and the Phase 5 scope (the session transitions,
+  the new-session flag, request retries, REJECTED, the sequence rule, the
+  stack budget).
+- Phases 2 and 5: with the window of two a mailbox message moves one 21-byte
+  fragment per mailbox exchange. A full HELLO (949 bytes, 46 fragments) takes
+  about 48 mailbox exchanges: ~50 ms at 1 kHz, ~0.5 s on I2C at 100 Hz. The
+  spike should check whether that is acceptable at bring-up.
+- Phase 2: the encoder `sample_offset_us` is from the start of the previous
+  cyclic exchange (mailbox exchanges between don't count); the spike
+  measures how well each transport's exchange-start event serves it, and
+  whether the one-tick-ahead mailbox exchange can follow a cyclic one back to
+  back on each bus (design §5.4 has the fallback).
 - Phase 1's PR is the first PR filtered by Phase 0's CI filter: check the
   `changes` job's selection (a `protocol/` change selects most host and
   package jobs too).

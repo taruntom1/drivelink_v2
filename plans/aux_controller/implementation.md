@@ -242,8 +242,9 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
   - the link frame (header, payload, CRC-16) and its codec, with lengths fixed
     per session for each exchange kind and direction;
   - the two exchange kinds, cyclic and mailbox, with the "mailbox exchange
-    follows" and "mailbox pending" flags and the previous-request sequence
-    rule;
+    follows" and "mailbox pending" flags (the previous-request sequence rule
+    is carried by the frame and enforced by the session code of Phases 4 and
+    5);
   - the cyclic command and state images built from a channel list, for the
     raw-I/O classes (PWM/DIR motor, quadrature encoder, servo), with the
     config epoch, arm generation and force bits;
@@ -262,8 +263,9 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
 - **Gate:** `gen native fw fw-nolog host-win` (the `protocol/` row: the host
   library builds `protocol/` too).
 
-Next: Phase 1 is done (in review). No deviation from the plan; the spec added
-two golden empty-image frames and the Phase 4 and 5 scopes were edited.
+Next: Phase 1 is done (in review again after the PR #152 review fixes below).
+The spec added two golden empty-image frames, and the Phase 2, 4 and 5 scopes
+were edited.
 
 **Decisions (2026-12-02):**
 
@@ -285,6 +287,44 @@ two golden empty-image frames and the Phase 4 and 5 scopes were edited.
   cyclic headers, as the design has them.
 - Messages: HELLO, CONFIGURE (per-channel answers), START, COUNTERS (eight
   aux-side u32 counters) and UNSUPPORTED for an unknown request id.
+
+**Review decisions (2026-12-03).** An independent review of PR #152 and the
+design review of PR #150 found problems in the session contract; the user
+decided each in the session "I2C support for aux controller", and the item
+marked (*) in this session. They supersede the stop-and-wait and "before
+CONFIGURE" decisions above.
+
+- **One-time transitions** (B1): an empty image is acted on once, not on
+  every frame. The aux drops its config only on an empty command after at
+  least one good command with its current epoch since START. DriveLink
+  restarts only from running: on a new session id, or an empty or
+  unconfigured reply after at least one good reply with the new epoch. The
+  empty image lasts "until START".
+- **New-session flag** (I1): command FLAGS bit 1. DriveLink sets it from boot
+  and the aux resets its mailbox streams on every flagged command. (*)
+  DriveLink clears it once a reply's SEQ echoes a flagged command (not at the
+  first HELLO response, which would reset the HELLO exchange itself on every
+  tick). `reset()` keeps the FSEQ counter on purpose.
+- **Window of two** (I3): two fragments in flight, matching the one-late
+  ack: one fragment per mailbox exchange, no duplicates without loss. Found
+  while testing: go-backs wait one exchange longer each time (up to three)
+  so a periodic loss pattern can't stall the stream, and a receiver after a
+  reset starts only on a message's first fragment.
+- **REJECTED** (M3): response `0xFE` (request id, reason: malformed, wrong
+  state). A request fails after 16 mailbox exchanges without progress and is
+  sent at most 3 times (`kRequestStallExchanges`, `kRequestAttempts`).
+- **Node id** (I2): checked after the CRC, `FrameError::NodeId`.
+- **One tick ahead** (design review): FLAGS bit 0 in command n announces a
+  mailbox exchange right after cyclic exchange n+1.
+- **Latch until a newer arm generation** (design review): STATUS bit 0 and
+  every motor's force stay until a command carries a newer arm generation;
+  `armGenNewer()` (wrap-aware u16).
+- **sample_offset_us** is from the start of the previous cyclic exchange;
+  mailbox exchanges don't count.
+- Minor: HELLO must carry link version 1 (M1); a force bit on a non-motor
+  channel is malformed (M2); the firmware version is 3x u16 (M4); the
+  previous-request sequence rule moves to the Phase 4 and 5 scopes (M5);
+  more tests (M6); the Phase 5 scope notes the stack budget (M7).
 
 **Plan (wire format, all little-endian):**
 
@@ -308,10 +348,10 @@ two golden empty-image frames and the Phase 4 and 5 scopes were edited.
 - Mailbox frame, 32 bytes: after the frame header `fseq u8 | ack u8 | msg_id
   u8 | index u8 (bit7 last) | len u8`, up to 21 data bytes, zero padded.
   `fseq` 0 = no fragment. A fragment out of order drops the partial message.
-  Messages are at most 1024 bytes. A mailbox exchange is wanted only while a
+  Messages are at most 1024 bytes. (Replaced by the window of two, above.) A mailbox exchange is wanted only while a
   side has a fragment or an ack to deliver.
 - Messages (response id = request id | 0x80): HELLO (link and firmware
-  version 3×u8 + u32 build id, MCU kind, unique id, transport, app or
+  version 3×u16 + u32 build id, MCU kind, unique id, transport, app or
   bootloader, maximum cyclic lengths, the pin table: code, unsafe-at-reset
   flag, and per capability function, peripheral kind, unit, channel);
   CONFIGURE (timeout, epoch, channel records: motor pins + `pwm_freq_hz`,
@@ -336,6 +376,8 @@ two golden empty-image frames and the Phase 4 and 5 scopes were edited.
 - [x] 7. Gate: `python tools/validate.py --only gen native fw fw-nolog
   host-win`, zero warnings.
 - [x] 8. Status, handoff, PR into `aux_controller`.
+- [x] 9. Review fixes (above): library, tests, spec, design §5, the Phase 2,
+  4 and 5 scopes, status; the gate again.
 
 **Exit criteria:** every codec and the mailbox stream have native tests; the
 gate is green; the spec's golden frames match the tests.
@@ -355,7 +397,13 @@ gate is green; the spec's golden frames match the tests.
     against the §5.8 estimate, a forced stuck SDA/SCL and the master's
     9-pulse recovery, the slave's own SCL-low release;
   - the exchange-start event on both (NSS edge, address match) and its
-    jitter.
+    jitter;
+  - the **one-tick-ahead mailbox** (design §5.4) on both buses: a mailbox
+    exchange back to back after a cyclic one, with both replies preloaded on
+    the slave and the mailbox reply rebuilt after each mailbox exchange. If a
+    bus can't do it, the fallback (the mailbox exchange replaces the next
+    cyclic one) goes into the design and the Phase 4 and 5 scopes;
+  - `sample_offset_us` against the previous cyclic exchange's start.
 - **Output:** measurements and conclusions in the status notes (and the
   hardware log); design changes if a bus can't do what the design assumes.
   Whether the spike code is kept as the seed of Phases 5 and 6 or thrown away
@@ -396,14 +444,22 @@ gate is green; the spec's golden frames match the tests.
 - **Scope:** `aux_controller/common/`, pure C++20 and target-independent:
   - the **transport interface** ("a request arrived, here is the prepared
     reply, an exchange started at t") and the slave side of both exchange
-    kinds, including preparing the mailbox reply when flagged;
+    kinds: the next cyclic reply rebuilt after each cyclic request, the next
+    mailbox reply after each mailbox exchange (one tick ahead), and the
+    previous-request sequence rule in every reply;
   - the session (HELLO, CONFIGURE validation of every record before any
-    change, START, COUNTERS, UNSUPPORTED for unknown ids), the cyclic image
-    handling and the config epoch, including the empty-image rule from
-    Phase 1 (an empty command drops the config, outputs off, empty replies);
+    change, START, COUNTERS, REJECTED for a refused body, UNSUPPORTED for
+    unknown ids), the cyclic image handling and the config epoch, the
+    empty-image rule as a one-time transition (drop the config, outputs off,
+    empty replies only on an empty command after at least one good command
+    with the current epoch since START), and the mailbox stream reset on
+    every command with the new-session flag;
   - the watchdog with safe states (motors PWM low and driver enable off,
-    servos their fallback pulse), the **reversal rule**, sample timing from
-    the exchange-start event;
+    servos their fallback pulse), latched: motors stay forced and STATUS
+    bit 0 set until a command carries a newer arm generation (conformance
+    case: frames resume with the same generation and release nothing); the
+    **reversal rule**; sample timing from the exchange-start event, against
+    the previous cyclic exchange;
   - pin-table checks (conflicts, peripheral capability, shared timer
     frequency, unsafe reset pins, transport pins never offered), board-file
     and address-strap handling;
@@ -430,12 +486,19 @@ gate is green; the spec's golden frames match the tests.
     recovery, `BusFault` and `BusRecovered`; the **bus budget** check and
     `BusOverloaded`; the optional BOOT0 pin (held low; used in Phases 10–11);
   - the **node**: the tick pattern with the end-of-tick hook, the session
-    (restarted on a new session id, "unconfigured" or an empty-image reply;
-    one request at a time with a retry when its response doesn't come),
-    mailbox exchanges, `LinkDown` / `LinkLost` / `VersionMismatch` /
+    (the new-session flag until a reply's SEQ echoes it; restarted only from
+    running, on a new session id or an empty or unconfigured reply after a
+    good reply with the new epoch; one request at a time, retried after
+    `kRequestStallExchanges` without progress, `kRequestAttempts` sends;
+    REJECTED raises `LinkDown` with the reason in a record), the
+    previous-request sequence rule on replies, mailbox exchanges announced
+    one tick ahead, `LinkDown` / `LinkLost` / `VersionMismatch` /
     `TimeoutTooShort`, the **automatic timeout**, node-id checks, NRST (held
     released; used for recovery later), encoder count continuity across aux
     resets;
+  - the **stack budget** of the node on DriveLink's loop task: a decoded
+    `Hello` is 952 bytes, a `ConfigureRequest` 392 and a `MailboxEndpoint`
+    about 2.1 KiB, so these live in the node instance, not on the stack;
   - the aux raw-I/O types as second instantiations of the Phase 3 logic with
     the aux backend (atomic slots, force bits, output and fallback pulses);
   - the **DriveLink half of the conformance suite**: node against the Phase 4
