@@ -262,7 +262,7 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
 - **Gate:** `gen native fw fw-nolog host-win` (the `protocol/` row: the host
   library builds `protocol/` too).
 
-Next: step 5, the session messages.
+Next: step 6, the spec doc, README and design updates.
 
 **Decisions (2026-12-02):**
 
@@ -328,7 +328,7 @@ Next: step 5, the session messages.
 - [x] 4. Mailbox fragments and the stop-and-wait endpoint (`mailbox.hpp`).
   Tests: loss each way, duplicates, reordering and reset mid-message, the
   21-byte and 1024-byte limits, idle.
-- [ ] 5. Session messages (`session.hpp`). Tests: round trip of each, a
+- [x] 5. Session messages (`session.hpp`). Tests: round trip of each, a
   full pin table, truncated and oversized input, unknown ids.
 - [ ] 6. `docs/protocol/aux-link.md` with golden frames, the README source
   map, design §5.2–5.5 and the open points.
