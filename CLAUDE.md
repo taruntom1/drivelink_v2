@@ -30,7 +30,10 @@ the repository root through the file's containing directory.
 - Before a PR, the [checks for the areas it touches](docs/development.md#checks-before-a-pr)
   must pass with zero-warning builds, and the bare-board checks if firmware
   behavior on the device changes. CI runs every check: all its jobs must pass
-  before a PR is merged. Name in the PR what ran locally and what is left to CI.
+  before a PR is merged. Until the aux controller's promote PR, a PR into
+  `aux_controller` runs only the jobs its changes touch (the path filter in
+  [CI](docs/development.md#ci-githubworkflowsciyml)); a skipped job counts as
+  passing. Name in the PR what ran locally and what is left to CI.
   While iterating, use `--only` for the affected checks (for example,
   `python tools/validate.py --only guide`) or `quick` for broader feedback.
   Update affected API/Kconfig READMEs in the same PR;

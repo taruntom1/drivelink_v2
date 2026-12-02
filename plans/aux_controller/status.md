@@ -8,7 +8,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 
 | Phase | Scope | State | PR |
 |---|---|---|---|
-| 0 | Path-filtered CI for aux PRs | planned | |
+| 0 | Path-filtered CI for aux PRs | in review | [#151](https://github.com/taruntom1/drivelink_v2/pull/151) |
 | 1 | Link protocol library | planned | |
 | 2 | Transport spike (SPI and I2C) | planned | |
 | 3 | Core hook and shared logic | planned | |
@@ -29,7 +29,16 @@ use (with links to the component READMEs that define it), known limits, and
 deviations from the design. See Continuity in the
 [implementation plan](implementation.md#continuity).
 
-None yet.
+**Phase 0 (CI filter).** A PR into `aux_controller` runs only the CI jobs
+whose checks its commits touch, plus the jobs those need; everything else
+runs every job. `python tools/validate.py --affected origin/aux_controller`
+shows the selection locally (committed changes only). How it works:
+[docs/development.md, CI](../../docs/development.md#ci-githubworkflowsciyml).
+A phase that adds a check or CI job (4, 6, 9) lists the job and its checks
+in `CI_JOBS` in `tools/validate.py`, and a new job gets `needs: changes` and
+the `if:` gate; `CiJobsTest` fails until the table and `ci.yml` agree.
+Limits: a change under `.github/` or to `tools/validate.py` selects
+everything, and a matrix job runs whole. No deviation from the design.
 
 ## Notes for later phases
 
@@ -41,7 +50,14 @@ None yet.
 - Phases 5 and 8: the Tune page backend and ROS `mapping.cpp` find
   controllers by item name (checked 2026-12-02); only the GUI gallery sample
   and tests name `controller.cascade_pid`. Re-check when the types land.
-- The promote PR removes Phase 0's CI filter (the `changes` job, the
-  `--affected` mode and its notes).
+- The promote PR removes Phase 0's CI filter: see the Promote scope, which
+  Phase 0 updated to name everything it added.
+- Phase 0's own PR changes `.github/` and validate.py, so its CI ran every
+  job. Phase 1's PR is the first filtered run: check that the `changes` job
+  log lists the expected checks and that the unselected jobs show skipped.
+- Phase 0's local gate: the three Docker checks (`ros-jazzy`, `ros-deb`,
+  `ros-deb-install`) could not run (Docker not running) and were left to CI.
+  The guide check needs `build/guide-venv` in each worktree
+  (docs/development.md, "Build and preview the user guide").
 - Phase 9 must route the F411's link on the ROM bootloader's pins for each bus
   (AN2606), or Phase 11 can't recover it.
