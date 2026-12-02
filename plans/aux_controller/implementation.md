@@ -120,7 +120,9 @@ lives in the repo and travels with the phase's PR.
   or changes a check, a toolchain or the CI workflow runs `full` (repo rule):
   Phases 0, 4, 6 and 9, and the promote PR.
 - **Aux checks.** Each is added by the phase that first needs it, with its
-  scoped inputs (so `--affected` picks it) and its CI job:
+  scoped inputs (so `--affected` picks it) and its CI job, listed in
+  validate.py's `CI_JOBS` table (a new job also gets the `changes` gate;
+  `tools/tests` fails when the table and `ci.yml` disagree):
   - `aux-native` (Phase 4): its own CMake project for
     `aux_controller/test/native/`, the same compilers as `native`, part of
     `quick`, run in CI's gen/native Ubuntu job;
@@ -483,8 +485,10 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
 
 - **Scope:** PR from `aux_controller` into `main` once every phase is merged,
   all CI jobs are green and deferred hardware checks are recorded. It removes
-  the Phase 0 filter: the `changes` job, the `--affected` mode and its tests,
-  and the notes in docs/development.md and the root `CLAUDE.md`. As a PR into
+  the Phase 0 filter: the `changes` job and every job's `needs: changes` and
+  `if:` gate, the `--affected` mode, the `CI_JOBS` table and their tests
+  (`AffectedTest`, `CiJobsTest`), and the notes in docs/development.md (CI,
+  checks before a PR, adding a check) and the root `CLAUDE.md`. As a PR into
   `main` it runs every CI job.
 - **Gate:** `main` merged into `aux_controller` first (a last sync PR), then
   `python tools/validate.py full` (a CI change) and every CI job green.
