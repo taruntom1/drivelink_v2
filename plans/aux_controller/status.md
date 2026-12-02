@@ -8,7 +8,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 
 | Phase | Scope | State | PR |
 |---|---|---|---|
-| 0 | Path-filtered CI for aux PRs | in review | |
+| 0 | Path-filtered CI for aux PRs | in review | [#151](https://github.com/taruntom1/drivelink_v2/pull/151) |
 | 1 | Link protocol library | planned | |
 | 2 | Transport spike (SPI and I2C) | planned | |
 | 3 | Core hook and shared logic | planned | |
