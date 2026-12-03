@@ -242,8 +242,9 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
   - the link frame (header, payload, CRC-16) and its codec, with lengths fixed
     per session for each exchange kind and direction;
   - the two exchange kinds, cyclic and mailbox, with the "mailbox exchange
-    follows" and "mailbox pending" flags and the previous-request sequence
-    rule;
+    follows" and "mailbox pending" flags (the previous-request sequence rule
+    is carried by the frame and enforced by the session code of Phases 4 and
+    5);
   - the cyclic command and state images built from a channel list, for the
     raw-I/O classes (PWM/DIR motor, quadrature encoder, servo), with the
     config epoch, arm generation and force bits;
@@ -262,6 +263,125 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
 - **Gate:** `gen native fw fw-nolog host-win` (the `protocol/` row: the host
   library builds `protocol/` too).
 
+Next: Phase 1 is done (in review again after the PR #152 review fixes below).
+The spec added two golden empty-image frames, and the Phase 2, 4 and 5 scopes
+were edited.
+
+**Decisions (2026-12-02):**
+
+- Layout: headers in `protocol/include/drivelink/protocol/aux_link/`, sources
+  in `protocol/src/aux_link/`, namespace `drivelink::protocol::aux_link`, all
+  in the existing `drivelink_protocol` library (firmware, host vdev and aux
+  targets link one library).
+- The byte-level spec is `docs/protocol/aux-link.md`, marked board-internal
+  and versioned on its own (aux link v1), with golden frames the tests check.
+- The mailbox frame is **32 bytes**, so an I2C mailbox exchange costs about
+  1.5 ms and two or three servo aux share a 400 kHz bus at 100 Hz.
+- The mailbox stream is **stop-and-wait** per direction: one fragment in
+  flight, a u8 fragment sequence and an ack, resend until acked, duplicates
+  dropped and acked again.
+- Session start: until CONFIGURE the cyclic image is **empty** (zero
+  channels, epoch 0). Every mailbox message is a DriveLink request with an
+  aux response, HELLO included; the aux never pushes.
+- At most **16 channels** per aux; force and fault bits are u16 masks in the
+  cyclic headers, as the design has them.
+- Messages: HELLO, CONFIGURE (per-channel answers), START, COUNTERS (eight
+  aux-side u32 counters) and UNSUPPORTED for an unknown request id.
+
+**Review decisions (2026-12-03).** An independent review of PR #152 and the
+design review of PR #150 found problems in the session contract; the user
+decided each in the session "I2C support for aux controller", and the item
+marked (*) in this session. They supersede the stop-and-wait and "before
+CONFIGURE" decisions above.
+
+- **One-time transitions** (B1): an empty image is acted on once, not on
+  every frame. The aux drops its config only on an empty command after at
+  least one good command with its current epoch since START. DriveLink
+  restarts only from running: on a new session id, or an empty or
+  unconfigured reply after at least one good reply with the new epoch. The
+  empty image lasts "until START".
+- **New-session flag** (I1): command FLAGS bit 1. DriveLink sets it from boot
+  and the aux resets its mailbox streams on every flagged command. (*)
+  DriveLink clears it once a reply's SEQ echoes a flagged command (not at the
+  first HELLO response, which would reset the HELLO exchange itself on every
+  tick). `reset()` keeps the FSEQ counter on purpose.
+- **Window of two** (I3): two fragments in flight, matching the one-late
+  ack: one fragment per mailbox exchange, no duplicates without loss. Found
+  while testing: go-backs wait one exchange longer each time (up to three)
+  so a periodic loss pattern can't stall the stream, and a receiver after a
+  reset starts only on a message's first fragment.
+- **REJECTED** (M3): response `0xFE` (request id, reason: malformed, wrong
+  state). A request fails after 16 mailbox exchanges without progress and is
+  sent at most 3 times (`kRequestStallExchanges`, `kRequestAttempts`).
+- **Node id** (I2): checked after the CRC, `FrameError::NodeId`.
+- **One tick ahead** (design review): FLAGS bit 0 in command n announces a
+  mailbox exchange right after cyclic exchange n+1.
+- **Latch until a newer arm generation** (design review): STATUS bit 0 and
+  every motor's force stay until a command carries a newer arm generation;
+  `armGenNewer()` (wrap-aware u16).
+- **sample_offset_us** is from the start of the previous cyclic exchange;
+  mailbox exchanges don't count.
+- Minor: HELLO must carry link version 1 (M1); a force bit on a non-motor
+  channel is malformed (M2); the firmware version is 3x u16 (M4); the
+  previous-request sequence rule moves to the Phase 4 and 5 scopes (M5);
+  more tests (M6); the Phase 5 scope notes the stack budget (M7).
+
+**Plan (wire format, all little-endian):**
+
+- Frame: `version u8 | kind u8 | node_id u8 | seq u8 | payload | crc16`, the
+  CRC-16/CCITT-FALSE over everything before it. Kinds: cyclic request `0x01`,
+  cyclic reply `0x81`, mailbox request `0x02`, mailbox reply `0x82` (bit 7 =
+  reply, which also catches a looped-back frame). A receiver decodes at the
+  length its own layout gives; trailing bytes (transport padding) are ignored.
+  A request carries DriveLink's sequence for that kind; a reply carries the
+  sequence of the last good request of its kind.
+- Cyclic command: `arm_gen u16 | flags u8 (bit0 mailbox follows) |
+  force_mask u16 | epoch u16`, then per channel: motor `duty i16` (±32767 =
+  ±1.0), encoder nothing, servo `output_us u16, fallback_us u16`.
+- Cyclic state: `session_id u16 | epoch u16 | status u8 (watchdog tripped,
+  unconfigured, mailbox pending) | fault_mask u16`, then per channel: encoder
+  `count i32, sample_offset_us u32` (from the previous exchange's start),
+  motor and servo nothing.
+- The empty layout gives 13-byte frames each way. The node decodes a reply
+  with its configured layout and, failing that, as the empty image at the
+  start of the buffer, so it notices an aux that reset or lost its config.
+- Mailbox frame, 32 bytes: after the frame header `fseq u8 | ack u8 | msg_id
+  u8 | index u8 (bit7 last) | len u8`, up to 21 data bytes, zero padded.
+  `fseq` 0 = no fragment. A fragment out of order drops the partial message.
+  Messages are at most 1024 bytes. (Replaced by the window of two, above.) A mailbox exchange is wanted only while a
+  side has a fragment or an ack to deliver.
+- Messages (response id = request id | 0x80): HELLO (link and firmware
+  version 3×u16 + u32 build id, MCU kind, unique id, transport, app or
+  bootloader, maximum cyclic lengths, the pin table: code, unsafe-at-reset
+  flag, and per capability function, peripheral kind, unit, channel);
+  CONFIGURE (timeout, epoch, channel records: motor pins + `pwm_freq_hz`,
+  encoder pins + pull-up + `glitch_ns`, servo pin + `pwm_freq_hz`; the answer
+  has a reason per channel); START (epoch); COUNTERS; UNSUPPORTED.
+
+**Steps:**
+
+- [x] 1. Record this plan; status `in progress`.
+- [x] 2. Frame codec (`frame.hpp`). Tests: round trip, exact length,
+  padding, bad version, kind, CRC and short buffer.
+- [x] 3. Channels and cyclic codecs (`channels.hpp`, `cyclic.hpp`). Tests:
+  layout lengths, round trip per class, epoch and node id fields, the
+  empty-image fallback, malformed input.
+- [x] 4. Mailbox fragments and the stop-and-wait endpoint (`mailbox.hpp`).
+  Tests: loss each way, duplicates, reordering and reset mid-message, the
+  21-byte and 1024-byte limits, idle.
+- [x] 5. Session messages (`session.hpp`). Tests: round trip of each, a
+  full pin table, truncated and oversized input, unknown ids.
+- [x] 6. `docs/protocol/aux-link.md` with golden frames, the README source
+  map, design §5.2–5.5 and the open points.
+- [x] 7. Gate: `python tools/validate.py --only gen native fw fw-nolog
+  host-win`, zero warnings.
+- [x] 8. Status, handoff, PR into `aux_controller`.
+- [x] 9. Review fixes (above): library, tests, spec, design §5, the Phase 2,
+  4 and 5 scopes, status; the gate again.
+
+**Exit criteria:** every codec and the mailbox stream have native tests; the
+gate is green; the spec's golden frames match the tests.
+
 ### Phase 2 — Transport spike (SPI and I2C)
 
 - **Scope:** settle the open bus facts on two ESP32-S3 devkits before building
@@ -277,7 +397,13 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
     against the §5.8 estimate, a forced stuck SDA/SCL and the master's
     9-pulse recovery, the slave's own SCL-low release;
   - the exchange-start event on both (NSS edge, address match) and its
-    jitter.
+    jitter;
+  - the **one-tick-ahead mailbox** (design §5.4) on both buses: a mailbox
+    exchange back to back after a cyclic one, with both replies preloaded on
+    the slave and the mailbox reply rebuilt after each mailbox exchange. If a
+    bus can't do it, the fallback (the mailbox exchange replaces the next
+    cyclic one) goes into the design and the Phase 4 and 5 scopes;
+  - `sample_offset_us` against the previous cyclic exchange's start.
 - **Output:** measurements and conclusions in the status notes (and the
   hardware log); design changes if a bus can't do what the design assumes.
   Whether the spike code is kept as the seed of Phases 5 and 6 or thrown away
@@ -318,12 +444,22 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
 - **Scope:** `aux_controller/common/`, pure C++20 and target-independent:
   - the **transport interface** ("a request arrived, here is the prepared
     reply, an exchange started at t") and the slave side of both exchange
-    kinds, including preparing the mailbox reply when flagged;
+    kinds: the next cyclic reply rebuilt after each cyclic request, the next
+    mailbox reply after each mailbox exchange (one tick ahead), and the
+    previous-request sequence rule in every reply;
   - the session (HELLO, CONFIGURE validation of every record before any
-    change, START), the cyclic image handling and the config epoch;
+    change, START, COUNTERS, REJECTED for a refused body, UNSUPPORTED for
+    unknown ids), the cyclic image handling and the config epoch, the
+    empty-image rule as a one-time transition (drop the config, outputs off,
+    empty replies only on an empty command after at least one good command
+    with the current epoch since START), and the mailbox stream reset on
+    every command with the new-session flag;
   - the watchdog with safe states (motors PWM low and driver enable off,
-    servos their fallback pulse), the **reversal rule**, sample timing from
-    the exchange-start event;
+    servos their fallback pulse), latched: motors stay forced and STATUS
+    bit 0 set until a command carries a newer arm generation (conformance
+    case: frames resume with the same generation and release nothing); the
+    **reversal rule**; sample timing from the exchange-start event, against
+    the previous cyclic exchange;
   - pin-table checks (conflicts, peripheral capability, shared timer
     frequency, unsafe reset pins, transport pins never offered), board-file
     and address-strap handling;
@@ -349,11 +485,20 @@ its own CI selects everything; Phase 1's PR is the first filtered run.
     with bounded blocking transfers in a non-real-time loop, stuck-bus
     recovery, `BusFault` and `BusRecovered`; the **bus budget** check and
     `BusOverloaded`; the optional BOOT0 pin (held low; used in Phases 10–11);
-  - the **node**: the tick pattern with the end-of-tick hook, the session,
-    mailbox exchanges, `LinkDown` / `LinkLost` / `VersionMismatch` /
+  - the **node**: the tick pattern with the end-of-tick hook, the session
+    (the new-session flag until a reply's SEQ echoes it; restarted only from
+    running, on a new session id or an empty or unconfigured reply after a
+    good reply with the new epoch; one request at a time, retried after
+    `kRequestStallExchanges` without progress, `kRequestAttempts` sends;
+    REJECTED raises `LinkDown` with the reason in a record), the
+    previous-request sequence rule on replies, mailbox exchanges announced
+    one tick ahead, `LinkDown` / `LinkLost` / `VersionMismatch` /
     `TimeoutTooShort`, the **automatic timeout**, node-id checks, NRST (held
     released; used for recovery later), encoder count continuity across aux
     resets;
+  - the **stack budget** of the node on DriveLink's loop task: a decoded
+    `Hello` is 952 bytes, a `ConfigureRequest` 392 and a `MailboxEndpoint`
+    about 2.1 KiB, so these live in the node instance, not on the stack;
   - the aux raw-I/O types as second instantiations of the Phase 3 logic with
     the aux backend (atomic slots, force bits, output and fallback pulses);
   - the **DriveLink half of the conformance suite**: node against the Phase 4

@@ -9,6 +9,10 @@ cmake_minimum_required(VERSION 3.16)
 #     native tests (and later the host software).
 
 set(DRIVELINK_PROTOCOL_SOURCES
+    src/aux_link/cyclic.cpp
+    src/aux_link/frame.cpp
+    src/aux_link/mailbox.cpp
+    src/aux_link/session.cpp
     src/crc.cpp
     src/framing.cpp
     src/scanner.cpp
