@@ -10,7 +10,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 |---|---|---|---|
 | 0 | Path-filtered CI for aux PRs | merged | [#151](https://github.com/taruntom1/drivelink_v2/pull/151) |
 | 1 | Link protocol library | merged | [#152](https://github.com/taruntom1/drivelink_v2/pull/152) |
-| 2 | Transport spike (SPI and I2C) | in progress | |
+| 2 | Transport spike (SPI and I2C) | in review | |
 | 3 | Core hook and shared logic | planned | |
 | 4 | Aux firmware common | planned | |
 | 5 | DriveLink buses, node and aux raw-I/O types | planned | |
@@ -60,6 +60,22 @@ timeout are defined; `sample_offset_us` is from the previous cyclic
 exchange. These came from the PR #152 review (Phase 1 section of the plan,
 "Review decisions").
 
+**Phase 2 (transport spike).** Measured on two S3 devkits; numbers and
+method in [phase-2-results.md](phase-2-results.md), the decisions in the
+Phase 2 section of the plan. What later phases can use: the spike app
+[`firmware/test/aux_link_spike/`](../../firmware/test/aux_link_spike/README.md)
+(built by hand, outside every check), whose `i2c_ll_slave.cpp` is the seed of
+Phase 6's I2C slave and whose `spi_master.cpp`/`spi_slave.cpp` show the IDF
+calls `bus.spi` and the S3 SPI slave need. Deviations from the design, now in
+design §5.4, §5.6, §5.7 and §13 and in `docs/protocol/aux-link.md` (frames
+unchanged, link still v1): the mailbox frames are **packed** into the
+announced tick's cyclic transfer on SPI and I2C (no back-to-back transfer;
+the fallback is gone); the I2C exchange start is the first request byte
+minus two byte times; the S3 I2C slave is register level and resets its
+peripheral after every STOP (driver v2 never recovers from a partial read).
+Limits: no real shared I2C bus (no breadboard; Phase 9), internal pull-ups
+only, jumper wires, the slave's own SCL-low timeout not exercised.
+
 ## Notes for later phases
 
 - Nothing in the repo may be named `aux` (with or without an extension):
@@ -96,11 +112,27 @@ exchange. These came from the PR #152 review (Phase 1 section of the plan,
   fragment per mailbox exchange. A full HELLO (949 bytes, 46 fragments) takes
   about 48 mailbox exchanges: ~50 ms at 1 kHz, ~0.5 s on I2C at 100 Hz. The
   spike should check whether that is acceptable at bring-up.
-- Phase 2: the encoder `sample_offset_us` is from the start of the previous
-  cyclic exchange (mailbox exchanges between don't count); the spike
-  measures how well each transport's exchange-start event serves it, and
-  whether the one-tick-ahead mailbox exchange can follow a cyclic one back to
-  back on each bus (design §5.4 has the fallback).
+- Phase 2 (2026-12-03) edited the Phase 4 scope (packed replies), Phase 5
+  (`bus.spi` CS-edge start and packed mailbox; `bus.i2c` timeout of at least
+  two ticks, call time + 33 µs, packed mailbox; conformance cases), Phase 6
+  (the register-level I2C slave, deleting the spike) and Phase 9 (the
+  shared-bus checks the spike couldn't do, the F411's first-byte rule).
+- Phase 5: the IDF I2C master rounds its timeout down to 10 ms ticks; a
+  10 ms timeout gave failures and 2–4 ms stalls that changed per boot. Pass
+  `msToTicksCeil(timeout) + 1` ticks, as `imu.bno055` does. Transfers take
+  the bit estimate plus 100–130 µs: use that as the I2C fixed overhead in
+  the bus budget. The S3 SPI master's queue and fetch cost 5 and 2.5 µs (max
+  20 and 8) in a real-time task; queue to CS edge 26–27 µs.
+- Phase 6: the S3 I2C slave must reset its peripheral (`i2c_ll_reset_register`
+  and reconfigure) after every STOP, not only after a partial read: once in
+  12 stuck-bus runs the FIFO was empty yet the TX path was a byte behind.
+  The S3 raises transfer-complete for every STOP on the bus, so on a shared
+  bus it resets after other aux's exchanges too (wait for bus idle first).
+  The first-byte start time was stale once per bus fault: check it lies in
+  the request's bit time and fall back to the request end minus bit time.
+- Phase 7: HELLO (46 fragments, ~48 mailbox exchanges) takes about 0.5 s on
+  I2C at 100 Hz, with packing as before. Not measured in the spike (no
+  session code); judge it at bring-up.
 - 2026-12-03, review follow-up PR (no phase): the PR #150 review decisions,
   decided with the user one by one, are in design.md and the scopes of
   Phases 2–11 and Promote. Safety rules changed (asked first): `LinkLost`

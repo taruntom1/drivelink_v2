@@ -479,9 +479,9 @@ index, last-fragment flag). Fragments travel only in **mailbox exchanges**:
   A separate transfer right behind the cyclic one failed on the S3 SPI
   slave, which needs 18 µs after CS rises to load its next reply while
   IDF's master leaves about 21 µs: 1.6–5.4 % of mailbox exchanges failed
-  (cut short, or the previous reply again) at 40–60 MHz. Packed, every clock up to 60 MHz was clean, with one
-  queue and fetch per tick; on I2C packing saves an address phase and the
-  slave's reset between transfers. Later transports (UART, CAN) may send the
+  (cut short, or the previous reply again) at 40–60 MHz. Packed, every
+  clock up to 60 MHz was clean, with one queue and fetch per tick; on I2C
+  packing saves an address phase and the slave's reset between transfers. Later transports (UART, CAN) may send the
   mailbox frames as their own message.
 - An idle mailbox costs nothing on any bus.
 - A mailbox exchange is a request/reply pair like the cyclic one, so the same
@@ -597,8 +597,8 @@ so identical boards can share one bus without separate builds. DriveLink's
 - No data-ready line. A slave that is not ready produces a CRC or sequence
   miss, counted as a lost cycle.
 - **Master cost** (Phase 2, ESP32-S3 at 1 and 2 kHz in a real-time task):
-  zero-timeout queue 5 µs and fetch 2.5 µs (max 18 and 10), queue to CS edge
-  26–27 µs (max 42).
+  zero-timeout queue 5 µs and fetch 2.5 µs (max 20 and 8), queue to CS edge
+  26–27 µs (max 43).
 - **ESP32-S3 slave:** its next transaction must be queued before the master
   clocks; after CS rises it needs about 18 µs to load the next reply, which
   is why a second transfer right behind the first can fail (§5.4).
@@ -685,7 +685,8 @@ leaves, §4.8):
 mailbox exchange (32 B each way, ~1.5 ms) for every node. A servo aux with 4
 servos needs ~26 B down and ~12 B up, about 1 ms per cyclic exchange with
 addressing, so ~2.5 ms with its mailbox (Phase 2 measured 1.12 ms and
-2.62 ms packed): two such aux fit a 100 Hz loop's 5 ms. A closed-loop motor aux at 100 Hz (~125 B per cycle, ~3 ms, ~4.5 ms
+2.62 ms packed): two such aux fit a 100 Hz loop's 5 ms. A closed-loop
+motor aux at 100 Hz (~125 B per cycle, ~3 ms, ~4.5 ms
 with its mailbox) fits one per bus; a second needs a slower loop. Raw-I/O
 motors and encoders don't run on I2C anyway (§4.2).
 
