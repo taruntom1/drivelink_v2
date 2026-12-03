@@ -1,12 +1,12 @@
 #include "doctest.h"
 
-#include "mod_motor/velocity_estimator.hpp"
+#include "velocity_estimator.hpp"
 
 #include <cmath>
 #include <cstdint>
 #include <limits>
 
-using mod_motor::VelocityEstimator;
+using velocity_estimator::VelocityEstimator;
 
 namespace {
 
@@ -17,20 +17,20 @@ constexpr float kCpr = 1000.0f; // counts per output revolution
 
 TEST_CASE("countsToRadians and countsPerSecToRadPerSec include the gear ratio")
 {
-    CHECK(mod_motor::countsToRadians(1000, kCpr, 1.0f) == doctest::Approx(kTwoPi));
-    CHECK(mod_motor::countsToRadians(-500, kCpr, 1.0f) == doctest::Approx(-kTwoPi / 2.0f));
-    CHECK(mod_motor::countsToRadians(1000, kCpr, 2.0f) == doctest::Approx(kTwoPi / 2.0f));
-    CHECK(mod_motor::countsPerSecToRadPerSec(2000.0f, kCpr, 1.0f) == doctest::Approx(2.0f * kTwoPi));
+    CHECK(velocity_estimator::countsToRadians(1000, kCpr, 1.0f) == doctest::Approx(kTwoPi));
+    CHECK(velocity_estimator::countsToRadians(-500, kCpr, 1.0f) == doctest::Approx(-kTwoPi / 2.0f));
+    CHECK(velocity_estimator::countsToRadians(1000, kCpr, 2.0f) == doctest::Approx(kTwoPi / 2.0f));
+    CHECK(velocity_estimator::countsPerSecToRadPerSec(2000.0f, kCpr, 1.0f) == doctest::Approx(2.0f * kTwoPi));
 }
 
 TEST_CASE("lowPassAlpha")
 {
-    CHECK(mod_motor::lowPassAlpha(0.0f, 0.01f) == 1.0f);
-    CHECK(mod_motor::lowPassAlpha(-1.0f, 0.01f) == 1.0f);
-    CHECK(mod_motor::lowPassAlpha(10.0f, 0.01f) ==
+    CHECK(velocity_estimator::lowPassAlpha(0.0f, 0.01f) == 1.0f);
+    CHECK(velocity_estimator::lowPassAlpha(-1.0f, 0.01f) == 1.0f);
+    CHECK(velocity_estimator::lowPassAlpha(10.0f, 0.01f) ==
           doctest::Approx(1.0f - std::exp(-kTwoPi * 10.0f * 0.01f)));
     // A higher cutoff passes more of each new sample.
-    CHECK(mod_motor::lowPassAlpha(100.0f, 0.01f) > mod_motor::lowPassAlpha(10.0f, 0.01f));
+    CHECK(velocity_estimator::lowPassAlpha(100.0f, 0.01f) > velocity_estimator::lowPassAlpha(10.0f, 0.01f));
 }
 
 TEST_CASE("VelocityEstimator: the first sample only primes")
@@ -60,7 +60,7 @@ TEST_CASE("VelocityEstimator: the filter converges to a constant rate")
 {
     constexpr float kDt = 0.001f;
     constexpr float kCutoffHz = 20.0f;
-    const float alpha = mod_motor::lowPassAlpha(kCutoffHz, kDt);
+    const float alpha = velocity_estimator::lowPassAlpha(kCutoffHz, kDt);
     const float target = 10.0f * kTwoPi; // 10 counts per ms
 
     VelocityEstimator est;
@@ -112,4 +112,26 @@ TEST_CASE("VelocityEstimator: reset re-primes so a count jump is not a speed")
     CHECK(est.estimate() == 0.0f);
     CHECK(est.update(-999999, 0.01f, kCpr, 1.0f, 0.0f) == 0.0f);
     CHECK(est.update(-999899, 0.01f, kCpr, 1.0f, 0.0f) == doctest::Approx(10.0f * kTwoPi));
+}
+
+TEST_CASE("VelocityEstimator: skipped ticks keep the estimate and join the next interval")
+{
+    VelocityEstimator est;
+    est.skip(0.01f); // before the first sample: nothing to extend
+    est.update(0, 0.01f, kCpr, 1.0f, 0.0f);
+    const float v = est.update(100, 0.01f, kCpr, 1.0f, 0.0f); // 10 rev/s
+    est.skip(0.01f);
+    est.skip(0.01f);
+    CHECK(est.estimate() == v);
+    // 300 counts over the 10 ms tick plus 20 ms skipped: 10 rev/s again.
+    CHECK(est.update(400, 0.01f, kCpr, 1.0f, 0.0f) == doctest::Approx(10.0f * kTwoPi));
+    // The skipped time was used up.
+    CHECK(est.update(500, 0.01f, kCpr, 1.0f, 0.0f) == doctest::Approx(10.0f * kTwoPi));
+    // Bad skips are ignored; reset() forgets skipped time.
+    est.skip(-1.0f);
+    est.skip(std::nanf(""));
+    est.skip(0.05f);
+    est.reset();
+    est.update(0, 0.01f, kCpr, 1.0f, 0.0f);
+    CHECK(est.update(100, 0.01f, kCpr, 1.0f, 0.0f) == doctest::Approx(10.0f * kTwoPi));
 }

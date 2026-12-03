@@ -1,6 +1,7 @@
 #include "mod_motor/modules.hpp"
 #include "mod_motor/interfaces.hpp"
 #include "mod_motor/hardware.hpp"
+#include "mod_motor/shared_logic.hpp"
 #include "core_os/diag_sink.hpp"
 #include "drivelink/protocol/gen/type_actuator_pwm_dir.hpp"
 #include <algorithm>
@@ -16,7 +17,23 @@ namespace codes = defs::diag::codes;
 constexpr uint32_t kStartStagePins = 1;
 constexpr uint32_t kStartStageDriver = 2;
 
-/// actuator.pwm_dir: a controller-owned PWM+DIR output.
+/// The local type's hardware: GPIO pins on the MCPWM backend.
+std::unique_ptr<hw::PwmDirOutput> openLocal(core::InstanceContext &ctx, PwmDirHw &hw) {
+    const bool bound = ctx.bindParam(d::kPwmPin, &hw.pwm_pin) && ctx.bindParam(d::kDirPin, &hw.dir_pin) &&
+        ctx.bindParam(d::kPwmFreqHz, &hw.pwm_freq_hz);
+    if (!bound) { return nullptr; }
+    if (hw.pwm_pin == defs::kNoGpio || hw.dir_pin == defs::kNoGpio) {
+        ctx.fail(kStartStagePins, -1);
+        return nullptr;
+    }
+    core_os::Err err = core_os::kOk;
+    auto out = hw::openPwmDir(hw.pwm_pin, hw.dir_pin, hw.pwm_freq_hz, err);
+    if (!out) { ctx.fail(kStartStageDriver, err != core_os::kOk ? err : -1); }
+    return out;
+}
+
+/// A controller-owned PWM+DIR output: the logic of actuator.pwm_dir, for any
+/// type with its traits.
 ///
 /// The output is forced low in hardware from creation until an ARM
 /// transition releases it. `m_stopped` mirrors the force and gates the duty.
@@ -25,28 +42,19 @@ constexpr uint32_t kStartStageDriver = 2;
 /// `m_stop_epoch`; a release that a stop raced (its force landed before the
 /// release, or its gate store before the loop's) sees the epoch move and
 /// stops again, so a monitor stop is never undone by a stale release.
-class PwmDir final : public Actuator {
+class PwmDirLogic final : public Actuator {
 public:
+    explicit PwmDirLogic(const PwmDirTraits &traits) : m_traits(traits) {}
+
     bool start(core::InstanceContext &ctx) override {
         m_instance = ctx.instanceId();
-        const bool bound = ctx.bindParam(d::kPwmPin, &m_pwm_pin) && ctx.bindParam(d::kDirPin, &m_dir_pin) &&
-            ctx.bindParam(d::kInvert, &m_invert) && ctx.bindParam(d::kDutyLimit, &m_limit) &&
-            ctx.bindParam(d::kPwmFreqHz, &m_pwm_freq_hz) &&
-            ctx.bindSignal(d::kAppliedDuty, &m_applied) && ctx.bindSignal(d::kForced, &m_forced);
+        const bool bound = ctx.bindParam(m_traits.invert, &m_invert) && ctx.bindParam(m_traits.duty_limit, &m_limit) &&
+            ctx.bindSignal(m_traits.applied_duty, &m_applied) && ctx.bindSignal(m_traits.forced, &m_forced);
         if (!bound) { return false; }
-        if (m_pwm_pin == defs::kNoGpio || m_dir_pin == defs::kNoGpio) {
-            ctx.fail(kStartStagePins, -1);
-            return false;
-        }
         // The hardware is taken last: an instance that failed after taking it
-        // would hold an output that the monitor's actuator list never stops.
-        core_os::Err err = core_os::kOk;
-        m_out = hw::openPwmDir(m_pwm_pin, m_dir_pin, m_pwm_freq_hz, err);
-        if (!m_out) {
-            ctx.fail(kStartStageDriver, err != core_os::kOk ? err : -1);
-            return false;
-        }
-        return true;
+        // would hold an output that the monitor's emergency list never stops.
+        m_out = m_traits.open(ctx, m_hw);
+        return m_out != nullptr;
     }
 
     void tick(const core::TickContext &) override {
@@ -118,7 +126,7 @@ private:
     /// by the loop either precedes the raise or sees the flag.
     void raiseFault() {
         m_fault_raised.store(true, std::memory_order_seq_cst);
-        core_os::raiseDiag(codes::actuator_pwm_dir::kDriverFault, m_instance);
+        core_os::raiseDiag(m_traits.driver_fault, m_instance);
     }
     /// Loop side: DriverFault is active from the first faulty tick until a
     /// tick whose write and last force succeeded, whoever raised it.
@@ -126,28 +134,37 @@ private:
         if (faulty) {
             if (!m_fault_raised.load(std::memory_order_seq_cst)) { raiseFault(); }
         } else if (m_fault_raised.exchange(false, std::memory_order_seq_cst)) {
-            core_os::clearDiag(codes::actuator_pwm_dir::kDriverFault, m_instance);
+            core_os::clearDiag(m_traits.driver_fault, m_instance);
             // A monitor force that failed during this clear raised either
             // before it (re-raise here) or after it (still active).
             if (m_force_failed.load(std::memory_order_seq_cst)) { raiseFault(); }
         }
     }
 
+    const PwmDirTraits &m_traits;
+    PwmDirHw m_hw;                             // the type's bound hardware params
     std::unique_ptr<hw::PwmDirOutput> m_out;  // set in start(), immutable after
     std::atomic<bool> m_stopped{true};         // the gate: loop and monitor
     std::atomic<bool> m_force_failed{false};   // the last force failed
     std::atomic<bool> m_fault_raised{false};   // DriverFault raised, not yet cleared
     std::atomic<uint32_t> m_stop_epoch{0};     // bumped by every stop
     uint8_t m_instance = 255;
-    uint8_t m_pwm_pin = defs::kNoGpio, m_dir_pin = defs::kNoGpio;
-    uint32_t m_pwm_freq_hz = 0;
     bool m_invert = false;
     bool m_forced = true;                      // signal; loop-owned
     float m_limit = 1, m_applied = 0, m_prev_request = 0;
 };
 
-core::Instance *make(const core::InstanceConfig &) { return new PwmDir; }
+core::Instance *make(const core::InstanceConfig &) { return createPwmDir(kPwmDirTraits); }
 } // namespace
 
+const PwmDirTraits kPwmDirTraits{
+    .invert = d::kInvert,
+    .duty_limit = d::kDutyLimit,
+    .applied_duty = d::kAppliedDuty,
+    .forced = d::kForced,
+    .driver_fault = codes::actuator_pwm_dir::kDriverFault,
+    .open = openLocal,
+};
+core::Instance *createPwmDir(const PwmDirTraits &traits) { return new PwmDirLogic(traits); }
 const core::ModuleType kPwmDirType{d::kDesc, make};
 } // namespace mod_motor

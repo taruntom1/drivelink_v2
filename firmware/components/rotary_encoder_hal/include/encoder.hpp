@@ -18,7 +18,7 @@ struct EncoderImpl;
 /// has 4 PCNT units, so a maximum of 4 encoders can be active simultaneously.
 ///
 /// It only counts: the velocity estimate is the caller's (mod_motor's
-/// VelocityEstimator, from counts sampled at the loop rate).
+/// velocity_estimator::VelocityEstimator, from counts sampled at the loop rate).
 ///
 /// Usage:
 ///   rotary_encoder_hal::Encoder wheel(GPIO_NUM_4, GPIO_NUM_5, 1000);

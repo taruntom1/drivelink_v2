@@ -12,7 +12,8 @@ add_library(drivelink_native_core STATIC ${SOURCES}
   ${COMPONENTS}/mod_mock/src/modules.cpp
   ${COMPONENTS}/mod_imu_bno055/src/state.cpp
   ${COMPONENTS}/mod_motor/src/controller.cpp
-  ${COMPONENTS}/mod_motor/src/velocity_estimator.cpp
+  ${COMPONENTS}/velocity_estimator/src/velocity_estimator.cpp
+  ${COMPONENTS}/cascade/src/cascade.cpp
   ${COMPONENTS}/core_os/backend/native/src/realtime_native.cpp
     ${COMPONENTS}/core_os/backend/native/src/core_os_native.cpp
   ${COMPONENTS}/core_os/backend/native/src/periodic_timer_native.cpp
@@ -23,6 +24,7 @@ add_library(drivelink_native_core STATIC ${SOURCES}
 target_include_directories(drivelink_native_core PUBLIC
   ${COMPONENTS}/core/include ${COMPONENTS}/mod_mock/include
   ${COMPONENTS}/mod_motor/include ${COMPONENTS}/pid/include
+  ${COMPONENTS}/velocity_estimator/include ${COMPONENTS}/cascade/include
   ${COMPONENTS}/mod_imu_bno055/include
   ${COMPONENTS}/core_os/include ${COMPONENTS}/core_os/backend/native/include
   ${COMPONENTS}/diag/include ${COMPONENTS}/diag/priv_include)

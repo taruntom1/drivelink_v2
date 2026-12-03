@@ -82,6 +82,12 @@ public:
     // hardware force, never touch ordinary loop-owned storage from it.
     virtual void onArmTransition(bool armed) { (void)armed; }
     virtual void emergencyStop() {}
+    /// The end-of-tick hook, for an instance that opted in at start with
+    /// `InstanceContext::wantEndTick()`. It runs in the owning loop after
+    /// every instance of the loop has ticked (in tick order, with the same
+    /// `t`) and before the loop latches its groups; never on a paused tick.
+    /// The real-time rules apply as for tick().
+    virtual void endTick(const TickContext &t) { (void)t; }
     /// Optional C++ interfaces, queried once at startup. IDs are local API
     /// contracts, not wire values. Unknown IDs return nullptr; no RTTI.
     virtual void *queryInterface(uint32_t id) { (void)id; return nullptr; }
@@ -112,6 +118,8 @@ struct InstanceRecord {
     uint8_t loop = kNoLoop;
     char label[kLabelBytes + 1] = {};
     InstanceState state = InstanceState::Running;
+    /// Set by `InstanceContext::wantEndTick()`: the loop calls endTick().
+    bool end_tick = false;
     /// Null unless `state` is Running.
     std::unique_ptr<Instance> object;
     /// One per item of `desc`, by index.
@@ -195,6 +203,9 @@ public:
     /// pointer stays valid while the core lives; the module casts it to the
     /// type it expects for the ref's category.
     Instance *ref(uint16_t id) const;
+
+    /// Opt in to `Instance::endTick()`. Start only.
+    void wantEndTick() { m_record.end_tick = true; }
 
     /// Record why `start()` failed. `stage` is the instance's own (below
     /// 0x100) and goes into `core.InstanceStartFailed` arg1; `err` is its

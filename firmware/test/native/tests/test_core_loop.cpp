@@ -33,7 +33,13 @@ public:
         world().tick_log.push_back(m_id);
         last = t;
     }
+    void endTick(const core::TickContext &t) override
+    {
+        world().tick_log.push_back(-m_id);
+        last_end = t;
+    }
     core::TickContext last{};
+    core::TickContext last_end{};
 
 private:
     int m_id;
@@ -88,6 +94,54 @@ TEST_CASE("Loop: instances tick in insertion order; the list has a fixed capacit
     loop.runTick(1);
     loop.runTick(1);
     CHECK(world().tick_log == std::vector<int>{20, 10, 30, 20, 10, 30});
+}
+
+TEST_CASE("Loop: end-of-tick hooks run after every tick, on opted-in instances, in tick order")
+{
+    reset();
+    core::Loop loop(core::kFactoryControlLoop, "control", true, 3, 1000);
+    Recorder a(1);
+    Recorder b(2);
+    Recorder c(3);
+    REQUIRE(loop.addInstance(&c, true));
+    REQUIRE(loop.addInstance(&a));
+    REQUIRE(loop.addInstance(&b, true));
+
+    loop.runTick(2);
+    CHECK(world().tick_log == std::vector<int>{3, 1, 2, -3, -2}); // a never
+    CHECK(b.last_end.now_us == b.last.now_us);
+    CHECK(b.last_end.elapsed == 2);
+    CHECK(b.last_end.dt_s == doctest::Approx(0.002));
+
+    // A paused tick ticks nothing, so it runs no hook either.
+    world().tick_log.clear();
+    loop.actionSlot().state.store(core::ActionState::Paused);
+    loop.runTick(1);
+    CHECK(world().tick_log.empty());
+    CHECK(loop.heartbeat() == 2);
+    loop.actionSlot().state.store(core::ActionState::Empty);
+    loop.runTick(1);
+    CHECK(world().tick_log == std::vector<int>{3, 1, 2, -3, -2});
+}
+
+TEST_CASE("Loop: the core hooks instances that call wantEndTick() at start")
+{
+    reset();
+    core_os::KvStore store;
+    core::Core c(testConfig());
+    const int t = fx::kTypeId << 8;
+    world().end_tick = {t | 4, t | 3};
+    bootWith(c, store,
+             {{fx::kTypeId, 4, core::kFactoryControlLoop, "b"},
+              {fx::kTypeId, 2, core::kFactoryControlLoop, "a"},
+              {fx::kTypeId, 3, core::kFactorySensorLoop, "s"}});
+
+    c.loop(core::kFactoryControlLoop).runTick(3);
+    CHECK(world().tick_log == std::vector<int>{t | 4, t | 2, -(t | 4)});
+    CHECK(world().created[0]->end_tick_elapsed == 3);
+    world().tick_log.clear();
+    c.loop(core::kFactorySensorLoop).runTick(1);
+    CHECK(world().tick_log == std::vector<int>{t | 3, -(t | 3)});
 }
 
 TEST_CASE("Loop: the core's loops tick their instances, with the loop's period")

@@ -11,6 +11,10 @@
 #include "diag_table.hpp"
 #include "mod_mock/modules.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
+#include "type_fixture_estop.hpp"
+#include "type_fixture_sensor.hpp"
+#include <atomic>
+#include <span>
 #include <thread>
 
 namespace {
@@ -21,19 +25,50 @@ struct Manual {
     Manual() { core_os::native::setManualScheduling(true); core_os::native::resetRecordedDiag(); core_os::native::resetBootInfo(); }
     ~Manual() { core_os::native::setManualScheduling(false); core_os::native::resetRecordedDiag(); }
 };
+// The emergency list beyond actuators: fixture.estop sets `emergency_stop`,
+// fixture.sensor doesn't. Each counts its emergencyStop() calls.
+std::atomic<int> g_estop_stops{0}, g_sensor_stops{0};
+class EstopModule final : public core::Instance {
+public:
+    bool start(core::InstanceContext &ctx) override { return ctx.bindSignal(drivelink::protocol::defs::fixture_estop::kStops, &stops); }
+    void tick(const core::TickContext &) override { stops = static_cast<uint32_t>(g_estop_stops.load()); }
+    void emergencyStop() override { g_estop_stops.fetch_add(1); }
+    uint32_t stops = 0;
+};
+class CountingSensor final : public core::Instance {
+public:
+    bool start(core::InstanceContext &ctx) override { return ctx.bindSignal(drivelink::protocol::defs::fixture_sensor::kValue, &value); }
+    void tick(const core::TickContext &) override {}
+    void emergencyStop() override { g_sensor_stops.fetch_add(1); }
+    float value = 0;
+};
+const core::ModuleType kEstopType{drivelink::protocol::defs::fixture_estop::kDesc,
+                                  [](const core::InstanceConfig &) -> core::Instance * { return new EstopModule; }};
+const core::ModuleType kCountingSensorType{drivelink::protocol::defs::fixture_sensor::kDesc,
+                                           [](const core::InstanceConfig &) -> core::Instance * { return new CountingSensor; }};
+const std::array<const core::ModuleType *, 6> kTypesWithEstop{mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2],
+                                                              mod_mock::kTypes[3], &kEstopType, &kCountingSensorType};
+
 struct Safety {
     Manual manual;
     core_os::KvStore store;
     core::Core c;
-    Safety(bool command = true, core::CoreConfig config = {}) : c(config) {
-        std::array<core::persist::StoredInstance, 3> layout{};
+    /// `estop`: also a fixture.estop on the control loop and a fixture.sensor
+    /// on the background loop.
+    Safety(bool command = true, core::CoreConfig config = {}, bool estop = false) : c(config) {
+        std::array<core::persist::StoredInstance, 5> layout{};
         layout[0].type_id = defs::kLoopTypeId; layout[0].instance = 0; layout[0].loop = 255;
         std::strcpy(layout[0].label, "control"); layout[0].pairs = {{1,1000}, {2,1}};
         layout[1].type_id = defs::kLoopTypeId; layout[1].instance = 19; layout[1].loop = 255;
         std::strcpy(layout[1].label, "background"); layout[1].pairs = {{1,100}, {2,0}};
         layout[2].type_id = 112; layout[2].instance = 0; layout[2].loop = 0; std::strcpy(layout[2].label, "motor");
-        REQUIRE(core::persist::saveConfig(store,1,layout,{}).ok());
-        REQUIRE(c.init(mod_mock::kTypes).ok()); REQUIRE(c.boot(core::prepareBoot(store)).ok());
+        layout[3].type_id = drivelink::protocol::defs::fixture_estop::kTypeId; layout[3].instance = 0; layout[3].loop = 0;
+        std::strcpy(layout[3].label, "estop");
+        layout[4].type_id = drivelink::protocol::defs::fixture_sensor::kTypeId; layout[4].instance = 0; layout[4].loop = 19;
+        std::strcpy(layout[4].label, "sensor");
+        REQUIRE(core::persist::saveConfig(store,1,std::span(layout.data(), estop ? 5U : 3U),{}).ok());
+        if (estop) { REQUIRE(c.init(kTypesWithEstop).ok()); } else { REQUIRE(c.init(mod_mock::kTypes).ok()); }
+        REQUIRE(c.boot(core::prepareBoot(store)).ok());
         if (command) {
             const core::Ref input{112,0,512};
             REQUIRE(c.groups().stageConfig(core::GroupKind::Command,0,0,1,{&input,1}).ok());
@@ -181,6 +216,31 @@ TEST_CASE("Watchdog uses only valid post-arm receipts, with an initial grace per
         REQUIRE(f.send(base+199000,0,true)); f.ticks(); f.c.monitor(base+200001);
         CHECK(f.c.armStatus()==core::ArmStatus::Armed); CHECK(f.value(512)==0);
     }
+}
+TEST_CASE("A type flagged emergency_stop is stopped on the watchdog, stall and Shutdown paths") {
+    g_estop_stops = 0; g_sensor_stops = 0;
+    Safety f(true, {}, true);
+    REQUIRE(f.c.findRecord(drivelink::protocol::defs::fixture_estop::kTypeId,0)->state==core::InstanceState::Running);
+    REQUIRE(f.c.findRecord(drivelink::protocol::defs::fixture_sensor::kTypeId,0)->state==core::InstanceState::Running);
+    REQUIRE(f.send(core_os::nowUs(),.5F)); REQUIRE(f.c.arm().ok());
+    const auto base=core_os::nowUs(); f.ticks(); f.c.monitor(base);
+    const int armed = g_estop_stops.load();
+    SUBCASE("watchdog") {
+        f.ticks(); f.c.monitor(base+200001);
+        CHECK(f.c.lastDisarmReason()==core::DisarmReason::Watchdog);
+        CHECK(g_estop_stops.load() > armed);
+    }
+    SUBCASE("loop stall") {
+        { core_os::RealtimeScope rt(true); f.c.monitor(base+9000); }
+        CHECK(f.c.lastDisarmReason()==core::DisarmReason::LoopStalled);
+        CHECK(g_estop_stops.load() > armed);
+    }
+    SUBCASE("Shutdown") {
+        f.c.stop();
+        CHECK(f.c.lastDisarmReason()==core::DisarmReason::Shutdown);
+        CHECK(g_estop_stops.load() == armed + 2); // before and after the loops stop
+    }
+    CHECK(g_sensor_stops.load() == 0); // not flagged, not an actuator
 }
 TEST_CASE("Fast DISARM validates exact bodies, bypasses service state, and preserves Fault") {
     Safety f; core::CommandService service(f.c,{}); REQUIRE(f.c.arm().ok());

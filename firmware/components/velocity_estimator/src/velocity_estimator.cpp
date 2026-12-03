@@ -1,8 +1,8 @@
-#include "mod_motor/velocity_estimator.hpp"
+#include "velocity_estimator.hpp"
 
 #include <cmath>
 
-namespace mod_motor {
+namespace velocity_estimator {
 
 namespace {
 
@@ -35,13 +35,18 @@ float VelocityEstimator::update(int32_t count, float dt_s, float counts_per_rev,
         // First sample: there is no previous count to difference against.
         m_prev_count = count;
         m_estimate = 0.0f;
+        m_skipped_s = 0.0f;
         m_primed = true;
         return m_estimate;
     }
 
+    // With nothing skipped this is dt_s exactly (0 + x == x), so a caller
+    // that never skips gets the same results as before skip() existed.
+    dt_s += m_skipped_s;
     if (!(dt_s > 0.0f) || !std::isfinite(dt_s)) {
         return m_estimate;
     }
+    m_skipped_s = 0.0f;
 
     // The PCNT accumulator makes the count effectively unbounded; difference
     // in unsigned arithmetic so a wrap of the int32 value stays well-defined.
@@ -55,11 +60,19 @@ float VelocityEstimator::update(int32_t count, float dt_s, float counts_per_rev,
     return m_estimate;
 }
 
+void VelocityEstimator::skip(float dt_s)
+{
+    if (m_primed && dt_s > 0.0f && std::isfinite(dt_s)) {
+        m_skipped_s += dt_s;
+    }
+}
+
 void VelocityEstimator::reset()
 {
     m_primed = false;
     m_prev_count = 0;
     m_estimate = 0.0f;
+    m_skipped_s = 0.0f;
 }
 
-} // namespace mod_motor
+} // namespace velocity_estimator

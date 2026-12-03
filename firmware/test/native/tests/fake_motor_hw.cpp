@@ -8,6 +8,7 @@ std::array<Output, kMax> outputs;
 std::array<Counter, kMax> counters;
 size_t output_count = 0, counter_count = 0;
 core_os::Err fail_next_pwm_open = 0, fail_next_quadrature_open = 0;
+bool next_measured = false;
 
 void reset()
 {
@@ -18,10 +19,11 @@ void reset()
         o.during_release = nullptr; o.during_release_ctx = nullptr;
     }
     for (auto &c : counters) {
-        c.pin_a = c.pin_b = 0; c.pullup = false; c.glitch_ns = 0; c.open = false; c.count = 0; c.fail_read = false;
+        c.pin_a = c.pin_b = 0; c.pullup = false; c.glitch_ns = 0; c.open = false; c.count = 0; c.fail_read = false; c.measured = false; c.time_us = 0; c.stale = false;
     }
     output_count = counter_count = 0;
     fail_next_pwm_open = fail_next_quadrature_open = 0;
+    next_measured = false;
 }
 
 namespace {
@@ -52,9 +54,14 @@ class FakeQuadrature final : public mod_motor::hw::QuadratureCounter {
 public:
     explicit FakeQuadrature(Counter &c) : m_c(c) {}
     ~FakeQuadrature() override { m_c.open = false; }
-    core_os::Err read(int32_t &count) override {
+    core_os::Err read(mod_motor::hw::QuadratureSample &sample) override {
         if (m_c.fail_read.load()) { return kDriverError; }
-        count = m_c.count.load(); return 0;
+        sample.count = m_c.count.load();
+        if (m_c.measured) { sample.time_us = m_c.time_us.load(); sample.fresh = !m_c.stale.load(); }
+        return 0;
+    }
+    mod_motor::hw::SampleTiming timing() const override {
+        return m_c.measured ? mod_motor::hw::SampleTiming::Measured : mod_motor::hw::SampleTiming::Nominal;
     }
 private:
     Counter &m_c;
@@ -83,6 +90,7 @@ std::unique_ptr<QuadratureCounter> openQuadrature(uint8_t pin_a, uint8_t pin_b, 
     if (err != 0 || counter_count == kMax) { if (err == 0) { err = -1; } return nullptr; }
     Counter &c = counters[counter_count++];
     c.pin_a = pin_a; c.pin_b = pin_b; c.pullup = pullup; c.glitch_ns = glitch_ns; c.open = true;
+    c.measured = next_measured; next_measured = false;
     return std::make_unique<FakeQuadrature>(c);
 }
 

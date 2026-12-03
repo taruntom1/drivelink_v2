@@ -48,7 +48,8 @@ set(CORE_SOURCES
     ${COMPONENTS_DIR}/core/src/source_service.cpp
     ${COMPONENTS_DIR}/mod_mock/src/modules.cpp
     ${COMPONENTS_DIR}/mod_motor/src/controller.cpp
-    ${COMPONENTS_DIR}/mod_motor/src/velocity_estimator.cpp
+    ${COMPONENTS_DIR}/velocity_estimator/src/velocity_estimator.cpp
+    ${COMPONENTS_DIR}/cascade/src/cascade.cpp
     ${COMPONENTS_DIR}/mod_motor/src/pwm_dir.cpp
     ${COMPONENTS_DIR}/mod_motor/src/quadrature.cpp
     ${COMPONENTS_DIR}/mod_servo/src/servo_pwm.cpp
@@ -99,6 +100,7 @@ set(GEN_FIXTURE_HEADERS
     ${GEN_FIXTURE_INCLUDE}/type_actuator_fixture.hpp
     ${GEN_FIXTURE_INCLUDE}/type_feedback_fixture.hpp
     ${GEN_FIXTURE_INCLUDE}/type_fixture_wired.hpp
+    ${GEN_FIXTURE_INCLUDE}/type_fixture_estop.hpp
 )
 file(GLOB GEN_SOURCES ${GEN_DIR}/*.py)
 file(GLOB GEN_FIXTURE_FILES ${GEN_FIXTURE_DEFS}/*.yaml)
@@ -155,6 +157,7 @@ set(TEST_SOURCES
     tests/fake_motor_hw.cpp
     tests/fake_servo_hw.cpp
     tests/test_velocity_estimator.cpp
+    tests/test_cascade.cpp
     tests/test_diag_protocol.cpp
     tests/test_diag_table.cpp
 )
@@ -172,6 +175,8 @@ target_include_directories(native_tests PRIVATE
     ${COMPONENTS_DIR}/mod_motor/include
     ${COMPONENTS_DIR}/mod_servo/include
     ${COMPONENTS_DIR}/pid/include
+    ${COMPONENTS_DIR}/velocity_estimator/include
+    ${COMPONENTS_DIR}/cascade/include
     ${COMPONENTS_DIR}/diag/include
     ${COMPONENTS_DIR}/diag/priv_include
     tests

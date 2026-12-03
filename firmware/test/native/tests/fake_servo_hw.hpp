@@ -39,6 +39,8 @@ struct Channel {
     std::atomic<uint32_t> stops{0};
     std::atomic<bool> fail_write{false};
     std::atomic<bool> fail_stop{false};
+    std::atomic<uint32_t> fallback_ticks{0}; // the last setFallback() value
+    std::atomic<uint32_t> fallbacks{0};      // setFallback() calls
     using WriteHook = void (*)(void *);
     /// One-shot: called inside writeDuty() right before the write lands, to
     /// inject a concurrent emergencyStop() inside the exact race window.

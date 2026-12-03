@@ -112,6 +112,10 @@ struct TypeDesc {
     uint8_t type_id;
     uint8_t loops; ///< `LoopClass` bits
     std::span<const ItemDesc> items;
+    /// The core calls emergencyStop() on the type's instances: every
+    /// `actuator.*` type, and any type whose YAML sets `emergency_stop`.
+    /// Firmware-internal: not on the wire, not in the descriptor hash.
+    bool emergency_stop = false;
 };
 
 // -- helpers -------------------------------------------------------------------

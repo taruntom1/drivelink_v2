@@ -329,7 +329,14 @@ def run(cli_path, endpoint, loop_rate=50, report=None, stack_wait=0, stall_ms=0)
         assert abs(position[-1][1]) < .3, position[-5:]
         io.wait_watchdog()
         stopped = io.sample(); assert stopped[2] == 0 and stopped[5] == 0, stopped
-        cli('arm'); io.command(); assert io.sample()[2] == 0
+        # Re-arm in position mode holds the measured position (no replay of
+        # the old target) until a fresh command. The 50 Hz mock plant can
+        # still creep across an encoder count after the watchdog stop, so the
+        # hold's duty is near zero, not exactly zero: inside the mock's 0.02
+        # deadband, and the plant gets none.
+        cli('arm'); io.command(); rearmed = io.sample()
+        assert rearmed[4] is True and abs(rearmed[2]) < .02 and rearmed[5] == 0, \
+            ('re-arm holds without replaying the old target', rearmed)
         cli('disarm')
         if stack_wait:
             time.sleep(stack_wait)
