@@ -178,6 +178,7 @@ set(TEST_SOURCES
     tests/test_diag_table.cpp
     tests/test_aux_link_engine.cpp
     tests/test_aux_link_module.cpp
+    tests/test_aux_conformance.cpp
 )
 
 add_executable(native_tests ${TEST_SOURCES} ${CORE_SOURCES} ${FIRMWARE_SOURCES} ${GEN_FIXTURE_HEADERS})

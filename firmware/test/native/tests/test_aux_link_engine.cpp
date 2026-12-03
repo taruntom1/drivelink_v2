@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "aux_bus_adapter.hpp"
+#include "aux_link_rig.hpp"
 #include "aux_test/fake_bus.hpp"
 #include "aux_test/fake_hal.hpp"
 #include "aux_test/test_boards.hpp"
@@ -18,116 +19,11 @@
 #include "mod_aux_link/engine.hpp"
 
 using namespace mod_aux_link;
-using aux_link_test::FakeBusAdapter;
+using namespace aux_link_test;
 namespace link = drivelink::protocol::aux_link;
 namespace ac = drivelink::aux_common;
 
 namespace {
-
-constexpr uint16_t kMajor = 0;
-constexpr uint16_t kMinor = 5;
-constexpr uint16_t kPatch = 0;
-constexpr uint32_t kPeriodUs = 1000;
-
-ac::SlaveIdentity identity(uint16_t session_id = 0x1001, uint16_t minor = kMinor)
-{
-    ac::SlaveIdentity id;
-    id.fw_major = kMajor;
-    id.fw_minor = minor;
-    id.fw_patch = kPatch;
-    id.build_id = 0xB0B0CAFE;
-    id.session_id = session_id;
-    return id;
-}
-
-ac::Board boardFor(link::Transport transport) { return transport == link::Transport::Spi ? aux_test::stmBoard() : aux_test::espBoard(); }
-
-/// The channel set of each test board: a motor, an encoder and a servo.
-std::vector<link::ChannelConfig> channelsFor(link::Transport transport)
-{
-    if (transport == link::Transport::Spi) {
-        return {aux_test::motor(0x08, 0x10), aux_test::encoder(0x06, 0x07), aux_test::servo(0x02)};
-    }
-    return {aux_test::motor(1, 2), aux_test::encoder(3, 4), aux_test::servo(5)};
-}
-
-/// One engine and one aux (LinkSlave) on a FakeBus.
-struct Rig {
-    explicit Rig(link::Transport transport, bool with_channels = true, uint8_t engine_node = 0xFF)
-        : board(boardFor(transport)), bus(transport), adapter(bus),
-          node(ac::nodeId(board, 0)),
-          engine(adapter, EngineConfig{engine_node == 0xFF ? node : engine_node, kMajor, kMinor, kPatch})
-    {
-        bootAux(identity());
-        REQUIRE(adapter.attach(engine_node == 0xFF ? node : engine_node));
-        if (with_channels) {
-            uint16_t owner = 0x2400;
-            for (const link::ChannelConfig &c : channelsFor(transport)) {
-                REQUIRE(engine.addChannel(c, owner++) >= 0);
-            }
-        }
-        engine.setTiming(kPeriodUs, 0);
-    }
-
-    void bootAux(const ac::SlaveIdentity &id)
-    {
-        if (slave) {
-            bus.detach(node);
-        }
-        slave = std::make_unique<ac::LinkSlave>(board, id, hal);
-        REQUIRE(slave->init(bus.now()) == ac::BoardError::None);
-        REQUIRE(bus.attach(*slave));
-    }
-
-    void removeAux()
-    {
-        bus.detach(node);
-        slave.reset();
-    }
-
-    int64_t now() const { return static_cast<int64_t>(bus.now()); }
-
-    void tick()
-    {
-        engine.poll(now());
-        engine.startExchange(now());
-        bus.advanceAndPoll(kPeriodUs, kPeriodUs);
-    }
-
-    /// Tick until `done` holds; false if it never does within `max_ticks`.
-    bool tickUntil(const std::function<bool()> &done, int max_ticks = 600)
-    {
-        for (int i = 0; i < max_ticks; ++i) {
-            if (done()) {
-                return true;
-            }
-            tick();
-        }
-        return done();
-    }
-
-    bool toCyclic(int max_ticks = 600)
-    {
-        return tickUntil([&] { return engine.state() == LinkState::Cyclic; }, max_ticks);
-    }
-
-    aux_test::FakeHal hal;
-    ac::Board board;
-    std::unique_ptr<ac::LinkSlave> slave;
-    aux_test::FakeBus bus;
-    FakeBusAdapter adapter;
-    uint8_t node;
-    AuxLinkEngine engine;
-};
-
-link::Layout layoutFor(link::Transport transport)
-{
-    link::Layout l;
-    for (const link::ChannelConfig &c : channelsFor(transport)) {
-        l.add(c.cls);
-    }
-    return l;
-}
 
 /// A minimal aux written from the spec, for answers LinkSlave never gives:
 /// SPI framing, node 0, always the empty image. `respond` answers each

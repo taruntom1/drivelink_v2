@@ -1189,7 +1189,7 @@ and need nothing from each other.
 
 #### Phase 5a — Bus API, node and `bus.sim`
 
-Next: steps 1–7 are done; start step 8 (the DriveLink half of the conformance suite).
+Next: steps 1–8 are done; start step 9 (docs).
 
 - **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
   transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
@@ -1253,7 +1253,7 @@ Next: steps 1–7 are done; start step 8 (the DriveLink half of the conformance 
   vanishing while armed raises `LinkLost` and disarms, which clears after
   the disarm; the aux coming back restarts the session; `loss_permille`
   counts lost cycles; I2C and SPI framing.
-- [ ] 8. DriveLink half of the conformance suite
+- [x] 8. DriveLink half of the conformance suite
   (`test_aux_conformance.cpp`, SPI and I2C over `FakeBus` through an async
   adapter): HELLO in fragments, reconfiguration, the START switch, lost and
   corrupt exchanges, node-id mismatch, an I2C partial read, SPI padding, the
