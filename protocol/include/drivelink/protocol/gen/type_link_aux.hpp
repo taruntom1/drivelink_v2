@@ -18,7 +18,7 @@ inline constexpr uint8_t kTypeId = 0x48;
 
 /// param bus: The bus the aux is on. Required.
 inline constexpr uint16_t kBus = 0x0001;
-/// param node_id: The aux's node id, unique on its bus: the CS slot on SPI, the 7-bit address on I2C (0x08..0x77), 0..15 on bus.sim. The bus refuses others.
+/// param node_id: The aux's node id, unique on its bus: the CS slot on SPI, the 7-bit address on I2C (0x08..0x77), on bus.sim 0..15 with SPI framing or 0x08..0x17 with I2C. The bus refuses others.
 inline constexpr uint16_t kNodeId = 0x0002;
 /// param nrst: The aux's reset line, driven open-drain and held released. Optional.
 inline constexpr uint16_t kNrst = 0x0003;
@@ -105,7 +105,7 @@ inline constexpr std::array<ItemDesc, 17> kItems{{
         .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist),
         .name = "node_id",
         .unit = "",
-        .description = "The aux's node id, unique on its bus: the CS slot on SPI, the 7-bit address on I2C (0x08..0x77), 0..15 on bus.sim. The bus refuses others.",
+        .description = "The aux's node id, unique on its bus: the CS slot on SPI, the 7-bit address on I2C (0x08..0x77), on bus.sim 0..15 with SPI framing or 0x08..0x17 with I2C. The bus refuses others.",
         .min_bits = 0x00000000,
         .max_bits = 0x0000007F,
         .default_bits = 0x00000000,

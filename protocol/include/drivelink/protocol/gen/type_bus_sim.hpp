@@ -18,7 +18,7 @@ inline constexpr uint8_t kTypeId = 0x42;
 
 /// param transport: The framing the bus and its simulated aux use: SPI padding or I2C concatenation.
 inline constexpr uint16_t kTransport = 0x0001;
-/// param present_mask: Bit n: the aux at node id n is present. Clearing a bit makes that aux vanish; setting it brings back a freshly booted one.
+/// param present_mask: Bit n: the aux at the bus's n-th node id is present (SPI framing: node id n; I2C: address 0x08 + n). Clearing a bit makes that aux vanish; setting it brings back a freshly booted one.
 inline constexpr uint16_t kPresentMask = 0x0002;
 /// param loss_permille: Drops this share of exchanges (deterministic, the same pattern every run).
 inline constexpr uint16_t kLossPermille = 0x0003;
@@ -62,7 +62,7 @@ inline constexpr std::array<ItemDesc, 5> kItems{{
         .flags = flagBits(ItemFlag::Persist),
         .name = "present_mask",
         .unit = "",
-        .description = "Bit n: the aux at node id n is present. Clearing a bit makes that aux vanish; setting it brings back a freshly booted one.",
+        .description = "Bit n: the aux at the bus's n-th node id is present (SPI framing: node id n; I2C: address 0x08 + n). Clearing a bit makes that aux vanish; setting it brings back a freshly booted one.",
         .min_bits = 0x00000000,
         .max_bits = 0x0000FFFF,
         .default_bits = 0x0000FFFF,

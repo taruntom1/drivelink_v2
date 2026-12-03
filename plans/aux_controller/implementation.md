@@ -1189,7 +1189,7 @@ and need nothing from each other.
 
 #### Phase 5a — Bus API, node and `bus.sim`
 
-Next: steps 1–3 are done; start step 4 (the bus API in `mod_bus`).
+Next: steps 1–4 are done; start step 5 (`AuxLinkEngine`).
 
 - **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
   transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
@@ -1232,7 +1232,7 @@ Next: steps 1–3 are done; start step 4 (the bus API in `mod_bus`).
 - [x] 3. Transfer geometry into `protocol/aux_link/transfer.hpp`;
   `aux_common` uses it. Tests: the geometry cases move to `protocol/test/`;
   `aux-native` unchanged and green.
-- [ ] 4. Bus API (`mod_bus/bus.hpp`): attach, `start(node, tx, rx_len)`,
+- [x] 4. Bus API (`mod_bus/bus.hpp`): attach, `start(node, tx, rx_len)`,
   `poll(node)` (pending, done, failed; rx bytes; exchange start time), the
   exchange-time estimate, the framing kind; reached by `queryInterface`.
 - [ ] 5. `AuxLinkEngine`. Tests (`test_aux_link_engine.cpp`, scripted bus

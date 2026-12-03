@@ -4,7 +4,7 @@ description: "A simulated aux bus for native builds and vdev: it hosts a simulat
 realtime: any
 items:
   - {id: 1, kind: param, name: transport, type: enum, values: {spi: 1, i2c: 2}, default: spi, flags: [reboot_required], description: "The framing the bus and its simulated aux use: SPI padding or I2C concatenation."}
-  - {id: 2, kind: param, name: present_mask, type: u16, min: 0, max: 65535, default: 65535, description: "Bit n: the aux at node id n is present. Clearing a bit makes that aux vanish; setting it brings back a freshly booted one."}
+  - {id: 2, kind: param, name: present_mask, type: u16, min: 0, max: 65535, default: 65535, description: "Bit n: the aux at the bus's n-th node id is present (SPI framing: node id n; I2C: address 0x08 + n). Clearing a bit makes that aux vanish; setting it brings back a freshly booted one."}
   - {id: 3, kind: param, name: loss_permille, type: u16, unit: permille, min: 0, max: 1000, default: 0, description: "Drops this share of exchanges (deterministic, the same pattern every run)."}
   - {id: 256, kind: signal, name: exchanges, type: u32, description: "Bus transfers started."}
   - {id: 257, kind: signal, name: dropped, type: u32, description: "Transfers dropped by loss_permille."}

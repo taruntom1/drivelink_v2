@@ -11,7 +11,7 @@ A simulated aux bus for native builds and vdev: it hosts a simulated aux (the au
 | Id | Name | Type | Unit | Range | Default | Flags | Description |
 |---|---|---|---|---|---|---|---|
 | 0x0001 | `transport` | enum (spi=1, i2c=2) |  |  | spi | reboot_required, persist | The framing the bus and its simulated aux use: SPI padding or I2C concatenation. |
-| 0x0002 | `present_mask` | u16 |  | 0 .. 65535 | 65535 | persist | Bit n: the aux at node id n is present. Clearing a bit makes that aux vanish; setting it brings back a freshly booted one. |
+| 0x0002 | `present_mask` | u16 |  | 0 .. 65535 | 65535 | persist | Bit n: the aux at the bus's n-th node id is present (SPI framing: node id n; I2C: address 0x08 + n). Clearing a bit makes that aux vanish; setting it brings back a freshly booted one. |
 | 0x0003 | `loss_permille` | u16 | permille | 0 .. 1000 | 0 | persist | Drops this share of exchanges (deterministic, the same pattern every run). |
 
 ## Signals

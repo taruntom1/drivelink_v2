@@ -11,7 +11,7 @@ One auxiliary controller (aux) on a bus: runs the aux link session and its cycli
 | Id | Name | Type | Unit | Range | Default | Flags | Description |
 |---|---|---|---|---|---|---|---|
 | 0x0001 | `bus` | u32 |  |  |  | reboot_required, persist, ref:bus | The bus the aux is on. Required. |
-| 0x0002 | `node_id` | u8 |  | 0 .. 127 | 0 | reboot_required, persist | The aux's node id, unique on its bus: the CS slot on SPI, the 7-bit address on I2C (0x08..0x77), 0..15 on bus.sim. The bus refuses others. |
+| 0x0002 | `node_id` | u8 |  | 0 .. 127 | 0 | reboot_required, persist | The aux's node id, unique on its bus: the CS slot on SPI, the 7-bit address on I2C (0x08..0x77), on bus.sim 0..15 with SPI framing or 0x08..0x17 with I2C. The bus refuses others. |
 | 0x0003 | `nrst` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | The aux's reset line, driven open-drain and held released. Optional. |
 | 0x0004 | `timeout_ms` | u16 | ms | 0 .. 1000 | 0 | persist, locked_while_armed | The aux watchdog timeout. 0 is automatic (from the loop period); an explicit value below the floor raises TimeoutTooShort. A change reaches the aux by a new CONFIGURE while disarmed. |
 

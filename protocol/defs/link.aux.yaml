@@ -4,7 +4,7 @@ description: "One auxiliary controller (aux) on a bus: runs the aux link session
 realtime: any
 items:
   - {id: 1, kind: param, name: bus, type: u32, flags: [reboot_required], ref: bus, description: "The bus the aux is on. Required."}
-  - {id: 2, kind: param, name: node_id, type: u8, min: 0, max: 127, default: 0, flags: [reboot_required], description: "The aux's node id, unique on its bus: the CS slot on SPI, the 7-bit address on I2C (0x08..0x77), 0..15 on bus.sim. The bus refuses others."}
+  - {id: 2, kind: param, name: node_id, type: u8, min: 0, max: 127, default: 0, flags: [reboot_required], description: "The aux's node id, unique on its bus: the CS slot on SPI, the 7-bit address on I2C (0x08..0x77), on bus.sim 0..15 with SPI framing or 0x08..0x17 with I2C. The bus refuses others."}
   - {id: 3, kind: param, name: nrst, type: u8, flags: [reboot_required], gpio: true, description: "The aux's reset line, driven open-drain and held released. Optional."}
   - {id: 4, kind: param, name: timeout_ms, type: u16, unit: ms, min: 0, max: 1000, default: 0, flags: [locked_while_armed], description: "The aux watchdog timeout. 0 is automatic (from the loop period); an explicit value below the floor raises TimeoutTooShort. A change reaches the aux by a new CONFIGURE while disarmed."}
   - {id: 256, kind: signal, name: state, type: enum, values: {down: 0, hello: 1, configuring: 2, cyclic: 3, held_in_reset: 4, updating: 5}, description: "The link state: down (no session), hello, configuring (CONFIGURE and START), cyclic (running), held in reset, updating."}
