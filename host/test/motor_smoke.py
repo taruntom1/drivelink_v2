@@ -333,7 +333,9 @@ def run(cli_path, endpoint, loop_rate=50, report=None, stack_wait=0, stall_ms=0)
         # the old target) until a fresh command. The 50 Hz mock plant can
         # still creep across an encoder count after the watchdog stop, so the
         # hold's duty is near zero, not exactly zero: inside the mock's 0.02
-        # deadband, and the plant gets none.
+        # deadband, and the plant gets none. A residual under 0.02 (such as an
+        # integrator not cleared at arm) is the native cascade test's to catch
+        # ("re-arming clears both integrators"), which can be exact.
         cli('arm'); io.command(); rearmed = io.sample()
         assert rearmed[4] is True and abs(rearmed[2]) < .02 and rearmed[5] == 0, \
             ('re-arm holds without replaying the old target', rearmed)

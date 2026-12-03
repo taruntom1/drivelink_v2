@@ -121,6 +121,25 @@ TEST_CASE("Subscriptions latch ordered typed storage on owning loops with divide
     REQUIRE(f.g().takeStream(1,bytes)==16);
     CHECK(bytes[12]>0);
 }
+TEST_CASE("Subscriptions latch after the end-of-tick hooks, so a hook's signal writes go out that tick") {
+    reset();
+    world().end_tick={fx::kTypeId<<8};
+    core_os::KvStore store; core::Core c(testConfig());
+    bootWith(c,store,{{fx::kTypeId,0,0,"a"}});
+    const core::Ref ref{fx::kTypeId,0,fx::kPosition};
+    REQUIRE(c.groups().stageConfig(sub,0,0,1,{&ref,1}).ok());
+    c.loop(0).runTick(1); c.loop(1).runTick(1);
+    REQUIRE(c.groups().complete(sub,0,0).ok());
+    std::array<uint8_t,core::kGroupStreamBytes> bytes{};
+    (void)c.groups().takeStream(0,bytes); // drop a sample from the install
+    auto &module=*world().created[0];
+    module.position=1.F; module.end_tick_position=2.5F;
+    c.loop(0).runTick(1);
+    REQUIRE(c.groups().takeStream(0,bytes)==16);
+    drivelink::protocol::wire::Reader r(bytes.data(),16);
+    r.readU8();r.readU8();r.readU16Le();r.readU64Le();
+    CHECK(r.readU32Le()==testmod::f(2.5F)); // the hook's value, not the tick's
+}
 TEST_CASE("Command frames are atomic, typed, epoch checked and disarmed by default") {
     Groups f;
     const std::array<core::Ref,2> refs{{{fx::kTypeId,0,fx::kVelocitySp},{fx::kTypeId,0,fx::kRaw}}};

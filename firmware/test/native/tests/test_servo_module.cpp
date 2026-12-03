@@ -1195,6 +1195,15 @@ TEST_CASE("Servo fallback: the park pulse while hold_park holds, 0 otherwise, pa
         f.tick(5);
         CHECK(ch.fallbacks.load() == 1U);
 
+        // It follows park_position (locked while armed, so set disarmed).
+        f.setFloat(srv::kParkPosition, 0.75F);
+        CHECK(ch.fallback_ticks.load() != park);
+        CHECK(ch.fallback_ticks.load() == ch.duty_ticks.load()); // the new park pulse
+        CHECK(ch.fallbacks.load() == 2U);
+        f.setFloat(srv::kParkPosition, 0.25F);
+        CHECK(ch.fallback_ticks.load() == park);
+        CHECK(ch.fallbacks.load() == 3U);
+
         // It follows trim while armed, and stays the park pulse while moving.
         f.arm();
         REQUIRE(f.send(-0.5F));
@@ -1229,6 +1238,52 @@ TEST_CASE("Servo fallback: the park pulse while hold_park holds, 0 otherwise, pa
         f.set(srv::kDisarmMode, 0);
         CHECK(ch.fallback_ticks.load() == 0U);
         CHECK(trimmed != park);
+    }
+
+    SUBCASE("a fault the monitor raises: the monitor never calls setFallback; the loop follows the fault")
+    {
+        ServoFixture f(ServoOptions{
+            .extra = {
+                {srv::kDisarmMode, 1},
+                {srv::kParkPosition, defs::f32Bits(0.25F)},
+            },
+        });
+        auto &ch = channels[0];
+        const uint32_t park = ch.fallback_ticks.load();
+        REQUIRE(park > 0U);
+        f.arm();
+        REQUIRE(f.send(0.5F));
+        f.tick();
+        const uint32_t calls = ch.fallbacks.load();
+
+        // The park write fails on the monitor: it stops and raises DriverFault,
+        // but leaves the fallback to the owning loop.
+        ch.fail_write = true;
+        {
+            core_os::RealtimeScope rt(true);
+            f.servo().emergencyStop();
+        }
+        REQUIRE(active(codes::kDriverFault));
+        CHECK(ch.fallbacks.load() == calls);
+        CHECK(ch.fallback_ticks.load() == park);
+
+        // The loop's ticks publish 0 whenever they leave DriverFault raised.
+        // (While the park write keeps failing, the fault clears on a tick
+        // whose stop succeeds and is raised again by the next park write, as
+        // before Phase 3; the fallback follows it.)
+        bool saw_zero = false;
+        for (int i = 0; i < 4; ++i) {
+            f.tick();
+            CHECK(ch.fallback_ticks.load() == (active(codes::kDriverFault) ? 0U : park));
+            saw_zero = saw_zero || ch.fallback_ticks.load() == 0U;
+        }
+        CHECK(saw_zero);
+
+        ch.fail_write = false;
+        f.tick(2);
+        REQUIRE_FALSE(active(codes::kDriverFault));
+        CHECK(ch.fallback_ticks.load() == park);
+        REQUIRE(f.c.acknowledgeFault().ok());
     }
 }
 

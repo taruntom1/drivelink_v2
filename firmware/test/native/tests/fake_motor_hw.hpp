@@ -36,8 +36,9 @@ struct Counter {
     std::atomic<bool> open{false};
     std::atomic<int32_t> count{0};
     std::atomic<bool> fail_read{false};
-    /// Measured timing (an aux-like counter): reads report `time_us`, and
-    /// no new sample while `stale`. Set `next_measured` before the open.
+    /// Measured timing (an aux-like counter): reads report `time_us`. Set
+    /// `next_measured` before the open. Either timing: no new sample while
+    /// `stale`.
     bool measured = false;
     std::atomic<int64_t> time_us{0};
     std::atomic<bool> stale{false};

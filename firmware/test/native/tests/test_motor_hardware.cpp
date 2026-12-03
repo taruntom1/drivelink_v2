@@ -510,6 +510,48 @@ TEST_CASE("A counter with measured timing: dt between its samples, stale samples
     CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(.1F * kTwoPi / .004F));
 }
 
+TEST_CASE("A measured sample not after the previous one becomes the new base, keeping the velocity") {
+    Hw f(Options{.controller = false, .quadrature_extra = {{quad::kVelocityCutoff, defs::f32Bits(0.F)}},
+                 .measured_counter = true});
+    const auto rate = [](float counts, float seconds) { return counts / 1440.F * kTwoPi / seconds; };
+    counters[0].time_us = 1000; counters[0].count = 0; f.c.loop(0).runTick(1); // primes
+    counters[0].time_us = 3000; counters[0].count = 144; f.c.loop(0).runTick(1);
+    const float v = rate(144, .002F);
+    REQUIRE(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    // Backwards (a reset or reordered time base): the count and position
+    // follow, the velocity stays.
+    counters[0].time_us = 2000; counters[0].count = 200; f.c.loop(0).runTick(1);
+    CHECK(f.count() == 200);
+    CHECK(f.get(kQuad, quad::kPosition) == doctest::Approx(200.F / 1440.F * kTwoPi));
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    // The next interval is measured from that sample, time and count alike:
+    // 100 counts in 2 ms, not 156 counts (from 144) in 1 ms (from 3000).
+    counters[0].time_us = 4000; counters[0].count = 300; f.c.loop(0).runTick(1);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(rate(100, .002F)));
+    // The same time again: a new base as well.
+    counters[0].count = 350; f.c.loop(0).runTick(1);
+    CHECK(f.count() == 350);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(rate(100, .002F)));
+    counters[0].time_us = 5000; counters[0].count = 400; f.c.loop(0).runTick(1);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(rate(50, .001F)));
+}
+
+TEST_CASE("A counter with nominal timing: a stale tick keeps the measurement and its dt joins the next interval") {
+    Hw f(Options{.controller = false, .quadrature_extra = {{quad::kVelocityCutoff, defs::f32Bits(0.F)}}});
+    REQUIRE_FALSE(counters[0].measured);
+    const auto rate = [](float counts, float seconds) { return counts / 1440.F * kTwoPi / seconds; };
+    counters[0].count = 0; f.c.loop(0).runTick(1); // primes
+    counters[0].count = 144; f.c.loop(0).runTick(1);
+    const float v = rate(144, .001F);
+    REQUIRE(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    counters[0].stale = true; counters[0].count = 999;
+    f.c.loop(0).runTick(1); f.c.loop(0).runTick(1);
+    CHECK(f.count() == 144); CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    counters[0].stale = false; counters[0].count = 288; f.c.loop(0).runTick(1);
+    CHECK(f.count() == 288);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(rate(144, .003F))); // 1 ms + 2 ms skipped
+}
+
 TEST_CASE("A second instantiation of the shared logic uses its own backend factory and diag codes") {
     Hw f(Options{.test_traits = true}); auto &o = outputs[0];
     REQUIRE_FALSE(f.c.instancesFailed());

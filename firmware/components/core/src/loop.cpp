@@ -120,7 +120,7 @@ void Loop::runTick(uint32_t elapsed)
         if (m_sources) { m_sources->beforeInstance(m_instances[i].source_index); }
         m_instances[i].instance->tick(t);
     }
-    // 7b. End-of-tick hooks (the aux node starts its exchanges here).
+    // 7b. End-of-tick hooks (for the aux node, which will start its exchanges here).
     for (size_t i = 0; i < m_end_tick_count; ++i) { m_end_tick[i]->endTick(t); }
 
     // 8. Tick-owned plain storage, including loop statistics from the previous

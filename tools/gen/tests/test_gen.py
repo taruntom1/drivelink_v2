@@ -618,6 +618,11 @@ class EmergencyStop(TempCase):
                 self.mutate(file, old, new)
                 self.assertSpecError(file, expected)
 
+    def test_rejected_on_the_loop_type(self) -> None:
+        shutil.copy(gen.DEFAULT_DEFS / "loop.yaml", self.defs / "loop.yaml")
+        self.mutate("loop.yaml", "type_id: 0x05\n", "type_id: 0x05\nemergency_stop: true\n")
+        self.assertSpecError("loop.yaml", "the loop type runs in no loop")
+
 
 class SystemType(TempCase):
     SYS = "system.yaml"

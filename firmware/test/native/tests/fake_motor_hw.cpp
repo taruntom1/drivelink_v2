@@ -57,7 +57,8 @@ public:
     core_os::Err read(mod_motor::hw::QuadratureSample &sample) override {
         if (m_c.fail_read.load()) { return kDriverError; }
         sample.count = m_c.count.load();
-        if (m_c.measured) { sample.time_us = m_c.time_us.load(); sample.fresh = !m_c.stale.load(); }
+        sample.fresh = !m_c.stale.load();
+        if (m_c.measured) { sample.time_us = m_c.time_us.load(); }
         return 0;
     }
     mod_motor::hw::SampleTiming timing() const override {

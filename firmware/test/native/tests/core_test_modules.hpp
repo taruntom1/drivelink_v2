@@ -176,6 +176,7 @@ public:
     {
         logTick(-((m_type << 8) | m_inst));
         end_tick_elapsed = t.elapsed;
+        if (end_tick_position != 0.0f) { position = end_tick_position; }
     }
 
     static void onChange(void *self, uint16_t id)
@@ -207,6 +208,7 @@ public:
     float last_dt = 0.0f;
     uint32_t last_elapsed = 0;
     uint32_t end_tick_elapsed = 0;
+    float end_tick_position = 0.0f; ///< nonzero: endTick() writes it to `position`
     std::vector<uint16_t> hook_ids;
     float hook_saw_gain = 0.0f;
     uint8_t hook_saw_level = 0;
