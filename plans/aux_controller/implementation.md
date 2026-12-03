@@ -836,6 +836,136 @@ found no behaviour change for existing types. Fixed in a follow-up PR:
 - **Gate:** `python tools/validate.py full` (a new check), which includes
   `aux-native`.
 
+Split (user decision, 2026-12-03): the phase was estimated at 4000–5000
+changed lines, so it ships as **4a** (config and channels) and **4b** (link
+slave), each its own branch, PR and status row. 4b starts after 4a is merged;
+Phase 5 after 4b.
+
+**Decisions (2026-12-03):**
+
+- Paths and names: `aux_controller/common/include/drivelink/aux_common/`,
+  `src/`, namespace `drivelink::aux_common`, CMake target
+  `drivelink_aux_common` (nothing named `aux`).
+- CONFIGURE peripheral checks are **data-driven**: the board describes each
+  peripheral kind once (how many "any" units, how many distinct frequencies
+  the kind allows; LEDC 4 timers, MCPWM and PCNT one per unit). A dry run
+  resolves units: fixed units (STM32 timers) share one frequency per unit,
+  "any" units come from the pool, encoder A and B sit on one unit, an
+  encoder on a fixed timer takes the whole timer. Greedy in record order; a
+  refused record takes no resources.
+- The target HAL is a **virtual interface**; the fake HAL records every call.
+- The motor **driver enable** is on only while configured, the watchdog not
+  tripped and at least one motor channel released; off at boot, before
+  START, when every motor is forced, on a trip and on START or unconfigure.
+- `aux-native`: its own CMake project, **C++20 without extensions**,
+  `-Wall -Wextra -Werror`, doctest from `firmware/test/native/third_party`,
+  UCRT64 GCC on Windows; in `quick`; CI runs it in the `native-tests` job.
+- **Unexpected packed transfer** (design §13, for 4b): the aux decodes only
+  the cyclic command, ignores the bytes after it, counts it, and keeps its
+  prepared mailbox reply for the next announced exchange; DriveLink's
+  mailbox reply fails its CRC and the window resends.
+- Safety rule (asked first): the aux **refuses CONFIGURE and START**
+  (REJECTED, WrongState) while any motor channel is released (4b; 4a gives
+  `anyMotorReleased()`). START closes the old channels and opens the new.
+- Safety rule (asked first): the watchdog latch and STATUS bit 0 also
+  **clear when the aux drops its configuration** (the empty-image transition,
+  that is DriveLink rebooted, whose arm generation restarts in RAM; or an aux
+  reboot). Every output is off then and nothing runs before a new CONFIGURE,
+  START and a clear force bit. A new START alone does not clear it.
+- After the Phase 3 follow-up (PR #157): a channel whose hardware fails to
+  open keeps its fault bit and its output off until the next START (no
+  toggling), as `DriverFault` now holds while a park write fails; servo
+  fallbacks start at 0 after START.
+
+#### Phase 4a — Config and channels
+
+Next: Phase 4a is done (in review). Phase 4b starts after its merge.
+
+- **Scope:** board description and checks, CONFIGURE dry run, target HAL
+  interface and fake HAL, latched watchdog, channel bank (motors with the
+  reversal rule, servos, encoders, force bits and arm generation, driver
+  enable, safe states, fault bits), the `aux-native` check and its CI step.
+- **Files:** `aux_controller/CLAUDE.md`; `aux_controller/common/`
+  (`CMakeLists.txt`, `README.md`, headers `time.hpp`, `board.hpp`,
+  `configure_check.hpp`, `hal.hpp`, `watchdog.hpp`, `channel_bank.hpp` and
+  their sources); `aux_controller/test/native/` (CMake project, fake HAL,
+  tests); `tools/validate.py`, `.github/workflows/ci.yml`,
+  `docs/development.md`, root `CLAUDE.md`; design §6.1, §7 and §13 and
+  `docs/protocol/aux-link.md` for the latch rule.
+
+**Steps:**
+
+- [x] 1. Record this plan; status rows 4a `in progress`, 4b `planned`;
+  Phase 3 `merged`.
+- [x] 2. Skeleton and the `aux-native` check (validate.py `Check`, `quick`,
+  `CI_JOBS`, ci.yml, docs/development.md). Tests: one smoke case;
+  `tools/tests` still agree with `ci.yml`.
+- [x] 3. Board (`board.hpp`): reserved pins (transport, straps, enable),
+  pin table and pool consistency, limits, node id plus straps (I2C
+  0x08–0x77). Tests: each board error, strap sums, address range.
+- [x] 4. CONFIGURE dry run (`configure_check.hpp`). Tests: every
+  `ConfigResult`, check order, a refused record taking nothing, pools and
+  frequency domains, fixed-unit frequency sharing, encoder A/B on one unit,
+  an encoder taking a whole timer, the resolved plan.
+- [x] 5. HAL interface, fake HAL, watchdog. Tests: trip after the timeout
+  (u32 wrap), latch held on the same generation, released on a strictly
+  newer one (wrap-around), cleared on dropping the config.
+- [x] 6. Channel bank. Tests: everything off after START until commanded;
+  force bits; a trip forces motors, drops the enable and puts servos on
+  their fallback; servos return with frames, motors only on a newer
+  generation; the reversal rule (zero, a PWM period, then DIR, whatever
+  commands arrive in between; DIR only with a nonzero compare); the enable
+  rule; encoder reads; a failed open gives a held fault bit and no output;
+  `anyMotorReleased()`; stop closes everything.
+- [x] 7. Docs: READMEs, design and `aux-link.md` (latch clearing), later
+  scopes.
+- [x] 8. Gate: `python tools/validate.py full`, zero warnings; checks the PC
+  can't run are named in the PR and left to CI. 2026-12-03 at 013fd3a: 15
+  checks passed; `ros-jazzy`, `ros-deb` and `ros-deb-install` unavailable
+  (Docker not running), left to CI. The first run failed `gen` (the VS Code
+  check picker lacked `aux-native`) and `guide` (no `build/guide-venv` in
+  the worktree); both fixed.
+- [x] 9. Status, handoff, PR into `aux_controller`.
+
+**Independent review (2026-12-03, before the PR, at the user's request):**
+a fresh reviewer found no safety hole in the channel paths (force bits,
+latch, enable order, DIR only with a nonzero output, servo fallback, time and
+generation wrap). Fixed:
+- `checkBoard` didn't bound or check pools, so a board with six pools could
+  write past the dry run's pool array: it now refuses more than five pools,
+  a GPIO or unknown kind and duplicates (`Pools`), a kind both pooled and
+  fixed (`MixedUnits`), a function its kind can't serve and a fixed unit
+  with "any" channel (`Capability`).
+- An encoder whose A and B can never share a unit now gets `PinFunction`
+  (a board property), not `PeripheralBusy`.
+- `Watchdog::disable()` also forgets the last arm generation, so a trip
+  before a rebooted DriveLink's first command takes the new generation.
+- After `start()` DIR counts as unknown: the first nonzero output waits one
+  PWM period, as after a reversal.
+- `aux-link.md` states the CONFIGURE timeout rule (1..1000, else REJECTED
+  malformed); `aux-native` no longer passes an unused CMake variable.
+- Tests: the fixed-channel case now exercises the same-channel rule; new
+  cases for the board rules, the forgotten generation, the first output
+  after START, a trip during a reversal and a reversal across the u32 wrap.
+
+**Exit criteria:** the new tests pass; the gate is green with zero warnings;
+CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
+
+#### Phase 4b — Link slave
+
+- **Scope:** the transport interface and the transfer framing (SPI padding
+  to L, I2C concatenation, the packed mailbox frames); the slave engine (the
+  next cyclic reply after each cyclic request, the next mailbox reply after
+  each mailbox exchange, one tick ahead, the sequence rule, the unexpected
+  packed transfer as decided above); the session (HELLO, CONFIGURE through
+  the 4a dry run, START, COUNTERS, REJECTED, UNSUPPORTED, WrongState while a
+  motor runs), the epoch, the empty-image one-time transition (dropping the
+  config also clears the latch), the new-session stream reset; sample
+  offsets against the previous cyclic exchange; the fake bus (usable by
+  Phase 5's DriveLink half) and the aux half of the conformance suite.
+- **Gate:** `gen native aux-native`, plus the `protocol/` row if it changes
+  `protocol/`.
+
 ### Phase 5 — DriveLink buses, node and aux raw-I/O types
 
 - **Scope:**
@@ -915,7 +1045,10 @@ found no behaviour change for existing types. Fixed in a follow-up PR:
 ### Phase 6 — ESP32-S3 aux target
 
 - **Scope:** `aux_controller/targets/esp32s3/`, an ESP-IDF project on the
-  Phase 4 common code: the **SPI slave** (DMA, NSS exchange-start, the
+  Phase 4 common code (Phase 4a builds `aux_controller/common/` only as a
+  plain CMake library; this phase adds its ESP-IDF component registration,
+  as `protocol/CMakeLists.txt` has, and implements its `Hal` and board
+  file): the **SPI slave** (DMA, NSS exchange-start, the
   packed mailbox reply) and the **register-level I2C slave** grown from the
   Phase 2 spike's `i2c_ll_slave.cpp` (its own ISR, the reply preloaded, a
   peripheral reset and reconfigure after every STOP of a transfer that

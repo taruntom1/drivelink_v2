@@ -15,6 +15,7 @@ the repository root through the file's containing directory.
 | Firmware | [firmware/CLAUDE.md](firmware/CLAUDE.md) |
 | Host | [host/CLAUDE.md](host/CLAUDE.md), [build and usage](host/README.md) |
 | Shared wire library | [protocol/CLAUDE.md](protocol/CLAUDE.md) |
+| Aux controller firmware | [aux_controller/CLAUDE.md](aux_controller/CLAUDE.md), [common README](aux_controller/common/README.md) |
 | Definitions / generator | [docs/protocol/definitions.md](docs/protocol/definitions.md) |
 | New module type | [docs/adding-a-module.md](docs/adding-a-module.md) |
 | Build, validation, bench commands | [docs/development.md](docs/development.md) |

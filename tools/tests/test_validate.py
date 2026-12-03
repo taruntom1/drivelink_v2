@@ -19,9 +19,9 @@ import validate  # noqa: E402
 class SelectTest(unittest.TestCase):
     def test_quick_is_the_fast_checks_for_this_os(self):
         self.assertEqual(validate.select('quick', None, None, windows=True)[0],
-                         ['gen', 'native', 'host-win'])
+                         ['gen', 'native', 'aux-native', 'host-win'])
         self.assertEqual(validate.select('quick', None, None, windows=False)[0],
-                         ['gen', 'native', 'host-linux', 'agent'])
+                         ['gen', 'native', 'aux-native', 'host-linux', 'agent'])
 
     def test_full_is_every_check_of_this_os(self):
         chosen, left_out = validate.select('full', None, None, windows=True)
@@ -145,6 +145,13 @@ class NativeToolchainTest(unittest.TestCase):
         self.assertIn('firmware/test/native/build', steps[0].argv)
         self.assertTrue(all(step.env is None for step in steps))
 
+    def test_aux_native_builds_its_own_project_with_the_same_tools(self):
+        with mock.patch.object(validate, 'WINDOWS', False), mock.patch.object(validate, 'need'):
+            steps = validate.plan_aux_native('2')
+        configure = steps[0].argv
+        self.assertEqual(configure[configure.index('-S') + 1], 'aux_controller/test/native')
+        self.assertEqual(configure[configure.index('-B') + 1], 'aux_controller/test/native/build')
+
 
 class FingerprintTest(unittest.TestCase):
     def setUp(self):
@@ -245,7 +252,8 @@ class AffectedTest(unittest.TestCase):
     FILES = ('firmware/main/app.cpp', 'firmware/components/core/core.cpp', 'protocol/frame.h',
              'protocol/defs/core.yaml', 'host/gui/main.cpp', 'host/ros/node.cpp', 'docs/development.md',
              'guide/index.md', 'plans/status.md', '.claude/skill.md', '.github/workflows/ci.yml',
-             'tools/validate.py', 'README.md', 'host/test/installed_packages_smoke.py')
+             'tools/validate.py', 'README.md', 'host/test/installed_packages_smoke.py',
+             'aux_controller/common/src/channel_bank.cpp')
     EVERYTHING = [check.name for check in validate.CHECKS]
 
     def setUp(self):
@@ -298,6 +306,11 @@ class AffectedTest(unittest.TestCase):
             self.assertIn(name, checks)
         self.assertNotIn('guide', checks)
         self.assertNotIn('ros-deb', checks)
+
+    def test_aux_controller_selects_only_aux_native(self):
+        checks, jobs, _ = self.change('aux_controller/common/src/channel_bank.cpp')
+        self.assertEqual(checks, ['gen', 'aux-native'])
+        self.assertEqual(self.running(jobs), {'native-tests'})
 
     def test_protocol_selects_everything_but_the_guide(self):
         checks, _, _ = self.change('protocol/frame.h')

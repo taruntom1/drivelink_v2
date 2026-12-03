@@ -124,9 +124,15 @@ When no valid command arrives for the timeout CONFIGURE gave, the aux puts
 every channel in its safe state and sets STATUS bit 0. The trip is
 **latched**: every motor channel stays forced, and bit 0 stays set, until a
 command carries an arm generation newer than the one at the trip
-(`armGenNewer`: up to 32767 steps ahead, with u16 wrap-around). Frames that
-resume with the same generation release nothing. Servos return to
-`output_us` as soon as valid commands return.
+(`armGenNewer`: up to 32767 steps ahead, with u16 wrap-around), or until the
+aux drops its configuration (the empty-image transition below, or its own
+reboot), since a rebooted DriveLink's generation starts over. Frames that
+resume with the same generation release nothing, and a new START keeps the
+latch. Servos return to `output_us` as soon as valid commands return.
+
+The aux refuses CONFIGURE and START (REJECTED, reason 2) while any motor
+channel is released (its force bit clear and the latch clear): DriveLink
+sends them only while disarmed.
 
 ### Empty images
 
@@ -285,7 +291,7 @@ The aux's transport pins are never listed.
 
 | Field | Meaning |
 |---|---|
-| `timeout_ms u16` | the effective watchdog timeout |
+| `timeout_ms u16` | the effective watchdog timeout, 1..1000; any other value makes the aux refuse the whole request (REJECTED, reason 1) |
 | `epoch u16` | the epoch START will switch to, never 0 |
 | `count u8` | 1..16 channel records |
 

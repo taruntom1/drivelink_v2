@@ -730,7 +730,20 @@ motors and encoders don't run on I2C anyway (§4.2).
   Frames that resume with the same generation release nothing: DriveLink's
   stall check samples only every 10 ms, so a short stall can trip the aux
   without DriveLink disarming. Servos return to their commanded output as
-  soon as frames return.
+  soon as frames return. The latch also clears when the aux **drops its
+  configuration** (the empty-image transition, or its own reboot): DriveLink
+  rebooted, and its arm generation, kept in RAM, restarted, so a "newer"
+  generation could be up to 32k arms away. Every output is off by then and
+  nothing runs before a new CONFIGURE, START and a clear force bit. A new
+  START alone keeps the latch (added in Phase 4, user decision 2026-12-03).
+- **No reconfiguration while a motor runs (Phase 4, user decision
+  2026-12-03):** DriveLink sends CONFIGURE and START after the first START
+  only while disarmed; the aux also refuses them (REJECTED, wrong state)
+  while any motor channel is released.
+- **Driver enable:** on only while the aux is configured, the latch is clear
+  and at least one motor channel is released (Phase 4).
+- **A channel that fails to open** keeps its fault bit and stays off until
+  the next START; the bit never toggles.
 - **Motor reversal (new safety rule):** on any sign change the aux writes zero,
   waits at least one PWM period, then changes DIR and applies the new duty,
   whatever frames arrive. DriveLink's shared logic keeps its own zero tick, but
@@ -786,8 +799,9 @@ motors and encoders don't run on I2C anyway (§4.2).
 
 ```
 aux_controller/
-  common/            pure C++20: session, channels, watchdog, reversal rule,
-                     pin-table checks, transport and HAL interfaces
+  common/            pure C++20 (drivelink::aux_common): session, channels,
+                     watchdog, reversal rule, pin-table checks, transport and
+                     HAL interfaces
   bootloader/        pure C++20 part of the aux bootloader: link subset, image checks
   targets/
     esp32s3/         ESP-IDF project: SPI and I2C slave, MCPWM/PCNT/LEDC HAL
@@ -1002,10 +1016,12 @@ an aux-side high-rate capture (§13).
   flashing.
 - The PCB's maximum SPI clock (two devkits on jumper wires ran clean to
   60 MHz, Phase 2).
-- A packed transfer the aux didn't expect (it missed command n): whether it
-  takes the mailbox request by the transfer's length, and that its reply
-  past the cyclic frame fails the mailbox CRC so the window resends (Phases 4
-  and 5 decide it with the conformance suite).
+- A packed transfer the aux didn't expect (it missed command n). Decided in
+  Phase 4 (2026-12-03): the aux decodes only the cyclic command, ignores the
+  bytes after it, counts it, and keeps its prepared mailbox reply for the
+  next announced exchange, the same on every bus. Its reply past the cyclic
+  frame fails DriveLink's mailbox CRC and the window resends; Phase 4b's and
+  Phase 5's conformance cases check both sides.
 - The maximum cyclic frame length a transport allows (the link itself caps
   a layout at 16 channels: a 77-byte command and a 141-byte state). The
   mailbox frame is 32 bytes (Phase 1).

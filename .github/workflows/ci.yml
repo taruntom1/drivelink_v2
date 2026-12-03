@@ -626,5 +626,5 @@ jobs:
       - name: Install the native toolchain and PyYAML
         run: sh tools/setup_linux.sh base
 
-      - name: Generated files, generator tests, Python frame reference, native tests
-        run: python3 tools/validate.py --only gen native
+      - name: Generated files, generator tests, Python frame reference, native and aux native tests
+        run: python3 tools/validate.py --only gen native aux-native

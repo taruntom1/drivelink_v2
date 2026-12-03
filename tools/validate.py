@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run DriveLink's validation checks: one list, used locally and by CI.
 
-    python tools/validate.py quick          # generator, native tests, this OS's host tests (+ agent on Linux)
+    python tools/validate.py quick          # generator, native and aux native tests, this OS's host tests (+ agent on Linux)
     python tools/validate.py full           # every check below (docs/development.md says when)
     python tools/validate.py --only fw-nolog
     python tools/validate.py --list
@@ -204,7 +204,18 @@ def plan_gen(jobs):
 
 def plan_native(jobs):
     need_yaml()
-    build = 'firmware/test/native/build'
+    # The generator fixtures run Python at build time.
+    return cmake_native_steps('firmware/test/native', jobs, [f'-DPython3_EXECUTABLE={python()}'])
+
+
+def plan_aux_native(jobs):
+    return cmake_native_steps('aux_controller/test/native', jobs, [])
+
+
+def cmake_native_steps(source, jobs, extra):
+    """Configure, build and test a native CMake test project with the native
+    compilers (UCRT64 GCC on Windows)."""
+    build = f'{source}/build'
     env = None
     cmake, ctest = 'cmake', 'ctest'
     options = []
@@ -226,8 +237,8 @@ def plan_native(jobs):
     else:
         need('cmake', 'ctest', 'ninja', 'gcc', 'g++')
     return [
-        Step('configure', [cmake, '-S', 'firmware/test/native', '-B', build, '-G', 'Ninja',
-                           f'-DPython3_EXECUTABLE={python()}', *options], env=env),
+        Step('configure', [cmake, '-S', source, '-B', build, '-G', 'Ninja',
+                           *extra, *options], env=env),
         Step('build', [cmake, '--build', build, '--parallel', jobs], env=env),
         Step('test', [ctest, '--test-dir', build, '--output-on-failure'], env=env),
     ]
@@ -599,6 +610,9 @@ CHECKS = [
                   'tools/validate.py', 'host/gui/theme', 'packaging/apt', 'VERSION', 'LICENSE')),
     Check('native', 'native unit tests (firmware/test/native)', plan_native,
           inputs=('firmware/test/native', 'firmware/components', 'protocol', 'tools/gen', 'tools/validate.py')),
+    Check('aux-native', 'aux firmware common native tests (aux_controller/test/native)', plan_aux_native,
+          inputs=('aux_controller', 'protocol', 'firmware/test/native/third_party/doctest',
+                  'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
     Check('host-win', 'host build and tests, Qt MinGW', plan_host_win, windows_only=True,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/agent', 'protocol', 'firmware/components',
                   'firmware/test/uart_comm/protocol.py', 'firmware/test/native/third_party/doctest',
@@ -688,7 +702,7 @@ CI_JOBS = {
     'firmware': CiJob(('fw', 'fw-nolog', 'fw-hil-app')),
     'firmware-package': CiJob(('fw-package',)),
     'guide-preview': CiJob(('guide',), needs=('host-linux-tests', 'firmware-package', 'apt-repo')),
-    'native-tests': CiJob(('gen', 'native')),
+    'native-tests': CiJob(('gen', 'native', 'aux-native')),
 }
 
 # A change here selects every check: the commands or the jobs themselves moved.
@@ -754,7 +768,7 @@ def select(mode, only, skip, windows=WINDOWS):
     unknown = [name for name in [*(only or []), *(skip or [])] if name not in here]
     if unknown:
         raise SystemExit(f"unknown check on this OS: {', '.join(unknown)} (have: {', '.join(here)})")
-    quick = ['gen', 'native', *(['host-win'] if windows else ['host-linux', 'agent'])]
+    quick = ['gen', 'native', 'aux-native', *(['host-win'] if windows else ['host-linux', 'agent'])]
     wanted = only or (quick if mode == 'quick' else here)
     chosen = [name for name in here if name in wanted and name not in (skip or [])]
     return chosen, [name for name in here if name not in chosen]
