@@ -953,7 +953,7 @@ CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
 
 #### Phase 4b — Link slave
 
-Next: step 7 (validation gate `python tools/validate.py --only gen native aux-native`).
+Next: Phase 4b is done (in review). Phase 5 starts after its merge.
 
 - **Scope:** the transport interface and the transfer framing (SPI padding
   to L, I2C concatenation, the packed mailbox frames); the slave engine (the
@@ -1035,9 +1035,11 @@ Next: step 7 (validation gate `python tools/validate.py --only gen native aux-na
 - [x] 6. Docs: update `aux_controller/common/README.md`,
   `docs/protocol/aux-link.md`, `plans/aux_controller/design.md` (§5.5), and
   Phase 5/6 scope notes if anything refined.
-- [ ] 7. Gate: `python tools/validate.py --only gen native aux-native`, zero
+- [x] 7. Gate: `python tools/validate.py --only gen native aux-native`, zero
+  warnings. 2026-12-03 at 2d17c7b: `gen` (89 s), `native` (41 s) and
+  `aux-native` (1 s, 73 test cases / 3,179 assertions) all passed with zero
   warnings.
-- [ ] 8. Status, handoff, PR into `aux_controller`.
+- [x] 8. Status, handoff, PR into `aux_controller`.
 
 **Exit criteria:** all existing 4a tests and new transfer, slave and SPI+I2C
 conformance tests pass; the gate is green with zero warnings; docs updated.

@@ -13,7 +13,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 2 | Transport spike (SPI and I2C) | merged | [#155](https://github.com/taruntom1/drivelink_v2/pull/155) |
 | 3 | Core hook and shared logic | merged | [#156](https://github.com/taruntom1/drivelink_v2/pull/156), review follow-up [#157](https://github.com/taruntom1/drivelink_v2/pull/157) |
 | 4a | Aux firmware common: config and channels | merged | [#158](https://github.com/taruntom1/drivelink_v2/pull/158) |
-| 4b | Aux firmware common: link slave | in progress | |
+| 4b | Aux firmware common: link slave | in review | |
 | 5 | DriveLink buses, node and aux raw-I/O types | planned | |
 | 6 | ESP32-S3 aux target | planned | |
 | 7 | Two-devkit HIL (first bring-up) | planned | |
@@ -147,6 +147,36 @@ link code yet (4b); the dry run is greedy, so a request a search could fit
 may be refused; the library builds only as plain CMake (Phase 6 adds the
 IDF component).
 
+**Phase 4b (aux common: link slave).** Finishes `aux_controller/common/`
+(`drivelink::aux_common`) and adds the shared test library
+[`aux_controller/test/support/`](../../aux_controller/test/support/README.md)
+(`drivelink::aux_test_support`). What later phases can use, all in the
+[common README](../../aux_controller/common/README.md):
+- `transfer.hpp`: `TransferGeometry`, `transferGeometry()`, `packReply()`,
+  `packRequest()` and `PreparedReply` (`tx`, `rx_capacity`, `packed`) for SPI
+  4-byte padding to `L` and I2C concatenation (max 176 bytes).
+- `LinkSlave` (`link_slave.hpp`): passive pull-model slave engine (`init`,
+  `onTransfer`, separate-frame `onCyclic`/`onMailbox`, `poll`,
+  `preparedReply`, `counters`, `stats`) serving `HELLO`, `CONFIGURE`, `START`,
+  `COUNTERS`, `REJECTED` (`Malformed` and `WrongState` while
+  `anyMotorReleased()`), and `UNSUPPORTED`, driving `ChannelBank` and
+  `MailboxEndpoint` with `sample_offset_us` relative to the previous cyclic
+  exchange start.
+- `drivelink::aux_test_support`: `FakeBus` (SPI full-duplex with RX capacity
+  cap and zero-fill; I2C write-then-read with NACK, partial read, stuck bus,
+  multi-slave isolation; one-shot and persistent fault injection), `FakeHal`
+  and `test_boards`, plus the aux half of the SPI/I2C conformance suite in
+  `aux_controller/test/native/tests/test_conformance.cpp`.
+Clarification / deviation from the design, now in design §5.5 and
+`docs/protocol/aux-link.md` (no wire change, link still v1; user decision
+2026-12-03): **deferred wire-layout switch at START** — on `START` (`Ok`)
+channels open immediately (outputs off) while replies stay on `L_old` so
+`StartResponse` rides at `L_old` until the first valid command with `L_new`
+and `new_epoch` arrives (and retried `START` with the same pending epoch is
+idempotent `Ok`). Limits: no target drivers or DriveLink side yet (Phases 5
+and 6); unexpected packed transfers are counted locally in `LinkSlave::stats()`
+rather than on the wire `COUNTERS`.
+
 ## Notes for later phases
 
 - Nothing in the repo may be named `aux` (with or without an extension):
@@ -261,3 +291,15 @@ IDF component).
   the node needn't keep its arm generation across a DriveLink reboot.
 - Phase 4a (2026-12-03) edited the Phase 6 scope (the IDF component for
   `aux_controller/common/`) and recorded the Phase 4b scope.
+- Phase 5: link `aux_controller/test/support/` (`drivelink::aux_test_support`)
+  from `firmware/test/native` to reuse `FakeBus`, `FakeHal` and `test_boards`,
+  and add `aux_controller` to `native`'s inputs in `tools/validate.py`. On
+  `START` (`Ok`), the aux keeps replying with `L_old` until DriveLink sends
+  its first `cmd(L_new, new_epoch)`, so the first transition tick after START
+  receives `state(L_old)` before `state(L_new)` arrives on the next tick.
+- Phases 6 and 9: SPI slave drivers should size each queued DMA transfer to at
+  least `PreparedReply::rx_capacity` (always a multiple of 4) with TX
+  zero-filled past `tx.size()`, so unexpected packed transfers and growing
+  START layout switches never truncate RX; call `LinkSlave::poll(now)` from a
+  timer (at least once per PWM period of the slowest motor) and reload TX when
+  it returns `true`.
