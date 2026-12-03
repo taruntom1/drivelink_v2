@@ -36,6 +36,11 @@ struct Counter {
     std::atomic<bool> open{false};
     std::atomic<int32_t> count{0};
     std::atomic<bool> fail_read{false};
+    /// Measured timing (an aux-like counter): reads report `time_us`, and
+    /// no new sample while `stale`. Set `next_measured` before the open.
+    bool measured = false;
+    std::atomic<int64_t> time_us{0};
+    std::atomic<bool> stale{false};
 };
 
 inline constexpr size_t kMax = 8;
@@ -45,6 +50,8 @@ extern std::array<Counter, kMax> counters;
 extern size_t output_count, counter_count;
 /// The error the next openPwmDir / openQuadrature returns (0: succeed).
 extern core_os::Err fail_next_pwm_open, fail_next_quadrature_open;
+/// The next openQuadrature gives a counter with measured timing (one-shot).
+extern bool next_measured;
 
 /// Forget every output and counter. Call with no module alive.
 void reset();

@@ -28,12 +28,35 @@ public:
     virtual core_os::Err releaseForce() = 0;
 };
 
+/// One read of a quadrature counter.
+struct QuadratureSample {
+    int32_t count = 0;   ///< the accumulated count
+    int64_t time_us = 0; ///< when it was sampled (core_os::nowUs() time base)
+    bool fresh = true;   ///< false: no new sample since the previous read
+};
+
+/// Where a counter's dt comes from.
+enum class SampleTiming : uint8_t {
+    /// Sampled at each read, at the tick's start: dt is the tick's nominal
+    /// dt_s (period × elapsed ticks). The local PCNT counter.
+    Nominal,
+    /// Samples carry their own times (an aux, sampled at its own exchange):
+    /// dt is the time between fresh samples.
+    Measured,
+};
+
 /// One quadrature encoder counter (4x decoding, accumulated past 16 bits).
 class QuadratureCounter {
 public:
     virtual ~QuadratureCounter() = default;
-    /// The accumulated count. Loop only; bounded, no lock wait, no log.
-    virtual core_os::Err read(int32_t &count) = 0;
+    /// Read the latest sample. The caller passes `sample` with `time_us` set
+    /// to the tick's start and `fresh` true; a counter sampled at the read
+    /// sets only `count`, and one with its own sample times also sets
+    /// `time_us`, and `fresh` false when nothing new arrived (`count` is
+    /// then ignored). Loop only; bounded, no lock wait, no log.
+    virtual core_os::Err read(QuadratureSample &sample) = 0;
+    /// Fixed for the counter's life.
+    virtual SampleTiming timing() const { return SampleTiming::Nominal; }
 };
 
 /// Setup time only (they allocate). On failure: nullptr, and `err` is the

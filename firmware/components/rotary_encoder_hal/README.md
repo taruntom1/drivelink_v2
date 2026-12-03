@@ -1,6 +1,6 @@
 # rotary_encoder_hal
 
-A move-only quadrature encoder counter on the ESP32-S3 PCNT. It only counts; `feedback.quadrature` ([mod_motor](../mod_motor/README.md)) turns counts into position and velocity with the [velocity estimator](../mod_motor/include/mod_motor/velocity_estimator.hpp), sampled at the loop rate.
+A move-only quadrature encoder counter on the ESP32-S3 PCNT. It only counts; `feedback.quadrature` ([mod_motor](../mod_motor/README.md)) turns counts into position and velocity with the [velocity estimator](../velocity_estimator/README.md), sampled at the loop rate.
 
 ## API ([`encoder.hpp`](include/encoder.hpp))
 

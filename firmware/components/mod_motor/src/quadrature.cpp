@@ -1,7 +1,7 @@
 #include "mod_motor/modules.hpp"
 #include "mod_motor/interfaces.hpp"
 #include "mod_motor/hardware.hpp"
-#include "mod_motor/velocity_estimator.hpp"
+#include "velocity_estimator.hpp"
 #include "core_os/diag_sink.hpp"
 #include "drivelink/protocol/gen/type_feedback_quadrature.hpp"
 #include <limits>
@@ -44,8 +44,8 @@ public:
     }
 
     void tick(const core::TickContext &t) override {
-        int32_t raw = 0;
-        if (m_counter->read(raw) != core_os::kOk) {
+        hw::QuadratureSample sample{.count = 0, .time_us = t.now_us, .fresh = true};
+        if (m_counter->read(sample) != core_os::kOk) {
             if (!m_fault) {
                 m_fault = true;
                 core_os::raiseDiag(codes::feedback_quadrature::kReadFailed, m_instance);
@@ -60,11 +60,24 @@ public:
             m_fault = false;
             core_os::clearDiag(codes::feedback_quadrature::kReadFailed, m_instance);
         }
+        const bool measured = m_counter->timing() == hw::SampleTiming::Measured;
+        if (!sample.fresh) {
+            // No new sample (a lost aux cycle): keep the measurement. With
+            // nominal timing this tick's dt joins the next interval.
+            if (!measured) { m_estimator.skip(t.dt_s); }
+            return;
+        }
+        // Nominal: the tick's dt, as the local counter always had. Measured:
+        // the time since the previous fresh sample.
+        const float dt_s = !measured ? t.dt_s :
+            (m_have_sample ? static_cast<float>(sample.time_us - m_sample_us) * 1e-6F : 0.F);
+        m_sample_us = sample.time_us; m_have_sample = true;
+        const int32_t raw = sample.count;
         // Negate in unsigned arithmetic, so INT32_MIN stays defined.
         const int32_t count = m_invert ? static_cast<int32_t>(0U - static_cast<uint32_t>(raw)) : raw;
         m_measurement.count = count;
-        m_measurement.position = countsToRadians(count, m_cpr, m_ratio);
-        m_measurement.velocity = m_estimator.update(count, t.dt_s, m_cpr, m_ratio, m_cutoff);
+        m_measurement.position = velocity_estimator::countsToRadians(count, m_cpr, m_ratio);
+        m_measurement.velocity = m_estimator.update(count, dt_s, m_cpr, m_ratio, m_cutoff);
     }
 
     void onArmTransition(bool) override { m_estimator.reset(); }
@@ -78,7 +91,9 @@ private:
     static void invertChanged(void *self, uint16_t) { static_cast<Quadrature *>(self)->m_estimator.reset(); }
 
     std::unique_ptr<hw::QuadratureCounter> m_counter;  // set in start(), immutable after
-    VelocityEstimator m_estimator;
+    velocity_estimator::VelocityEstimator m_estimator;
+    int64_t m_sample_us = 0;     // the previous fresh sample's time (measured timing)
+    bool m_have_sample = false;
     uint8_t m_instance = 255;
     uint8_t m_pin_a = defs::kNoGpio, m_pin_b = defs::kNoGpio;
     uint16_t m_glitch_ns = 0;

@@ -1,6 +1,6 @@
 # Motor modules
 
-The motor module types, the pure motor interfaces ([`interfaces.hpp`](include/mod_motor/interfaces.hpp)) and the shared [velocity estimator](include/mod_motor/velocity_estimator.hpp). Runtime settings come from the type YAML; the MCPWM timer resolution and PCNT limits are Kconfig in [motor_hal](../motor_hal/README.md) and [rotary_encoder_hal](../rotary_encoder_hal/README.md).
+The motor module types, the pure motor interfaces ([`interfaces.hpp`](include/mod_motor/interfaces.hpp)) built on the [velocity estimator](../velocity_estimator/README.md). Runtime settings come from the type YAML; the MCPWM timer resolution and PCNT limits are Kconfig in [motor_hal](../motor_hal/README.md) and [rotary_encoder_hal](../rotary_encoder_hal/README.md).
 
 | Type | Generated reference | Definition | Registered by |
 |---|---|---|---|
@@ -12,7 +12,7 @@ Diagnostic codes, stages and arguments are in [diag codes](../../../docs/protoco
 
 ## Hardware types
 
-The module logic ([`pwm_dir.cpp`](src/pwm_dir.cpp), [`quadrature.cpp`](src/quadrature.cpp)) is pure. It reaches hardware only through [`hardware.hpp`](include/mod_motor/hardware.hpp): `PwmDirOutput` (`write`, `forceLow`, `releaseForce`) and `QuadratureCounter` (`read`), opened at `start()`. The device backend is [`src/idf/motor_hw_idf.cpp`](src/idf/motor_hw_idf.cpp) over `motor_hal::Motor` and `rotary_encoder_hal::Encoder`; native tests link [`fake_motor_hw.cpp`](../../test/native/tests/fake_motor_hw.cpp).
+The module logic ([`pwm_dir.cpp`](src/pwm_dir.cpp), [`quadrature.cpp`](src/quadrature.cpp)) is pure. It reaches hardware only through [`hardware.hpp`](include/mod_motor/hardware.hpp): `PwmDirOutput` (`write`, `forceLow`, `releaseForce`) and `QuadratureCounter` (`read`, `timing`), opened at `start()`. A read returns a `QuadratureSample`: the count, its sample time and whether it is new. The local counter has `Nominal` timing: it samples at the read, every sample is new, and the estimator gets the tick's nominal dt (period × elapsed ticks). A `Measured` counter (the aux backend, later) gives its own sample times: dt is the time between fresh samples, and a stale sample keeps the measurement unchanged (with nominal timing the stale tick's dt would join the next interval). The device backend is [`src/idf/motor_hw_idf.cpp`](src/idf/motor_hw_idf.cpp) over `motor_hal::Motor` and `rotary_encoder_hal::Encoder`; native tests link [`fake_motor_hw.cpp`](../../test/native/tests/fake_motor_hw.cpp).
 
 `start()` binds everything first and takes the hardware last: an instance that failed after taking it would hold an output no monitor list stops.
 

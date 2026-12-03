@@ -46,6 +46,7 @@ struct Options {
     bool controller = true;
     core_os::Err pwm_open_error = 0, quadrature_open_error = 0;
     std::vector<core::ParamPair> pwm_extra{}, quadrature_extra{};
+    bool measured_counter = false; ///< the fake counter reports its own sample times (aux-like)
 };
 
 /// loop 0 (1 kHz, real-time), actuator.pwm_dir 0, feedback.quadrature 0 and,
@@ -78,6 +79,7 @@ struct Hw {
         REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
         fake_motor_hw::fail_next_pwm_open = o.pwm_open_error;
         fake_motor_hw::fail_next_quadrature_open = o.quadrature_open_error;
+        fake_motor_hw::next_measured = o.measured_counter;
         REQUIRE(c.init(types).ok()); REQUIRE(c.boot(core::prepareBoot(store)).ok());
         if (o.controller && !c.instancesFailed()) {
             std::array<core::Ref, 3> inputs{{{kPid, 0, 514}, {kPid, 0, 512}, {kPid, 0, 513}}};
@@ -452,6 +454,25 @@ TEST_CASE("Quadrature feedback scales, inverts across the int32 range and keeps 
     counters[0].count = INT32_MAX; f.c.loop(0).runTick(1); CHECK(f.count() == -INT32_MAX);
     CHECK(std::isfinite(f.get(kQuad, quad::kVelocity)));
     f.c.disarm(); f.c.loop(0).runTick(1); CHECK(f.count() == -INT32_MAX);
+}
+
+TEST_CASE("A counter with measured timing: dt between its samples, stale samples skipped") {
+    Hw f(Options{.controller = false, .quadrature_extra = {{quad::kVelocityCutoff, defs::f32Bits(0.F)}},
+                 .measured_counter = true});
+    REQUIRE(counters[0].measured);
+    counters[0].time_us = 1000; counters[0].count = 0; f.c.loop(0).runTick(1); // primes
+    CHECK(f.get(kQuad, quad::kVelocity) == 0);
+    counters[0].time_us = 3000; counters[0].count = 144; f.c.loop(0).runTick(1);
+    const float v = .1F * kTwoPi / .002F; // 0.1 rev in 2 ms, not in the 1 ms tick
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    // No new sample: the count and the estimate stay, whatever the count reads.
+    counters[0].stale = true; counters[0].count = 999; f.c.loop(0).runTick(3);
+    CHECK(f.count() == 144); CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    CHECK(f.get(kQuad, quad::kPosition) == doctest::Approx(.1F * kTwoPi));
+    // The next fresh sample spans the gap: its own times, not the ticks'.
+    counters[0].stale = false; counters[0].time_us = 7000; counters[0].count = 288; f.c.loop(0).runTick(1);
+    CHECK(f.count() == 288);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(.1F * kTwoPi / .004F));
 }
 
 TEST_CASE("A failed encoder read reports NaN, raises ReadFailed and the controller drives zero") {

@@ -667,7 +667,7 @@ Size estimate: 2000–2800 changed lines, one PR.
   `controller.cascade_pid` and a servo if the phase plan finds device
   behaviour could change.
 
-Next: step 4, the `velocity_estimator` component and the encoder seam.
+Next: step 5, the `cascade` component.
 
 **Decisions (2026-12-03):**
 
@@ -735,7 +735,7 @@ Next: step 4, the `velocity_estimator` component and the encoder seam.
   the actuator error, the descriptor hash unchanged for today's defs); core
   (a flagged non-actuator fixture gets `emergencyStop()` on the watchdog,
   loop-stall and Shutdown paths; an unflagged one doesn't).
-- [ ] 4. `velocity_estimator` component and the encoder seam. Tests: the
+- [x] 4. `velocity_estimator` component and the encoder seam. Tests: the
   existing estimator tests, a stale sample skipped, nominal dt accumulated,
   measured dt.
 - [ ] 5. `cascade` component; `controller.cascade_pid` as a wrapper. Tests:
