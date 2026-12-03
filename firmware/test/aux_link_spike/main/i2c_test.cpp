@@ -37,6 +37,7 @@
 #include "soc/i2c_periph.h"
 
 #include "frames.hpp"
+#include "i2c_common.hpp"
 #include "edges.hpp"
 #include "pins.hpp"
 #include "stats.hpp"
@@ -49,68 +50,8 @@ namespace {
 
 constexpr size_t kMailboxLen = al::kMailboxFrameBytes; // no padding on I2C
 constexpr size_t kBufLen = 192;
-constexpr uint32_t kIdleUsDefault = 500; // SDA quiet this long before a falling edge = a new START
 constexpr uint16_t kAddrA = 0x28;
 constexpr uint16_t kAddrB = 0x29;
-
-/// SDA falling edges with an idle filter: `starts` keeps the first fall after
-/// at least `idle_us` without one (a START after an idle bus; repeated starts
-/// and data bits fall inside a transfer and don't count).
-class StartLog {
-public:
-    void reset()
-    {
-        m_last = 0;
-        m_falls.store(0, std::memory_order_relaxed);
-        starts.reset();
-    }
-
-    void IRAM_ATTR onFall(int64_t t)
-    {
-        if (m_last == 0 || t - m_last > idle_us) {
-            starts.push(t);
-        }
-        m_last = t;
-        m_falls.fetch_add(1, std::memory_order_relaxed);
-    }
-
-    uint32_t falls() const { return m_falls.load(std::memory_order_relaxed); }
-
-    esp_err_t attach(gpio_num_t pin)
-    {
-        m_pin = pin;
-        esp_err_t err = gpio_input_enable(pin);
-        if (err == ESP_OK) {
-            err = gpio_set_intr_type(pin, GPIO_INTR_NEGEDGE);
-        }
-        if (err == ESP_OK) {
-            err = gpio_isr_handler_add(pin, &StartLog::isr, this);
-        }
-        if (err == ESP_OK) {
-            err = gpio_intr_enable(pin);
-        }
-        return err;
-    }
-
-    void detach()
-    {
-        if (m_pin != GPIO_NUM_NC) {
-            gpio_intr_disable(m_pin);
-            gpio_isr_handler_remove(m_pin);
-            m_pin = GPIO_NUM_NC;
-        }
-    }
-
-    EdgeLog starts;
-    int64_t idle_us = kIdleUsDefault;
-
-private:
-    static void IRAM_ATTR isr(void *arg) { static_cast<StartLog *>(arg)->onFall(esp_timer_get_time()); }
-
-    int64_t m_last = 0;
-    std::atomic<uint32_t> m_falls{0};
-    gpio_num_t m_pin = GPIO_NUM_NC;
-};
 
 /// Route a pad to an I2C output signal, open drain, with the internal pull-up.
 void routeOut(gpio_num_t pad, uint32_t sig)
@@ -118,18 +59,6 @@ void routeOut(gpio_num_t pad, uint32_t sig)
     gpio_set_pull_mode(pad, GPIO_PULLUP_ONLY);
     gpio_set_direction(pad, GPIO_MODE_INPUT_OUTPUT_OD);
     esp_rom_gpio_connect_out_signal(pad, sig, false, false);
-}
-
-/// Drive a pad low (open drain) or give it back to `sig`.
-void holdLow(gpio_num_t pad, uint32_t sig, bool hold)
-{
-    if (hold) {
-        esp_rom_gpio_connect_out_signal(pad, SIG_GPIO_OUT_IDX, false, false);
-        gpio_set_level(pad, 0);
-    } else {
-        gpio_set_level(pad, 1);
-        esp_rom_gpio_connect_out_signal(pad, sig, false, false);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1032,11 +961,18 @@ void freeSlave(Slave &s)
 
 } // namespace
 
-bool i2cSlaveRunning() { return g_i2c != nullptr; }
+bool i2cSlaveRunning() { return g_i2c != nullptr || i2cLlSlaveRunning(); }
 
 bool startI2cSlave(const Args &args)
 {
-    if (g_i2c != nullptr) {
+    if (strcmp(args.str("drv", "v2"), "ll") == 0) {
+        if (g_i2c != nullptr) {
+            printError("i2c_slave", "already running");
+            return false;
+        }
+        return startI2cLlSlave(args);
+    }
+    if (g_i2c != nullptr || i2cLlSlaveRunning()) {
         printError("i2c_slave", "already running");
         return false;
     }
@@ -1123,6 +1059,10 @@ bool startI2cSlave(const Args &args)
 /// for N ms (a stuck slave), then gives it back to the I2C controller.
 void holdI2cLine(const Args &args)
 {
+    if (i2cLlSlaveRunning()) {
+        holdI2cLlLine(args);
+        return;
+    }
     if (g_i2c == nullptr) {
         printError("i2c_hold", "slave not running");
         return;
@@ -1148,6 +1088,10 @@ void holdI2cLine(const Args &args)
 
 void stopI2cSlave()
 {
+    if (i2cLlSlaveRunning()) {
+        stopI2cLlSlave();
+        return;
+    }
     if (g_i2c == nullptr) {
         printError("i2c_slave", "not running");
         return;

@@ -169,8 +169,36 @@ def i2c_suite(name: str) -> list:
     return tests
 
 
+def ll_suite(name: str) -> list:
+    """The I2C suites run against the register-level slave (`drv=ll`): its
+    pre-mode tests with the driver-v2 options dropped, packed mailbox only,
+    plus the start-estimate and reset controls."""
+    rest = name[len("ll-"):]
+    if rest == "timing":
+        tests = []
+        for start in ("edge", "recv", "byte"):
+            for clk in (100000, 400000):
+                tests.append((f"i2c_slave drv=ll layout=raw start={start} clk={clk}",
+                              f"i2c_master hz=100 n=1000 clk={clk} layout=raw"))
+        return tests
+    tests = []
+    for test in i2c_suite("i2c-" + rest):
+        slave = test[0].split()
+        if "mode=req" in slave or any(a.startswith("flush=") and a not in ("flush=0",) for a in slave):
+            continue
+        if "mbx=" in test[1] and "pack=1" not in test[1]:
+            continue  # the LL slave carries the mailbox packed only
+        args = [a for a in slave[1:] if not a.startswith(("mode=", "flush="))]
+        args += [a for a in test[1].split() if a.startswith("clk=")]  # for the start estimates
+        tests.append((" ".join(["i2c_slave", "drv=ll"] + args), *test[1:]))
+    if rest == "short":
+        # Control: only the FIFOs reset, no peripheral reset.
+        tests.append(("i2c_slave drv=ll rst=0", "i2c_master hz=100 n=1000 clk=400000 short=7"))
+    return tests
+
+
 SUITES = ["spi-smoke", "spi-basic", "spi-clock", "spi-pack", "i2c-smoke", "i2c-basic", "i2c-mbx", "i2c-two",
-          "i2c-short", "i2c-timing", "i2c-stuck"]
+          "i2c-short", "i2c-timing", "i2c-stuck", "ll-basic", "ll-mbx", "ll-two", "ll-short", "ll-timing", "ll-stuck"]
 
 
 def suite(name: str) -> list:
@@ -178,6 +206,8 @@ def suite(name: str) -> list:
         return spi_suite(name)
     if name.startswith("i2c-"):
         return i2c_suite(name)
+    if name.startswith("ll-"):
+        return ll_suite(name)
     raise KeyError(name)
 
 

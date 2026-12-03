@@ -19,6 +19,13 @@ void stopI2cSlave();
 void holdI2cLine(const Args &args);
 bool i2cSlaveRunning();
 
+/// The register-level slave (`i2c_slave drv=ll`); startI2cSlave, stopI2cSlave,
+/// holdI2cLine and i2cSlaveRunning hand over to it.
+bool startI2cLlSlave(const Args &args);
+void stopI2cLlSlave();
+void holdI2cLlLine(const Args &args);
+bool i2cLlSlaveRunning();
+
 /// Print `{"error":"<what>","detail":"<detail>"}`.
 void printError(const char *what, const char *detail);
 

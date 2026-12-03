@@ -441,10 +441,9 @@ gate is green; the spec's golden frames match the tests.
   hand, or as a check if the plan keeps the code), plus `gen native` and the
   rows for anything else it touches.
 
-Next: step 4 is half done. Driver v2 basic exchanges are measured (below);
-still to run: `run_spike.py --suite` i2c-mbx, i2c-two, i2c-short,
-i2c-timing, i2c-stuck (each reboots both boards first), then decide whether
-step 5 (register-level slave) is needed, then steps 6–7. Bench state: both
+Next: step 5, the register-level I2C slave (`drv=ll`), run through the
+i2c-basic, i2c-mbx (packed), i2c-two, i2c-short, i2c-timing and i2c-stuck
+suites; then steps 6–7. Bench state: both
 devkits run the spike (COM3 master = bench board, COM5 slave); the bench
 board's original flash is backed up locally in `build/spike_bench_backup/`
 (0x0–0x9000 bootloader and partition table, otadata, ota_0) for the restore
@@ -522,6 +521,42 @@ committed).
   then failed (`ESP_ERR_INVALID_STATE`) or stalled 2–4 ms, varying by boot.
   With 30 ms, 8 runs × 1000 at 100 kHz were clean. The IMU module already
   passes `msToTicksCeil(timeout)+1` ticks; Phase 5's `bus.i2c` must too.
+- **I2C driver v2, the rest of step 4** (400 kHz, 100 Hz, 1000 exchanges per
+  run unless noted): back-to-back and packed mailbox exchanges clean in both
+  modes (cyclic 1.12 ms + mailbox 1.65 ms back to back, 2.62 ms packed); two
+  addresses (two controllers on the slave board, both pads seeing every
+  START) clean, one START per tick on each, so the second address's
+  START-detector event is the first address's START (its request arrived
+  1.87 ms after it); `sample_offset_us` against the START edge −8…−4 µs
+  (pre) and −3…−2 µs (req), against the transfer call −113…−35 µs (call →
+  START 33 µs, max 109); stuck SDA or SCL held 100 ms by the slave: 3 master
+  resets, back in 90–99 ms; master dying mid-read (SCL low 50 ms): 1 reset,
+  back in 52–61 ms. The request-received callback lags the START by the
+  request's bit time plus 21–31 µs; the real SCL period at 400 kHz with
+  internal pull-ups is about 6 % longer than nominal (73 µs extra over a
+  61-byte request).
+- **Found: an S3 slave on driver v2 never recovers from a partial read.**
+  After a master reads part of a reply (or aborts mid-read), every later
+  reply arrives shifted by one byte: the slave sends its own address byte
+  (0x51) and then the FIFO, for good. On the S3 `i2c_slave_write`'s
+  dirty-FIFO reset isn't built (only for targets that can't read the stretch
+  cause); resetting the TX FIFO or the FSM ourselves doesn't clear it either.
+  Re-creating the slave device (a peripheral reset) does: re-created when
+  bytes were left over, 142 of 142 partial reads recovered but 1 stuck-bus
+  run in 12 still shifted (the bus clear emptied the FIFO); re-created
+  before every reply (236 µs, max 493, with allocations), every run clean.
+  Design §5.7's "flush leftover TX bytes" is not enough on the S3.
+- **User decisions (2026-12-03), after step 4:**
+  - Build the register-level I2C slave now (step 5): its own ISR, the reply
+    preloaded, and a peripheral reset and reconfigure before every reply,
+    without allocation. It is Phase 6's slave if it passes.
+  - I2C packs the mailbox frame into the cyclic transfer, like SPI.
+  - The aux's I2C exchange-start event is the request-received moment minus
+    the request's write time (only its own address counts; no wire change).
+    Step 5 also measures a first-byte timestamp (an RX FIFO watermark of 1)
+    minus two bytes, which is less sensitive to the real SCL period.
+  - DriveLink's `bus.i2c` takes each exchange's start as the transfer call
+    time plus 33 µs (no interrupt; error under 80 µs at 100–200 Hz).
 
 **Steps:**
 
@@ -535,14 +570,16 @@ committed).
   back-to-back mailbox exchange after each cyclic one, the clock sweep
   10/20/40/60 MHz, CRC and sequence loss, `sample_offset_us` end to end.
   Bench runs.
-- [ ] 4. I2C with driver v2 at 100/200/400 kHz and 100–200 Hz: transfer time
+- [x] 4. I2C with driver v2 at 100/200/400 kHz and 100–200 Hz: transfer time
   against §5.8, stretch time, preload, the exchange-start event (address
   match, callbacks, a START GPIO interrupt) and a START aimed at the other
   address, TX flush after a partial read, back-to-back mailbox, forced
   stuck SDA/SCL with the master's 9-pulse recovery, the slave's SCL-low
   release, `sample_offset_us`. Bench runs.
-- [ ] 5. Register-level I2C slave, only if v2 stretches or can't serve
-  back to back: the same matrix. Bench runs.
+- [ ] 5. Register-level I2C slave (the user chose to build it after v2's
+  partial-read finding): a peripheral reset before every reply, packed
+  mailbox, the request-received and first-byte start estimates against the
+  START edge; the same suites. Bench runs.
 - [ ] 6. Results and conclusions (back to back or the fallback per bus, the
   I2C exchange-start event, the highest clean SPI clock); design §5.4,
   5.6, 5.7, §13 and the Phase 4, 5, 6 and 9 scopes; hardware log; restore
