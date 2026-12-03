@@ -76,7 +76,8 @@ size_t estimateRam(const CoreConfig &config, std::span<const LayoutEntry> entrie
         total += kConfigCopies * (sizeof(PendingEntry) + (e.desc->items.size() * sizeof(uint32_t)) + kAlloc);
         total += sizeof(persist::StoredInstance) + (e.desc->items.size() * sizeof(ParamPair)) + kAlloc; // SAVE, boot
         if (e.type_id == defs::kLoopTypeId) {
-            total += sizeof(Loop) + (c.max_instances * 2U * sizeof(void *)) + kLoopTask + stackBytes(e) + (4U * kAlloc);
+            // Tick entries (two words) and end-of-tick pointers per instance.
+            total += sizeof(Loop) + (c.max_instances * 3U * sizeof(void *)) + kLoopTask + stackBytes(e) + (5U * kAlloc);
         } else {
             total += kModuleRamBytes + kAlloc;
             for (const defs::ItemDesc &item : e.desc->items) {

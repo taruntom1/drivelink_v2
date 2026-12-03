@@ -667,7 +667,7 @@ Size estimate: 2000–2800 changed lines, one PR.
   `controller.cascade_pid` and a servo if the phase plan finds device
   behaviour could change.
 
-Next: step 2, the end-of-tick hook.
+Next: step 3, the emergency-stop flag.
 
 **Decisions (2026-12-03):**
 
@@ -728,7 +728,7 @@ Next: step 2, the end-of-tick hook.
 **Steps:**
 
 - [x] 1. Record this plan; status `in progress`.
-- [ ] 2. End-of-tick hook. Tests: called after every module tick of the loop
+- [x] 2. End-of-tick hook. Tests: called after every module tick of the loop
   and before the groups' end of tick, only on opted-in instances, in tick
   order, not on a paused tick, `dt_s` and `now_us` as the tick's.
 - [ ] 3. Emergency-stop flag (generator, defs, core). Tests: gen (the key,

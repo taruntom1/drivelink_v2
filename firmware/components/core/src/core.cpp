@@ -261,6 +261,7 @@ void Core::createObject(detail::InstanceRecord &record)
     }
     if (!startInstance(record).ok()) {
         record.object.reset();
+        record.end_tick = false;
         // Forget the binds into the freed object; the shadow (its config) stays.
         record.bindings = std::make_unique<detail::Binding[]>(record.desc->items.size());
         return;
@@ -434,7 +435,7 @@ Status Core::boot(BootPlan plan)
     }
     for (const size_t i : tickOrder(entries, include)) {
         detail::InstanceRecord &record = *records[i];
-        (void)loop(record.loop).addInstance(record.object.get()); // sized for max_instances
+        (void)loop(record.loop).addInstance(record.object.get(), record.end_tick); // sized for max_instances
         loop(record.loop).addInputs(record);
         if (defs::inCategory(record.desc->name, "actuator")) {
             m_actuators[m_actuator_count++] = record.object.get();
