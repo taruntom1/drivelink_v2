@@ -4,10 +4,9 @@ The target-independent part of the aux controller firmware
 ([design](../../plans/aux_controller/design.md) §7): pure C++20, namespace
 `drivelink::aux_common`, CMake target `drivelink_aux_common` (on
 `drivelink_protocol`). Every aux target builds it; the native tests are in
-[`../test/native/`](../test/native/) (the `aux-native` check).
-
-Phase 4a built the configuration and channel side below. The link slave
-(transport interface, session, cyclic and mailbox replies) is Phase 4b.
+[`../test/native/`](../test/native/) (the `aux-native` check) and the shared
+test harness (`FakeBus`, `FakeHal`, test boards) is in
+[`../test/support/`](../test/support/README.md).
 
 ## Rules
 
@@ -116,4 +115,53 @@ the state's counts. Safety rules (ask before changing one):
 - **Faults.** A channel that fails to open keeps its fault bit and stays off
   until the next START; it never toggles. A faulted encoder reads 0.
 - `anyMotorReleased()`: the session refuses CONFIGURE and START while it
-  holds (Phase 4b).
+  holds.
+
+## Transfer framing ([transfer.hpp](include/drivelink/aux_common/transfer.hpp))
+
+Byte geometry and packing for SPI and I2C transfers
+([docs/protocol/aux-link.md](../../docs/protocol/aux-link.md)):
+
+- **SPI:** cyclic frame zero-padded to `L = roundUp4(max(cmd, state))`; an
+  announced mailbox frame follows at offset `L` (`L + 32` bytes total; max
+  176 bytes for 16 encoders).
+- **I2C:** cyclic frame concatenated directly with any announced mailbox frame
+  (`cmd + 32` down, `state + 32` up).
+- `PreparedReply`: the framed TX bytes (`tx`), whether a mailbox reply is
+  packed (`packed`), and the minimum RX capacity (`rx_capacity`) the transport
+  driver should accept so neither an unexpected packed transfer nor a growing
+  layout switch at START is truncated by SPI DMA.
+
+## Link slave ([link_slave.hpp](include/drivelink/aux_common/link_slave.hpp))
+
+Passive pull-model state machine driven by a target transport driver and a
+periodic timer:
+
+- `init(now)`: runs `checkBoard()`, reads the address straps once via `Hal` to
+  compute `nodeId()`, resets state and prepares the initial empty cyclic reply.
+  Refuses to start (`ready() == false`) on a board error.
+- `onTransfer(rx, exchange_start, have_start, now)`: handles one completed SPI
+  or I2C transfer (cyclic request plus packed mailbox request when announced
+  one tick ahead), drives `ChannelBank` (`poll`, `feed`, `apply`) and
+  `MailboxEndpoint`, samples encoders with `sample_offset_us` relative to the
+  previous cyclic exchange's start, and rebuilds the next `PreparedReply`.
+- `onCyclic(...)` / `onMailbox(...)`, `cyclicReply()` / `mailboxReply()`:
+  separate-frame entry points for transports that do not pack mailbox frames
+  into the cyclic transfer (future UART / CAN).
+- `poll(now)`: runs `ChannelBank::poll(now)`; if the watchdog tripped, rebuilds
+  the prepared cyclic reply (keeping any prepared packed mailbox reply) and
+  returns `true` so an idle transport driver can reload.
+- **Session & deferred START switch:** serves `HELLO`, `CONFIGURE` (through
+  `configureNodeValid()` and `checkConfigure()`), `START`, `COUNTERS`,
+  `REJECTED` (`Malformed` or `WrongState` while `anyMotorReleased()`) and
+  `UNSUPPORTED`. On `START` (`Ok`), channels open immediately (outputs off)
+  while replies keep the previous wire layout (`L_old`) so `StartResponse`
+  rides at `L_old` until DriveLink switches; `LinkSlave` accepts `L_new` (at
+  the new epoch) or `L_old` on RX, switches its reply layout to `L_new` on the
+  first valid `L_new` command, and treats a retried `START` with the same
+  pending epoch as idempotent `Ok`.
+- **Empty image & unexpected packed:** an empty command drops the configuration
+  (closing channels and clearing the watchdog latch) once a configured wire
+  layout has run. An unexpected packed transfer decodes only the cyclic
+  command, ignores trailing bytes, increments `stats().unexpected_packed`, and
+  leaves the mailbox state untouched.

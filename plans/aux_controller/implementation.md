@@ -953,7 +953,7 @@ CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
 
 #### Phase 4b — Link slave
 
-Next: step 6 (update README, `docs/protocol/aux-link.md`, `plans/aux_controller/design.md` §5.5 and later scope notes).
+Next: step 7 (validation gate `python tools/validate.py --only gen native aux-native`).
 
 - **Scope:** the transport interface and the transfer framing (SPI padding
   to L, I2C concatenation, the packed mailbox frames); the slave engine (the
@@ -1032,7 +1032,7 @@ Next: step 6 (update README, `docs/protocol/aux-link.md`, `plans/aux_controller/
   `arm_gen` wrap, mailbox recovery under request/reply loss, unexpected packed
   transfer recovery, I2C partial-read byte-0 reset, I2C two-slave isolation,
   and `COUNTERS` / `Stats` accuracy.
-- [ ] 6. Docs: update `aux_controller/common/README.md`,
+- [x] 6. Docs: update `aux_controller/common/README.md`,
   `docs/protocol/aux-link.md`, `plans/aux_controller/design.md` (§5.5), and
   Phase 5/6 scope notes if anything refined.
 - [ ] 7. Gate: `python tools/validate.py --only gen native aux-native`, zero
@@ -1097,9 +1097,12 @@ Size estimate: 2500–3000 changed lines (one PR).
     sample times and `fresh` false on a lost cycle; the node opts in to the
     end-of-tick hook with `InstanceContext::wantEndTick()`;
   - the **DriveLink half of the conformance suite**: node against the Phase 4
-    aux common end to end over the fake bus, with fake SPI and I2C drivers
-    for bus-specific cases (a partial I2C read, SPI padding, the packed
-    mailbox frames, a packed transfer the aux didn't expect: design §13);
+    aux common (`drivelink::aux_common`) end to end over `FakeBus` from
+    `aux_controller/test/support/` (`drivelink::aux_test_support`, adding
+    `aux_controller` to `native`'s inputs in `tools/validate.py`), with fake
+    SPI and I2C drivers for bus-specific cases (a partial I2C read, SPI
+    padding, the packed mailbox frames, a packed transfer the aux didn't
+    expect: design §13);
   - a **simulated aux in vdev** running the Phase 4 common code behind an
     in-process bus (a bus type only vdev registers, with no pin params; the
     phase names it), with **CTest cases** in the host suite (add, configure and
@@ -1125,8 +1128,10 @@ Size estimate: 2500–3000 changed lines (one PR).
   Phase 4 common code (Phase 4a builds `aux_controller/common/` only as a
   plain CMake library; this phase adds its ESP-IDF component registration,
   as `protocol/CMakeLists.txt` has, and implements its `Hal` and board
-  file): the **SPI slave** (DMA, NSS exchange-start, the
-  packed mailbox reply) and the **register-level I2C slave** grown from the
+  file): the **SPI slave** (DMA sized from `PreparedReply::rx_capacity` with
+  TX zero-filled past `tx.size()` so unexpected packed transfers and START
+  layout switches never truncate RX, NSS exchange-start, the packed mailbox
+  reply) and the **register-level I2C slave** grown from the
   Phase 2 spike's `i2c_ll_slave.cpp` (its own ISR, the reply preloaded, a
   peripheral reset and reconfigure after every STOP of a transfer that
   touched it, ISR and task state under one spinlock, no `Hist` or other

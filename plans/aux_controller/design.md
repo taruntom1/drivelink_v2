@@ -529,10 +529,15 @@ index, last-fragment flag). Fragments travel only in **mailbox exchanges**:
    aux validates **every** record (pin exists, serves the class, no conflict,
    peripheral free, frequency compatible with the timer's other channels)
    before it changes anything, and answers per channel.
-3. **START** (DriveLink → aux): cyclic exchange begins with the new config
-   epoch. Every output stays off until commands drive it: a motor needs a
-   clear force bit (and after a watchdog trip a newer arm generation), a
-   servo a nonzero output pulse.
+3. **START** (DriveLink → aux): the aux opens the new channels with every
+   output off (a motor needs a clear force bit and, after a watchdog trip, a
+   newer arm generation; a servo a nonzero output pulse). Because
+   `StartResponse` travels packed in the next transfer while DriveLink still
+   clocks the previous layout (`L_old`), the aux keeps replying with `L_old`
+   until the first valid command with the new layout and epoch arrives,
+   accepting either layout on RX (with SPI RX capacity covering
+   `max(L_old, L_new) + 32`), and answers a retried `START` for that pending
+   epoch with Ok (Phase 4b, no wire change).
 
 An aux reset (a new session id) while disarmed restarts the session
 automatically. Aux-side error counters run over the same mailbox (COUNTERS),
@@ -809,7 +814,9 @@ aux_controller/
     stm32f411/       CMake + arm-none-eabi, STM32 LL: SPI slave + DMA, I2C slave,
                      TIM HAL, bootloader build
       boards/        board files
-  test/native/       native tests of common/ and bootloader/
+  test/
+    support/         shared test library (drivelink_aux_test_support): FakeBus, FakeHal, test boards
+    native/          native tests of common/ and bootloader/
 ```
 
 No file or folder may be named `aux` (with or without an extension): AUX is a

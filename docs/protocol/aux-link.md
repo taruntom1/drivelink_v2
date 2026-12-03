@@ -142,10 +142,12 @@ is a **one-time transition** of its session, never a reaction to every empty
 frame (both sides exchange empty images all through HELLO, CONFIGURE and
 START):
 
-- **The aux** drops its configuration, puts every output in its off state
-  and replies with the empty image only on an empty command that comes after
-  at least one good command with its current epoch since START. That is
-  DriveLink rebooting.
+- **The aux** drops its configuration, puts every output in its off state,
+  clears the watchdog latch and replies with the empty image on an empty
+  command that comes once a configured wire layout has run (either in running
+  state after at least one good command with its current epoch since START, or
+  during a reconfiguration START from a non-empty layout). That is DriveLink
+  rebooting.
 - **DriveLink** restarts the session only from its running state: on a new
   `SESSION_ID`, or on an empty or unconfigured reply after at least one good
   reply with the epoch it switched to at START.
@@ -324,10 +326,20 @@ It holds the new configuration for START only if every channel is Ok.
 ### START
 
 The request is `epoch u16` (never 0). The response is `epoch u16, result u8`:
-0 Ok, 1 not configured, 2 epoch mismatch. On Ok the aux switches to the new
-layout and epoch. Every output stays off until commands drive it: a motor
-needs a clear force bit (and, after a watchdog trip, a newer arm generation),
-a servo a nonzero `output_us`.
+0 Ok, 1 not configured, 2 epoch mismatch. On Ok the aux opens the new channels
+and starts the watchdog with every output off: a motor needs a clear force bit
+(and, after a watchdog trip, a newer arm generation), a servo a nonzero
+`output_us`.
+
+**Deferred wire-layout switch:** `StartResponse` itself rides in the next
+packed mailbox transfer while DriveLink is still clocking the previous layout
+(`L_old`). The aux therefore keeps replying with `L_old` until it receives a
+valid cyclic command carrying the new layout and epoch (`L_new`), accepting
+both `L_new` and `L_old` on receive (and decoding any packed mailbox frame in
+that transfer at the matched layout's offset). On SPI the slave sizes its RX
+DMA buffer for `max(L_old, L_new) + 32` bytes so `L_new` is never truncated.
+A retried `START` with the same pending epoch while waiting is idempotent and
+answers Ok.
 
 ### COUNTERS
 
