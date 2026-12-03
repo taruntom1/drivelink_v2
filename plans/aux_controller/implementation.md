@@ -667,7 +667,7 @@ Size estimate: 2000–2800 changed lines, one PR.
   `controller.cascade_pid` and a servo if the phase plan finds device
   behaviour could change.
 
-Next: step 6, `PwmDirLogic` and `QuadratureLogic` with traits.
+Next: step 7, `ServoPwmLogic` with traits and `setFallback`.
 
 **Decisions (2026-12-03):**
 
@@ -741,7 +741,7 @@ Next: step 6, `PwmDirLogic` and `QuadratureLogic` with traits.
 - [x] 5. `cascade` component; `controller.cascade_pid` as a wrapper. Tests:
   `test_motor_modules` unchanged, plus library tests (mode switch, hold,
   fresh command, limits, reset).
-- [ ] 6. `PwmDirLogic` and `QuadratureLogic` with traits. Tests:
+- [x] 6. `PwmDirLogic` and `QuadratureLogic` with traits. Tests:
   `test_motor_hardware` unchanged, plus a test-traits instantiation of each.
 - [ ] 7. `ServoPwmLogic` with traits and `setFallback`. Tests:
   `test_servo_module` unchanged, the fallback calls (park and trim changes,
