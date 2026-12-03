@@ -1,11 +1,11 @@
-#include <doctest.h>
+#include "doctest.h"
 
 #include <array>
 #include <cstdint>
 
-#include "drivelink/aux_common/transfer.hpp"
+#include "drivelink/protocol/aux_link/transfer.hpp"
 
-using namespace drivelink::aux_common;
+using namespace drivelink::protocol::aux_link;
 namespace link = drivelink::protocol::aux_link;
 
 namespace {

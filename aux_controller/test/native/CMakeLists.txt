@@ -29,7 +29,6 @@ add_executable(aux_native_tests
     tests/test_configure_check.cpp
     tests/test_watchdog.cpp
     tests/test_channel_bank.cpp
-    tests/test_transfer.cpp
     tests/test_link_slave.cpp
     tests/test_conformance.cpp
 )

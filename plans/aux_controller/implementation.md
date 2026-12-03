@@ -1189,7 +1189,7 @@ and need nothing from each other.
 
 #### Phase 5a — Bus API, node and `bus.sim`
 
-Next: steps 1–2 are done; start step 3 (transfer geometry into `protocol/`).
+Next: steps 1–3 are done; start step 4 (the bus API in `mod_bus`).
 
 - **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
   transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
@@ -1229,7 +1229,7 @@ Next: steps 1–2 are done; start step 3 (transfer geometry into `protocol/`).
   `timeout_ms`; the signals of design §4.1; its diag codes) and `bus.sim`
   (0x42: `transport`, `present_mask`, `loss_permille`; `InitFailed`); run
   `python tools/gen/gen.py`. Tests: `gen` stays clean.
-- [ ] 3. Transfer geometry into `protocol/aux_link/transfer.hpp`;
+- [x] 3. Transfer geometry into `protocol/aux_link/transfer.hpp`;
   `aux_common` uses it. Tests: the geometry cases move to `protocol/test/`;
   `aux-native` unchanged and green.
 - [ ] 4. Bus API (`mod_bus/bus.hpp`): attach, `start(node, tx, rx_len)`,

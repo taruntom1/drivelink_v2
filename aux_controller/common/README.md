@@ -132,8 +132,11 @@ the state's counts. Safety rules (ask before changing one):
 
 ## Transfer framing ([transfer.hpp](include/drivelink/aux_common/transfer.hpp))
 
-Byte geometry and packing for SPI and I2C transfers
-([docs/protocol/aux-link.md](../../docs/protocol/aux-link.md)):
+The byte geometry and packing for SPI and I2C transfers
+([docs/protocol/aux-link.md](../../docs/protocol/aux-link.md)) are shared
+with DriveLink in `protocol/`
+([aux_link/transfer.hpp](../../protocol/include/drivelink/protocol/aux_link/transfer.hpp),
+tested in `protocol/test/`); this header brings them into `aux_common`:
 
 - **SPI:** cyclic frame zero-padded to `L = roundUp4(max(cmd, state))`; an
   announced mailbox frame follows at offset `L` (`L + 32` bytes total; max

@@ -126,6 +126,7 @@ set(TEST_SOURCES
     ${PROTOCOL_DIR}/test/test_aux_link_frame.cpp
     ${PROTOCOL_DIR}/test/test_aux_link_mailbox.cpp
     ${PROTOCOL_DIR}/test/test_aux_link_session.cpp
+    ${PROTOCOL_DIR}/test/test_aux_link_transfer.cpp
     tests/test_core_commands.cpp
     tests/test_core_ota.cpp
     tests/test_core_link.cpp

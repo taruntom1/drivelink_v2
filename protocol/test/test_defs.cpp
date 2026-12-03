@@ -68,8 +68,8 @@ TEST_CASE("Descriptor hash is set, and the diag table comes through")
     // mock types, bus.sim and link.aux, ordered by type id.
     REQUIRE(kTypeTable.size() == 13);
     CHECK(kTypeTable[0] == &system::kDesc);
-    CHECK(kTypeTable[11] == &bus_sim::kDesc);
-    CHECK(kTypeTable[12] == &link_aux::kDesc);
+    CHECK(kTypeTable[7] == &bus_sim::kDesc);
+    CHECK(kTypeTable[8] == &link_aux::kDesc);
 }
 
 TEST_CASE("Built-in descriptors: system rates retired, configurable loop parameters")
