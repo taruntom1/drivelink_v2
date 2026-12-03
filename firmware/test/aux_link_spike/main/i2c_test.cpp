@@ -174,6 +174,12 @@ struct MResults {
     uint32_t short_reads = 0;
     uint32_t marker_missing = 0;
     uint32_t aborts = 0;
+    // The first bad cyclic replies: tick and the bytes read.
+    static constexpr int kBad = 4;
+    static constexpr int kBadBytes = 16;
+    uint32_t bad = 0;
+    uint32_t bad_tick[kBad] = {};
+    uint8_t bad_rx[kBad][kBadBytes] = {};
 };
 
 struct Master {
@@ -184,6 +190,7 @@ struct Master {
     bool pack = false;
     bool both = false;
     uint32_t short_every = 0;
+    bool short_reset = false; // reset the master's controller after each short read
     uint32_t tmo_ms = 30; // at least 2 FreeRTOS ticks: the driver rounds down to ticks
     uint32_t abort_at = 0;  // tick at which SCL is forced low mid-transfer
     uint32_t abort_ms = 20; // for this long
@@ -377,6 +384,14 @@ bool exchange(Master &m, int pi, bool with_mbx_packed, bool mbx_next, bool short
             m.prev_start_edge = have_edge ? edge : 0;
             m.have_prev_start = true;
         }
+        if (m.short_reset) {
+            // Rule out the master's own controller as the keeper of a stale byte.
+            ++r.resets;
+            if (i2c_master_bus_reset(m.bus) != ESP_OK) {
+                ++r.reset_fail;
+            }
+            routeMirror();
+        }
         return true;
     }
     al::FrameHeader h;
@@ -386,6 +401,13 @@ bool exchange(Master &m, int pi, bool with_mbx_packed, bool mbx_next, bool short
         ++p.cyc.seq;
     } else {
         countFrame(p.cyc, e);
+    }
+    if (e != al::FrameError::None) {
+        if (r.bad < static_cast<uint32_t>(MResults::kBad)) {
+            r.bad_tick[r.bad] = r.ticks;
+            memcpy(r.bad_rx[r.bad], m.rx, MResults::kBadBytes);
+        }
+        ++r.bad;
     }
     p.have_prev_cyc = true;
     p.prev_cyc_seq = seq;
@@ -497,6 +519,7 @@ void runI2cMaster(const Args &args)
     m->pack = args.u32("pack", 0) != 0;
     m->both = args.u32("both", 0) != 0;
     m->short_every = args.u32("short", 0);
+    m->short_reset = args.u32("short_reset", 0) != 0;
     m->tmo_ms = args.u32("tmo", 30);
     m->abort_at = args.u32("abort_at", 0);
     m->abort_ms = args.u32("abort_ms", 20);
@@ -619,6 +642,14 @@ void runI2cMaster(const Args &args)
             printf("%s[%" PRIu32 ",%" PRId32 ",%" PRId32 "]", i == 0 ? "" : ",", r.slow_tick[i], r.slow_over[i],
                    r.slow_phase_us[i]);
         }
+        printf("],\"bad_list\":[");
+        for (uint32_t i = 0; i < r.bad && i < static_cast<uint32_t>(MResults::kBad); ++i) {
+            printf("%s[%" PRIu32 ",\"", i == 0 ? "" : ",", r.bad_tick[i]);
+            for (int b = 0; b < MResults::kBadBytes; ++b) {
+                printf("%02x", r.bad_rx[i][b]);
+            }
+            printf("\"]");
+        }
         printf("]}\n");
     }
     for (auto &p : m->peers) {
@@ -645,6 +676,8 @@ struct SResults {
     Hist stretch_us{0};   // on_request -> reply written / stretch cleared
     Hist recv_lat_us{0};  // START edge -> on_receive (the request in hand)
     Hist busy_wait_us{0}; // end of the read the task waited for before preloading
+    Hist leftover{0};     // bytes still in the TX FIFO before the next reply (pre mode)
+    Hist reopen_us{0, 4}; // flush=3/4: delete and re-create the slave device
     uint32_t exchanges = 0;
     uint32_t requests = 0;
     uint32_t write_err = 0;
@@ -653,6 +686,7 @@ struct SResults {
     uint32_t unknown = 0;
     uint32_t len_odd = 0;
     uint32_t rx_overflow = 0;
+    uint32_t reopens = 0; // flush=3: the device deleted and re-created
 };
 
 struct Inst {
@@ -690,6 +724,14 @@ struct Inst {
 struct Slave {
     Mode mode = Mode::Pre;
     bool pack = false;
+    // After a partial read. On the S3 the v2 driver's i2c_slave_write keeps
+    // leftover bytes (its dirty-FIFO reset is only built for targets that
+    // can't read the stretch cause), and the TX path stays one byte behind.
+    // 0: nothing; 1: reset the TX FIFO before each reply; 2: also reset the
+    // controller FSM when bytes were left; 3 (pre mode): delete and re-create
+    // the slave device when bytes were left; 4 (pre mode): re-create it
+    // before every reply.
+    uint32_t flush = 0;
     uint8_t node = 1;
     LayoutKind layout_kind = LayoutKind::Servo;
     al::Layout layout;
@@ -728,6 +770,10 @@ bool IRAM_ATTR onRequest(i2c_slave_dev_handle_t, const i2c_slave_request_event_d
         // The reply is already in the TX FIFO: let the master clock it out.
         i2c_ll_slave_clear_stretch(I2C_LL_GET_HW(in->port));
         in->res.stretch_us.add(static_cast<int32_t>(esp_timer_get_time() - now));
+    } else if (g_i2c != nullptr && g_i2c->flush) {
+        // Req mode: SCL is stretched and the reply not written yet, so
+        // whatever the FIFO holds is left over from a partial read.
+        i2c_ll_txfifo_rst(I2C_LL_GET_HW(in->port));
     }
     in->req_count.fetch_add(1, std::memory_order_release);
     BaseType_t woken = pdFALSE;
@@ -779,6 +825,42 @@ void writeReply(Inst &in)
     } else if (written != in.reply_len) {
         ++in.res.write_short;
     }
+}
+
+esp_err_t openDevice(Inst &in)
+{
+    i2c_slave_config_t sc{};
+    sc.i2c_port = in.port;
+    sc.sda_io_num = in.sda;
+    sc.scl_io_num = in.scl;
+    sc.clk_source = I2C_CLK_SRC_DEFAULT;
+    sc.send_buf_depth = 256;
+    sc.receive_buf_depth = 256;
+    sc.slave_addr = in.addr;
+    sc.addr_bit_len = I2C_ADDR_BIT_LEN_7;
+    sc.flags.enable_internal_pullup = 1;
+    esp_err_t err = i2c_new_slave_device(&sc, &in.dev);
+    if (err == ESP_OK) {
+        i2c_slave_event_callbacks_t cbs{};
+        cbs.on_request = onRequest;
+        cbs.on_receive = onReceive;
+        err = i2c_slave_register_event_callbacks(in.dev, &cbs, &in);
+    }
+    return err;
+}
+
+/// Delete and re-create the slave device (a full controller reset), keeping
+/// the START log on its SDA pad.
+esp_err_t reopenDevice(Inst &in)
+{
+    in.starts.detach();
+    i2c_del_slave_device(in.dev);
+    in.dev = nullptr;
+    esp_err_t err = openDevice(in);
+    if (err == ESP_OK) {
+        err = in.starts.attach(in.sda);
+    }
+    return err;
 }
 
 /// Handle a request the master wrote (on_receive).
@@ -856,6 +938,22 @@ void handleRequest(Slave &s, Inst &in)
             }
         }
         r.busy_wait_us.add(static_cast<int32_t>(esp_timer_get_time() - t0));
+        const uint32_t left = hw->sr.txfifo_cnt;
+        r.leftover.add(static_cast<int32_t>(left));
+        if ((s.flush == 3 && left != 0) || s.flush == 4) {
+            ++r.reopens;
+            const int64_t t_re = esp_timer_get_time();
+            if (reopenDevice(in) != ESP_OK) {
+                ++r.write_err;
+            }
+            r.reopen_us.add(static_cast<int32_t>(esp_timer_get_time() - t_re));
+        } else if (s.flush != 0) {
+            i2c_ll_txfifo_rst(hw);
+            if (s.flush == 2 && left != 0) {
+                hw->ctr.fsm_rst = 1;
+                hw->ctr.fsm_rst = 0;
+            }
+        }
         buildReply(s, in, start, have_start && was_cyclic);
         writeReply(in);
     } else {
@@ -896,9 +994,9 @@ void printInst(const char *name, const Inst &in)
     const SResults &r = in.res;
     printf("\"%s\":{\"addr\":%u,\"exchanges\":%" PRIu32 ",\"requests\":%" PRIu32 ",\"sda_falls\":%" PRIu32
            ",\"starts\":%" PRIu32 ",\"write_err\":%" PRIu32 ",\"write_short\":%" PRIu32 ",\"busy_timeout\":%" PRIu32
-           ",\"unknown\":%" PRIu32 ",\"len_odd\":%" PRIu32 ",\"rx_overflow\":%" PRIu32 ",",
+           ",\"unknown\":%" PRIu32 ",\"len_odd\":%" PRIu32 ",\"rx_overflow\":%" PRIu32 ",\"reopens\":%" PRIu32 ",",
            name, in.addr, r.exchanges, r.requests, in.starts.falls(), in.starts.starts.count(), r.write_err,
-           r.write_short, r.busy_timeout, r.unknown, r.len_odd, r.rx_overflow);
+           r.write_short, r.busy_timeout, r.unknown, r.len_odd, r.rx_overflow, r.reopens);
     r.cyc.print("cyc");
     printf(",");
     r.mbx.print("mbx");
@@ -908,6 +1006,10 @@ void printInst(const char *name, const Inst &in)
     r.recv_lat_us.print("recv_lat_us");
     printf(",");
     r.busy_wait_us.print("busy_wait_us");
+    printf(",");
+    r.leftover.print("leftover");
+    printf(",");
+    r.reopen_us.print("reopen_us");
     printf("}");
 }
 
@@ -953,6 +1055,7 @@ bool startI2cSlave(const Args &args)
         return false;
     }
     s->pack = args.u32("pack", 0) != 0;
+    s->flush = args.u32("flush", 0);
     s->node = static_cast<uint8_t>(args.u32("node", 1));
     s->count = args.u32("both", 0) != 0 ? 2 : 1;
     s->layout = makeLayout(s->layout_kind);
@@ -975,23 +1078,7 @@ bool startI2cSlave(const Args &args)
     esp_err_t err = ESP_OK;
     for (int i = 0; i < s->count && err == ESP_OK; ++i) {
         Inst &in = s->inst[i];
-        i2c_slave_config_t sc{};
-        sc.i2c_port = in.port;
-        sc.sda_io_num = in.sda;
-        sc.scl_io_num = in.scl;
-        sc.clk_source = I2C_CLK_SRC_DEFAULT;
-        sc.send_buf_depth = 256;
-        sc.receive_buf_depth = 256;
-        sc.slave_addr = in.addr;
-        sc.addr_bit_len = I2C_ADDR_BIT_LEN_7;
-        sc.flags.enable_internal_pullup = 1;
-        err = i2c_new_slave_device(&sc, &in.dev);
-        if (err == ESP_OK) {
-            i2c_slave_event_callbacks_t cbs{};
-            cbs.on_request = onRequest;
-            cbs.on_receive = onReceive;
-            err = i2c_slave_register_event_callbacks(in.dev, &cbs, &in);
-        }
+        err = openDevice(in);
         in.starts.idle_us = args.u32("idle", kIdleUsDefault);
         if (err == ESP_OK && args.u32("starts", 1) != 0) {
             err = in.starts.attach(in.sda);
@@ -1068,8 +1155,8 @@ void stopI2cSlave()
     std::unique_ptr<Slave> s(g_i2c);
     s->task.stop();
     g_i2c = nullptr;
-    printf("{\"test\":\"i2c_slave\",\"mode\":\"%s\",\"layout\":\"%s\",\"pack\":%d,", s->mode == Mode::Pre ? "pre" : "req",
-           layoutName(s->layout_kind), s->pack ? 1 : 0);
+    printf("{\"test\":\"i2c_slave\",\"mode\":\"%s\",\"layout\":\"%s\",\"pack\":%d,\"flush\":%" PRIu32 ",",
+           s->mode == Mode::Pre ? "pre" : "req", layoutName(s->layout_kind), s->pack ? 1 : 0, s->flush);
     printInst("a", s->inst[0]);
     if (s->count > 1) {
         printf(",");

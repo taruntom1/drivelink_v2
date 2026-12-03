@@ -141,19 +141,28 @@ def i2c_suite(name: str) -> list:
             tests.append((f"i2c_slave mode={mode} both=1 pack=1",
                           "i2c_master hz=100 n=1000 clk=400000 both=1 mbx=1 pack=1"))
     elif name == "i2c-short":
-        for mode in ("pre", "req"):
-            tests.append((f"i2c_slave mode={mode}", "i2c_master hz=100 n=1000 clk=400000 short=7"))
+        # Every 7th read takes 3 bytes. flush=0 keeps the leftover bytes,
+        # flush=1 resets the TX FIFO, flush=2 also the FSM, flush=3 (pre mode)
+        # re-creates the slave device when bytes were left. Packed replies
+        # (45 B) also spill into the driver's ring buffer.
+        for flush in (0, 1, 2, 3, 4):
+            tests.append((f"i2c_slave mode=pre flush={flush}", "i2c_master hz=100 n=1000 clk=400000 short=7"))
+        tests.append(("i2c_slave mode=pre flush=3 pack=1", "i2c_master hz=100 n=1000 clk=400000 short=7 mbx=1 pack=1"))
+        for flush in (0, 1):
+            tests.append((f"i2c_slave mode=req flush={flush}", "i2c_master hz=100 n=1000 clk=400000 short=7"))
     elif name == "i2c-timing":
         for mode in ("pre", "req"):
             for clk in (100000, 400000):
                 tests.append((f"i2c_slave mode={mode} layout=raw", f"i2c_master hz=100 n=1000 clk={clk} layout=raw"))
     elif name == "i2c-stuck":
-        for mode in ("pre", "req"):
+        # An aborted read leaves the S3 slave's TX path a byte behind (see
+        # i2c-short); flush=3 re-creates the slave device when that happens.
+        for slave in ("mode=pre", "mode=req", "mode=pre flush=3", "mode=pre flush=4"):
             for line in ("sda", "scl"):
-                tests.append((f"i2c_slave mode={mode}", "i2c_master hz=100 n=300 clk=400000",
+                tests.append((f"i2c_slave {slave}", "i2c_master hz=100 n=300 clk=400000",
                               f"i2c_hold line={line} ms=100"))
             # The master forces SCL low mid-transfer (dies mid-read) for 50 ms.
-            tests.append((f"i2c_slave mode={mode}",
+            tests.append((f"i2c_slave {slave}",
                           "i2c_master hz=100 n=300 clk=400000 abort_at=100 abort_us=300 abort_ms=50"))
     else:
         raise KeyError(name)
