@@ -1,7 +1,8 @@
 # Auxiliary controller — Design
 
-Status: design agreed 2026-11-30 and made transport-agnostic 2026-12-02;
-nothing implemented. Decisions came from a brainstorm held first without the
+Status: design agreed 2026-11-30, made transport-agnostic 2026-12-02 and
+revised after the PR #150 and #152 reviews 2026-12-03; the link library
+(Phase 1) is implemented. Decisions came from a brainstorm held first without the
 code, then re-checked against the code and revised after an independent
 review. The 2026-12-02 revision replaced the SPI-specific link with a
 transport-agnostic one, built and tested on SPI and I2C together, and brought
@@ -51,29 +52,31 @@ DriveLink commands over a board-level bus. Goals:
 | Logic reuse | The pure logic of `pwm_dir`, `quadrature` and `servo_pwm` is **parameterised** (item ids, diag codes, backend factory); local and aux types are two instantiations | From the review |
 | Frame | **One link frame format on every bus**: header, payload, CRC-16. Lengths are fixed per session for each exchange kind and direction. A bus adds only its own wrapping (SPI padding, UART delimiters, CAN splitting). | Changed 2026-12-02 |
 | Mailbox | **Separate mailbox exchanges**, flagged from the cyclic exchange; at most one per tick per node | Changed 2026-12-02: was a slot in every SPI frame |
-| Timestamps | The aux reports each sample's time **relative to the previous exchange start**, as each aux transport driver reports it (SPI NSS edge, I2C address match). DriveLink converts to its own clock. No clock sync. | Refined 2026-12-02: was the CS edge |
-| Lost samples | The encoder seam reports **"no new sample"**; the estimator skips it and uses the real time between samples. Only the link rule disarms. | From the review |
+| Timestamps | The aux reports each sample's time **relative to the start of the previous cyclic exchange**, as each aux transport driver reports it (SPI NSS edge; on I2C the event Phase 2 finds, §5.6). DriveLink converts to its own clock. No clock sync. | Refined 2026-12-02: was the CS edge; the reference exchange defined 2026-12-03 |
+| Lost samples | The encoder seam reports **"no new sample"**; the estimator skips it and takes dt from its caller (the aux backend the measured time between samples, the local backend the nominal period as today). Only the link rule disarms. | From the review; dt from the caller 2026-12-03 |
 | Aux count | **Several per bus**: `node_id` is unique on its bus and the bus maps it (I2C address, SPI CS slot) | Refined 2026-12-02 |
 | Aux identity | A **build-time board file** per aux board (transport, pins, pin table, node id), plus optional **address straps** added to the node id | New 2026-12-02 |
-| Bus budget | Each bus estimates its exchange time; a latched `BusOverloaded` blocks ARM above **50 % of the loop period** | New 2026-12-02 |
+| Bus budget | Each bus estimates its exchange time; a latched `BusOverloaded` blocks ARM above **50 % of what the loop period leaves after the loop's run time** | New 2026-12-02; against the run time 2026-12-03 |
 | Shared-bus faults | **Software recovery**: bounded timeouts, I2C bus recovery, `BusFault`; each aux still falls back on its own watchdog | New 2026-12-02 |
 | HW enable | The aux drives its own **driver enable**; a board-level **e-stop chain** cuts it in hardware | |
 | Config ownership | **Aux describes, DriveLink configures.** The aux stores no channel config. | Kept |
 | Aux pins | **DriveLink picks aux pins** (params of the aux types); the aux validates them against its own pin table | |
 | Safe states | The **twins' existing behaviour**: motors force PWM low; servos follow `disarm_mode`. Servo channels carry **output + fallback pulse every frame**. All outputs off before configuration. | Refined after reading `mod_servo` |
+| Emergency stop | A **generated per-type flag** puts a type on the core's emergency-stop list (actuators implicitly), so `controller.aux_cascade_pid` gets `emergencyStop()` too | New 2026-12-03, from the PR #150 review |
+| Paused actions | While armed, the core refuses a paused action on **any loop that hosts a `link.aux` node** | New safety rule 2026-12-03, from the PR #150 review |
 | Motor reversal | **The aux enforces it**: zero, at least one PWM period, then DIR | New safety rule, from the review |
-| Aux watchdog | `timeout_ms`, **default 0 = automatic**: 3 loop periods + 5 ms + the bus's exchange time. An explicit value below that floor blocks ARM. | Changed 2026-12-02: was default 20 ms |
-| Link loss | Two codes: **`LinkDown`** (`blocks_arm`, whenever not cyclic) and **`LinkLost`** (`disarms`, raised only while armed) | New safety rule; split after the review |
+| Aux watchdog | `timeout_ms`, **default 0 = automatic**: 3 loop periods + 5 ms + the bus's exchange time, **at most 1000 ms**. An explicit value below that floor, or a floor above the cap, blocks ARM. A trip **latches** every motor off until a newer arm generation. | Changed 2026-12-02: was default 20 ms; cap and latch 2026-12-03 |
+| Link loss | Two codes: **`LinkDown`** (`blocks_arm`, whenever not cyclic) and **`LinkLost`** (`disarms`, raised only while armed, cleared once disarmed) | New safety rule; split after the review; clearing changed 2026-12-03 |
 | Aux absent or refusing | Instances always run; **latched `blocks_arm` codes** clear by themselves | Differs from local hardware types on purpose |
 | Aux reset, disarmed | **Position stays continuous** through a per-channel count offset | From the review |
-| Aux updates | **Our own aux bootloader** speaks the aux link on the board's transport for normal updates. The **STM32 ROM bootloader stays as recovery**, driven by DriveLink over every bus type it supports. A new aux-update core family. | Changed 2026-12-02: was ROM bootloader only. Wire change: core v12 → v13. |
+| Aux updates | **Our own aux bootloader** speaks the aux link on the board's transport for normal updates. The **STM32 ROM bootloader stays as recovery**, driven by DriveLink over every bus type it supports. A new aux-update core family. | Changed 2026-12-02: was ROM bootloader only. Wire change: the next core version, bumped once for the feature branch (2026-12-03). |
 | Reset and boot lines | **NRST per aux** (a `link.aux` param, open-drain), **one BOOT0 per bus** (a bus param). A ROM recovery holds every other aux on that bus in reset. | Changed 2026-12-02: was NRST + BOOT0 per aux |
-| I2C bus | `bus.i2c` is a **general I2C bus**; only aux nodes use it in this work, and the IMU moves onto it in a later change. Designed for **400 kHz**. | New 2026-12-02 |
+| I2C bus | `bus.i2c` is a **general I2C bus**; only aux nodes use it in this work, and the IMU moves onto it in a later change ([#153](https://github.com/taruntom1/drivelink_v2/issues/153)). Both claim I2C ports from **one shared pool**. Designed for **400 kHz**. | New 2026-12-02; shared pool 2026-12-03 |
 | Repo | This repo: link protocol in `protocol/`, aux firmware in `aux_controller/`, one `VERSION` | |
 | Firmware stack | Vendor SDK + thin own HAL (ESP-IDF on the S3, STM32 LL/HAL on the F411); transports and channels behind our own C++ interfaces | Kept |
 | First channel types | Aux PWM/DIR motor, aux quadrature encoder, aux servo; then the closed-loop motor | GPIO and ADC later |
 | Pin budget | The two **open-loop motors move to an SPI aux**, freeing 4 DriveLink pins | §4.7 |
-| Tests | A native **transport conformance suite** over fake buses; simulated aux in vdev; two-devkit HIL on **SPI and I2C**; F411 HIL later | Refined 2026-12-02 |
+| Tests | A native **transport conformance suite** over fake buses; simulated aux in vdev; two-devkit HIL on **SPI and I2C**; F411 HIL later, with two aux on one I2C bus | Refined 2026-12-02 |
 
 ## 3. Overview
 
@@ -121,8 +124,8 @@ same loop.
 
 - **Params:** a required `bus` ref; `node_id` (unique on its bus, §5.7);
   `nrst` (GPIO-flagged, DriveLink's pin policy, `reboot_required`, driven
-  open-drain); `timeout_ms` (the aux watchdog, default 0 = automatic,
-  `locked_while_armed`, §6.1).
+  open-drain); `timeout_ms` (the aux watchdog, default 0 = automatic, max
+  1000, `locked_while_armed`, §6.1).
 - **Signals:** link state (enum: down, hello, configuring, cyclic, held in
   reset, updating), good and lost cycle counts, the age of the last good
   reply, the effective watchdog timeout, the aux's link version, its build id
@@ -136,9 +139,9 @@ same loop.
 |---|---|---|---|
 | `InitFailed` (1) | record | | the node's own start failed (NRST pin, bus not usable) |
 | `LinkDown` | latched | `blocks_arm` | the link is not cyclic: no aux, HELLO not done, config not accepted, too many lost cycles, node id mismatch, held in reset for another aux's recovery |
-| `LinkLost` | latched | `disarms` | raised **only while armed**: lost cycles past the effective timeout, an aux reset, or a reply flag (watchdog tripped, unconfigured, epoch mismatch). Clears when the link is cyclic again; ACK_FAULT is still needed. |
+| `LinkLost` | latched | `disarms` | raised **only while armed**: lost cycles past the effective timeout, an aux reset, or a reply flag (watchdog tripped, unconfigured, epoch mismatch). Clears once DriveLink has disarmed, so ACK_FAULT can clear the Fault; `LinkDown` keeps ARM blocked while the link is not cyclic. |
 | `VersionMismatch` | latched | `blocks_arm` | the aux speaks another link version or runs another firmware `VERSION` |
-| `TimeoutTooShort` | latched | `blocks_arm` | an explicit `timeout_ms` is below the floor (§6.1) |
+| `TimeoutTooShort` | latched | `blocks_arm` | an explicit `timeout_ms` is below the floor, or the floor is above the 1000 ms cap (§6.1) |
 | `AuxReset` | record | | the aux's session id changed; args: old and new reset count |
 | `ConfigRejectReason` | record | | the aux refused a channel; args: instance and reason |
 | frame CRC, sequence, node id and timing errors | counters | | |
@@ -165,8 +168,13 @@ transfers, as `imu.bno055` already does; see `mod_imu_bno055/README.md`).
   bootloader's address, §8).
 - General: its interface is address + write/read. Only aux nodes use it in
   this work. `imu.bno055` keeps its own port until a later change moves it
-  onto `bus.i2c`; until then, the IMU takes one of the S3's two ports and the
-  aux bus the other.
+  onto `bus.i2c` ([#153](https://github.com/taruntom1/drivelink_v2/issues/153));
+  until then, the IMU takes one of the S3's two ports and the aux bus the
+  other. Today the IMU claims its port from a pool of its own
+  (`bus_idf.cpp`), so nothing at layout time stops `bus.i2c` taking the same
+  port. Phase 5 moves the claim into **one pool shared by `imu.bno055` and
+  `bus.i2c`**: a port claimed twice fails `start()` with `InitFailed`, whose
+  record names the owner.
 
 **Bus diag codes** (both types):
 
@@ -230,7 +238,7 @@ transfers, as `imu.bno055` already does; see `mod_imu_bno055/README.md`).
 | Seam | Change | Local backend |
 |---|---|---|
 | `QuadratureCounter::read` | returns the count, the sample time, and whether it is a new sample | always new, sampled at tick start; behaves exactly as today |
-| Velocity estimator | on "no new sample" it keeps its estimate and adds the tick's dt to the next interval; it uses the real time between samples | unchanged results |
+| Velocity estimator | on "no new sample" it keeps its estimate and adds the tick's dt to the next interval; it takes dt from its caller (the aux backend passes the measured time between samples) | passes the nominal period × elapsed ticks, as today: unchanged results |
 | `ServoOutput` | gains `setFallback(ticks)`, called by the shared logic whenever its park snapshot changes | no-op |
 
 The servo seam keeps its 14-bit ticks; the aux backend converts them to
@@ -287,6 +295,14 @@ disabled (`core.cpp`). In both cases no exchange is started, and the aux falls
 back on its own watchdog. A paused loop is not an aux reset: the node keeps the
 session, counts the gap and resumes.
 
+**Paused actions while armed (new safety rule).** Today the core refuses a
+paused action while armed only on a real-time loop. An I2C aux node runs on a
+non-real-time loop, often the IMU's, whose calibration and mode actions pause
+it; armed, that would trip every aux on the loop and `LinkLost` would disarm
+the device. So while armed the core refuses a paused action on **any loop
+that hosts a `link.aux` node** (Phase 5). Disarmed, the pause runs and the
+node counts the gap as above.
+
 ### 4.4 Arming, emergency stop and servo outputs
 
 - **Motors:** every command frame carries the arm generation and a **force bit
@@ -307,6 +323,13 @@ session, counts the gap and resumes.
 - `emergencyStop()` on the monitor task writes the atomic slots; the next frame
   carries them. If DriveLink's loop has stalled, no frame comes, and the aux
   watchdog applies the fallback (servos) or forces PWM low (motors).
+- **The emergency list.** The core calls `emergencyStop()` only on the
+  instances on its emergency list, which today holds the `actuator`
+  category. A **generated per-type flag** in `protocol/defs` adds any type to
+  the list (actuators stay on it implicitly): a core change in Phase 3.
+  `controller.aux_cascade_pid` sets the flag (Phase 8), so the watchdog,
+  stall and Shutdown paths set its force bit at once, not on its loop's next
+  tick. The flag is DriveLink-internal and not on the wire.
 
 ### 4.5 Absent, late or refusing aux
 
@@ -355,10 +378,16 @@ Each bus type estimates one exchange's time from its clock, the frame lengths
 and its fixed overhead (SPI driver cost; I2C address bytes, start, repeated
 start and stop). The bus sums, for every node on it, one cyclic exchange plus
 one mailbox exchange, and raises `BusOverloaded` (`blocks_arm`) while that sum
-is over **50 % of the loop period**. It re-checks after each node's CONFIGURE
-and when the loop's rate changes, which can happen only while disarmed
-(`rate_hz` is `locked_while_armed`). The code clears by itself. The 50 % is a
-`constexpr`.
+is over **50 % of what the loop period leaves after the loop's run time**:
+exchanges start at the end-of-tick hook, after the module ticks, and on I2C
+they block inside the tick next to the IMU's blocking reads, so a sum that
+fits the bare period can still lose every cycle or overrun the loop. The run
+time is the loop's measured module run time, without the bus's own
+exchanges; on I2C the exchange time also counts as the loop's run time for
+its overrun and stall checks. The bus re-checks after each node's CONFIGURE,
+when the loop's rate changes, which can happen only while disarmed
+(`rate_hz` is `locked_while_armed`), and as the measured run time changes
+while disarmed. The code clears by itself. The 50 % is a `constexpr`.
 
 ## 5. Aux link protocol
 
@@ -505,9 +534,14 @@ started**:
 | Transport | Exchange-start event on the aux |
 |---|---|
 | SPI | NSS falling edge (EXTI or a timer capture on NSS) |
-| I2C | the address-match interrupt of the request write |
+| I2C | the start of the request write: the address-match interrupt if the slave driver exposes one (unverified, §13; Phase 2 finds the event) |
 | UART (later) | start of the request frame |
 | CAN (later) | the request's RX timestamp |
+
+On I2C the IDF v5.5 slave driver (v2) exposes receive and request callbacks
+rather than an address-match event (from memory, unverified), and a GPIO
+interrupt on the start condition also sees starts aimed at other aux on the
+bus. Phase 2 settles which event each I2C slave uses.
 
 The aux samples its inputs when it prepares the next cyclic reply, and
 reports each sample's time as an offset from the start of the **previous
@@ -536,8 +570,12 @@ so identical boards can share one bus without separate builds. DriveLink's
   multiple of 4 bytes, at most 256 bytes (to confirm).
 - No data-ready line. A slave that is not ready produces a CRC or sequence
   miss, counted as a lost cycle.
-- A mailbox exchange right after a cyclic one must leave the slave its re-arm
-  time; the bus inserts that gap (measured in Phase 2).
+- A mailbox exchange right after a cyclic one needs the slave re-armed with
+  its preloaded mailbox reply (one tick ahead, §5.4). IDF `spi_master` has no
+  delay between queued transactions, and the real-time loop can't wait, so
+  Phase 2 tests whether back-to-back queued transactions leave the slave its
+  re-arm time; if not, the §5.4 fallback (the mailbox exchange replaces the
+  next cyclic one) applies.
 - **ESP32-S3 slave:** its next transaction must be queued before the master
   clocks; the re-arm time after each exchange is to be measured.
 - **F411 slave:** double-buffered replies (the buffer in flight is never
@@ -564,6 +602,10 @@ so identical boards can share one bus without separate builds. DriveLink's
   peripheral.
 - **ESP32-S3 slave:** the IDF v5.5 I2C slave driver (v2); its behaviour with a
   preloaded reply and repeated start is to be checked on the bench.
+- **Every I2C slave** flushes leftover TX bytes at the start of each new
+  transaction: a master that read only part of a reply would otherwise shift
+  every later reply. (The F411 SPI slave gets the same from its NSS-edge
+  reset.)
 - **F411 slave:** interrupt-driven, with the I2C errata of the F4 family in
   mind; the I2C pins must also be the ROM bootloader's I2C pins for recovery
   (§8, AN2606).
@@ -582,7 +624,8 @@ Example load: 8 encoder motors, 4 servos, 8 GPIO, 4 ADC.
 
 Mailbox exchanges come on top, only while messages flow.
 
-Time per 1 kHz raw-I/O cycle (aim ≤ ~40 % of 1000 µs):
+Time per 1 kHz raw-I/O cycle (the bus budget allows 50 % of what the loop
+leaves, §4.8):
 
 | Bus | Time | Fits |
 |---|---|---|
@@ -592,11 +635,13 @@ Time per 1 kHz raw-I/O cycle (aim ≤ ~40 % of 1000 µs):
 | Classic CAN 1 Mbit | ~1.4 ms | no: about 3–4 encoder motors per bus |
 | I2C 400 kHz | ~1.9 ms | no |
 
-**I2C sizing.** At 400 kHz a byte takes 22.5 µs. A servo aux with 4 servos
-needs ~26 B down and ~12 B up, about 1 ms per exchange with addressing: 10 %
-of a 100 Hz loop, so a few such aux share one bus. A closed-loop motor aux at
-100 Hz (~125 B per cycle, ~3 ms) fits one or two per bus. Raw-I/O motors and
-encoders don't run on I2C anyway (§4.2).
+**I2C sizing.** At 400 kHz a byte takes 22.5 µs, and the budget counts a
+mailbox exchange (32 B each way, ~1.5 ms) for every node. A servo aux with 4
+servos needs ~26 B down and ~12 B up, about 1 ms per cyclic exchange with
+addressing, so ~2.5 ms with its mailbox: two such aux fit a 100 Hz loop's
+5 ms. A closed-loop motor aux at 100 Hz (~125 B per cycle, ~3 ms, ~4.5 ms
+with its mailbox) fits one per bus; a second needs a slower loop. Raw-I/O
+motors and encoders don't run on I2C anyway (§4.2).
 
 ## 6. Safety
 
@@ -613,19 +658,30 @@ encoders don't run on I2C anyway (§4.2).
   (cyclic + mailbox, from the §4.8 estimate). With `timeout_ms` = 0 (the
   default) the node uses the floor; it recomputes it at start, after CONFIGURE
   and when the loop's rate changes, which can happen only while disarmed, and
-  signals the effective value. An explicit `timeout_ms` below the floor raises
-  `TimeoutTooShort`, which blocks ARM. The aux gets the effective value in
-  CONFIGURE.
+  signals the effective value. `timeout_ms` has a maximum of 1000 ms (like
+  `watchdog_ms`), so a hung DriveLink can't leave a motor running longer. An
+  explicit `timeout_ms` below the floor, or a floor above the cap (a slow
+  loop with a slow bus), raises `TimeoutTooShort`, which blocks ARM. The aux
+  gets the effective value in CONFIGURE; a recomputed value reaches it by a
+  new CONFIGURE, which runs only while disarmed.
+- **The trip latches.** After a watchdog trip, every motor channel (raw and
+  closed-loop) stays forced, and STATUS bit 0 stays set, until a frame
+  carries an arm generation strictly newer than the one active at the trip.
+  Frames that resume with the same generation release nothing: DriveLink's
+  stall check samples only every 10 ms, so a short stall can trip the aux
+  without DriveLink disarming. Servos return to their commanded output as
+  soon as frames return.
 - **Motor reversal (new safety rule):** on any sign change the aux writes zero,
   waits at least one PWM period, then changes DIR and applies the new duty,
   whatever frames arrive. DriveLink's shared logic keeps its own zero tick, but
   a lost frame or tick jitter could otherwise skip it. The aux HAL otherwise
   keeps `motor_hal`'s contract (DIR is written only with a nonzero compare
   value).
-- **Unconfigured:** after reset and before CONFIGURE every output is off or
+- **Unconfigured:** after reset and until START every output is off or
   high-Z. **Only DriveLink can re-arm**: the aux releases a motor only on a
-  frame with the current arm generation and a clear force bit. The aux
-  bootloader drives no outputs at all.
+  frame with the current arm generation and a clear force bit, and after a
+  watchdog trip only on a strictly newer arm generation. The aux bootloader
+  drives no outputs at all.
 
 ### 6.2 Hardware
 
@@ -656,6 +712,11 @@ encoders don't run on I2C anyway (§4.2).
   replies still arriving (SPI MOSI cut), the aux trips its watchdog while
   DriveLink still gets valid replies. The aux independently reaches its safe
   states.
+- **Clearing (changed 2026-12-03):** `LinkLost` clears once DriveLink has
+  disarmed. The Fault stays latched until ACK_FAULT, which the core refuses
+  while a `disarms` code is active, and `LinkDown` keeps ARM blocked while
+  the link is not cyclic. So an aux that dies while armed and never returns
+  blocks ARM, but never holds the device in Fault until a reboot.
 - **Shared bus:** a stuck I2C bus loses cycles for every aux on it at once;
   each node acts on its own rule, and each aux falls back on its own watchdog.
   Software recovery (§5.7) is the only containment; there is no isolation
@@ -705,21 +766,23 @@ reserved device name on Windows, and Git for Windows refuses such paths.
 - **Entering it:** the app jumps to it on a mailbox request; a hung app is
   reached by pulsing NRST, after which the bootloader waits a short window for
   DriveLink before starting the app. It drives no outputs.
-- **A new core family (core v13)** for single-image targets: BEGIN (node,
+- **A new core family (the next core version)** for single-image targets: BEGIN (node,
   size, SHA-256), WRITE (offset, bytes), FINISH, ABORT, STATUS. It borrows
   OTA's offset, resume and SHA rules but none of its dual-slot, CONFIRM,
   rollback or IDF image parts. All mutations require disarmed.
 - **A background job** on the node does the work, not `core_cfg`: F411 sector
   erases take seconds. The loop hands the bus to the job while disarmed (one
-  device must not be used from two tasks), cyclic exchange pauses, and
-  `LinkDown` blocks ARM until the aux is back.
+  device must not be used from two tasks), cyclic exchange pauses for **every
+  aux on that bus**, not only the target, and `LinkDown` blocks ARM until they
+  are back.
 - **ROM recovery.** The STM32 ROM bootloader stays as recovery for an aux whose
   own bootloader no longer answers. DriveLink drives it over **every bus type
   it supports**, each with that bus's ROM protocol (SPI AN4286, I2C AN4221;
   USART AN3155 later). Recovering aux X, disarmed only: hold every other aux
   on X's bus in reset through its NRST (outputs high-Z, so safe; those nodes
   show `LinkDown`), raise the bus's BOOT0, pulse X's NRST, run the ROM
-  protocol, lower BOOT0, release everyone. Only X is ever in ROM mode, so the
+  protocol, lower BOOT0, pulse X's NRST again so it boots its own firmware,
+  release everyone. Only X is ever in ROM mode, so the
   ROM bootloader's fixed I2C address can't clash. The ROM bootloader can't be
   bricked, and readout protection level 2 would disable it: the aux must never
   set RDP 2.
@@ -730,7 +793,11 @@ reserved device name on Windows, and Git for Windows refuses such paths.
   is updated.
 - The ESP32-S3 aux used for bring-up is flashed by hand over its USB.
 - **Wire change:** firmware, host library, CLI, agent, GUI, ROS, vdev, the
-  Python HIL reference and `docs/protocol/` change together (core v13).
+  Python HIL reference and `docs/protocol/` change together (the next core
+  version). The feature branch bumps it once (Phase 10); Phase 11 changes the
+  same unreleased family without another bump, as nothing ships before
+  promote (a user decision, 2026-12-03). If a sync from `main` takes that
+  version number first, Phase 10 takes the next one.
 
 ## 9. Closed-loop aux motors
 
@@ -759,12 +826,17 @@ it runs on SPI or I2C.
   `velocity_sp` and `position_sp` inputs, the `reset_integrators` action.
 - **Signals:** the cascade's (`position`, `velocity`, `duty`,
   `velocity_target`, `waiting_for_command`, and with full telemetry each PID's
-  error, P, I and D), as last reported, plus "params pending" and the age of
-  the last state.
-- It **offers the feedback interface**, so DriveLink-side logic (odometry) can
-  read the motor's position and velocity at the bus rate.
+  error, P, I, D and `*.integrator`), as last reported, plus "params pending"
+  and the age of the last state.
+- The items copy `controller.cascade_pid`'s **names, flags, units and
+  ranges** (a native test compares the two definitions): the Tune page picks
+  controllers by `testgen`-flagged inputs and groups `tune`-flagged gains by
+  name prefix, and identify needs `<prefix>.kp/.ki` and the signal units.
 - ROS joints, the Tune page, capture and test generation work by name, as with
   a local motor.
+- No feedback interface: a ref accepts only an instance of its category, so a
+  `feedback` ref can't name a `controller.*` instance. Odometry from a
+  closed-loop aux motor is an open point (§13).
 
 ### 9.2 Control on the aux
 
@@ -789,8 +861,13 @@ it runs on SPI or I2C.
   bit and arm generation work as for raw-I/O motors (§4.4).
 - **Gains and limits** travel as mailbox messages when they change, are
   applied at the aux's next control tick and are acknowledged; "params
-  pending" shows the gap. After an aux reset or a reconfiguration all of them
-  are sent again before START.
+  pending" shows the gap. DriveLink answers the host's param write only after
+  the aux acknowledges it, so a Tune run started right after a gain change
+  steps with the new gains and the host needs no change. Phase 8 checks that
+  the core can defer a param reply; if not, the fallback is that Tune and
+  test generation wait while "params pending" is set (a host change in
+  Phase 8). After an aux reset or a reconfiguration all of them are sent
+  again before START.
 - **Cyclic state, per closed-loop channel:** the basic signals, or the full
   set, as `telemetry` says; the level sets the frame layout, which is why it is
   `locked_while_armed`. Signals arrive at the bus rate: full rate on SPI with a
@@ -801,12 +878,14 @@ it runs on SPI or I2C.
 
 - On a watchdog trip, disarm, force bit or fault, the aux resets the cascade
   and forces the motor's PWM low, as for raw-I/O motors (§6.1). After that it
-  needs the current arm generation, a clear force bit and a fresh command
-  before it drives again.
+  needs the current arm generation (after a watchdog trip, a strictly newer
+  one), a clear force bit and a fresh command before it drives again.
 - `LinkLost`, `LinkDown` and the automatic timeout apply unchanged; the
   watchdog floor uses the node's loop, not `control_hz`.
 - DriveLink's 200 ms command watchdog still covers the host: when it stops
-  DriveLink, the force bits stop the aux.
+  DriveLink, the force bits stop the aux. `controller.aux_cascade_pid` is on
+  the core's emergency list through the per-type flag (§4.4), so its force
+  bit is set by `emergencyStop()` itself, also when its own loop stalls.
 
 ## 10. Testing
 
@@ -814,10 +893,10 @@ it runs on SPI or I2C.
 |---|---|---|
 | Native | Codecs (round-trip, exact length, malformed input), fragmentation, session, watchdog, epoch handling, the reversal rule; the refactored local and aux types against fakes; the estimator with skipped samples; the extracted cascade library (the existing `controller.cascade_pid` tests, unchanged), the aux closed-loop channel against a fake HAL (command counter, param acknowledgement and resend, stop on watchdog and force) | `protocol/test/`, `firmware/test/native/`, `aux_controller/test/native/` |
 | Native: transport conformance | One suite that runs the common node and aux code over a fake bus and checks every transport the same way: lost, corrupted, late and stuck exchanges, node id mismatch, mailbox under loss, exchange-start offsets, the bus budget and the automatic timeout. Fake SPI and I2C drivers add their bus-specific cases (I2C stuck lines and recovery, NACK, SPI padding and re-arm gap). | `firmware/test/native/`, `aux_controller/test/native/` |
-| vdev | The pure aux firmware core behind an in-process bus, so host, CLI, GUI and ROS workflows can use aux instances without hardware | `host/vdev/` |
-| HIL | Two ESP32-S3 devkits wired for **SPI and I2C at once**, each board file picking the transport. Every check runs on both: lost-cycle rates, watchdog trip, servo fallback, reset recovery, link loss while armed, request-direction cut (MOSI or SDA), I2C stuck-bus recovery, two aux on one I2C bus | bench checks in [the hardware checklist](../hardware-checklist.md) |
+| vdev | The pure aux firmware core behind an in-process bus (a bus type only vdev registers, with no pin params, as vdev has no pins; named in Phase 5), so host, CLI, GUI and ROS workflows can use aux instances without hardware | `host/vdev/` |
+| HIL | Two ESP32-S3 devkits wired for **SPI and I2C at once**, each board file picking the transport. Every check runs on both: lost-cycle rates, watchdog trip, servo fallback, reset recovery, link loss while armed, request-direction cut (MOSI or SDA), I2C stuck-bus recovery, the I2C address straps | bench checks in [the hardware checklist](../hardware-checklist.md) |
 | HIL closed loop | The motor with its encoder under `controller.aux_cascade_pid` on SPI and on I2C: step responses against the same motor under local `controller.cascade_pid`, mode switches, gain changes while running, watchdog trip and link loss while moving, Tune page and ROS by name | bench checks in the hardware checklist |
-| HIL later | The same checks on the F411, both transports and both motor paths, plus own-bootloader updates and ROM recovery on each bus | deferred until the hardware arrives |
+| HIL later | The same checks on the F411, both transports and both motor paths; two aux on one I2C bus (an S3 aux and the F411); own-bootloader updates and ROM recovery on each bus | Phases 9–11 |
 
 Repo checks: `aux_controller/` needs `tools/validate.py` checks and CI jobs (the
 arm-none-eabi toolchain for the F411, ESP-IDF for the S3 target, the native
@@ -846,10 +925,11 @@ In short: the protocol library and a spike of both buses first, then the core
 hook with the shared module, cascade and estimator libraries, the aux common
 code, DriveLink's buses and node with the raw-I/O types, the S3 target and the
 first two-devkit bring-up; then the closed-loop motor, the F411 target, the
-aux bootloader with updates (core v13), and ROM recovery.
+aux bootloader with updates (the next core version), and ROM recovery.
 
 Later: GPIO and ADC types, UART/RS485 and CAN transports, moving `imu.bno055`
-onto `bus.i2c`, an aux-side high-rate capture (§13).
+onto `bus.i2c` ([#153](https://github.com/taruntom1/drivelink_v2/issues/153)),
+an aux-side high-rate capture (§13).
 
 ## 13. Open points
 
@@ -860,8 +940,9 @@ onto `bus.i2c`, an aux-side high-rate capture (§13).
 - The aux bootloader: its flash layout on the F411, the length of its wait
   window after reset, and whether the ESP32-S3 aux gets one or keeps USB
   flashing.
-- The ESP32-S3 SPI slave's re-arm time, the gap the bus inserts before a
-  mailbox exchange, and the PCB's maximum SPI clock.
+- The ESP32-S3 SPI slave's re-arm time, whether a mailbox exchange can follow
+  a cyclic one back to back on each bus (§5.4 has the fallback), and the
+  PCB's maximum SPI clock.
 - The maximum cyclic frame length a transport allows (the link itself caps
   a layout at 16 channels: a 77-byte command and a 141-byte state). The
   mailbox frame is 32 bytes (Phase 1).
@@ -875,10 +956,16 @@ onto `bus.i2c`, an aux-side high-rate capture (§13).
   limits) and how they stay shared with `controller.cascade_pid`.
 - How a setpoint's age is judged on the aux, if DriveLink's command watchdog
   and the force bits turn out to be too coarse.
+- How DriveLink-side logic (odometry) gets a closed-loop aux motor's position
+  and velocity: refs check categories, so `controller.aux_cascade_pid` can't
+  serve a `feedback` ref. Options: a core change so refs check interfaces
+  (a definitions and generator change, asked about first), or a companion
+  feedback instance.
 - Brake versus coast for aux motors, if the PCB's drivers support it (the local
   twin has no such param today).
 - **Unverified facts:** the F411 ROM bootloader's SPI and I2C pins and its I2C
   address (AN2606); the F411 JTAG pin pulls at reset (RM0383); the F411 timer,
   SPI and I2C alternate-function pins (datasheet); that the F411 has no
   Fast-mode Plus I2C; the ESP32-S3 I2C slave driver v2's behaviour with a
-  preloaded reply; that the ESP32-S3 ROM loader has no SPI-slave mode.
+  preloaded reply, and whether it exposes an address-match event for the
+  exchange start (§5.6); that the ESP32-S3 ROM loader has no SPI-slave mode.

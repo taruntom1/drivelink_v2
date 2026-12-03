@@ -10,7 +10,8 @@ made when the phase starts (see the workflow below) and recorded in that
 phase's section here, in the phase's own PR.
 
 Replanned 2026-12-02 for the transport-agnostic design (SPI and I2C together)
-and closed-loop aux motors.
+and closed-loop aux motors. The PR #150 review decisions (2026-12-03) are in
+the scopes below and in the [design](design.md).
 
 ---
 
@@ -21,8 +22,9 @@ and closed-loop aux motors.
    CI). Then branch `aux_controller-phase-<N>` from the latest
    `aux_controller`. The `aux-phase` skill runs this workflow:
    [`.claude/skills/aux-phase/SKILL.md`](../../.claude/skills/aux-phase/SKILL.md)
-   for Claude Code, with `.agents/skills/aux-phase/SKILL.md` a symlink to it
-   for Codex and Antigravity. `/aux-phase` takes the next phase,
+   for Claude Code, with `.agents/skills/aux-phase/SKILL.md` a short stub
+   that points Codex and Antigravity to it (a symlink would arrive as a text
+   file on Windows clones, where `core.symlinks` is off). `/aux-phase` takes the next phase,
    `/aux-phase 3b` a given one. Read [status.md](status.md) (its notes for this phase
    first, and the READMEs its handoff notes link), the [design](design.md),
    this phase's scope, and every `CLAUDE.md` on the paths the phase touches.
@@ -102,9 +104,15 @@ lives in the repo and travels with the phase's PR.
   checks through the scoped inputs validate.py already uses for its local
   skipping, and the other jobs run only when one of their checks is affected.
   The filter applies **only to PRs whose base is `aux_controller`**; PRs into
-  `main`, pushes and tags run every job as before. Skipped jobs report as
-  skipped, which GitHub treats as passing; every job that runs must pass. The
-  promote PR removes the filter, its validate.py mode and its notes.
+  `main`, pushes and tags run every job as before. A job whose own steps run
+  files outside its checks lists them as its `inputs` in `CI_JOBS` (the
+  installed-package smoke scripts of `linux-install`). Skipped jobs report as
+  skipped, which GitHub treats as passing; every job that runs must pass.
+- **CI on `aux_controller` itself.** Pushes to `aux_controller` run every
+  job, so each merged phase gets a full run and breakage between phases shows
+  up at once, not at the promote PR (added after the PR #150 review). The
+  promote PR removes the filter, this push trigger, the validate.py mode and
+  their notes.
 - **Local gate before a phase PR.** The rows of the
   [checks before a PR](../../docs/development.md#checks-before-a-pr) table for
   the areas the PR touches, zero warnings, plus the phase's bench checks. The
@@ -118,11 +126,15 @@ lives in the repo and travels with the phase's PR.
 
   Whatever the PC can't run is left to CI and named in the PR. A PR that adds
   or changes a check, a toolchain or the CI workflow runs `full` (repo rule):
-  Phases 0, 4, 6 and 9, and the promote PR.
+  Phases 0, 4, 6, 9 and 10 (Phase 10 changes the `aux-f411` build and
+  `tools/version.py`), and the promote PR.
 - **Aux checks.** Each is added by the phase that first needs it, with its
   scoped inputs (so `--affected` picks it) and its CI job, listed in
   validate.py's `CI_JOBS` table (a new job also gets the `changes` gate;
-  `tools/tests` fails when the table and `ci.yml` disagree):
+  `tools/tests` fails when the table and `ci.yml` disagree). Every aux
+  check's inputs include `protocol/` and the shared libraries it builds from
+  `firmware/components/` (`pid` and the Phase 3 cascade and estimator
+  libraries), so a change there selects the aux builds:
   - `aux-native` (Phase 4): its own CMake project for
     `aux_controller/test/native/`, the same compilers as `native`, part of
     `quick`, run in CI's gen/native Ubuntu job;
@@ -135,12 +147,15 @@ lives in the repo and travels with the phase's PR.
 - **Host tests.** The vdev aux cases are CTest cases in the host suite, so
   `host-win` and `host-linux` run them; the agent's integration tests and the
   `ros` check gain an aux case where they already exercise vdev.
-- **Bench.** Phases 2 and 7 are bench phases: they merge only with their bench
-  runs done. Other phases follow the repo rule: a check the hardware can't run
-  is deferred with its pass criteria, moved into a named later phase, and
-  doesn't block the PR. Phase 7 is the only dedicated bench phase (the first
-  time DriveLink and an aux run together); later phases that reach hardware
-  end with their own bench checks.
+- **Bench.** Phases 2, 7, 8, 9 and 11 merge only with their bench checks run
+  and recorded (the hardware for them is on hand). Phase 10 and the other
+  phases follow the repo rule: a check the hardware can't run is deferred
+  with its pass criteria, moved into a named later phase, and doesn't block
+  the PR. Phase 7 is the first time DriveLink and an aux run together.
+- **Spike code.** Code placed like `firmware/test/uart_comm` falls outside
+  every check's inputs (`firmware/test` is excluded from the firmware app
+  checks), so CI won't build it: Phase 2 either adds a check for the code it
+  keeps or names its by-hand builds in the PR.
 - **Following `main`.** At the start of a phase, when `main` has moved, a sync
   PR merges `main` into `aux_controller` (a merge, never a rebase of the
   shared branch). Its CI runs what `--affected` picks for main's changes, so
@@ -234,6 +249,15 @@ Promote scopes now name `CI_JOBS`.
 `changes` job prints the selection and unselected jobs report skipped; every
 other event runs every job. This PR changes `.github/` and validate.py, so
 its own CI selects everything; Phase 1's PR is the first filtered run.
+
+**Review follow-up (2026-12-03).** The PR #150 review found two gaps, fixed
+in the review follow-up PR: pushes to `aux_controller` now run every job,
+and `CiJob.inputs` lets a job name files its own steps run outside its
+checks (`linux-install`'s installed-package smoke scripts, which the `deb`
+check's inputs exclude with `host/test`). Tests: a smoke-script change
+selects `linux-install` and `linux-package`; every job input is a file its
+steps name. PR #152 was the first filtered run: `guide-preview` was skipped
+(a `protocol/` change selects every other job).
 
 ### Phase 1 — Link protocol library
 
@@ -396,8 +420,12 @@ gate is green; the spec's golden frames match the tests.
     firmware instances or a second address on the slave), transfer time
     against the §5.8 estimate, a forced stuck SDA/SCL and the master's
     9-pulse recovery, the slave's own SCL-low release;
-  - the exchange-start event on both (NSS edge, address match) and its
-    jitter;
+  - the exchange-start event on both and its jitter: the NSS edge on SPI; on
+    I2C, whether the IDF slave driver (v2) exposes an address-match event or
+    only its receive and request callbacks, and what a start-condition GPIO
+    interrupt sees when the master addresses another slave (design §5.6);
+  - an I2C slave flushing leftover TX bytes at each new transaction, after a
+    master read only part of a reply;
   - the **one-tick-ahead mailbox** (design §5.4) on both buses: a mailbox
     exchange back to back after a cyclic one, with both replies preloaded on
     the slave and the mailbox reply rebuilt after each mailbox exchange. If a
@@ -424,16 +452,22 @@ gate is green; the spec's golden frames match the tests.
     backend factory as traits), so a second instantiation is possible;
   - the **seam changes**: `QuadratureCounter::read` returning count, sample
     time and "new sample"; the velocity estimator skipping stale samples and
-    using the real time between samples; `ServoOutput::setFallback` (no-op
-    locally);
+    taking dt from its caller (the local backend passes the nominal period ×
+    elapsed ticks, as today, so local results don't change);
+    `ServoOutput::setFallback` (no-op locally);
+  - the **emergency-stop flag**: a generated per-type flag in `protocol/defs`
+    (and the generator) that puts a type on the core's emergency-stop list,
+    actuators implicitly, replacing the category test in `core.cpp`; native
+    tests that a flagged non-actuator type gets `emergencyStop()` on the
+    watchdog, stall and Shutdown paths;
   - the **cascade and estimator libraries**: the pure logic of
     `controller.cascade_pid` and the quadrature velocity estimator move into
     pure C++20 libraries beside `pid`, buildable for the aux targets;
     `controller.cascade_pid` becomes a thin wrapper of core bindings.
 - **Tests:** the existing motor, servo and controller native tests pass
   unchanged against the refactored code; new tests for the hook, the
-  estimator with skipped samples, the fallback calls, and the libraries on
-  their own.
+  estimator with skipped samples and a caller-given dt, the fallback calls,
+  the emergency-stop flag, and the libraries on their own.
 - **Gate:** `gen native fw fw-nolog host-win` (vdev builds the pure types). A
   bench regression smoke of a local motor under
   `controller.cascade_pid` and a servo if the phase plan finds device
@@ -452,12 +486,16 @@ gate is green; the spec's golden frames match the tests.
     unknown ids), the cyclic image handling and the config epoch, the
     empty-image rule as a one-time transition (drop the config, outputs off,
     empty replies only on an empty command after at least one good command
-    with the current epoch since START), and the mailbox stream reset on
-    every command with the new-session flag;
+    with the current epoch since START), the mailbox stream reset on
+    every command with the new-session flag, and a new CONFIGURE after START
+    (a new epoch, sent while DriveLink is disarmed, to carry a recomputed
+    timeout);
   - the watchdog with safe states (motors PWM low and driver enable off,
-    servos their fallback pulse), latched: motors stay forced and STATUS
-    bit 0 set until a command carries a newer arm generation (conformance
-    case: frames resume with the same generation and release nothing); the
+    servos their fallback pulse), latched: every motor channel stays forced
+    and STATUS bit 0 set until a command carries a strictly newer arm
+    generation, while servos return to their output as soon as frames
+    return (conformance case: frames resume with the same generation and
+    release no motor); the
     **reversal rule**; sample timing from the exchange-start event, against
     the previous cyclic exchange;
   - pin-table checks (conflicts, peripheral capability, shared timer
@@ -484,7 +522,15 @@ gate is green; the spec's golden frames match the tests.
     the real-time loop, CS slots and the mailbox gap from Phase 2; `bus.i2c`
     with bounded blocking transfers in a non-real-time loop, stuck-bus
     recovery, `BusFault` and `BusRecovered`; the **bus budget** check and
-    `BusOverloaded`; the optional BOOT0 pin (held low; used in Phases 10–11);
+    `BusOverloaded` against what the loop period leaves after the loop's
+    measured run time, with I2C exchange time counted as loop run time
+    (design §4.8); the optional BOOT0 pin (held low; used in Phase 11);
+  - the **shared I2C port pool**: `imu.bno055` and `bus.i2c` claim ports from
+    one pool, and a port claimed twice fails `start()` with `InitFailed`
+    naming the owner ([#153](https://github.com/taruntom1/drivelink_v2/issues/153)
+    later moves the IMU onto `bus.i2c`);
+  - the **paused-action rule** (a core change): while armed, refuse a paused
+    action on any loop that hosts a `link.aux` node, with native tests;
   - the **node**: the tick pattern with the end-of-tick hook, the session
     (the new-session flag until a reply's SEQ echoes it; restarted only from
     running, on a new session id or an empty or unconfigured reply after a
@@ -492,10 +538,13 @@ gate is green; the spec's golden frames match the tests.
     `kRequestStallExchanges` without progress, `kRequestAttempts` sends;
     REJECTED raises `LinkDown` with the reason in a record), the
     previous-request sequence rule on replies, mailbox exchanges announced
-    one tick ahead, `LinkDown` / `LinkLost` / `VersionMismatch` /
-    `TimeoutTooShort`, the **automatic timeout**, node-id checks, NRST (held
-    released; used for recovery later), encoder count continuity across aux
-    resets;
+    one tick ahead (back to back, or the fallback Phase 2 chose),
+    `LinkDown` / `LinkLost` (cleared once DriveLink has disarmed) /
+    `VersionMismatch` / `TimeoutTooShort`, the **automatic timeout** (max
+    1000 ms; a floor above the cap raises `TimeoutTooShort`; a recomputed
+    value reaches the aux by a new CONFIGURE while disarmed), node-id checks,
+    NRST (held released; used for recovery later), encoder count continuity
+    across aux resets;
   - the **stack budget** of the node on DriveLink's loop task: a decoded
     `Hello` is 952 bytes, a `ConfigureRequest` 392 and a `MailboxEndpoint`
     about 2.1 KiB, so these live in the node instance, not on the stack;
@@ -505,13 +554,17 @@ gate is green; the spec's golden frames match the tests.
     aux common end to end over the fake bus, with fake SPI and I2C drivers
     for bus-specific cases;
   - a **simulated aux in vdev** running the Phase 4 common code behind an
-    in-process bus, with **CTest cases** in the host suite (add, configure and
+    in-process bus (a bus type only vdev registers, with no pin params; the
+    phase names it), with **CTest cases** in the host suite (add, configure and
     arm aux instances; `LinkDown` without an aux; aux types by name in the CLI
     and the Tune page), and an aux case in the agent integration tests and the
     `ros` check where they already use vdev;
   - host code that picks instances by type checked against the new types
     (the Tune page and ROS joints work by item name today) and extended only
-    where something filters by type name.
+    where something filters by type name; the CLI motor smoke's
+    `--modules real` names `actuator.pwm_dir` and `feedback.quadrature`
+    (host/README.md) and gains the aux types only if the phase plan wants
+    an aux case there.
 - **Out of scope:** the S3 aux target (Phase 6), the closed-loop type
   (Phase 8), moving `imu.bno055` onto `bus.i2c` (later).
 - **Gate:** `gen native fw fw-nolog host-win aux-native`, plus `agent` and
@@ -523,7 +576,8 @@ gate is green; the spec's golden frames match the tests.
 
 - **Scope:** `aux_controller/targets/esp32s3/`, an ESP-IDF project on the
   Phase 4 common code: the **SPI slave** (DMA, NSS exchange-start) and the
-  **I2C slave** (driver v2, address-match exchange-start, SCL-low release),
+  **I2C slave** (driver v2, the exchange-start event Phase 2 chose, TX flush at
+  each new transaction, SCL-low release),
   MCPWM/PCNT/LEDC HAL, driver enable, the S3 pin table, board files for an
   SPI board and an I2C board with address straps, USB flashing. The phase adds
   the `aux-s3` check (zero-warning `idf.py build`, its scoped inputs) and its
@@ -542,8 +596,9 @@ gate is green; the spec's golden frames match the tests.
   - lost-cycle rates, watchdog trip, aux reset recovery while disarmed, link
     loss while armed, request-direction cut (MOSI or SDA), the reversal rule
     under lost frames;
-  - I2C: stuck-bus recovery and two aux on one bus (the second devkit
-    reflashed with another address, or two address straps in turn);
+  - I2C: stuck-bus recovery, and the address straps (two strap settings in
+    turn, one aux on the bus at a time); two aux on one bus moves to Phase 9,
+    as only one devkit is free to be an aux;
   - host and ROS-facing behaviour through the agent.
   Bench checks and pass criteria in the hardware checklist; runs in the
   hardware log.
@@ -564,9 +619,16 @@ gate is green; the spec's golden frames match the tests.
     with the stop and fresh-command rules of design §9.4, and the timer in
     the S3 target;
   - **`controller.aux_cascade_pid`** on DriveLink: definition with the same
-    item names as `controller.cascade_pid`, the command counter from input
-    receipts, mailbox params with "params pending" and resend after an aux
-    reset, the `telemetry` levels, the feedback interface;
+    items as `controller.cascade_pid` (names, flags, units and ranges, a
+    native test comparing the two definitions; full telemetry includes the
+    `*.integrator` signals), the **emergency-stop flag** from Phase 3 set on
+    it (a native test that a watchdog disarm sets its force bit), the
+    command counter from input receipts, mailbox params with "params
+    pending" and resend after an aux reset, a param write answered only
+    after the aux acknowledges it (check first that the core can defer a
+    param reply; if not, the fallback: Tune and testgen wait while "params
+    pending" is set, a host change owned by this phase), the `telemetry`
+    levels; no feedback interface (design §13);
   - vdev support with CTest cases (the Tune page, identify and testgen on an
     aux controller by item name), an aux controller case in the agent and
     `ros` tests where they use vdev, and conformance cases for the new class;
@@ -576,7 +638,7 @@ gate is green; the spec's golden frames match the tests.
     ROS by name.
 - **Gate:** `gen native fw fw-nolog host-win aux-native aux-s3`, plus `agent`
   and `ros` for their new cases (left to CI if the PC can't run `ros`), and
-  the bench checks.
+  the bench checks, which can't be deferred.
 
 ### Phase 9 — STM32F411 target
 
@@ -592,9 +654,12 @@ gate is green; the spec's golden frames match the tests.
   open facts (AF pins, JTAG pulls, no
   Fast-mode Plus) against the datasheet and RM0383, and route the link on the
   ROM bootloader's pins (AN2606) for Phase 11. Repeat the Phase 7 and Phase 8
-  bench checks on the F411 on both buses.
+  bench checks on the F411 on both buses, and run **two aux on one I2C bus**
+  (an S3 aux and the F411, at different addresses): both cyclic, the bus
+  budget, stuck-bus recovery with both on the bus.
 - **Gate:** `python tools/validate.py full` (a new check and toolchain),
-  which includes `aux-f411`, plus the F411 bench checks.
+  which includes `aux-f411`, plus the F411 bench checks, which can't be
+  deferred.
 
 ### Phase 10 — Aux bootloader and updates
 
@@ -605,16 +670,17 @@ gate is green; the spec's golden frames match the tests.
     entry by mailbox request and by NRST with a wait window; the pure part in
     `aux_controller/bootloader/` with native tests, its build in the F411
     target, and `tools/version.py` covering it;
-  - the **aux-update core family** (**core v13**, a wire change, asked about
-    before it starts): BEGIN, WRITE, FINISH, ABORT, STATUS; the node's
-    background job with the bus handoff while disarmed; `VersionMismatch`
+  - the **aux-update core family** (**the next core version**, a wire change,
+    asked about before it starts; the feature branch bumps it once, here):
+    BEGIN, WRITE, FINISH, ABORT, STATUS; the node's background job with the
+    bus handoff while disarmed, pausing every aux on that bus; `VersionMismatch`
     recovery;
   - firmware, host library, CLI, agent, GUI, ROS, vdev, the Python HIL
     reference and `docs/protocol/` changed together.
-- **Gate:** the wire-change rows: `gen native fw fw-nolog host-win host-linux
-  agent ros aux-native aux-f411` (left to CI what the PC can't run), plus the
-  rows of any package the change touches; updating the F411 aux from the
-  host on the bench over SPI and over I2C, including an interrupted update.
+- **Gate:** `python tools/validate.py full` (it changes the `aux-f411` build
+  and `tools/version.py`; left to CI what the PC can't run); updating the
+  F411 aux from the host on the bench over SPI and over I2C, including an
+  interrupted update. These bench checks may be deferred.
 
 ### Phase 11 — ROM recovery
 
@@ -622,18 +688,22 @@ gate is green; the spec's golden frames match the tests.
   bootloader, over **SPI (AN4286) and I2C (AN4221)**: holding every other aux
   on the bus in reset through its NRST, BOOT0 on the bus, pulsing the target's
   NRST, the ROM protocol per bus type, writing the aux bootloader and app,
-  releasing everyone. A recovery operation in the core v13 family (still v13,
-  as nothing ships before promote), with its host parts. Verify the ROM
-  bootloader's I2C address and pins (AN2606).
-- **Gate:** as Phase 10; recovering an F411 aux with an erased bootloader from the host on the bench over SPI and over I2C, with a
-  second aux on the I2C bus held in reset.
+  lowering BOOT0 and pulsing the target's NRST again so it boots its own
+  firmware, releasing everyone. A recovery operation in the Phase 10 core
+  family, without another version bump (a user decision: nothing ships
+  before promote), with its host parts. Verify the ROM bootloader's I2C
+  address and pins (AN2606).
+- **Gate:** as Phase 10; recovering an F411 aux with an erased bootloader
+  from the host on the bench over SPI and over I2C, with a second aux on the
+  I2C bus held in reset. These bench checks can't be deferred.
 
 ### Promote
 
 - **Scope:** PR from `aux_controller` into `main` once every phase is merged,
   all CI jobs are green and deferred hardware checks are recorded. It removes
   the Phase 0 filter: the `changes` job and every job's `needs: changes` and
-  `if:` gate, the `--affected` mode, the `CI_JOBS` table and their tests
+  `if:` gate, the `aux_controller` push trigger, the `--affected` mode, the
+  `CI_JOBS` table (with its job `inputs`) and their tests
   (`AffectedTest`, `CiJobsTest`), and the notes in docs/development.md (CI,
   checks before a PR, adding a check) and the root `CLAUDE.md`. As a PR into
   `main` it runs every CI job.
