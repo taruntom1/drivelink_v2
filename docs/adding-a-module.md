@@ -13,6 +13,11 @@ where they differ.
       and sources, with units, ranges, enums and flags (`reboot_required`,
       `locked_while_armed`, `testgen`, `tune`, GPIO pins, `ref` wiring and its
       order). The format is in [protocol/definitions.md](protocol/definitions.md).
+- [ ] An `actuator.*` type is on the core's emergency-stop list implicitly:
+      the watchdog, loop-stall and Shutdown paths call its `emergencyStop()`.
+      Another type that drives an output (a controller whose outputs leave
+      the device) sets `emergency_stop: true`, and then keeps the actuators'
+      `emergencyStop` concurrency contract ([core README](../firmware/components/core/README.md#loop-execution-and-safety)).
 - [ ] For a controller, mark its gains `tune: true` (live numeric params) so the
       GUI's Tune page shows them, and an enum that selects which gains act
       (such as a mode) `tune: true` as well. The Tune page needs no code for

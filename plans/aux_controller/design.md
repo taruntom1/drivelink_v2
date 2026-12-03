@@ -208,7 +208,10 @@ transfers, as `imu.bno055` already does; see `mod_imu_bno055/README.md`).
   `controller.cascade_pid` (`mod_motor/src/controller.cpp`: mode switch with
   bumpless transfer, holds until a fresh command, limits, the two
   `pid::Kernel`s) and the quadrature velocity estimator move into pure C++20
-  libraries beside `pid`, with no behaviour change. `controller.cascade_pid`
+  libraries beside `pid` (`firmware/components/cascade` and
+  `firmware/components/velocity_estimator`), with no behaviour change. The
+  cascade takes "a fresh command" from its caller (DriveLink: input
+  receipts; the aux: the command counter). `controller.cascade_pid`
   becomes a thin wrapper of core bindings around them, and the aux builds the
   same libraries (§9). Native tests run them once and both sides inherit them.
 - Each aux type has its **own type id and diag source** (sources resolve from
@@ -239,7 +242,7 @@ transfers, as `imu.bno055` already does; see `mod_imu_bno055/README.md`).
 |---|---|---|
 | `QuadratureCounter::read` | returns the count, the sample time, and whether it is a new sample | always new, sampled at tick start; behaves exactly as today |
 | Velocity estimator | on "no new sample" it keeps its estimate and adds the tick's dt to the next interval; it takes dt from its caller (the aux backend passes the measured time between samples) | passes the nominal period × elapsed ticks, as today: unchanged results |
-| `ServoOutput` | gains `setFallback(ticks)`, called by the shared logic whenever its park snapshot changes | no-op |
+| `ServoOutput` | gains `setFallback(ticks)`, called by the shared logic from the owning loop whenever its park snapshot changes (Phase 3: loop only, so a monitor fault reaches it at the next tick, before the next frame) | no-op |
 
 The servo seam keeps its 14-bit ticks; the aux backend converts them to
 microseconds for the wire, and the aux converts microseconds to its own timer.
@@ -324,9 +327,10 @@ node counts the gap as above.
   carries them. If DriveLink's loop has stalled, no frame comes, and the aux
   watchdog applies the fallback (servos) or forces PWM low (motors).
 - **The emergency list.** The core calls `emergencyStop()` only on the
-  instances on its emergency list, which today holds the `actuator`
-  category. A **generated per-type flag** in `protocol/defs` adds any type to
-  the list (actuators stay on it implicitly): a core change in Phase 3.
+  instances on its emergency list. A **generated per-type flag** in
+  `protocol/defs` adds any type to the list (actuators stay on it
+  implicitly): `emergency_stop: true` in the type's YAML, built in Phase 3
+  (`TypeDesc::emergency_stop`; not in the descriptor hash where unset).
   `controller.aux_cascade_pid` sets the flag (Phase 8), so the watchdog,
   stall and Shutdown paths set its force bit at once, not on its loop's next
   tick. The flag is DriveLink-internal and not on the wire.

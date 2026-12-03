@@ -133,8 +133,8 @@ lives in the repo and travels with the phase's PR.
   validate.py's `CI_JOBS` table (a new job also gets the `changes` gate;
   `tools/tests` fails when the table and `ci.yml` disagree). Every aux
   check's inputs include `protocol/` and the shared libraries it builds from
-  `firmware/components/` (`pid` and the Phase 3 cascade and estimator
-  libraries), so a change there selects the aux builds:
+  `firmware/components/` (`pid` and the Phase 3 `cascade` and
+  `velocity_estimator` libraries), so a change there selects the aux builds:
   - `aux-native` (Phase 4): its own CMake project for
     `aux_controller/test/native/`, the same compilers as `native`, part of
     `quick`, run in CI's gen/native Ubuntu job;
@@ -667,7 +667,7 @@ Size estimate: 2000–2800 changed lines, one PR.
   `controller.cascade_pid` and a servo if the phase plan finds device
   behaviour could change.
 
-Next: step 8, docs and READMEs; later scopes if anything moved.
+Next: step 9, the gate.
 
 **Decisions (2026-12-03):**
 
@@ -750,7 +750,7 @@ Next: step 8, docs and READMEs; later scopes if anything moved.
 - [x] 7. `ServoPwmLogic` with traits and `setFallback`. Tests:
   `test_servo_module` unchanged, the fallback calls (park and trim changes,
   config invalid, fault, `stop_pwm` gives 0), a test-traits instantiation.
-- [ ] 8. Docs and READMEs; later scopes if anything moved.
+- [x] 8. Docs and READMEs; later scopes if anything moved.
 - [ ] 9. Gate: `python tools/validate.py --only gen native fw fw-nolog
   host-win`, zero warnings.
 - [ ] 10. Status, handoff, PR into `aux_controller`.
@@ -845,7 +845,14 @@ mostly moved code; one PR.
     `Hello` is 952 bytes, a `ConfigureRequest` 392 and a `MailboxEndpoint`
     about 2.1 KiB, so these live in the node instance, not on the stack;
   - the aux raw-I/O types as second instantiations of the Phase 3 logic with
-    the aux backend (atomic slots, force bits, output and fallback pulses);
+    the aux backend (atomic slots, force bits, output and fallback pulses):
+    `createPwmDir`, `createQuadrature` and `createServoPwm` with their own
+    traits (`mod_motor/shared_logic.hpp`, `mod_servo/shared_logic.hpp`),
+    whose `open` binds the aux pin params and the `node` ref (the
+    `PwmDirHw`, `QuadratureHw` and `ServoHw` structs gain the fields they
+    need); the aux encoder backend reports `SampleTiming::Measured` with its
+    sample times and `fresh` false on a lost cycle; the node opts in to the
+    end-of-tick hook with `InstanceContext::wantEndTick()`;
   - the **DriveLink half of the conformance suite**: node against the Phase 4
     aux common end to end over the fake bus, with fake SPI and I2C drivers
     for bus-specific cases (a partial I2C read, SPI padding, the packed
@@ -920,14 +927,16 @@ mostly moved code; one PR.
     acknowledgement, `reset_integrators`); the link stays v1, as nothing ships
     before promote;
   - the **aux closed-loop channel** in `aux_controller/common/` on the Phase 3
-    cascade and estimator libraries, run from its own timer at `control_hz`,
+    `cascade` and `velocity_estimator` libraries (`cascade::Cascade::step`
+    with `fresh` from the command counter), run from its own timer at `control_hz`,
     with the stop and fresh-command rules of design §9.4, and the timer in
     the S3 target;
   - **`controller.aux_cascade_pid`** on DriveLink: definition with the same
     items as `controller.cascade_pid` (names, flags, units and ranges, a
     native test comparing the two definitions; full telemetry includes the
     `*.integrator` signals), the **emergency-stop flag** from Phase 3 set on
-    it (a native test that a watchdog disarm sets its force bit), the
+    it (`emergency_stop: true` in its YAML; a native test that a watchdog
+    disarm sets its force bit), the
     command counter from input receipts, mailbox params with "params
     pending" and resend after an aux reset, a param write answered only
     after the aux acknowledges it (check first that the core can defer a
