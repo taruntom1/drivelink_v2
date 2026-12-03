@@ -1189,7 +1189,7 @@ and need nothing from each other.
 
 #### Phase 5a — Bus API, node and `bus.sim`
 
-Next: steps 1–4 are done; start step 5 (`AuxLinkEngine`).
+Next: steps 1–5 are done; start step 6 (the `link.aux` Instance and the pause rule). The core's `refusePauseWhileArmed()` and `core_os::firmwareVersion()` are in the working tree, uncommitted.
 
 - **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
   transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
@@ -1235,7 +1235,7 @@ Next: steps 1–4 are done; start step 5 (`AuxLinkEngine`).
 - [x] 4. Bus API (`mod_bus/bus.hpp`): attach, `start(node, tx, rx_len)`,
   `poll(node)` (pending, done, failed; rx bytes; exchange start time), the
   exchange-time estimate, the framing kind; reached by `queryInterface`.
-- [ ] 5. `AuxLinkEngine`. Tests (`test_aux_link_engine.cpp`, scripted bus
+- [x] 5. `AuxLinkEngine`. Tests (`test_aux_link_engine.cpp`, scripted bus
   and aux_common's `LinkSlave` over `FakeBus`): bring-up to cyclic, the
   new-session flag, request stall and attempt retries, REJECTED and
   UNSUPPORTED to `LinkDown`, versions, node id, a new epoch per CONFIGURE,
