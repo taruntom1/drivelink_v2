@@ -667,6 +667,95 @@ Size estimate: 2000–2800 changed lines, one PR.
   `controller.cascade_pid` and a servo if the phase plan finds device
   behaviour could change.
 
+Next: step 2, the end-of-tick hook.
+
+**Decisions (2026-12-03):**
+
+- Libraries: two new components beside `pid`, `firmware/components/cascade`
+  (the cascade logic of `controller.cascade_pid`) and
+  `firmware/components/velocity_estimator` (moved out of `mod_motor`), each
+  with its README.
+- Refactor shape: a **runtime traits struct** per class (`PwmDirLogic`,
+  `QuadratureLogic`, `ServoPwmLogic`, public headers): the item ids of the
+  shared items, the diag codes, and an `open` function that binds the type's
+  own pin params and returns the backend. One compiled copy of each class.
+- Second instantiation in Phase 3: the existing motor, servo and controller
+  suites pass unchanged against the refactored local types, plus one test
+  per class with a test-only traits (another backend factory, other diag
+  codes). Phase 5 runs the full suites on the aux types.
+- No bench check: device behaviour is unchanged, which the native suites
+  prove; the PR says so.
+- End-of-tick hook: **opt-in**. `Instance::endTick(const TickContext&)`; an
+  instance opts in at start with `ctx.wantEndTick()` and the loop keeps a
+  preallocated list, called in tick order after the module ticks and before
+  the groups' `endTick`, never on a paused tick.
+- Emergency-stop flag: an optional `emergency_stop: true` in a type YAML (an
+  error on `actuator.*` types, which have it implicitly). `TypeDesc` gains
+  `bool emergency_stop`. The model stores the key only when set, so the
+  descriptor hash and the wire stay unchanged. Generated type docs show it.
+  A fixture type drives the core tests.
+- Encoder dt: the backend says whether its timing is **nominal** or
+  **measured**. Nominal (the local backend): dt is the tick's `dt_s`, as
+  today; a stale sample keeps the estimate and its dt joins the next
+  interval. Measured (the aux backend, Phase 5): dt is the sample time minus
+  the previous sample's.
+
+**Plan:**
+
+- Core: `Instance::endTick`, `InstanceContext::wantEndTick()`, the loop's
+  end-tick list (`loop.hpp/.cpp`), the emergency list from
+  `desc->emergency_stop` (`core.cpp`, `safety.cpp`), core README.
+- Generator and defs: `tools/gen/model.py`, `emit_cpp.py`, `emit_docs.py`,
+  `TypeDesc::emergency_stop` in `protocol/.../defs.hpp`, `docs/protocol/definitions.md`,
+  a `fixture.estop` fixture type, regenerated outputs.
+- `velocity_estimator`: `update(count, dt_s, …)` as today plus `skip(dt_s)`
+  for a stale sample under nominal timing (the dt joins the next interval).
+- `cascade`: the mode switch with bumpless transfer, the hold until a fresh
+  command, the limits and the two `pid::Kernel`s (public fields). The caller
+  says per tick whether the active input has a fresh command (receipts on
+  DriveLink, a command counter on the aux later).
+- `mod_motor`: `PwmDirLogic` and `QuadratureLogic` with traits;
+  `QuadratureCounter::read(QuadratureSample &)` (`count`, `time_us`,
+  `fresh`) and its timing kind; `controller.cascade_pid` a thin wrapper of
+  core bindings around `cascade`.
+- `mod_servo`: `ServoPwmLogic` with traits; `ServoOutput::setFallback(ticks)`
+  (lock-free; the monitor may call it), called whenever the park snapshot
+  changes (`hold_park`, park ticks, config valid, fault); a no-op in the IDF
+  and vdev backends, recorded by the fake.
+- The fakes, the vdev servo simulator, the host and native CMake lists, the
+  `mod_motor`, `mod_servo` and `pid` READMEs.
+
+**Steps:**
+
+- [x] 1. Record this plan; status `in progress`.
+- [ ] 2. End-of-tick hook. Tests: called after every module tick of the loop
+  and before the groups' end of tick, only on opted-in instances, in tick
+  order, not on a paused tick, `dt_s` and `now_us` as the tick's.
+- [ ] 3. Emergency-stop flag (generator, defs, core). Tests: gen (the key,
+  the actuator error, the descriptor hash unchanged for today's defs); core
+  (a flagged non-actuator fixture gets `emergencyStop()` on the watchdog,
+  loop-stall and Shutdown paths; an unflagged one doesn't).
+- [ ] 4. `velocity_estimator` component and the encoder seam. Tests: the
+  existing estimator tests, a stale sample skipped, nominal dt accumulated,
+  measured dt.
+- [ ] 5. `cascade` component; `controller.cascade_pid` as a wrapper. Tests:
+  `test_motor_modules` unchanged, plus library tests (mode switch, hold,
+  fresh command, limits, reset).
+- [ ] 6. `PwmDirLogic` and `QuadratureLogic` with traits. Tests:
+  `test_motor_hardware` unchanged, plus a test-traits instantiation of each.
+- [ ] 7. `ServoPwmLogic` with traits and `setFallback`. Tests:
+  `test_servo_module` unchanged, the fallback calls (park and trim changes,
+  config invalid, fault, `stop_pwm` gives 0), a test-traits instantiation.
+- [ ] 8. Docs and READMEs; later scopes if anything moved.
+- [ ] 9. Gate: `python tools/validate.py --only gen native fw fw-nolog
+  host-win`, zero warnings.
+- [ ] 10. Status, handoff, PR into `aux_controller`.
+
+**Exit criteria:** every existing motor, servo, controller and core test
+passes unchanged; the new tests pass; the gate is green with zero warnings;
+the descriptor hash is unchanged. Size estimate: 2500–3500 changed lines,
+mostly moved code; one PR.
+
 ### Phase 4 — Aux firmware common
 
 - **Scope:** `aux_controller/common/`, pure C++20 and target-independent:
