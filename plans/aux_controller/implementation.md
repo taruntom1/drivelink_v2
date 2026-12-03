@@ -667,7 +667,7 @@ Size estimate: 2000–2800 changed lines, one PR.
   `controller.cascade_pid` and a servo if the phase plan finds device
   behaviour could change.
 
-Next: step 7, `ServoPwmLogic` with traits and `setFallback`.
+Next: step 8, docs and READMEs; later scopes if anything moved.
 
 **Decisions (2026-12-03):**
 
@@ -718,10 +718,14 @@ Next: step 7, `ServoPwmLogic` with traits and `setFallback`.
   `QuadratureCounter::read(QuadratureSample &)` (`count`, `time_us`,
   `fresh`) and its timing kind; `controller.cascade_pid` a thin wrapper of
   core bindings around `cascade`.
-- `mod_servo`: `ServoPwmLogic` with traits; `ServoOutput::setFallback(ticks)`
-  (lock-free; the monitor may call it), called whenever the park snapshot
-  changes (`hold_park`, park ticks, config valid, fault); a no-op in the IDF
-  and vdev backends, recorded by the fake.
+- `mod_servo`: `ServoPwmLogic` with traits; `ServoOutput::setFallback(ticks)`,
+  called whenever the park snapshot changes (`hold_park`, park ticks, config
+  valid, fault); a no-op in the IDF and vdev backends, recorded by the fake.
+  (Changed while building: called from the owning loop only, at the end of
+  each tick, arm transition and action when the value changed, not from the
+  monitor: a monitor call could race a loop call and leave a stale park
+  pulse after a fault. The frame is built on that loop, so the next tick
+  carries the change.)
 - The fakes, the vdev servo simulator, the host and native CMake lists, the
   `mod_motor`, `mod_servo` and `pid` READMEs.
 
@@ -743,7 +747,7 @@ Next: step 7, `ServoPwmLogic` with traits and `setFallback`.
   fresh command, limits, reset).
 - [x] 6. `PwmDirLogic` and `QuadratureLogic` with traits. Tests:
   `test_motor_hardware` unchanged, plus a test-traits instantiation of each.
-- [ ] 7. `ServoPwmLogic` with traits and `setFallback`. Tests:
+- [x] 7. `ServoPwmLogic` with traits and `setFallback`. Tests:
   `test_servo_module` unchanged, the fallback calls (park and trim changes,
   config invalid, fault, `stop_pwm` gives 0), a test-traits instantiation.
 - [ ] 8. Docs and READMEs; later scopes if anything moved.
