@@ -441,9 +441,9 @@ gate is green; the spec's golden frames match the tests.
   hand, or as a check if the plan keeps the code), plus `gen native` and the
   rows for anything else it touches.
 
-Next: step 7 (the gate, status and handoff, the PR). Bench state: the
-bench board (COM3) is back on its normal firmware and layout (checked
-2026-12-03); the second devkit (COM5) stays on the spike. The raw results
+Next: Phase 2 is done (in review). Bench state: the bench board (COM3) is
+back on its normal firmware and layout (checked 2026-12-03, after the
+review re-run too); the second devkit (COM5) stays on the spike. The raw results
 are in `build/spike_results/*.jsonl` (local, not committed).
 
 **Decisions (2026-12-03):**
@@ -624,7 +624,7 @@ are in `build/spike_results/*.jsonl` (local, not committed).
   I2C exchange-start event, the highest clean SPI clock); design §5.4,
   5.6, 5.7, §13 and the Phase 4, 5, 6 and 9 scopes; hardware log; restore
   the bench board's normal firmware and check its saved layout.
-- [ ] 7. Gate: `python tools/validate.py --only gen native` plus the rows of
+- [x] 7. Gate: `python tools/validate.py --only gen native` plus the rows of
   anything else touched, and the spike's `idf.py build` by hand with zero
   warnings. Status, handoff, PR into `aux_controller`.
 
