@@ -879,7 +879,7 @@ Phase 5 after 4b.
 
 #### Phase 4a — Config and channels
 
-Next: Phase 4a step 2, the skeleton and the `aux-native` check.
+Next: Phase 4a step 7, docs and later scopes.
 
 - **Scope:** board description and checks, CONFIGURE dry run, target HAL
   interface and fake HAL, latched watchdog, channel bank (motors with the
@@ -897,20 +897,20 @@ Next: Phase 4a step 2, the skeleton and the `aux-native` check.
 
 - [x] 1. Record this plan; status rows 4a `in progress`, 4b `planned`;
   Phase 3 `merged`.
-- [ ] 2. Skeleton and the `aux-native` check (validate.py `Check`, `quick`,
+- [x] 2. Skeleton and the `aux-native` check (validate.py `Check`, `quick`,
   `CI_JOBS`, ci.yml, docs/development.md). Tests: one smoke case;
   `tools/tests` still agree with `ci.yml`.
-- [ ] 3. Board (`board.hpp`): reserved pins (transport, straps, enable),
+- [x] 3. Board (`board.hpp`): reserved pins (transport, straps, enable),
   pin table and pool consistency, limits, node id plus straps (I2C
   0x08–0x77). Tests: each board error, strap sums, address range.
-- [ ] 4. CONFIGURE dry run (`configure_check.hpp`). Tests: every
+- [x] 4. CONFIGURE dry run (`configure_check.hpp`). Tests: every
   `ConfigResult`, check order, a refused record taking nothing, pools and
   frequency domains, fixed-unit frequency sharing, encoder A/B on one unit,
   an encoder taking a whole timer, the resolved plan.
-- [ ] 5. HAL interface, fake HAL, watchdog. Tests: trip after the timeout
+- [x] 5. HAL interface, fake HAL, watchdog. Tests: trip after the timeout
   (u32 wrap), latch held on the same generation, released on a strictly
   newer one (wrap-around), cleared on dropping the config.
-- [ ] 6. Channel bank. Tests: everything off after START until commanded;
+- [x] 6. Channel bank. Tests: everything off after START until commanded;
   force bits; a trip forces motors, drops the enable and puts servos on
   their fallback; servos return with frames, motors only on a newer
   generation; the reversal rule (zero, a PWM period, then DIR, whatever
