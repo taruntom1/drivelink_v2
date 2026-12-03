@@ -10,7 +10,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 |---|---|---|---|
 | 0 | Path-filtered CI for aux PRs | merged | [#151](https://github.com/taruntom1/drivelink_v2/pull/151) |
 | 1 | Link protocol library | merged | [#152](https://github.com/taruntom1/drivelink_v2/pull/152) |
-| 2 | Transport spike (SPI and I2C) | planned | |
+| 2 | Transport spike (SPI and I2C) | in progress | |
 | 3 | Core hook and shared logic | planned | |
 | 4 | Aux firmware common | planned | |
 | 5 | DriveLink buses, node and aux raw-I/O types | planned | |

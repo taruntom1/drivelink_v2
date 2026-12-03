@@ -441,6 +441,79 @@ gate is green; the spec's golden frames match the tests.
   hand, or as a check if the plan keeps the code), plus `gen native` and the
   rows for anything else it touches.
 
+Next: step 2, the spike app skeleton and the runner.
+
+**Decisions (2026-12-03):**
+
+- Bench: the bench board (COM3, CH343) is the DriveLink-side master, the
+  second devkit (COM5, CH343) the aux-side slave. The user allowed flashing
+  both and driving their bus and timing pins (no motor attached), the forced
+  stuck-bus faults included; the bench board's normal firmware and saved
+  layout are restored at the end. The spike uses the firmware's partition
+  table, so NVS is kept.
+- One IDF app, `firmware/test/aux_link_spike/`, the role and the test picked
+  over a UART0 console (921600 baud, the CH343 port: one cable per board),
+  results as JSON lines; a Python runner drives both boards.
+- The spike code is kept as a reference, built by hand (no validate check);
+  Phase 6 deletes it once the S3 target covers its drivers.
+- I2C slave: measure the IDF v5.5.2 slave driver v2 first. Its source
+  (`i2c_slave_v2.c`) stretches SCL on address match, runs the receive and
+  request callbacks in that ISR and clears the stretch only in
+  `i2c_slave_write`, which is not ISR-safe; it also resets a dirty TX FIFO
+  (32 bytes). If v2 stretches or can't serve a back-to-back mailbox, a
+  register-level (`i2c_ll`) slave with its own ISR is tried too, and the
+  winner is Phase 6's.
+- Wiring (same GPIOs on both boards): SPI on the FSPI IOMUX pins CS 10,
+  MOSI 11, SCLK 12, MISO 13; I2C pairs 8/9 (slave I2C0) and 4/5 (slave
+  I2C1, a second address), point to point: the master's I2C0 outputs drive
+  both pairs and its input is routed to the addressed slave's pair before
+  each transfer (no breadboard to join the lines). Both slaves see every
+  START and address; the test can't see one slave corrupting the other's
+  transfer, which Phase 9's real shared bus covers. A marker line slave
+  GPIO 14 → master GPIO 14, and GND. Internal pull-ups only: I2C runs at
+  100, 200 and 400 kHz and the results give the highest clean clock.
+- Timing end to end: the slave pulses the marker when it samples and
+  reports the offset from its exchange-start event; the master timestamps
+  the marker, converts the offset with its own recorded exchange start and
+  logs the error. The master also reads back its own CS edge (input on the
+  CS pin) for the queue-to-edge latency.
+- Results in [phase-2-results.md](phase-2-results.md); status gets a summary
+  and the hardware log a row per run.
+
+**Steps:**
+
+- [x] 1. Record this plan; status `in progress`.
+- [ ] 2. App skeleton: console, role and test commands, JSON output, the
+  runner `run_spike.py`, frames from the Phase 1 codecs for a raw-I/O
+  layout (4 motors, 4 encoders) and the 16-channel worst case; the master
+  loop on `rtos_util::TaskTimer`. Zero-warning `idf.py build`.
+- [ ] 3. SPI: master queue/fetch with zero timeout at 1 and 2 kHz (their
+  cost, CS loopback latency, exchange-start jitter), slave re-arm time, a
+  back-to-back mailbox exchange after each cyclic one, the clock sweep
+  10/20/40/60 MHz, CRC and sequence loss, `sample_offset_us` end to end.
+  Bench runs.
+- [ ] 4. I2C with driver v2 at 100/200/400 kHz and 100–200 Hz: transfer time
+  against §5.8, stretch time, preload, the exchange-start event (address
+  match, callbacks, a START GPIO interrupt) and a START aimed at the other
+  address, TX flush after a partial read, back-to-back mailbox, forced
+  stuck SDA/SCL with the master's 9-pulse recovery, the slave's SCL-low
+  release, `sample_offset_us`. Bench runs.
+- [ ] 5. Register-level I2C slave, only if v2 stretches or can't serve
+  back to back: the same matrix. Bench runs.
+- [ ] 6. Results and conclusions (back to back or the fallback per bus, the
+  I2C exchange-start event, the highest clean SPI clock); design §5.4,
+  5.6, 5.7, §13 and the Phase 4, 5, 6 and 9 scopes; hardware log; restore
+  the bench board's normal firmware and check its saved layout.
+- [ ] 7. Gate: `python tools/validate.py --only gen native` plus the rows of
+  anything else touched, and the spike's `idf.py build` by hand with zero
+  warnings. Status, handoff, PR into `aux_controller`.
+
+**Exit criteria:** every scope item has a measured result or a recorded
+reason it couldn't be measured; each bus has a back-to-back-or-fallback
+decision; the I2C exchange-start event and Phase 6's slave approach are
+chosen; the bench board is back on normal firmware with its layout intact.
+Size estimate: 2000–2800 changed lines, one PR.
+
 ### Phase 3 — Core hook and shared logic
 
 - **Scope:** DriveLink changes with **no behaviour change** for existing
