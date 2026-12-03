@@ -1,7 +1,7 @@
 #include "doctest.h"
 
 #include "drivelink/aux_common/configure_check.hpp"
-#include "test_boards.hpp"
+#include "aux_test/test_boards.hpp"
 
 using namespace aux_test;
 using link::ConfigResult;

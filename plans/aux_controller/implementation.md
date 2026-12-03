@@ -953,7 +953,7 @@ CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
 
 #### Phase 4b — Link slave
 
-Next: step 4 (test-support library and FakeBus in `aux_controller/test/support/`).
+Next: step 5 (aux half of the transport conformance suite `test_conformance.cpp`).
 
 - **Scope:** the transport interface and the transfer framing (SPI padding
   to L, I2C concatenation, the packed mailbox frames); the slave engine (the
@@ -1020,7 +1020,7 @@ Next: step 4 (test-support library and FakeBus in `aux_controller/test/support/`
   first active-epoch command, latch cleared), `sample_offset_us` (u32 wrap,
   across mailbox ticks), `poll()` watchdog trip updating prepared reply,
   unexpected packed transfer, separate `onCyclic`/`onMailbox` entry points.
-- [ ] 4. Test-support library & `FakeBus` (`aux_controller/test/support/`):
+- [x] 4. Test-support library & `FakeBus` (`aux_controller/test/support/`):
   move `FakeHal` and `test_boards`, implement `FakeBus` (SPI full-duplex with
   RX length limit & zero-fill, I2C write-then-read with NACK, partial read,
   multi-slave isolation, simulated clock and fault injection).

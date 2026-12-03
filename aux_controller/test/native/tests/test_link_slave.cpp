@@ -6,8 +6,8 @@
 #include <vector>
 
 #include "drivelink/aux_common/link_slave.hpp"
-#include "fake_hal.hpp"
-#include "test_boards.hpp"
+#include "aux_test/fake_hal.hpp"
+#include "aux_test/test_boards.hpp"
 
 using namespace drivelink::aux_common;
 using namespace aux_test;

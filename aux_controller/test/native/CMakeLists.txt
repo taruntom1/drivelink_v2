@@ -20,10 +20,11 @@ add_subdirectory(${REPO_DIR}/protocol ${CMAKE_CURRENT_BINARY_DIR}/protocol)
 target_compile_options(drivelink_protocol PRIVATE -Werror)
 add_subdirectory(${REPO_DIR}/aux_controller/common ${CMAKE_CURRENT_BINARY_DIR}/common)
 target_compile_options(drivelink_aux_common PRIVATE -Werror)
+add_subdirectory(${REPO_DIR}/aux_controller/test/support ${CMAKE_CURRENT_BINARY_DIR}/support)
+target_compile_options(drivelink_aux_test_support PRIVATE -Werror)
 
 add_executable(aux_native_tests
     tests/test_main.cpp
-    tests/fake_hal.cpp
     tests/test_board.cpp
     tests/test_configure_check.cpp
     tests/test_watchdog.cpp
@@ -35,7 +36,7 @@ target_include_directories(aux_native_tests PRIVATE
     tests
     ${REPO_DIR}/firmware/test/native/third_party/doctest
 )
-target_link_libraries(aux_native_tests PRIVATE drivelink_aux_common)
+target_link_libraries(aux_native_tests PRIVATE drivelink::aux_test_support)
 target_compile_options(aux_native_tests PRIVATE -Wall -Wextra -Werror)
 
 enable_testing()
