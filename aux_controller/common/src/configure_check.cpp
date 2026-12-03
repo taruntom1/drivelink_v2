@@ -148,10 +148,13 @@ bool fixedUnitFree(const Allocation &alloc, link::PeripheralKind kind, uint8_t u
 }
 
 /// Take one unit for both encoder pins: a whole fixed unit both pins name,
-/// or one pool unit of a kind both pins offer.
+/// or one pool unit of a kind both pins offer. PinFunction when the two
+/// pins can never share a unit (a property of the board), PeripheralBusy
+/// when they could but every such unit is taken.
 ConfigResult resolveEncoder(const Board &board, const link::PinEntry &a, const link::PinEntry &b, Allocation &alloc,
                             ResolvedChannel &out)
 {
+    bool pair = false;
     for (size_t i = 0; i < a.capability_count; ++i) {
         const link::Capability &ca = a.capabilities[i];
         if ((ca.functions & fn::kEncoderA) == 0U) {
@@ -162,6 +165,7 @@ ConfigResult resolveEncoder(const Board &board, const link::PinEntry &a, const l
             if ((cb.functions & fn::kEncoderB) == 0U || cb.peripheral != ca.peripheral || cb.unit != ca.unit) {
                 continue;
             }
+            pair = true;
             if (ca.unit != link::kAnyUnit) {
                 if (!fixedUnitFree(alloc, ca.peripheral, ca.unit)) {
                     continue;
@@ -181,7 +185,7 @@ ConfigResult resolveEncoder(const Board &board, const link::PinEntry &a, const l
             return ConfigResult::Ok;
         }
     }
-    return ConfigResult::PeripheralBusy;
+    return pair ? ConfigResult::PeripheralBusy : ConfigResult::PinFunction;
 }
 
 bool hasFunction(const link::PinEntry &pin, uint8_t function)

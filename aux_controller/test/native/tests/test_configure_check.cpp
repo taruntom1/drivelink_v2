@@ -178,21 +178,35 @@ TEST_CASE("configure: an encoder takes a whole fixed unit, on one unit")
     CHECK(resp.results[0] == ConfigResult::Ok);
     CHECK(resp.results[1] == ConfigResult::PeripheralBusy); // TIM2 already has a channel
 
-    // A and B on different timers.
-    CHECK(only(b, encoder(0x00, 0x07)) == ConfigResult::PeripheralBusy);
+    // A and B on different timers can never share one: a board property.
+    CHECK(only(b, encoder(0x00, 0x07)) == ConfigResult::PinFunction);
+    CHECK(only(b, encoder(0x0F, 0x07)) == ConfigResult::PinFunction);
 
-    // Two encoders on one timer (PA15 is TIM2 ch1 too).
-    resp = check(b, request({encoder(0x00, 0x01), encoder(0x0F, 0x07)}));
+    // Two encoders on one timer (PA15 is TIM2 ch1 too): the second is busy.
+    resp = check(b, request({encoder(0x0F, 0x01), motor(0x08, 0x10)}));
+    REQUIRE(resp.accepted());
+    static constexpr std::array two_b{pin(0x00, 0, {cap(fn::kEncoderA, kTimer, 2, 1)}),
+                                      pin(0x01, 0, {cap(fn::kEncoderB, kTimer, 2, 2)}),
+                                      pin(0x03, 0, {cap(fn::kEncoderA, kTimer, 2, 1)}),
+                                      pin(0x04, 0, {cap(fn::kEncoderB, kTimer, 2, 2)})};
+    Board two = stmBoard();
+    two.pins = two_b;
+    resp = check(two, request({encoder(0x00, 0x01), encoder(0x03, 0x04)}));
+    CHECK(resp.results[0] == ConfigResult::Ok);
     CHECK(resp.results[1] == ConfigResult::PeripheralBusy);
 }
 
 TEST_CASE("configure: a fixed channel is taken once")
 {
     const Board b = stmBoard();
-    // PA0 and PA15 are both TIM2 ch1; PA15 is unsafe for outputs, so take
-    // the channel through PA0 and then try an encoder needing TIM2 whole.
-    const auto resp = check(b, request({servo(0x00), encoder(0x0F, 0x01)}));
+    // PA8 and PA10 are both TIM1 ch1: the same frequency still can't share it.
+    auto resp = check(b, request({servo(0x08), servo(0x0A)}));
     CHECK(resp.results[0] == ConfigResult::Ok);
+    CHECK(resp.results[1] == ConfigResult::PeripheralBusy);
+    resp = check(b, request({servo(0x08), servo(0x09)})); // ch2 of the same timer
+    CHECK(resp.accepted());
+    // A channel taken makes the whole unit unavailable to an encoder.
+    resp = check(b, request({servo(0x00), encoder(0x0F, 0x01)}));
     CHECK(resp.results[1] == ConfigResult::PeripheralBusy);
 }
 

@@ -18,9 +18,9 @@ public:
     /// Start timing with `timeout_ms` from `now` (START). A latched trip stays.
     void configure(uint16_t timeout_ms, TimeUs now);
 
-    /// Stop timing and clear the latch: the aux dropped its configuration
-    /// (DriveLink rebooted, so its arm generation restarted), and every output
-    /// is off until a new CONFIGURE and START.
+    /// Stop timing, clear the latch and forget the arm generation: the aux
+    /// dropped its configuration (DriveLink rebooted, so its arm generation
+    /// restarted), and every output is off until a new CONFIGURE and START.
     void disable();
 
     /// A valid command arrived carrying `arm_gen`: restart the timeout and

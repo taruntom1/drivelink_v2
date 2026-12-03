@@ -18,6 +18,7 @@ void Watchdog::disable()
     m_expired = false;
     m_latched = false;
     m_trip_gen_pending = false;
+    m_have_gen = false; // the old DriveLink's generation means nothing now
 }
 
 void Watchdog::feed(TimeUs now, uint16_t arm_gen)

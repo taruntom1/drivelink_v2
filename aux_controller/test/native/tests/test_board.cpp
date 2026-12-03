@@ -143,7 +143,68 @@ TEST_CASE("board: pools")
         PeripheralPool{link::PeripheralKind::Mcpwm, 1, 0},
     };
     b.pools = dup;
-    CHECK(checkBoard(b) == BoardError::DuplicatePool);
+    CHECK(checkBoard(b) == BoardError::Pools);
+
+    static constexpr std::array gpio{
+        PeripheralPool{link::PeripheralKind::Mcpwm, 3, 0},
+        PeripheralPool{link::PeripheralKind::Ledc, 4, 2},
+        PeripheralPool{link::PeripheralKind::Pcnt, 2, 0},
+        PeripheralPool{link::PeripheralKind::Gpio, 8, 0},
+    };
+    b.pools = gpio;
+    CHECK(checkBoard(b) == BoardError::Pools);
+
+    static constexpr std::array unknown{
+        PeripheralPool{link::PeripheralKind::Mcpwm, 3, 0},
+        PeripheralPool{link::PeripheralKind::Ledc, 4, 2},
+        PeripheralPool{link::PeripheralKind::Pcnt, 2, 0},
+        PeripheralPool{static_cast<link::PeripheralKind>(6), 1, 0},
+    };
+    b.pools = unknown;
+    CHECK(checkBoard(b) == BoardError::Pools);
+
+    // More pools than kinds: refused before any could be indexed.
+    static constexpr std::array six{
+        PeripheralPool{link::PeripheralKind::Mcpwm, 3, 0}, PeripheralPool{link::PeripheralKind::Ledc, 4, 2},
+        PeripheralPool{link::PeripheralKind::Pcnt, 2, 0},  PeripheralPool{link::PeripheralKind::Timer, 1, 0},
+        PeripheralPool{static_cast<link::PeripheralKind>(6), 1, 0},
+        PeripheralPool{static_cast<link::PeripheralKind>(7), 1, 0},
+    };
+    b.pools = six;
+    CHECK(checkBoard(b) == BoardError::Pools);
+}
+
+TEST_CASE("board: a kind is either pooled or fixed")
+{
+    Board b = espBoard();
+    static constexpr std::array mixed{espPin(1), pin(2, 0, {cap(fn::kMotorPwm, link::PeripheralKind::Mcpwm, 0, 0)})};
+    b.pins = mixed;
+    CHECK(checkBoard(b) == BoardError::MixedUnits);
+}
+
+TEST_CASE("board: a capability's functions fit its peripheral kind")
+{
+    Board b = espBoard();
+    static constexpr std::array pcnt_pwm{
+        pin(1, 0, {cap(fn::kMotorPwm, link::PeripheralKind::Pcnt, kAny, kAny)})};
+    b.pins = pcnt_pwm;
+    CHECK(checkBoard(b) == BoardError::Capability);
+    static constexpr std::array ledc_enc{
+        pin(1, 0, {cap(fn::kEncoderA, link::PeripheralKind::Ledc, kAny, kAny)})};
+    b.pins = ledc_enc;
+    CHECK(checkBoard(b) == BoardError::Capability);
+    static constexpr std::array ledc_motor{
+        pin(1, 0, {cap(fn::kMotorPwm | fn::kServoPwm, link::PeripheralKind::Ledc, kAny, kAny)})};
+    b.pins = ledc_motor;
+    CHECK(checkBoard(b) == BoardError::None);
+}
+
+TEST_CASE("board: a fixed unit names its channel")
+{
+    Board b = stmBoard();
+    static constexpr std::array any_channel{pin(0x08, 0, {cap(kPwm, kTimer, 1, kAny)})};
+    b.pins = any_channel;
+    CHECK(checkBoard(b) == BoardError::Capability);
 }
 
 TEST_CASE("board: limits")

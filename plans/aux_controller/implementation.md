@@ -923,6 +923,27 @@ Next: Phase 4a step 8, the gate (`python tools/validate.py full`).
   can't run are named in the PR and left to CI.
 - [ ] 9. Status, handoff, PR into `aux_controller`.
 
+**Independent review (2026-12-03, before the PR, at the user's request):**
+a fresh reviewer found no safety hole in the channel paths (force bits,
+latch, enable order, DIR only with a nonzero output, servo fallback, time and
+generation wrap). Fixed:
+- `checkBoard` didn't bound or check pools, so a board with six pools could
+  write past the dry run's pool array: it now refuses more than five pools,
+  a GPIO or unknown kind and duplicates (`Pools`), a kind both pooled and
+  fixed (`MixedUnits`), a function its kind can't serve and a fixed unit
+  with "any" channel (`Capability`).
+- An encoder whose A and B can never share a unit now gets `PinFunction`
+  (a board property), not `PeripheralBusy`.
+- `Watchdog::disable()` also forgets the last arm generation, so a trip
+  before a rebooted DriveLink's first command takes the new generation.
+- After `start()` DIR counts as unknown: the first nonzero output waits one
+  PWM period, as after a reversal.
+- `aux-link.md` states the CONFIGURE timeout rule (1..1000, else REJECTED
+  malformed); `aux-native` no longer passes an unused CMake variable.
+- Tests: the fixed-channel case now exercises the same-channel rule; new
+  cases for the board rules, the forgotten generation, the first output
+  after START, a trip during a reversal and a reversal across the u32 wrap.
+
 **Exit criteria:** the new tests pass; the gate is green with zero warnings;
 CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
 

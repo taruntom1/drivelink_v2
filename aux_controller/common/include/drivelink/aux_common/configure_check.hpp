@@ -61,7 +61,8 @@ struct Plan {
 /// PinConflict; not in the table: NoSuchPin; used by an earlier accepted
 /// record or twice in this one: PinConflict), an output on an unsafe pin,
 /// each pin's function, the hardware limits, then the peripheral (busy, or
-/// a frequency its unit or pool can't run). Units are picked greedily in
+/// a frequency its unit or pool can't run; an encoder whose A and B can
+/// never share a unit gets PinFunction). Units are picked greedily in
 /// record order, each pin's capabilities in table order; a refused record
 /// takes no pin or unit. `plan` is complete when the response is accepted
 /// and must not be used otherwise. The caller checks configureNodeValid()

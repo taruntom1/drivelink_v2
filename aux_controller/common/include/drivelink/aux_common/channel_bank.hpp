@@ -13,7 +13,8 @@
 /// - **Reversal rule.** On a sign change the motor writes zero, holds it for
 ///   at least one PWM period, then changes DIR and applies the new duty,
 ///   whatever commands arrive meanwhile. poll() finishes a reversal whose
-///   period ended between commands.
+///   period ended between commands. After start() DIR counts as unknown, so
+///   the first nonzero output also waits one period from start().
 /// - **Driver enable.** On only while configured, the latch clear and at
 ///   least one motor released; switched on before a motor's PWM and off after
 ///   every PWM is low.
@@ -80,6 +81,7 @@ private:
         uint32_t period_us = 0;
         uint16_t magnitude = 0;   ///< applied
         bool reverse = false;     ///< the DIR level last written with a nonzero magnitude
+        bool dir_known = false;   ///< false after start(): the first drive waits a period
         TimeUs zero_since = 0;    ///< when the output last went to zero
         bool released = false;    ///< force bit clear, latch clear
         bool pending = false;     ///< a reversal waits for its zero period

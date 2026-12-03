@@ -291,7 +291,7 @@ The aux's transport pins are never listed.
 
 | Field | Meaning |
 |---|---|
-| `timeout_ms u16` | the effective watchdog timeout |
+| `timeout_ms u16` | the effective watchdog timeout, 1..1000; any other value makes the aux refuse the whole request (REJECTED, reason 1) |
 | `epoch u16` | the epoch START will switch to, never 0 |
 | `count u8` | 1..16 channel records |
 

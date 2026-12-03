@@ -39,7 +39,7 @@ constexpr auto kAny = link::kAnyUnit;
 
 // STM32-like: PA0/PA1 TIM2 ch1/ch2 (PWM or encoder), PA2 TIM2 ch3 (PWM),
 // PA6/PA7 TIM3 ch1/ch2, PA8/PA9 TIM1 ch1/ch2, PA15 TIM2 ch1 unsafe at reset,
-// PB0/PB1 DIR.
+// PB0/PB1 DIR, PA10 TIM1 ch1 too (an alternative pin for that channel).
 inline constexpr std::array kStmPins{
     pin(0x00, 0, {cap(kPwm | fn::kEncoderA, kTimer, 2, 1)}),
     pin(0x01, 0, {cap(kPwm | fn::kEncoderB, kTimer, 2, 2)}),
@@ -48,6 +48,7 @@ inline constexpr std::array kStmPins{
     pin(0x07, 0, {cap(kPwm | fn::kEncoderB, kTimer, 3, 2)}),
     pin(0x08, 0, {cap(kPwm, kTimer, 1, 1)}),
     pin(0x09, 0, {cap(kPwm, kTimer, 1, 2)}),
+    pin(0x0A, 0, {cap(kPwm, kTimer, 1, 1)}),
     pin(0x0F, link::pin_flag::kUnsafeAtReset,
         {cap(fn::kMotorPwm | fn::kEncoderA, kTimer, 2, 1), cap(fn::kMotorDir, kGpio, kAny, kAny)}),
     pin(0x10, 0, {cap(fn::kMotorDir, kGpio, kAny, kAny)}),

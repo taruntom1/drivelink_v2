@@ -69,12 +69,16 @@ enum class BoardError : uint8_t {
     NodeId,         ///< a strap combination gives an id the transport can't use
     PinCount,       ///< more pins than link::kMaxPins
     DuplicatePin,   ///< a pin listed twice
-    ReservedPin,    ///< a transport, strap or enable pin listed, or reserved twice
+    ReservedPin,    ///< a transport, strap or enable pin listed, reserved twice, or more
+                    ///< than 8 transport pins
     PinFlags,       ///< reserved pin flag bits
-    Capability,     ///< no capabilities, too many, an empty or unknown function mask,
-                    ///< an unknown peripheral, or GPIO for a function that needs a peripheral
+    Capability,     ///< no capabilities, too many, an empty function mask, an unknown
+                    ///< peripheral, a function its peripheral kind can't serve (GPIO only
+                    ///< DIR; timer PWM or encoder; MCPWM and LEDC PWM; PCNT encoder), or a
+                    ///< fixed unit with "any" channel
+    Pools,          ///< more than kMaxPools, a GPIO or unknown kind, or two of one kind
     MissingPool,    ///< an "any" unit of a kind with no pool (or a pool of 0 units)
-    DuplicatePool,  ///< two pools of one kind
+    MixedUnits,     ///< a fixed unit of a kind that has a pool
     Limits,         ///< a minimum above its maximum
 };
 

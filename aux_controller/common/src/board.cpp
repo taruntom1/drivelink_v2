@@ -7,20 +7,38 @@ namespace {
 /// The most transport pins a board may reserve.
 constexpr size_t kMaxTransportPins = 8;
 
+namespace fn = link::pin_function;
+
+/// The functions each peripheral kind can serve. DIR is a plain output and
+/// nothing else is: GPIO serves only DIR, and DIR comes only from GPIO.
+uint8_t kindFunctions(link::PeripheralKind kind)
+{
+    switch (kind) {
+    case link::PeripheralKind::Gpio:
+        return fn::kMotorDir;
+    case link::PeripheralKind::Timer:
+        return fn::kMotorPwm | fn::kServoPwm | fn::kEncoderA | fn::kEncoderB;
+    case link::PeripheralKind::Mcpwm:
+    case link::PeripheralKind::Ledc:
+        return fn::kMotorPwm | fn::kServoPwm;
+    case link::PeripheralKind::Pcnt:
+        return fn::kEncoderA | fn::kEncoderB;
+    }
+    return 0;
+}
+
 bool capabilityValid(const link::Capability &cap)
 {
-    if (cap.functions == 0U || (cap.functions & ~link::pin_function::kAll) != 0U) {
+    if (cap.functions == 0U || !link::isPeripheralKind(static_cast<uint8_t>(cap.peripheral))) {
         return false;
     }
-    if (!link::isPeripheralKind(static_cast<uint8_t>(cap.peripheral))) {
+    if ((cap.functions & ~kindFunctions(cap.peripheral)) != 0U) {
         return false;
     }
-    // DIR is a plain output and nothing else is: a GPIO capability serves
-    // only DIR, and DIR comes only from a GPIO capability.
-    if (cap.peripheral == link::PeripheralKind::Gpio) {
-        return cap.functions == link::pin_function::kMotorDir;
-    }
-    return (cap.functions & link::pin_function::kMotorDir) == 0U;
+    // A fixed unit names its channel too: "any channel" exists only with
+    // "any unit" (a pin matrix), or the channel can't be told apart.
+    return cap.peripheral == link::PeripheralKind::Gpio || cap.unit == link::kAnyUnit ||
+           cap.channel != link::kAnyUnit;
 }
 
 bool countedTwice(std::span<const uint8_t> pins, size_t index)
@@ -139,22 +157,34 @@ BoardError checkBoard(const Board &board)
         }
     }
 
+    if (board.pools.size() > kMaxPools) {
+        return BoardError::Pools;
+    }
     for (size_t i = 0; i < board.pools.size(); ++i) {
+        const link::PeripheralKind kind = board.pools[i].kind;
+        if (!link::isPeripheralKind(static_cast<uint8_t>(kind)) || kind == link::PeripheralKind::Gpio) {
+            return BoardError::Pools;
+        }
         for (size_t j = 0; j < i; ++j) {
-            if (board.pools[j].kind == board.pools[i].kind) {
-                return BoardError::DuplicatePool;
+            if (board.pools[j].kind == kind) {
+                return BoardError::Pools;
             }
         }
     }
+    // Every "any" unit has a pool, and a kind is either pooled or fixed, so
+    // the same hardware is never handed out both ways.
     for (const link::PinEntry &entry : board.pins) {
         for (size_t c = 0; c < entry.capability_count; ++c) {
             const link::Capability &cap = entry.capabilities[c];
-            if (cap.peripheral == link::PeripheralKind::Gpio || cap.unit != link::kAnyUnit) {
+            if (cap.peripheral == link::PeripheralKind::Gpio) {
                 continue;
             }
             const PeripheralPool *pool = findPool(board, cap.peripheral);
-            if (pool == nullptr || pool->units == 0U) {
+            if (cap.unit == link::kAnyUnit && (pool == nullptr || pool->units == 0U)) {
                 return BoardError::MissingPool;
+            }
+            if (cap.unit != link::kAnyUnit && pool != nullptr) {
+                return BoardError::MixedUnits;
             }
         }
     }

@@ -35,8 +35,15 @@ A target's board file fills a `Board`:
 | `max_channels`, `limits` | what CONFIGURE may ask for |
 
 `checkBoard()` returns the first `BoardError`; a target refuses to start the
-link on an error. A capability with peripheral GPIO serves only motor DIR,
-and DIR comes only from GPIO.
+link on an error. Board-file rules it enforces:
+
+- each peripheral kind serves only its functions: GPIO motor DIR (and DIR
+  comes only from GPIO), a timer PWM or encoder, MCPWM and LEDC PWM, PCNT
+  encoder;
+- a fixed unit names its channel ("any channel" only with "any unit");
+- a kind is either pooled (every capability "any unit", one pool) or fixed
+  (no pool), so no hardware is handed out both ways;
+- at most one pool per kind, never GPIO.
 
 ## CONFIGURE check ([configure_check.hpp](include/drivelink/aux_common/configure_check.hpp))
 
@@ -58,6 +65,9 @@ each pin. Per record, in order:
 Peripheral rules: a fixed unit's channels share one frequency; a channel of
 a fixed unit is taken once; an encoder takes one unit for both pins (A and
 B must name the same fixed unit, or the same pool) and a fixed unit whole.
+An encoder whose A and B can never share a unit gets `PinFunction` (a
+property of the board); `PeripheralBusy` means a fitting unit exists but is
+taken.
 Pool units are numbered from 0 in the order taken; `freq_slot` names the
 pool frequency a PWM channel shares. Units are picked greedily in record
 order and each pin's capabilities in table order, so a request a smarter
@@ -77,8 +87,8 @@ No valid command for the configured timeout trips it, once per loss. The
 trip **latches** (STATUS bit 0): it releases only when a command carries an
 arm generation strictly newer than the one at the trip (`armGenNewer`), or
 when the aux drops its configuration (`disable()`, for the empty-image
-transition: DriveLink rebooted and its generation restarted). A new START
-keeps it. Every valid command, of either image, feeds it.
+transition: DriveLink rebooted and its generation restarted; it also
+forgets the last generation seen). A new START keeps it. Every valid command, of either image, feeds it.
 
 ## Channel bank ([channel_bank.hpp](include/drivelink/aux_common/channel_bank.hpp))
 
@@ -96,7 +106,8 @@ the state's counts. Safety rules (ask before changing one):
   frames return; motors only after the latch releases.
 - **Reversal rule.** On a sign change: zero, at least one PWM period, then
   DIR and the duty of the latest command; a return to the old sign during
-  the wait applies at once (no DIR change). `poll()` completes a due
+  the wait applies at once (no DIR change). After `start()` DIR counts as
+  unknown, so the first nonzero output also waits one period from START. `poll()` completes a due
   reversal between commands, so call it at least once per PWM period of
   the slowest motor.
 - **Driver enable.** On only while configured, the latch clear and at

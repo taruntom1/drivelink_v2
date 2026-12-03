@@ -179,7 +179,7 @@ void ChannelBank::driveMotor(uint8_t index, int16_t duty, TimeUs now)
     }
     const bool reverse = duty < 0;
     const uint16_t magnitude = magnitudeOf(duty);
-    if (reverse == m.reverse) {
+    if (m.dir_known && reverse == m.reverse) {
         m.pending = false;
         if (magnitude != m.magnitude) {
             writeMotor(index, magnitude, reverse);
@@ -207,6 +207,7 @@ void ChannelBank::writeMotor(uint8_t index, uint16_t magnitude, bool reverse)
     m.magnitude = magnitude;
     if (magnitude != 0U) {
         m.reverse = reverse;
+        m.dir_known = true;
     }
 }
 

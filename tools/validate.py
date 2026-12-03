@@ -204,14 +204,15 @@ def plan_gen(jobs):
 
 def plan_native(jobs):
     need_yaml()
-    return cmake_native_steps('firmware/test/native', jobs)
+    # The generator fixtures run Python at build time.
+    return cmake_native_steps('firmware/test/native', jobs, [f'-DPython3_EXECUTABLE={python()}'])
 
 
 def plan_aux_native(jobs):
-    return cmake_native_steps('aux_controller/test/native', jobs)
+    return cmake_native_steps('aux_controller/test/native', jobs, [])
 
 
-def cmake_native_steps(source, jobs):
+def cmake_native_steps(source, jobs, extra):
     """Configure, build and test a native CMake test project with the native
     compilers (UCRT64 GCC on Windows)."""
     build = f'{source}/build'
@@ -237,7 +238,7 @@ def cmake_native_steps(source, jobs):
         need('cmake', 'ctest', 'ninja', 'gcc', 'g++')
     return [
         Step('configure', [cmake, '-S', source, '-B', build, '-G', 'Ninja',
-                           f'-DPython3_EXECUTABLE={python()}', *options], env=env),
+                           *extra, *options], env=env),
         Step('build', [cmake, '--build', build, '--parallel', jobs], env=env),
         Step('test', [ctest, '--test-dir', build, '--output-on-failure'], env=env),
     ]

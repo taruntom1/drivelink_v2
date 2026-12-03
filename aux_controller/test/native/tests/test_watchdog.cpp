@@ -101,6 +101,20 @@ TEST_CASE("watchdog: a trip before any generation takes the first one seen")
     CHECK_FALSE(w.latched());
 }
 
+TEST_CASE("watchdog: disable forgets the old generation")
+{
+    Watchdog w;
+    w.configure(20, 0);
+    w.feed(0, 500);
+    w.disable();
+    w.configure(20, 1000);
+    REQUIRE(w.poll(21'000)); // tripped before the new DriveLink's first command
+    w.feed(22'000, 0);       // its generation, not the old 500, is the trip's
+    CHECK(w.latched());
+    w.feed(23'000, 1);
+    CHECK_FALSE(w.latched());
+}
+
 TEST_CASE("watchdog: configure keeps the latch, disable clears it")
 {
     Watchdog w;

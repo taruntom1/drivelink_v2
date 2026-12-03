@@ -133,10 +133,47 @@ TEST_CASE("channels: a reversal also completes on the next command")
 {
     Fixture f;
     f.start();
-    f.send(command(1, 0b0001, 0, 0, 0, 1000), 0);
+    f.send(command(1, 0b0001, 0, 0, 0, 1000), 1000);
     CHECK(f.send(command(1, 0b0001, 0, 0, 0, -1000), 10'000) == Log{"motorWrite 3 0 f"});
     CHECK(f.send(command(1, 0b0001, 0, 0, 0, -1000), 10'049).empty());
     CHECK(f.send(command(1, 0b0001, 0, 0, 0, -1000), 10'050) == Log{"motorWrite 3 1000 r"});
+}
+
+TEST_CASE("channels: after start the first output waits one PWM period")
+{
+    Fixture f;
+    f.start(5000);
+    // DIR is unknown after the reopen: even a forward duty waits.
+    CHECK(f.send(command(1, 0b1000, 16384), 5010) == Log{"enable 1"});
+    f.bank.poll(5049);
+    CHECK(f.hal.take().empty());
+    f.bank.poll(5050);
+    CHECK(f.hal.take() == Log{"motorWrite 0 16384 f"});
+}
+
+TEST_CASE("channels: a trip cancels a pending reversal")
+{
+    Fixture f;
+    f.start();
+    f.send(command(1, 0b1000, 16384), 1000);
+    CHECK(f.send(command(1, 0b1000, -16384), 2000) == Log{"motorWrite 0 0 f"});
+    f.bank.poll(2000 + kTimeoutMs * 1000);
+    CHECK(f.hal.take() == Log{"enable 0"});
+    f.bank.poll(2000 + kTimeoutMs * 1000 + 100);
+    CHECK(f.hal.take().empty());
+}
+
+TEST_CASE("channels: a reversal wait across the u32 time wrap")
+{
+    Fixture f;
+    const TimeUs t0 = 0xFFFF'FF00U;
+    f.start(t0);
+    f.send(command(1, 0b1000, 16384), t0 + 100);
+    CHECK(f.send(command(1, 0b1000, -16384), t0 + 230) == Log{"motorWrite 0 0 f"}); // 0xFFFFFFE6
+    f.bank.poll(t0 + 279); // wrapped past 0, 49 µs later
+    CHECK(f.hal.take().empty());
+    f.bank.poll(t0 + 280);
+    CHECK(f.hal.take() == Log{"motorWrite 0 16384 r"});
 }
 
 TEST_CASE("channels: back to the old sign during the wait needs no DIR change")
