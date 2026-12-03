@@ -441,7 +441,7 @@ gate is green; the spec's golden frames match the tests.
   hand, or as a check if the plan keeps the code), plus `gen native` and the
   rows for anything else it touches.
 
-Next: step 2, the spike app skeleton and the runner.
+Next: step 4, I2C with driver v2 (SPI done: packed mailbox chosen).
 
 **Decisions (2026-12-03):**
 
@@ -479,15 +479,27 @@ Next: step 2, the spike app skeleton and the runner.
   CS pin) for the queue-to-edge latency.
 - Results in [phase-2-results.md](phase-2-results.md); status gets a summary
   and the hardware log a row per run.
+- Found while building (2026-12-03): the console runs at 115200 (921600
+  needs IDF's custom-UART console option; 115200 is enough and matches the
+  boot log). The runner has a `--wire-check` that drives each jumper both
+  ways before a run.
+- **SPI mailbox exchange (user decision, 2026-12-03): packed.** Back to back,
+  the S3 slave needs 18 µs after CS rises to load its next reply and IDF's
+  master leaves about 21 µs between queued transactions: 0 loss up to
+  26.67 MHz, 0.8–2.4 % of mailbox exchanges truncated at 40–60 MHz. Packing
+  the announced mailbox frame into the cyclic exchange's CS frame (cyclic
+  frame padded to 4, then the 32-byte mailbox frame) gave 0 errors at every
+  clock up to 60 MHz with one queue/fetch per tick. Design §5.4/§5.7 and the
+  later scopes change in step 6.
 
 **Steps:**
 
 - [x] 1. Record this plan; status `in progress`.
-- [ ] 2. App skeleton: console, role and test commands, JSON output, the
+- [x] 2. App skeleton: console, role and test commands, JSON output, the
   runner `run_spike.py`, frames from the Phase 1 codecs for a raw-I/O
   layout (4 motors, 4 encoders) and the 16-channel worst case; the master
   loop on `rtos_util::TaskTimer`. Zero-warning `idf.py build`.
-- [ ] 3. SPI: master queue/fetch with zero timeout at 1 and 2 kHz (their
+- [x] 3. SPI: master queue/fetch with zero timeout at 1 and 2 kHz (their
   cost, CS loopback latency, exchange-start jitter), slave re-arm time, a
   back-to-back mailbox exchange after each cyclic one, the clock sweep
   10/20/40/60 MHz, CRC and sequence loss, `sample_offset_us` end to end.

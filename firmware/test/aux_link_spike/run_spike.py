@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Drive the aux link spike on two boards and collect the results.
+
+The master board (DriveLink side) and the slave board (aux side) both run the
+aux_link_spike app; each takes one command per line on its UART0 console and
+answers with JSON lines. For every test this script starts the slave, runs the
+master, stops the slave and writes both result lines to a JSONL file.
+
+    python run_spike.py --master COM3 --slave COM5 --suite spi-basic --out results.jsonl
+    python run_spike.py --master COM3 --slave COM5 \
+        --slave-cmd "spi_slave layout=raw" --master-cmd "spi_master hz=1000 n=2000 layout=raw mbx=1"
+
+Suites are listed with --list. See README.md for wiring and commands.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import serial  # pyserial
+
+BAUD = 115200
+
+
+class Board:
+    def __init__(self, port: str, name: str, echo: bool):
+        ser = serial.Serial()
+        ser.port = port
+        ser.baudrate = BAUD
+        ser.timeout = 0.2
+        # Keep DTR/RTS inactive: on the CH343 they reset the board.
+        ser.dtr = False
+        ser.rts = False
+        ser.open()
+        self.ser = ser
+        self.name = name
+        self.echo = echo
+
+    def close(self) -> None:
+        self.ser.close()
+
+    def send(self, line: str) -> None:
+        if self.echo:
+            print(f"[{self.name}] > {line}", file=sys.stderr)
+        self.ser.write((line + "\n").encode())
+        self.ser.flush()
+
+    def read_json(self, timeout: float, want: str | None = None) -> dict | None:
+        """Next JSON line (with key `want`, if given) within `timeout` s."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            raw = self.ser.readline()
+            if not raw:
+                continue
+            text = raw.decode(errors="replace").strip()
+            if not text.startswith("{"):
+                if self.echo and text:
+                    print(f"[{self.name}] {text}", file=sys.stderr)
+                continue
+            try:
+                obj = json.loads(text)
+            except json.JSONDecodeError:
+                print(f"[{self.name}] bad JSON: {text}", file=sys.stderr)
+                continue
+            if self.echo:
+                print(f"[{self.name}] < {text[:200]}", file=sys.stderr)
+            if "error" in obj:
+                return obj
+            if want is None or want in obj:
+                return obj
+        return None
+
+    def ready(self, tries: int = 10) -> dict:
+        self.ser.reset_input_buffer()
+        for _ in range(tries):
+            self.send("ping")
+            obj = self.read_json(1.0, "ready")
+            if obj and "ready" in obj:
+                return obj
+        raise RuntimeError(f"{self.name} ({self.ser.port}) does not answer ping")
+
+
+def spi_suite(name: str) -> list[tuple[str, str]]:
+    """(slave command, master command) pairs."""
+    tests: list[tuple[str, str]] = []
+    if name == "spi-smoke":
+        tests.append(("spi_slave layout=raw", "spi_master hz=1000 n=1000 layout=raw clk=10000000"))
+    elif name == "spi-basic":
+        for hz in (1000, 2000):
+            for mbx in (0, 1):
+                for layout in ("raw", "max"):
+                    n = 10 * hz
+                    tests.append((f"spi_slave layout={layout}",
+                                  f"spi_master hz={hz} n={n} layout={layout} mbx={mbx} clk=10000000"))
+    elif name == "spi-clock":
+        for clk in (10000000, 20000000, 26666666, 40000000, 60000000, 80000000):
+            for layout in ("raw", "max"):
+                tests.append((f"spi_slave layout={layout}",
+                              f"spi_master hz=2000 n=20000 layout={layout} mbx=1 clk={clk}"))
+    elif name == "spi-pack":
+        for clk in (10000000, 20000000, 40000000, 60000000):
+            for layout in ("raw", "max"):
+                tests.append((f"spi_slave layout={layout} pack=1",
+                              f"spi_master hz=2000 n=20000 layout={layout} mbx=1 pack=1 clk={clk}"))
+        tests.append(("spi_slave layout=raw pack=1", "spi_master hz=2000 n=20000 layout=raw mbx=3 pack=1 clk=40000000"))
+    else:
+        raise KeyError(name)
+    return tests
+
+
+SUITES = ["spi-smoke", "spi-basic", "spi-clock", "spi-pack"]
+
+
+def suite(name: str) -> list[tuple[str, str]]:
+    if name.startswith("spi-"):
+        return spi_suite(name)
+    raise KeyError(name)
+
+
+def run_master_cmd(cmd: str) -> float:
+    """Expected master run time in s, from its hz= and n= arguments."""
+    args = dict(a.split("=", 1) for a in cmd.split()[1:] if "=" in a)
+    hz = float(args.get("hz", 1000))
+    n = float(args.get("n", 10000))
+    return n / hz
+
+
+def summary(master: dict, slave: dict | None) -> str:
+    def counts(c: dict) -> str:
+        bad = sum(c.get(k, 0) for k in ("short", "version", "kind", "crc", "node", "malformed"))
+        return f"ok {c.get('ok', 0)} bad {bad} seq {c.get('seq', 0)}"
+
+    def pct(h: dict) -> str:
+        if not h or h.get("n", 0) == 0:
+            return "-"
+        return f"p50 {h['p50']} p99 {h['p99']} max {h['max']}"
+
+    parts = [master.get("test", "?")]
+    for key in ("hz", "clk", "layout", "mbx_every", "pack"):
+        if key in master:
+            parts.append(f"{key}={master[key]}")
+    parts.append(f"| cyc {counts(master.get('cyc', {}))} | mbx {counts(master.get('mbx', {}))}")
+    parts.append(f"| late {master.get('late')} overruns {master.get('overruns')}")
+    for key in ("cs_lat_us", "gap_us", "soff_cs_us", "xfer_us"):
+        if key in master:
+            parts.append(f"| {key} {pct(master[key])}")
+    if slave:
+        parts.append(f"|| slave phase {slave.get('phase')} garbage {slave.get('garbage')}")
+        for key in ("margin_cyc_us", "margin_mbx_us", "load_lat_us"):
+            if key in slave:
+                parts.append(f"{key} {pct(slave[key])}")
+    return " ".join(parts)
+
+
+WIRES = [14, 8, 9, 4, 5, 10, 11, 12, 13]
+
+
+def wire_check(master: Board, slave: Board) -> bool:
+    """Drive each wiring pin from one board and read it on the other with the
+    opposite pull, both ways; release every pin afterwards."""
+    ok = True
+    for pin in WIRES:
+        for drv, rd, drv_name in ((slave, master, "slave"), (master, slave, "master")):
+            for level, pull in ((0, "up"), (1, "down")):
+                rd.send(f"pin pin={pin} mode={pull}")
+                rd.read_json(2.0, "pin")
+                drv.send(f"pin pin={pin} mode=out level={level}")
+                drv.read_json(2.0, "pin")
+                rd.send(f"pin pin={pin} mode={pull}")
+                got = rd.read_json(2.0, "pin")
+                seen = got.get("level") if got else None
+                good = seen == level
+                ok &= good
+                print(f"pin {pin:2d} {drv_name} drives {level}, other reads {seen} ({pull}) {'ok' if good else 'FAIL'}")
+        for b in (master, slave):
+            b.send(f"pin pin={pin} mode=off")
+            b.read_json(2.0, "pin")
+    return ok
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--master", help="master (DriveLink side) COM port")
+    ap.add_argument("--slave", help="slave (aux side) COM port")
+    ap.add_argument("--suite", help="a named test suite")
+    ap.add_argument("--master-cmd", help="one master command (with --slave-cmd)")
+    ap.add_argument("--slave-cmd", help="one slave command (with --master-cmd)")
+    ap.add_argument("--out", type=Path, help="append results here (JSON lines)")
+    ap.add_argument("--echo", action="store_true", help="show the console traffic")
+    ap.add_argument("--list", action="store_true", help="list the suites")
+    ap.add_argument("--wire-check", action="store_true", help="check every jumper both ways, then exit")
+    args = ap.parse_args()
+
+    if args.list:
+        for name in SUITES:
+            print(name)
+            for s, m in suite(name):
+                print(f"  {s}  |  {m}")
+        return 0
+    if not args.master or not args.slave:
+        ap.error("--master and --slave are required")
+    if args.wire_check:
+        tests = []
+    elif args.suite:
+        tests = suite(args.suite)
+    elif args.master_cmd and args.slave_cmd:
+        tests = [(args.slave_cmd, args.master_cmd)]
+    else:
+        ap.error("give --suite or both --master-cmd and --slave-cmd")
+
+    master = Board(args.master, "master", args.echo)
+    slave = Board(args.slave, "slave", args.echo)
+    failures = 0
+    try:
+        info_m = master.ready()
+        info_s = slave.ready()
+        print(f"master {info_m.get('mac')} {info_m.get('version')}; slave {info_s.get('mac')} {info_s.get('version')}")
+        if args.wire_check:
+            return 0 if wire_check(master, slave) else 1
+        for s_cmd, m_cmd in tests:
+            if info_s.get("spi_slave") or info_s.get("i2c_slave"):
+                slave.send("stop")
+                slave.read_json(2.0, "test")
+                info_s = {}
+            slave.send(s_cmd)
+            started = slave.read_json(3.0, "started")
+            if not started or "error" in started:
+                print(f"slave refused: {s_cmd}: {started}")
+                failures += 1
+                continue
+            time.sleep(0.1)
+            master.send(m_cmd)
+            m_res = master.read_json(run_master_cmd(m_cmd) + 15.0, "test")
+            slave.send("stop")
+            s_res = slave.read_json(5.0, "test")
+            if not m_res or "error" in m_res:
+                print(f"master failed: {m_cmd}: {m_res}")
+                failures += 1
+            else:
+                print(summary(m_res, s_res))
+            if args.out:
+                with args.out.open("a", encoding="utf-8") as f:
+                    f.write(json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "master_cmd": m_cmd,
+                                        "slave_cmd": s_cmd, "master": m_res, "slave": s_res}) + "\n")
+    finally:
+        master.close()
+        slave.close()
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
