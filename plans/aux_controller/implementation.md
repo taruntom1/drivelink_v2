@@ -1189,7 +1189,7 @@ and need nothing from each other.
 
 #### Phase 5a — Bus API, node and `bus.sim`
 
-Next: steps 1–9 are done; start step 10 (the gate).
+Next: Phase 5a is done (in review). 5b and 5c start after its merge.
 
 - **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
   transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
@@ -1263,9 +1263,9 @@ Next: steps 1–9 are done; start step 10 (the gate).
 - [x] 9. Docs: the `mod_bus` and `mod_aux_link` READMEs, the core README
   (pause rule), `aux-link.md` (DriveLink's side), design §4.1/§4.3, the 5b
   and 5c scopes.
-- [ ] 10. Gate: `python tools/validate.py --only gen native aux-native fw
+- [x] 10. Gate: `python tools/validate.py --only gen native aux-native fw
   fw-nolog host-win`, zero warnings.
-- [ ] 11. Status, handoff, PR into `aux_controller`.
+- [x] 11. Status, handoff, PR into `aux_controller`.
 
 **Exit criteria:** a Core with `bus.sim` and `link.aux` reaches cyclic and
 arms; with the aux gone, `LinkDown` blocks ARM, and while armed `LinkLost`
