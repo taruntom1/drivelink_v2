@@ -14,7 +14,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 3 | Core hook and shared logic | merged | [#156](https://github.com/taruntom1/drivelink_v2/pull/156), review follow-up [#157](https://github.com/taruntom1/drivelink_v2/pull/157) |
 | 4a | Aux firmware common: config and channels | merged | [#158](https://github.com/taruntom1/drivelink_v2/pull/158) |
 | 4b | Aux firmware common: link slave | merged | [#159](https://github.com/taruntom1/drivelink_v2/pull/159) |
-| 5a | DriveLink bus API, link.aux node and bus.sim | in progress | |
+| 5a | DriveLink bus API, link.aux node and bus.sim | in review | |
 | 5b | Aux raw-I/O types and vdev | planned | |
 | 5c | SPI and I2C buses on the device | planned | |
 | 6 | ESP32-S3 aux target | planned | |
@@ -202,6 +202,53 @@ user's decisions (safety and link rules asked first):
   storage is zero up to `rx_capacity`; calls that open channels run where
   `Hal` allows it (task context), output-only calls may run in an interrupt.
 
+**Phase 5a (bus API, `link.aux` node and `bus.sim`).** DriveLink's side of
+the aux link, run natively against the aux's own common code. What later
+phases can use:
+- The bus API ([mod_bus README](../../firmware/components/mod_bus/README.md),
+  `mod_bus/bus.hpp`): `attach`, `start(node, tx, rx_len)`, `poll(node)` with
+  the exchange's start time, `exchangeTimeUs()`, `framing()`, through
+  `queryInterface(kBusInterface)`. `detach` only when a node's own start
+  fails: the core destroys instances in layout order, so nothing calls its
+  bus or node from a destructor.
+- `bus.sim` (0x42, `mod_bus/src/sim/`, native only): an aux_common
+  `LinkSlave` per attached node on a built-in S3-like board (GPIO 1..18);
+  node ids 0..15 (SPI) or 0x08..0x17 (I2C); live `present_mask` and
+  deterministic `loss_permille`; `simChannel()` / `setSimEncoder()` for a
+  plant. Allocation-free in the loop.
+- `link.aux` (0x48, [mod_aux_link README](../../firmware/components/mod_aux_link/README.md)):
+  the pure `AuxLinkEngine` and the instance; signals of design §4.1; diag
+  codes `InitFailed`, `LinkDown`, `LinkLost`, `VersionMismatch`,
+  `TimeoutTooShort`, the `AuxReset` and `ConfigRejectReason` records (one per
+  second per code, the rest in `RecordsDropped`) and seven counters. The
+  channel attach API for 5b: `Node` (`kNodeInterface`) → `engine()`:
+  `addChannel(config, owner)` at start, atomic `setDuty`/`setServo`/
+  `setForced` (motors start forced), `reading()` and `channelResult()`.
+- The pause rule (core): `InstanceContext::refusePauseWhileArmed()`; the
+  node calls it.
+- `core_os::firmwareVersion()` (the app description's version on the
+  device, settable natively) for the HELLO check.
+- The transfer geometry is `protocol/aux_link/transfer.hpp`, shared by both
+  ends (aux_common re-exports it). The firmware native build links
+  `drivelink::aux_common` and `drivelink::aux_test_support`; `native`'s
+  inputs include `aux_controller`.
+- Tests: `test_aux_link_engine.cpp` (LinkSlave over FakeBus and a scripted
+  aux), `test_aux_link_module.cpp` (a Core with `bus.sim`),
+  `test_aux_conformance.cpp` (the DriveLink half of the conformance suite).
+Deviations from the plan (no wire change, link still v1): a node without
+channels skips CONFIGURE and START and runs cyclic on the empty image after
+HELLO (so `bus.sim` + `link.aux` alone reach cyclic and arm); a new aux
+session id restarts the session in any phase after the new-session
+handshake; a refusal or a bad HELLO holds the link down 1 s on the empty
+image before a new session; a stalled request whose send is still in flight
+is not resent (the window keeps going back) but counts as an attempt; the
+aux-reset and dropped-configuration checks run before the SEQ rule (a
+rebooted aux echoes none of our requests); `bus.sim`'s I2C node ids start at
+0x08. The session rules are in `docs/protocol/aux-link.md` ("DriveLink's
+side"). Limits: no
+type is registered on the device; nothing drives NRST yet (held released);
+COUNTERS is not requested.
+
 ## Notes for later phases
 
 - Nothing in the repo may be named `aux` (with or without an extension):
@@ -340,3 +387,14 @@ user's decisions (safety and link rules asked first):
   run in an interrupt. Set `SlaveIdentity::max_command_bytes` /
   `max_state_bytes` to what the transport's buffers hold, and a
   `session_id` that changes every boot.
+- Phase 5a (2026-12-04) edited the 5b scope (the attach API, vdev's
+  `bus.sim`, `host-win`'s inputs) and the 5c scope (the NRST seam is built,
+  the node's RAM above `kModuleRamBytes`, the I2C estimate, the records'
+  tick cost), and design §4.1/§4.3.
+- Phases 5b and 5c: the native diag sink allocates when it records a
+  report, so a Core test that expects `AuxReset` or `ConfigRejectReason`
+  runs the node on a non-real-time loop. The `link.aux` engine is about
+  4.7 KiB; a Core test with many nodes stays well inside the default limits.
+- Phase 7: at bring-up, check `link.aux`'s automatic timeout against the
+  measured I2C exchange (the estimate's fixed cost is Phase 5c's) and the
+  HELLO time on I2C at 100 Hz (about 0.5 s).

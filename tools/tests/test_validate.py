@@ -307,9 +307,11 @@ class AffectedTest(unittest.TestCase):
         self.assertNotIn('guide', checks)
         self.assertNotIn('ros-deb', checks)
 
-    def test_aux_controller_selects_only_aux_native(self):
+    def test_aux_controller_selects_the_native_checks(self):
+        # DriveLink's aux link node is tested against the aux common code in
+        # native, so an aux_controller change runs both native checks.
         checks, jobs, _ = self.change('aux_controller/common/src/channel_bank.cpp')
-        self.assertEqual(checks, ['gen', 'aux-native'])
+        self.assertEqual(checks, ['gen', 'native', 'aux-native'])
         self.assertEqual(self.running(jobs), {'native-tests'})
 
     def test_protocol_selects_everything_but_the_guide(self):

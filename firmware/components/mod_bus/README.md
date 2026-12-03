@@ -68,8 +68,9 @@ with `NoFactory`.
   its nodes' ticks.
 - `loss_permille` (live) drops that share of exchanges, deterministically
   (every n-th: the same pattern every run), as an absent aux would answer.
-- The exchange-time estimate is the real buses': SPI at 10 MHz plus 26 µs,
-  I2C at 400 kHz (nine bits a byte, the addresses and starts) plus 33 µs.
+- The exchange-time estimate: SPI at 10 MHz plus 26 µs, I2C at 400 kHz
+  (nine bits a byte, the addresses and starts) plus 33 µs. (`bus.i2c` will
+  use the 100–130 µs fixed cost Phase 2 measured.)
 - `simChannel()` and `setSimEncoder()` ([`bus_sim.hpp`](src/sim/bus_sim.hpp))
   read what a simulated aux drives and set what its encoders count, for tests
   and vdev's plant.

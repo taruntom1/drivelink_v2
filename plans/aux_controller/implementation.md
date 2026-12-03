@@ -1274,6 +1274,29 @@ I2C framing; the gate is green with zero warnings. No bare-board check: no
 type is registered on the device and only the descriptor hash changes. Size
 estimate: 4300–4600 changed lines.
 
+**Deviations and additions while building (2026-12-04):**
+
+- A node without channels skips CONFIGURE and START and runs cyclic on the
+  empty image after HELLO (CONFIGURE needs 1..16 channels), so the exit
+  criterion "bus.sim and link.aux reach cyclic and arm" holds before 5b.
+- The session also restarts on a new aux session id in any phase after the
+  new-session handshake, and a refusal or a bad HELLO holds the link down
+  for 1 s on the empty image first; the aux-reset and dropped-configuration
+  checks run before the SEQ rule, since a rebooted aux echoes none of our
+  requests. In `docs/protocol/aux-link.md` ("DriveLink's side").
+- `core_os::firmwareVersion()` was added for the HELLO VERSION check (not in
+  the file list).
+- `bus.sim`'s I2C node ids are 0x08..0x17: aux_common refuses an I2C board
+  whose address is not a valid one.
+- The bus's `detach` runs only when a node's own start fails: the core
+  destroys instances in layout order, so no destructor calls a bus or node.
+- The NRST native fake is in `mod_aux_link/src/native/`; the engine tests'
+  rig is shared with the conformance suite (`aux_link_rig.hpp`).
+- Core-level tests that expect records run the node on a non-real-time
+  loop: the native diag sink allocates when it records a report (on the
+  device `reportDiag` queues with zero timeout). A real-time-loop case covers
+  the steady state.
+
 #### Phase 5b — Aux raw-I/O types and vdev
 
 - **Scope:** the definitions of `actuator.aux_pwm_dir` (0x24),
@@ -1321,10 +1344,10 @@ estimate: 4300–4600 changed lines.
   open-drain, held released). A `link.aux` object is about 4.8 KiB (the
   engine holds the decoded HELLO, the CONFIGURE request and the mailbox
   endpoint), above the core's flat `kModuleRamBytes` (1536): raise it, or
-  count the type apart, when registering it. The exchange-time estimates
-  `bus.sim` uses (SPI 10 MHz + 26 µs; I2C 400 kHz, nine bits a byte plus the
-  addresses and starts, + 33 µs) are the ones the real buses should start
-  from. The node sends its two records from the loop with `reportDiag`
+  count the type apart, when registering it. `bus.sim` estimates an exchange
+  as SPI at 10 MHz + 26 µs and I2C at 400 kHz (nine bits a byte plus the
+  addresses and starts) + 33 µs; Phase 2 measured the real I2C fixed cost
+  at 100–130 µs over the bit estimate, so `bus.i2c` uses that. The node sends its two records from the loop with `reportDiag`
   (an ESP_LOG line, capped at one per second per code): check the tick cost
   of one on the bench.
 - **Gate:** `gen native fw fw-nolog host-win aux-native` and the bare-board
