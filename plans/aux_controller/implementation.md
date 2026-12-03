@@ -667,7 +667,24 @@ Size estimate: 2000–2800 changed lines, one PR.
   `controller.cascade_pid` and a servo if the phase plan finds device
   behaviour could change.
 
-Next: step 9, the gate.
+Next: step 9, the gate, half done (2026-12-03). `gen`, `native`, `fw` and
+`fw-nolog` passed; `host-win` failed only in `host-integration`, at
+`host/test/motor_smoke.py` "re-arm" (`assert io.sample()[2] == 0`): 2 of 5
+runs failed on this branch. Cause (diagnosed, not yet proven by a failing
+sample): after the watchdog stop the 50 Hz mock plant still creeps across an
+encoder count, so the position-mode hold after re-arm has a tiny nonzero
+duty; the code path is unchanged by Phase 3 (the cascade moved line for
+line). The user asked to fix it either way: the assertion now checks
+`waiting_for_command`, |duty| < 0.02 (the mock deadband) and applied duty 0
+(uncommitted when this was written; committed with this line). A
+comparison on the base branch's vdev (5 runs, temp worktree in the session
+scratchpad) was running and its result is not recorded. To finish: rerun
+`host-integration` several times (for example `ctest --preset
+windows-mingw -R ^host-integration$` in `host/superbuild`) and, if a
+failure still shows, print the sample; then rerun the whole gate, `python
+tools/validate.py --only gen native fw fw-nolog host-win`, read
+`build/validate/summary.json`, tick step 9 and go to step 10 (status,
+handoff note, PR into `aux_controller`). Name the flake fix in the PR.
 
 **Decisions (2026-12-03):**
 
