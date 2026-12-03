@@ -669,6 +669,7 @@ CHECKS = [
 class CiJob:
     checks: tuple
     needs: tuple = ()
+    inputs: tuple = ()  # pathspecs of the job's own steps that are not validate.py checks
 
 
 CI_JOBS = {
@@ -678,7 +679,9 @@ CI_JOBS = {
     'agent': CiJob(('agent',)),
     'ros': CiJob(('ros',)),
     'linux-package': CiJob(('deb',)),
-    'linux-install': CiJob(('deb',), needs=('linux-package',)),  # installs the job's .deb
+    'linux-install': CiJob(('deb',), needs=('linux-package',),  # installs the job's .deb
+                           inputs=('host/test/installed_packages_smoke.py',
+                                   'host/test/installed_gui_smoke.py')),
     'ros-deb': CiJob(('ros-deb',)),
     'apt-repo': CiJob(('apt-repo',), needs=('linux-package', 'ros-deb')),
     'apt-install': CiJob(('ros-deb-install',), needs=('apt-repo',)),
@@ -699,29 +702,32 @@ def check_pathspec(check):
 
 
 def affected(rev):
-    """(check names, reason): the checks the commits since the merge base with
-    `rev` touch. No revision, a change in SELECTS_ALL, or a git error selects
-    every check (fail open)."""
+    """(check names, job names, reason): the checks the commits since the merge
+    base with `rev` touch, and the CI jobs whose own `inputs` they touch. No
+    revision, a change in SELECTS_ALL, or a git error selects every check
+    (fail open)."""
     everything = [c.name for c in CHECKS]
     if rev is None:
-        return everything, 'no base revision: every check'
+        return everything, [], 'no base revision: every check'
 
     def changed(*spec):
         return git('diff', '--name-only', f'{rev}...HEAD', '--', *spec).strip()
     try:
         if changed(*SELECTS_ALL):
-            return everything, f"{' or '.join(SELECTS_ALL)} changed: every check"
-        return [c.name for c in CHECKS if changed(*check_pathspec(c))], f'changes since {rev}'
+            return everything, [], f"{' or '.join(SELECTS_ALL)} changed: every check"
+        checks = [c.name for c in CHECKS if changed(*check_pathspec(c))]
+        jobs = [job for job, spec in CI_JOBS.items() if spec.inputs and changed(*spec.inputs)]
+        return checks, jobs, f'changes since {rev}'
     except (OSError, subprocess.CalledProcessError) as error:
         detail = getattr(error, 'stderr', b'') or b''
         detail = detail.decode('utf-8', 'replace').strip() or str(error)
-        return everything, f'git diff failed ({detail}): every check'
+        return everything, [], f'git diff failed ({detail}): every check'
 
 
-def ci_jobs(checks):
-    """{job: run} for CI_JOBS: a job runs when one of its checks is selected or
-    a running job needs it."""
-    run = {job for job, spec in CI_JOBS.items() if set(spec.checks) & set(checks)}
+def ci_jobs(checks, jobs=()):
+    """{job: run} for CI_JOBS: a job runs when one of its checks is selected,
+    it is in `jobs` (its own inputs changed), or a running job needs it."""
+    run = {job for job, spec in CI_JOBS.items() if set(spec.checks) & set(checks)} | set(jobs)
     pending = list(run)
     while pending:
         for need in CI_JOBS[pending.pop()].needs:
@@ -732,8 +738,8 @@ def ci_jobs(checks):
 
 
 def print_affected(rev):
-    checks, reason = affected(rev)
-    jobs = ci_jobs(checks)
+    checks, own, reason = affected(rev)
+    jobs = ci_jobs(checks, own)
     if reason.startswith('git diff failed') and GROUPS:
         print(f'::warning::validate.py --affected: {reason}', file=sys.stderr, flush=True)
     print(f"Affected checks ({reason}): {', '.join(checks) or 'none'}", file=sys.stderr)

@@ -9,7 +9,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | Phase | Scope | State | PR |
 |---|---|---|---|
 | 0 | Path-filtered CI for aux PRs | merged | [#151](https://github.com/taruntom1/drivelink_v2/pull/151) |
-| 1 | Link protocol library | in review | [#152](https://github.com/taruntom1/drivelink_v2/pull/152) |
+| 1 | Link protocol library | merged | [#152](https://github.com/taruntom1/drivelink_v2/pull/152) |
 | 2 | Transport spike (SPI and I2C) | planned | |
 | 3 | Core hook and shared logic | planned | |
 | 4 | Aux firmware common | planned | |
@@ -18,7 +18,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 7 | Two-devkit HIL (first bring-up) | planned | |
 | 8 | Closed-loop motor | planned | |
 | 9 | STM32F411 target | planned | |
-| 10 | Aux bootloader and updates (core v13) | planned | |
+| 10 | Aux bootloader and updates (the next core version) | planned | |
 | 11 | ROM recovery | planned | |
 | Promote | `aux_controller` → `main` | planned | |
 
@@ -67,14 +67,19 @@ exchange. These came from the PR #152 review (Phase 1 section of the plan,
 - 2026-12-02: the plan was redone for the transport-agnostic design (SPI and
   I2C built and tested together) and closed-loop aux motors. Every phase is
   still planned; nothing from the old SPI-only plan was implemented.
-- Phases 5 and 8: the Tune page backend and ROS `mapping.cpp` find
-  controllers by item name (checked 2026-12-02); only the GUI gallery sample
-  and tests name `controller.cascade_pid`. Re-check when the types land.
+- Phases 5 and 8: ROS `mapping.cpp` finds controllers by item name
+  (checked 2026-12-02); only the GUI gallery sample and tests name
+  `controller.cascade_pid`. The Tune page needs more than names: it picks
+  controllers by `testgen`-flagged inputs and groups `tune`-flagged gains by
+  name prefix, and identify needs `<prefix>.kp/.ki` and signal units, so
+  Phase 8 copies flags, units and ranges too. The CLI motor smoke's
+  `--modules real` names `actuator.pwm_dir` and `feedback.quadrature`
+  (host/README.md). Re-check all of these when the types land.
 - The promote PR removes Phase 0's CI filter: see the Promote scope, which
   Phase 0 updated to name everything it added.
 - Phase 0's own PR changes `.github/` and validate.py, so its CI ran every
-  job. Phase 1's PR is the first filtered run: check that the `changes` job
-  log lists the expected checks and that the unselected jobs show skipped.
+  job. Phase 1's PR #152 was the first filtered run: a `protocol/` change
+  selected every job but `guide-preview`, which showed skipped.
 - Phase 0's local gate: the three Docker checks (`ros-jazzy`, `ros-deb`,
   `ros-deb-install`) could not run (Docker not running) and were left to CI.
   The guide check needs `build/guide-venv` in each worktree
@@ -96,6 +101,20 @@ exchange. These came from the PR #152 review (Phase 1 section of the plan,
   measures how well each transport's exchange-start event serves it, and
   whether the one-tick-ahead mailbox exchange can follow a cyclic one back to
   back on each bus (design §5.4 has the fallback).
-- Phase 1's PR is the first PR filtered by Phase 0's CI filter: check the
-  `changes` job's selection (a `protocol/` change selects most host and
-  package jobs too).
+- 2026-12-03, review follow-up PR (no phase): the PR #150 review decisions,
+  decided with the user one by one, are in design.md and the scopes of
+  Phases 2–11 and Promote. Safety rules changed (asked first): `LinkLost`
+  clears once disarmed; a watchdog trip latches every motor until a newer
+  arm generation; paused actions are refused while armed on loops with a
+  `link.aux` node; `timeout_ms` is capped at 1000 ms. Moved work: the core
+  emergency-stop flag (Phase 3, set in Phase 8); the shared I2C port pool and
+  the paused-action rule (Phase 5, with issue
+  [#153](https://github.com/taruntom1/drivelink_v2/issues/153) to move the
+  IMU onto `bus.i2c` later); two aux on one I2C bus (Phase 7 to Phase 9). The
+  closed-loop type drops the feedback interface (an open point now). CI: a
+  push to `aux_controller` runs every job, and `CiJob.inputs` covers the
+  `linux-install` smoke scripts. The `.agents` skill is a stub, not a
+  symlink. Phases 8, 9 and 11 can't defer their bench checks; Phase 10 can.
+- Core version (user decision, 2026-12-03): the feature branch bumps the core
+  version once, in Phase 10, to the next number at that time; Phase 11
+  changes the same unreleased family without another bump.
