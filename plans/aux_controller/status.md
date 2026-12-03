@@ -12,7 +12,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 1 | Link protocol library | merged | [#152](https://github.com/taruntom1/drivelink_v2/pull/152) |
 | 2 | Transport spike (SPI and I2C) | merged | [#155](https://github.com/taruntom1/drivelink_v2/pull/155) |
 | 3 | Core hook and shared logic | merged | [#156](https://github.com/taruntom1/drivelink_v2/pull/156), review follow-up [#157](https://github.com/taruntom1/drivelink_v2/pull/157) |
-| 4a | Aux firmware common: config and channels | in progress | |
+| 4a | Aux firmware common: config and channels | in review | |
 | 4b | Aux firmware common: link slave | planned | |
 | 5 | DriveLink buses, node and aux raw-I/O types | planned | |
 | 6 | ESP32-S3 aux target | planned | |
@@ -111,6 +111,41 @@ monitor, so a monitor call can't race a loop call and leave a stale park
 pulse; design §4.2 says so. Limits: the second instantiation is proved only
 with test traits; Phase 5 runs the full suites on the aux types. No bench
 check (device behaviour unchanged, the native suites prove it).
+
+**Phase 3 review follow-up (PR #157).** Merged after Phase 3: a measured
+encoder sample not after the previous one rebases the estimator
+(`VelocityEstimator::rebase`); `ServoOutput::setFallback` backends start at
+0 and keep the value in an atomic; a disarmed `hold_park` servo's
+`DriverFault` holds while its park write fails (safety rule, user decision).
+Record in the Phase 3 section of the plan.
+
+**Phase 4a (aux common: config and channels).** `aux_controller/common/`
+(`drivelink::aux_common`, CMake `drivelink_aux_common`), pure C++20 without
+extensions, and the `aux-native` check (in `quick`, CI `native-tests`). What
+later phases can use, all in the [common README](../../aux_controller/common/README.md):
+- `Board` and `checkBoard()`/`nodeId()`: a target's board file (transport,
+  base node id and up to 3 straps, reserved pins, pin table, peripheral
+  pools, limits).
+- `checkConfigure()`: the CONFIGURE dry run (every record, data-driven
+  pools, greedy) giving a `ConfigureResponse` and a `Plan`;
+  `configureNodeValid()` for the timeout (1–1000 ms; refuse the whole
+  request otherwise).
+- The virtual `Hal` and its rules (Phase 6 and 9 implement it).
+- `Watchdog` and `ChannelBank` (`start`, `stop`, `feed`, `apply`, `poll`,
+  `readEncoders`, `anyMotorReleased`, `watchdogTripped`, `faultMask`): the
+  safety rules of design §4.4 and §6.1.
+Deviations from the design, now in design §6.1 and §13 and in
+`docs/protocol/aux-link.md` (no frame change, link still v1; user decisions
+2026-12-03): the watchdog latch also clears when the aux drops its
+configuration; the aux refuses CONFIGURE and START while a motor is
+released; an unexpected packed transfer is ignored and counted. An
+independent review before the PR led to fixes (the plan's "Independent
+review" for 4a): stricter `checkBoard`, the first motor output after START
+waits a PWM period, the watchdog forgets the old generation on a dropped
+config. Limits: no
+link code yet (4b); the dry run is greedy, so a request a search could fit
+may be refused; the library builds only as plain CMake (Phase 6 adds the
+IDF component).
 
 ## Notes for later phases
 
@@ -212,3 +247,17 @@ check (device behaviour unchanged, the native suites prove it).
   stop, so the hold drives a tiny duty). It now checks
   `waiting_for_command`, |duty| below the mock's 0.02 deadband and no
   applied duty.
+- Phase 4b: the session drives `ChannelBank`: `feed()` for every valid
+  command (configured or empty image), then `apply()` only for one with the
+  configured layout and epoch; `poll()` on every exchange and from a timer
+  (at least once per PWM period of the slowest motor, for reversals);
+  `stop()` on the empty-image transition (it clears the latch); refuse
+  CONFIGURE/START with REJECTED (wrong state) while `anyMotorReleased()`,
+  and refuse a CONFIGURE that fails `configureNodeValid()` as malformed.
+  The bank fills only encoder counts: 4b sets `sample_offset_us`.
+- Phase 4a's gate ran without Docker: `ros-jazzy`, `ros-deb` and
+  `ros-deb-install` were left to CI.
+- Phase 5: the latch now clears when the aux drops its configuration, so
+  the node needn't keep its arm generation across a DriveLink reboot.
+- Phase 4a (2026-12-03) edited the Phase 6 scope (the IDF component for
+  `aux_controller/common/`) and recorded the Phase 4b scope.

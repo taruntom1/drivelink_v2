@@ -879,7 +879,7 @@ Phase 5 after 4b.
 
 #### Phase 4a — Config and channels
 
-Next: Phase 4a step 8, the gate (`python tools/validate.py full`).
+Next: Phase 4a is done (in review). Phase 4b starts after its merge.
 
 - **Scope:** board description and checks, CONFIGURE dry run, target HAL
   interface and fake HAL, latched watchdog, channel bank (motors with the
@@ -919,9 +919,13 @@ Next: Phase 4a step 8, the gate (`python tools/validate.py full`).
   `anyMotorReleased()`; stop closes everything.
 - [x] 7. Docs: READMEs, design and `aux-link.md` (latch clearing), later
   scopes.
-- [ ] 8. Gate: `python tools/validate.py full`, zero warnings; checks the PC
-  can't run are named in the PR and left to CI.
-- [ ] 9. Status, handoff, PR into `aux_controller`.
+- [x] 8. Gate: `python tools/validate.py full`, zero warnings; checks the PC
+  can't run are named in the PR and left to CI. 2026-12-03 at 013fd3a: 15
+  checks passed; `ros-jazzy`, `ros-deb` and `ros-deb-install` unavailable
+  (Docker not running), left to CI. The first run failed `gen` (the VS Code
+  check picker lacked `aux-native`) and `guide` (no `build/guide-venv` in
+  the worktree); both fixed.
+- [x] 9. Status, handoff, PR into `aux_controller`.
 
 **Independent review (2026-12-03, before the PR, at the user's request):**
 a fresh reviewer found no safety hole in the channel paths (force bits,
