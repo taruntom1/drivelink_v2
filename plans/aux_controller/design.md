@@ -474,7 +474,8 @@ index, last-fragment flag). Fragments travel only in **mailbox exchanges**:
 - **Packed on SPI and I2C** (Phase 2): the mailbox exchange travels in the
   same bus transfer as cyclic exchange n+1, its frames right after the
   cyclic ones (the request after the command, the reply after the state;
-  on SPI from the next 4-byte boundary). The aux knows from command n that
+  on SPI both start at the same offset, the longer cyclic frame rounded up
+  to 4 bytes). The aux knows from command n that
   the next transfer is the longer one and preloads both replies together.
   A separate transfer right behind the cyclic one failed on the S3 SPI
   slave, which needs 18 µs after CS rises to load its next reply while
@@ -549,11 +550,11 @@ started**:
 
 On I2C (Phase 2): the IDF slave driver (v2) has no address-match event; its
 receive callback comes at the repeated start, the request's bit time plus
-20–30 µs after the START, and the real SCL period with weak pull-ups is
+21–31 µs after the START, and the real SCL period with weak pull-ups is
 longer than nominal (6 % at 400 kHz), so "request end minus bit time" was
-22–69 µs early, growing with the request length. The first request byte
-(the RX FIFO watermark at one byte, then raised) minus two byte times was
-within −6…0 µs of the START edge at 100–400 kHz. A GPIO interrupt on the
+11–25 µs late for 21–29-byte requests and 71 µs for 61 bytes. The first
+request byte (the RX FIFO watermark at one byte, then raised) minus two
+byte times was within −5…+1 µs of the START edge at 100–400 kHz. A GPIO interrupt on the
 START is exact for a lone aux but on a shared bus marks the first exchange
 of the tick, another aux's (1.1–2.7 ms early for the second address), so no
 I2C aux uses it. The first-byte time is checked against the request's end
@@ -563,8 +564,8 @@ fault left a stale first byte, the aux uses the fallback.
 DriveLink's side: `bus.spi` records each exchange's CS falling edge (a GPIO
 interrupt on its own CS pin); the queue time plus the measured 27 µs is
 within 16 µs. `bus.i2c` records the transfer call time plus 33 µs, the
-measured call-to-START latency (max 109 µs): an error under 80 µs, below
-1 % of an I2C tick, without an interrupt per exchange.
+measured call-to-START latency (max 109 µs): an error under 80 µs, 0.8 %
+of a 100 Hz tick and 1.6 % at 200 Hz, without an interrupt per exchange.
 
 The aux samples its inputs when it prepares the next cyclic reply, and
 reports each sample's time as an offset from the start of the **previous
@@ -619,7 +620,8 @@ so identical boards can share one bus without separate builds. DriveLink's
   the write and the mailbox reply follows the state in the read (§5.4). The
   reply is prepared before the exchange (§5.2), so the protocol never needs
   clock stretching; masters still tolerate a slave that stretches (the S3
-  stretches 1–5 µs at the read-address match).
+  slaves stretched 1–6 µs at the read-address match, counted from ISR
+  entry).
 - 7-bit addresses 0x08–0x77, never the ROM bootloader's fixed address (§8).
 - **Transfer time** (Phase 2, ESP32-S3 master with internal pull-ups): the bit
   estimate plus about 100–130 µs. A servo aux's cyclic exchange (29 B down,
@@ -637,7 +639,12 @@ so identical boards can share one bus without separate builds. DriveLink's
   (a timer on the F411, whose I2C has no hardware timeout) and resets its I2C
   peripheral. Phase 2: a line held low 100 ms cost three master resets and
   the bus was back 90–99 ms after the fault began; a master dying mid-read
-  (SCL low 50 ms) one reset and 52–61 ms.
+  (SCL low 50 ms) one reset and 51–61 ms. In 4 of about 60 stuck-SDA runs
+  the S3 master then read only zeros until the run ended, though the slave
+  got every request: its bus reset resets only the FSM, not the
+  peripheral. `bus.i2c` therefore treats bad replies from every node on the
+  bus after a recovery as its own fault and deletes and re-creates its bus
+  (a full peripheral reset), and counts it.
 - **Every I2C slave starts each reply at its first byte**, whatever the
   last transfer did: a master that read only part of a reply (a timeout,
   an abort, a bus clear) would otherwise shift every later reply.
@@ -647,11 +654,13 @@ so identical boards can share one bus without separate builds. DriveLink's
   first), and only a peripheral reset clears it: neither a TX FIFO reset nor
   an FSM reset does, and the IDF driver v2 neither resets nor can be reset
   without deleting and re-creating it (236 µs and allocations per reply).
-  The S3 slave therefore resets and reconfigures its I2C peripheral after
-  every STOP on the bus and preloads the next reply (14 µs typical, 57 max,
-  no allocation). The S3 raises transfer-complete for every STOP, addressed
-  or not, so on a shared bus it also resets after other aux's exchanges;
-  it waits for the bus to be idle first.
+  The S3 slave therefore resets and reconfigures its I2C peripheral and
+  preloads the next reply after every STOP of a transfer that touched it:
+  addressed since the last reload, a byte gone from the preloaded TX FIFO,
+  or a last reload that met a busy bus (15–24 µs typical with the reply
+  build, 56 max, no allocation). The S3 raises transfer-complete for every
+  STOP on the bus; after another aux's transfer it does nothing, so it
+  never resets in front of the next aux's exchange.
 - **F411 slave:** interrupt-driven, with the I2C errata of the F4 family in
   mind; the I2C pins must also be the ROM bootloader's I2C pins for recovery
   (§8, AN2606).
@@ -989,6 +998,10 @@ an aux-side high-rate capture (§13).
   flashing.
 - The PCB's maximum SPI clock (two devkits on jumper wires ran clean to
   60 MHz, Phase 2).
+- A packed transfer the aux didn't expect (it missed command n): whether it
+  takes the mailbox request by the transfer's length, and that its reply
+  past the cyclic frame fails the mailbox CRC so the window resends (Phases 4
+  and 5 decide it with the conformance suite).
 - The maximum cyclic frame length a transport allows (the link itself caps
   a layout at 16 channels: a 77-byte command and a 141-byte state). The
   mailbox frame is 32 bytes (Phase 1).

@@ -100,6 +100,8 @@ struct MResults {
     uint32_t overruns = 0;
     uint32_t resets = 0;
     uint32_t reset_fail = 0;
+    uint32_t reinits = 0;
+    uint32_t reinit_fail = 0;
     uint32_t short_reads = 0;
     uint32_t marker_missing = 0;
     uint32_t aborts = 0;
@@ -120,6 +122,7 @@ struct Master {
     bool both = false;
     uint32_t short_every = 0;
     bool short_reset = false; // reset the master's controller after each short read
+    bool reinit = false;      // after each bus reset also delete and re-create the bus
     uint32_t tmo_ms = 30; // at least 2 FreeRTOS ticks: the driver rounds down to ticks
     uint32_t abort_at = 0;  // tick at which SCL is forced low mid-transfer
     uint32_t abort_ms = 20; // for this long
@@ -208,6 +211,65 @@ void checkMbxReply(Master &m, Peer &p, const uint8_t *rx, uint8_t sent_seq)
 }
 
 /// One exchange with peer `pi`; returns true if the transfer itself succeeded.
+/// Create the master bus on pair A with both peer devices.
+esp_err_t openBus(Master &m)
+{
+    i2c_master_bus_config_t bc{};
+    bc.i2c_port = I2C_NUM_0;
+    bc.sda_io_num = pins::kSdaA;
+    bc.scl_io_num = pins::kSclA;
+    bc.clk_source = I2C_CLK_SRC_DEFAULT;
+    bc.glitch_ignore_cnt = 7;
+    bc.trans_queue_depth = 0;
+    bc.flags.enable_internal_pullup = 1;
+    esp_err_t err = i2c_new_master_bus(&bc, &m.bus);
+    const uint16_t addrs[2] = {kAddrA, kAddrB};
+    for (int i = 0; i < 2 && err == ESP_OK; ++i) {
+        i2c_device_config_t dc{};
+        dc.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+        dc.device_address = addrs[i];
+        dc.scl_speed_hz = m.clk;
+        err = i2c_master_bus_add_device(m.bus, &dc, &m.peers[i].dev);
+    }
+    routeMirror();
+    return err;
+}
+
+void closeBus(Master &m)
+{
+    for (auto &p : m.peers) {
+        if (p.dev != nullptr) {
+            i2c_master_bus_rm_device(p.dev);
+            p.dev = nullptr;
+        }
+    }
+    if (m.bus != nullptr) {
+        i2c_del_master_bus(m.bus);
+        m.bus = nullptr;
+    }
+}
+
+/// After a failed transfer: clock the bus free (9 pulses and a STOP) and
+/// reset the controller's FSM (`i2c_master_bus_reset`); with `reinit`, also
+/// delete and re-create the bus, a full peripheral reset.
+void resetBus(Master &m)
+{
+    MResults &r = *m.res;
+    ++r.resets;
+    if (i2c_master_bus_reset(m.bus) != ESP_OK) {
+        ++r.reset_fail;
+    }
+    if (m.reinit) {
+        ++r.reinits;
+        m.sda_starts.detach();
+        closeBus(m);
+        if (openBus(m) != ESP_OK || m.sda_starts.attach(pins::kSdaA) != ESP_OK) {
+            ++r.reinit_fail;
+        }
+    }
+    routeMirror();
+}
+
 bool exchange(Master &m, int pi, bool with_mbx_packed, bool mbx_next, bool short_read)
 {
     MResults &r = *m.res;
@@ -267,11 +329,7 @@ bool exchange(Master &m, int pi, bool with_mbx_packed, bool mbx_next, bool short
             m.fail_since = t0;
         }
         // Clock the bus free (9 pulses and a STOP) and reset the controller.
-        ++r.resets;
-        if (i2c_master_bus_reset(m.bus) != ESP_OK) {
-            ++r.reset_fail;
-        }
-        routeMirror();
+        resetBus(m);
         return false;
     }
     if (m.failing) {
@@ -315,11 +373,7 @@ bool exchange(Master &m, int pi, bool with_mbx_packed, bool mbx_next, bool short
         }
         if (m.short_reset) {
             // Rule out the master's own controller as the keeper of a stale byte.
-            ++r.resets;
-            if (i2c_master_bus_reset(m.bus) != ESP_OK) {
-                ++r.reset_fail;
-            }
-            routeMirror();
+            resetBus(m);
         }
         return true;
     }
@@ -383,11 +437,7 @@ bool mailboxExchange(Master &m, int pi)
     const int64_t t1 = esp_timer_get_time();
     countErr(p, err);
     if (err != ESP_OK) {
-        ++r.resets;
-        if (i2c_master_bus_reset(m.bus) != ESP_OK) {
-            ++r.reset_fail;
-        }
-        routeMirror();
+        resetBus(m);
         return false;
     }
     r.xfer_mbx_us.add(static_cast<int32_t>(t1 - t0));
@@ -468,26 +518,11 @@ void runI2cMaster(const Args &args)
     }
     m->res = std::make_unique<MResults>();
 
-    i2c_master_bus_config_t bc{};
-    bc.i2c_port = I2C_NUM_0;
-    bc.sda_io_num = pins::kSdaA;
-    bc.scl_io_num = pins::kSclA;
-    bc.clk_source = I2C_CLK_SRC_DEFAULT;
-    bc.glitch_ignore_cnt = 7;
-    bc.trans_queue_depth = 0;
-    bc.flags.enable_internal_pullup = 1;
-    esp_err_t err = i2c_new_master_bus(&bc, &m->bus);
-    if (err != ESP_OK) {
+    m->reinit = args.u32("reinit", 0) != 0;
+    esp_err_t err = openBus(*m);
+    if (m->bus == nullptr) {
         printError("i2c_new_master_bus", esp_err_to_name(err));
         return;
-    }
-    const uint16_t addrs[2] = {kAddrA, kAddrB};
-    for (int i = 0; i < 2 && err == ESP_OK; ++i) {
-        i2c_device_config_t dc{};
-        dc.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-        dc.device_address = addrs[i];
-        dc.scl_speed_hz = m->clk;
-        err = i2c_master_bus_add_device(m->bus, &dc, &m->peers[i].dev);
     }
     m->peers[0].sda = pins::kSdaA;
     m->peers[0].scl = pins::kSclA;
@@ -542,11 +577,11 @@ void runI2cMaster(const Args &args)
         printf("{\"test\":\"i2c_master\",\"hz\":%" PRIu32 ",\"clk\":%" PRIu32 ",\"layout\":\"%s\",\"cyc_tx\":%u,"
                "\"cyc_rx\":%u,\"mbx_every\":%" PRIu32 ",\"pack\":%d,\"both\":%d,\"short\":%" PRIu32
                ",\"ticks\":%" PRIu32 ",\"overruns\":%" PRIu32 ",\"resets\":%" PRIu32 ",\"reset_fail\":%" PRIu32
-               ",\"short_reads\":%" PRIu32 ",\"aborts\":%" PRIu32 ",\"sda_falls\":%" PRIu32 ",\"sda_starts\":%" PRIu32
+               ",\"reinits\":%" PRIu32 ",\"reinit_fail\":%" PRIu32 ",\"short_reads\":%" PRIu32 ",\"aborts\":%" PRIu32 ",\"sda_falls\":%" PRIu32 ",\"sda_starts\":%" PRIu32
                ",\"markers\":%" PRIu32 ",\"marker_missing\":%" PRIu32 ",\"est_cyc_us\":%" PRIu32 ",",
                m->hz, m->clk, layoutName(m->layout_kind), static_cast<unsigned>(m->cyc_tx),
                static_cast<unsigned>(m->cyc_rx), m->mbx_every, m->pack ? 1 : 0, m->both ? 1 : 0, m->short_every,
-               r.ticks, r.overruns, r.resets, r.reset_fail, r.short_reads, r.aborts, m->sda_starts.falls(),
+               r.ticks, r.overruns, r.resets, r.reset_fail, r.reinits, r.reinit_fail, r.short_reads, r.aborts, m->sda_starts.falls(),
                m->sda_starts.starts.count(), m->marker.count(), r.marker_missing,
                estimateUs(*m, m->cyc_tx, m->cyc_rx));
         printPeer("a", m->peers[0]);
@@ -581,12 +616,7 @@ void runI2cMaster(const Args &args)
         }
         printf("]}\n");
     }
-    for (auto &p : m->peers) {
-        if (p.dev != nullptr) {
-            i2c_master_bus_rm_device(p.dev);
-        }
-    }
-    i2c_del_master_bus(m->bus);
+    closeBus(*m);
     for (gpio_num_t pad : {pins::kSdaA, pins::kSclA, pins::kSdaB, pins::kSclB}) {
         gpio_reset_pin(pad);
     }

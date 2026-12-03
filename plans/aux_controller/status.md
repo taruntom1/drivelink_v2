@@ -69,12 +69,17 @@ Phase 6's I2C slave and whose `spi_master.cpp`/`spi_slave.cpp` show the IDF
 calls `bus.spi` and the S3 SPI slave need. Deviations from the design, now in
 design §5.4, §5.6, §5.7 and §13 and in `docs/protocol/aux-link.md` (frames
 unchanged, link still v1): the mailbox frames are **packed** into the
-announced tick's cyclic transfer on SPI and I2C (no back-to-back transfer;
-the fallback is gone); the I2C exchange start is the first request byte
-minus two byte times; the S3 I2C slave is register level and resets its
-peripheral after every STOP (driver v2 never recovers from a partial read).
+announced tick's cyclic transfer on SPI and I2C (no back-to-back transfer,
+and no more §5.4 "the mailbox exchange replaces the cyclic one" fallback);
+the I2C exchange start is the first request byte minus two byte times; the
+S3 I2C slave is register level and resets its peripheral after every
+transfer that touched it (driver v2 never recovers from a partial read);
+`bus.i2c` re-creates its bus when every node replies badly after a
+recovery (the S3 master's zero reads). An independent review before the
+PR led to fixes and re-runs (the plan's "Independent review" bullet).
 Limits: no real shared I2C bus (no breadboard; Phase 9), internal pull-ups
-only, jumper wires, the slave's own SCL-low timeout not exercised.
+only, jumper wires, the slave's own SCL-low timeout not exercised, a packed
+transfer the aux didn't expect not tried (design §13).
 
 ## Notes for later phases
 
@@ -110,8 +115,8 @@ only, jumper wires, the slave's own SCL-low timeout not exercised.
   stack budget).
 - Phases 2 and 5: with the window of two a mailbox message moves one 21-byte
   fragment per mailbox exchange. A full HELLO (949 bytes, 46 fragments) takes
-  about 48 mailbox exchanges: ~50 ms at 1 kHz, ~0.5 s on I2C at 100 Hz. The
-  spike should check whether that is acceptable at bring-up.
+  about 48 mailbox exchanges: ~50 ms at 1 kHz, ~0.5 s on I2C at 100 Hz.
+  The spike had no session code to judge it; see the Phase 7 note.
 - Phase 2 (2026-12-03) edited the Phase 4 scope (packed replies), Phase 5
   (`bus.spi` CS-edge start and packed mailbox; `bus.i2c` timeout of at least
   two ticks, call time + 33 µs, packed mailbox; conformance cases), Phase 6
@@ -123,13 +128,23 @@ only, jumper wires, the slave's own SCL-low timeout not exercised.
   the bit estimate plus 100–130 µs: use that as the I2C fixed overhead in
   the bus budget. The S3 SPI master's queue and fetch cost 5 and 2.5 µs (max
   20 and 8) in a real-time task; queue to CS edge 26–27 µs.
-- Phase 6: the S3 I2C slave must reset its peripheral (`i2c_ll_reset_register`
-  and reconfigure) after every STOP, not only after a partial read: once in
-  12 stuck-bus runs the FIFO was empty yet the TX path was a byte behind.
-  The S3 raises transfer-complete for every STOP on the bus, so on a shared
-  bus it resets after other aux's exchanges too (wait for bus idle first).
-  The first-byte start time was stale once per bus fault: check it lies in
-  the request's bit time and fall back to the request end minus bit time.
+- Phase 6: the S3 I2C slave resets its peripheral (`i2c_ll_reset_register`
+  and reconfigure) after every STOP of a transfer that touched it
+  (addressed, a TX byte gone, or the last reload met a busy bus), not only
+  when bytes were left: it costs 15–24 µs and a partial read is not always
+  visible. The S3 raises transfer-complete for every STOP on the bus;
+  ignore the others, so a reset never lands in front of the next aux's
+  exchange. The ISR and the task run on different cores: share state under
+  a spinlock, keep flash code (the spike's `Hist`) out of the ISR, free the
+  interrupt before stopping the task. The first-byte start time was stale
+  once per bus fault: check it lies in the request's bit time and fall back
+  to the request end minus bit time.
+- Phase 5: in 4 of about 60 stuck-SDA runs the S3 master read only zeros
+  after its recovery (`i2c_master_bus_reset` resets only the FSM) until the
+  run ended, while the slave was fine. Re-creating the bus after each reset
+  didn't reproduce it either way in 24 runs, so the cure is unproven:
+  `bus.i2c` re-creates its bus when every node replies badly after a
+  recovery, counts it, and Phase 7 checks it on the bench.
 - Phase 7: HELLO (46 fragments, ~48 mailbox exchanges) takes about 0.5 s on
   I2C at 100 Hz, with packing as before. Not measured in the spike (no
   session code); judge it at bring-up.

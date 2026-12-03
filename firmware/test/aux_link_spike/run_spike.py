@@ -174,6 +174,15 @@ def ll_suite(name: str) -> list:
     pre-mode tests with the driver-v2 options dropped, packed mailbox only,
     plus the start-estimate and reset controls."""
     rest = name[len("ll-"):]
+    if rest == "reinit":
+        # Stuck SDA, the master with and without a full re-init after its bus
+        # reset (one run in six left it reading zeros after the FSM reset).
+        tests = []
+        for _ in range(6):
+            for reinit in (0, 1):
+                tests.append(("i2c_slave drv=ll clk=400000", f"i2c_master hz=100 n=300 clk=400000 reinit={reinit}",
+                              "i2c_hold line=sda ms=100"))
+        return tests
     if rest == "timing":
         tests = []
         for start in ("edge", "recv", "byte"):
@@ -198,7 +207,8 @@ def ll_suite(name: str) -> list:
 
 
 SUITES = ["spi-smoke", "spi-basic", "spi-clock", "spi-pack", "i2c-smoke", "i2c-basic", "i2c-mbx", "i2c-two",
-          "i2c-short", "i2c-timing", "i2c-stuck", "ll-basic", "ll-mbx", "ll-two", "ll-short", "ll-timing", "ll-stuck"]
+          "i2c-short", "i2c-timing", "i2c-stuck", "ll-basic", "ll-mbx", "ll-two", "ll-short", "ll-timing", "ll-stuck",
+          "ll-reinit"]
 
 
 def suite(name: str) -> list:

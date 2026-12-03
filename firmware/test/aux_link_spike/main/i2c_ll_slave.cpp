@@ -5,6 +5,16 @@
 // TX FIFO, and a peripheral reset and reconfigure before every reply, with no
 // allocation after setup.
 //
+// The ISR runs on the core that allocated it (the console's), the task on
+// core 1: the state they share is guarded by a spinlock (`lock`), and the
+// task builds each reply in its own buffer and copies it in under the lock.
+// The S3 raises transfer-complete for every STOP on the bus. The reset
+// follows a STOP only if the controller was touched since the last reload:
+// addressed (a request byte or our read-address match), a byte gone from the
+// preloaded TX FIFO (a bus clear can clock one out unaddressed), or the last
+// reload ran into a busy bus (a fault still on). So on a shared bus a healthy
+// slave doesn't reset in front of the next aux's exchange.
+//
 // One exchange: the master writes the request, repeats START and reads the
 // reply. The read-address match stretches SCL; the ISR takes the request
 // from the RX FIFO, tops up the TX FIFO and releases SCL. At the STOP the
@@ -21,6 +31,7 @@
 #include <atomic>
 #include <cinttypes>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 
@@ -58,7 +69,10 @@ enum class StartSrc : uint8_t { Edge, Recv, Byte };
 struct LlResults {
     FrameCounts cyc;
     FrameCounts mbx;
-    Hist stretch_us{0};        // read-address match ISR entry -> SCL released
+    // Read-address match ISR entry -> SCL released (interrupt latency not
+    // included). Hist isn't IRAM code: fine here, as nothing writes flash;
+    // production ISR code must not call it.
+    Hist stretch_us{0};
     Hist reset_us{0};          // peripheral reset + reconfigure + preload
     Hist recv_lat_us{0, 2};    // START edge -> read-address match
     Hist recv_err_us{-512};    // recv estimate - START edge
@@ -66,6 +80,8 @@ struct LlResults {
     Hist busy_wait_us{0};      // STOP seen -> bus idle, before the reset
     uint32_t exchanges = 0;    // requests taken at the read-address match
     uint32_t completes = 0;    // STOPs after a read
+    uint32_t other_stops = 0;  // STOPs of transfers not addressed to us (no reload)
+    uint32_t touched_stops = 0; // STOPs not addressed to us that reloaded (FIFO touched, or dirty)
     uint32_t write_only = 0;   // STOPs after a write without a read (an aborted exchange)
     uint32_t reloads = 0;
     uint32_t timeout_reloads = 0;
@@ -90,7 +106,12 @@ struct LlInst {
     StartLog starts;
     LlResults res;
 
-    // ISR state (the task touches it only with the interrupts masked)
+    portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+
+    // ISR state, guarded by `lock`
+    bool addressed = false; // a request byte or our read-address match since the last reload
+    bool dirty = false;     // the last reload ran into a busy bus
+    uint32_t preload_n = 0; // bytes put in the TX FIFO at the reload
     uint8_t rx[kBuf] = {};
     uint32_t rx_n = 0;
     bool first_seen = false;
@@ -99,7 +120,7 @@ struct LlInst {
     uint32_t tx_n = 0;
     uint32_t tx_pos = 0;
 
-    // ISR -> task: the request, copied at the read-address match
+    // ISR -> task: the request, copied at the read-address match (under `lock`)
     uint8_t req[kBuf] = {};
     uint32_t req_n = 0;
     int64_t req_t_match = 0;
@@ -111,6 +132,15 @@ struct LlInst {
     uint32_t done_done = 0;
     bool need_reload = false;
     int64_t req_seen_at = 0;
+
+    // task only: its copy of the request, and the next reply being built
+    uint8_t treq[kBuf] = {};
+    uint32_t treq_n = 0;
+    int64_t treq_t_match = 0;
+    int64_t treq_t_first = 0;
+    bool treq_first_ok = false;
+    uint8_t staging[kBuf] = {};
+    uint32_t staging_n = 0;
 
     // reply state
     int64_t last_start = 0; // the exchange start of the last request
@@ -178,6 +208,7 @@ void IRAM_ATTR refillTx(LlInst &in)
 void IRAM_ATTR llIsr(void *arg)
 {
     auto *in = static_cast<LlInst *>(arg);
+    portENTER_CRITICAL_ISR(&in->lock);
     i2c_dev_t *hw = in->hw;
     uint32_t st = 0;
     i2c_ll_get_intr_mask(hw, &st);
@@ -189,6 +220,7 @@ void IRAM_ATTR llIsr(void *arg)
         if (!in->first_seen) {
             // The first request byte: the exchange started two bytes ago.
             in->first_seen = true;
+            in->addressed = true;
             in->t_first = now;
             i2c_ll_set_rxfifo_full_thr(hw, kFifo / 2);
         }
@@ -201,6 +233,7 @@ void IRAM_ATTR llIsr(void *arg)
             // The master reads: the request is complete. The reply's first
             // bytes are already in the TX FIFO.
             drainRx(*in);
+            in->addressed = true;
             memcpy(in->req, in->rx, in->rx_n);
             in->req_n = in->rx_n;
             in->req_t_match = now;
@@ -228,28 +261,45 @@ void IRAM_ATTR llIsr(void *arg)
     }
     if ((st & I2C_INTR_SLV_COMPLETE) != 0U) {
         drainRx(*in);
-        if (i2c_ll_slave_get_read_write_status(hw) == I2C_SLAVE_READ_BY_MASTER) {
-            ++in->res.completes;
+        uint32_t space = 0;
+        i2c_ll_get_txfifo_len(hw, &space);
+        const bool touched = in->tx_pos != in->preload_n || kFifo - space != in->preload_n;
+        if (in->addressed || touched || in->dirty) {
+            // Our transfer, or a fault touched the controller: the task reloads.
+            if (!in->addressed) {
+                ++in->res.touched_stops;
+            }
+            in->addressed = false;
+            in->dirty = false;
+            if (i2c_ll_slave_get_read_write_status(hw) == I2C_SLAVE_READ_BY_MASTER) {
+                ++in->res.completes;
+            } else {
+                ++in->res.write_only;
+            }
+            in->done_count.fetch_add(1, std::memory_order_release);
+            notify = true;
         } else {
-            ++in->res.write_only;
+            ++in->res.other_stops;
         }
-        in->done_count.fetch_add(1, std::memory_order_release);
-        notify = true;
     }
-    if (notify && in->task != nullptr) {
+    TaskHandle_t task = in->task;
+    portEXIT_CRITICAL_ISR(&in->lock);
+    if (notify && task != nullptr) {
         BaseType_t woken = pdFALSE;
-        vTaskNotifyGiveFromISR(in->task, &woken);
+        vTaskNotifyGiveFromISR(task, &woken);
         if (woken == pdTRUE) {
             portYIELD_FROM_ISR();
         }
     }
 }
 
-/// Set up a freshly reset controller as our slave, the reply in `in.tx`
-/// preloaded. The controller's interrupts are masked on entry.
+/// Set up a freshly reset controller as our slave, with the staged reply
+/// preloaded. Called under `lock`, the controller's interrupts masked.
 void configure(LlInst &in)
 {
     i2c_dev_t *hw = in.hw;
+    memcpy(in.tx, in.staging, in.staging_n);
+    in.tx_n = in.staging_n;
     i2c_ll_enable_controller_clock(hw, true);
     i2c_ll_set_source_clk(hw, I2C_CLK_SRC_DEFAULT);
     i2c_ll_set_mode(hw, I2C_BUS_MODE_SLAVE);
@@ -271,19 +321,22 @@ void configure(LlInst &in)
 
     in.rx_n = 0;
     in.first_seen = false;
+    in.addressed = false;
     in.tx_pos = 0;
     uint32_t n = in.tx_n < kFifo ? in.tx_n : kFifo;
     i2c_ll_write_txfifo(hw, in.tx, static_cast<uint8_t>(n));
     in.tx_pos = n;
+    in.preload_n = n;
 
     i2c_ll_clear_intr_mask(hw, I2C_LL_INTR_MASK);
     const uint32_t tx_wm = in.tx_pos < in.tx_n ? static_cast<uint32_t>(I2C_INTR_SLV_TXFIFO_WM) : 0U;
     i2c_ll_enable_intr_mask(hw, kEvents | tx_wm);
 }
 
+/// Build the next reply into `in.staging` (task only, no lock).
 void buildReply(LlSlave &s, LlInst &in)
 {
-    memset(in.tx, 0, sizeof(in.tx));
+    memset(in.staging, 0, sizeof(in.staging));
     const size_t cyc = s.layout.stateFrameBytes();
     const int64_t t_sample = esp_timer_get_time();
     if (in.marker) {
@@ -297,11 +350,11 @@ void buildReply(LlSlave &s, LlInst &in)
         st.channels[i].count = static_cast<int32_t>(in.count);
         st.channels[i].sample_offset_us = off;
     }
-    al::encodeState(s.layout, s.node, in.last_cyc_seq, st, in.tx, cyc);
-    in.tx_n = static_cast<uint32_t>(cyc);
+    al::encodeState(s.layout, s.node, in.last_cyc_seq, st, in.staging, cyc);
+    in.staging_n = static_cast<uint32_t>(cyc);
     if (s.pack && in.pending_mbx) {
-        buildMailbox(in.tx + cyc, kMailboxLen, al::Kind::MailboxReply, s.node, in.last_mbx_seq);
-        in.tx_n += static_cast<uint32_t>(kMailboxLen);
+        buildMailbox(in.staging + cyc, kMailboxLen, al::Kind::MailboxReply, s.node, in.last_mbx_seq);
+        in.staging_n += static_cast<uint32_t>(kMailboxLen);
     }
     if (in.marker) {
         gpio_set_level(pins::kMarker, 0);
@@ -313,18 +366,21 @@ void reload(LlSlave &s, LlInst &in)
 {
     i2c_dev_t *hw = in.hw;
     const int64_t t0 = esp_timer_get_time();
+    bool busy = false;
     while (i2c_ll_is_bus_busy(hw)) {
         if (esp_timer_get_time() - t0 > 20000) {
             ++in.res.busy_timeout;
+            busy = true;
             break;
         }
     }
     const int64_t t1 = esp_timer_get_time();
     in.res.busy_wait_us.add(static_cast<int32_t>(t1 - t0));
+    buildReply(s, in);
+    portENTER_CRITICAL(&in.lock);
     if (hw->sr.txfifo_cnt != 0) {
         ++in.res.leftover;
     }
-    buildReply(s, in);
     i2c_ll_disable_intr_mask(hw, I2C_LL_INTR_MASK);
     if (s.reset) {
         PERIPH_RCC_ATOMIC()
@@ -333,6 +389,8 @@ void reload(LlSlave &s, LlInst &in)
         }
     }
     configure(in);
+    in.dirty = busy; // reload again at the next STOP, whoever it ends
+    portEXIT_CRITICAL(&in.lock);
     in.res.reset_us.add(static_cast<int32_t>(esp_timer_get_time() - t1));
     ++in.res.reloads;
     in.need_reload = false;
@@ -350,22 +408,22 @@ void handleRequest(LlSlave &s, LlInst &in)
     ++r.exchanges;
     in.need_reload = true;
     in.req_seen_at = esp_timer_get_time();
-    const uint8_t *rx = in.req;
-    const size_t len = in.req_n;
+    const uint8_t *rx = in.treq;
+    const size_t len = in.treq_n;
 
     // Exchange-start estimates against the START edge.
     int64_t edge = 0;
     uint32_t idx = 0;
-    const bool have_edge = in.starts.starts.latestBefore(in.req_t_match, edge, idx);
-    const int64_t est_recv = in.req_t_match - bitsUs(s, static_cast<uint32_t>((len + 2) * 9)) - s.recv_c;
-    const int64_t est_byte = in.req_t_first - bitsUs(s, 18) - s.byte_c;
-    if (!in.req_first_ok) {
+    const bool have_edge = in.starts.starts.latestBefore(in.treq_t_match, edge, idx);
+    const int64_t est_recv = in.treq_t_match - bitsUs(s, static_cast<uint32_t>((len + 2) * 9)) - s.recv_c;
+    const int64_t est_byte = in.treq_t_first - bitsUs(s, 18) - s.byte_c;
+    if (!in.treq_first_ok) {
         ++r.no_first;
     }
     if (have_edge) {
-        r.recv_lat_us.add(static_cast<int32_t>(in.req_t_match - edge));
+        r.recv_lat_us.add(static_cast<int32_t>(in.treq_t_match - edge));
         r.recv_err_us.add(static_cast<int32_t>(est_recv - edge));
-        if (in.req_first_ok) {
+        if (in.treq_first_ok) {
             r.byte_err_us.add(static_cast<int32_t>(est_byte - edge));
         }
     }
@@ -379,7 +437,7 @@ void handleRequest(LlSlave &s, LlInst &in)
         in.last_start = est_recv;
         break;
     case StartSrc::Byte:
-        in.have_start = in.req_first_ok;
+        in.have_start = in.treq_first_ok;
         in.last_start = est_byte;
         break;
     }
@@ -426,6 +484,13 @@ void llBody(LlSlave &s)
             const uint32_t rc = in.req_count.load(std::memory_order_acquire);
             if (rc != in.req_done) {
                 in.req_done = rc;
+                portENTER_CRITICAL(&in.lock);
+                memcpy(in.treq, in.req, in.req_n);
+                in.treq_n = in.req_n;
+                in.treq_t_match = in.req_t_match;
+                in.treq_t_first = in.req_t_first;
+                in.treq_first_ok = in.req_first_ok;
+                portEXIT_CRITICAL(&in.lock);
                 handleRequest(s, in);
             }
             const uint32_t dc = in.done_count.load(std::memory_order_acquire);
@@ -464,22 +529,34 @@ esp_err_t openInst(LlSlave &s, LlInst &in)
     esp_err_t err = esp_intr_alloc(sig.irq, ESP_INTR_FLAG_IRAM, llIsr, &in, &in.intr);
     if (err == ESP_OK) {
         buildReply(s, in);
+        portENTER_CRITICAL(&in.lock);
         configure(in);
+        portEXIT_CRITICAL(&in.lock);
         err = in.starts.attach(in.sda);
     }
     return err;
 }
 
-void closeInst(LlInst &in)
+/// Stop the ISR before the task: mask and free the interrupt, drop the task
+/// handle it notifies.
+void quiesceInst(LlInst &in)
 {
     in.starts.detach();
     if (in.hw != nullptr) {
+        portENTER_CRITICAL(&in.lock);
         i2c_ll_disable_intr_mask(in.hw, I2C_LL_INTR_MASK);
+        in.task = nullptr;
+        portEXIT_CRITICAL(&in.lock);
     }
     if (in.intr != nullptr) {
         esp_intr_free(in.intr);
         in.intr = nullptr;
     }
+}
+
+void closeInst(LlInst &in)
+{
+    quiesceInst(in);
     if (in.hw != nullptr) {
         PERIPH_RCC_ATOMIC()
         {
@@ -496,11 +573,11 @@ void closeInst(LlInst &in)
 void printLlInst(const char *name, const LlInst &in)
 {
     const LlResults &r = in.res;
-    printf("\"%s\":{\"addr\":%u,\"exchanges\":%" PRIu32 ",\"completes\":%" PRIu32 ",\"write_only\":%" PRIu32
+    printf("\"%s\":{\"addr\":%u,\"exchanges\":%" PRIu32 ",\"completes\":%" PRIu32 ",\"other_stops\":%" PRIu32 ",\"touched_stops\":%" PRIu32 ",\"write_only\":%" PRIu32
            ",\"reloads\":%" PRIu32 ",\"timeout_reloads\":%" PRIu32 ",\"leftover\":%" PRIu32 ",\"busy_timeout\":%" PRIu32
            ",\"tx_empty\":%" PRIu32 ",\"rx_overflow\":%" PRIu32 ",\"len_odd\":%" PRIu32 ",\"unknown\":%" PRIu32
            ",\"no_first\":%" PRIu32 ",\"sda_falls\":%" PRIu32 ",\"starts\":%" PRIu32 ",",
-           name, static_cast<unsigned>(in.addr), r.exchanges, r.completes, r.write_only, r.reloads, r.timeout_reloads, r.leftover, r.busy_timeout,
+           name, static_cast<unsigned>(in.addr), r.exchanges, r.completes, r.other_stops, r.touched_stops, r.write_only, r.reloads, r.timeout_reloads, r.leftover, r.busy_timeout,
            r.tx_empty, r.rx_overflow, r.len_odd, r.unknown, r.no_first, in.starts.falls(), in.starts.starts.count());
     r.cyc.print("cyc");
     printf(",");
@@ -562,8 +639,8 @@ bool startI2cLlSlave(const Args &args)
     s->pack = args.u32("pack", 0) != 0;
     s->reset = args.u32("rst", 1) != 0;
     s->clk = args.u32("clk", 400000);
-    s->recv_c = static_cast<int32_t>(args.u32("recv_c", 0));
-    s->byte_c = static_cast<int32_t>(args.u32("byte_c", 0));
+    s->recv_c = static_cast<int32_t>(strtol(args.str("recv_c", "0"), nullptr, 10));
+    s->byte_c = static_cast<int32_t>(strtol(args.str("byte_c", "0"), nullptr, 10));
     s->node = static_cast<uint8_t>(args.u32("node", 1));
     s->count = args.u32("both", 0) != 0 ? 2 : 1;
     s->layout = makeLayout(s->layout_kind);
@@ -605,6 +682,9 @@ bool startI2cLlSlave(const Args &args)
         err = openInst(*s, s->inst[i]);
     }
     if (err != ESP_OK) {
+        for (auto &in : s->inst) {
+            quiesceInst(in);
+        }
         s->task.stop();
         for (auto &in : s->inst) {
             closeInst(in);
@@ -627,8 +707,11 @@ void stopI2cLlSlave()
         return;
     }
     std::unique_ptr<LlSlave> s(g_ll);
-    s->task.stop();
     g_ll = nullptr;
+    for (auto &in : s->inst) {
+        quiesceInst(in);
+    }
+    s->task.stop();
     for (auto &in : s->inst) {
         closeInst(in);
     }

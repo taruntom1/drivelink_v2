@@ -498,17 +498,17 @@ are in `build/spike_results/*.jsonl` (local, not committed).
   later scopes change in step 6.
 - **SPI measurements so far** (10 MHz unless noted, 1 and 2 kHz, 10–20 k
   exchanges each, 0 lost cyclic frames): queue 5 µs, fetch 2.5 µs (max
-  18/10), queue→CS edge 26–27 µs (max 42); cyclic exchanges clean to
+  20/8), queue→CS edge 26–27 µs (max 43); cyclic exchanges clean to
   60 MHz both ways, at 80 MHz the slave receives but its replies fail (S3
   slave TX limit 60 MHz); `sample_offset_us` converted from the master's
-  CS-edge time is within −3…0 µs of the marker, from the queue time −28 µs
-  with 16 µs spread (so `bus.spi` should record the CS edge, or the queue
+  CS-edge time is within −4…0 µs of the marker, from the queue time
+  −46…−26 µs (so `bus.spi` should record the CS edge, or the queue
   time plus a measured latency).
 - **I2C driver v2 measurements so far** (servo layout: 29 B down, 13 B up;
   internal pull-ups only): 100, 200 and 400 kHz at 100 and 200 Hz, both slave
   modes, every exchange clean (1–2 k each). Transfer time is the bit
   estimate plus about 100 µs (pre) or 110–130 µs (req): 4.09 ms at 100 kHz,
-  2.09 ms at 200 kHz, 1.11 ms at 400 kHz. Address-match stretch: 1–2 µs in
+  2.09 ms at 200 kHz, 1.11–1.13 ms at 400 kHz. Address-match stretch: 1–2 µs in
   `pre` mode (preloaded reply, stretch cleared from on_request), 13 µs
   (max 35) in `req` mode (reply written by a task). The first SDA fall after
   ≥ 500 µs idle is a reliable START event (1 per exchange); on_receive comes
@@ -540,9 +540,10 @@ are in `build/spike_results/*.jsonl` (local, not committed).
   dirty-FIFO reset isn't built (only for targets that can't read the stretch
   cause); resetting the TX FIFO or the FSM ourselves doesn't clear it either.
   Re-creating the slave device (a peripheral reset) does: re-created when
-  bytes were left over, 142 of 142 partial reads recovered but 1 stuck-bus
-  run in 12 still shifted (the bus clear emptied the FIFO); re-created
-  before every reply (236 µs, max 493, with allocations), every run clean.
+  bytes were left over, 142 of 142 partial reads recovered; re-created
+  before every reply (236 µs, max 493, with allocations) too. (One stuck-bus
+  run in 12 that never recovered was first counted against the slave here;
+  the review below showed it was the master.)
   Design §5.7's "flush leftover TX bytes" is not enough on the S3.
 - **User decisions (2026-12-03), after step 4:**
   - Build the register-level I2C slave now (step 5): its own ISR, the reply
@@ -573,6 +574,29 @@ are in `build/spike_results/*.jsonl` (local, not committed).
 - **User decision (2026-12-03), after step 5:** Phase 6's I2C exchange-start
   event is the first request byte minus two bytes, with a sanity check that
   falls back to request-received minus the write time.
+- **Independent review (2026-12-03, before the PR, at the user's request):**
+  a fresh reviewer read the branch. Fixed: the wire doc's SPI packed layout
+  now matches what was measured (both mailbox frames at one offset L, the
+  longer cyclic frame rounded up to 4); the register-level slave's ISR and
+  task (different cores) share state under a spinlock and the reply is
+  built in a staging buffer; its teardown frees the interrupt before the
+  task; figures corrected (start estimate late, not early; reset time by
+  layout). Its point that resetting after every STOP on the bus can make an
+  aux miss an exchange that follows another aux's STOP closely led to a
+  narrower rule: reset after a STOP only if the transfer touched this slave
+  (addressed, a TX byte gone, or the last reload met a busy bus). A first
+  try with "addressed" alone left one stuck-SDA run in 12 bad for good,
+  and its bytes showed the fault was the **master**: after the stuck-SDA
+  recovery it read `19 19 …` and then only zeros while the slave got every
+  request. The same signature explains every earlier "stuck-bus run shifted
+  for good" (4 in about 60 stuck-SDA runs, driver v2 and register level).
+  The S3 master's `i2c_master_bus_reset` resets only the FSM; re-creating
+  the master bus after each reset (`reinit=1`) was tried, but the fault
+  didn't recur in 24 more runs with or without it, so the cure is open
+  (Phase 5 detects and re-creates, Phase 7 checks). The LL suites were
+  re-run on the final code (these numbers are in the results). Recorded as
+  open: a packed transfer the aux didn't expect (design §13), and the
+  shortest gap between two aux's exchanges (Phase 9).
 
 **Steps:**
 
@@ -596,7 +620,7 @@ are in `build/spike_results/*.jsonl` (local, not committed).
   partial-read finding): a peripheral reset before every reply, packed
   mailbox, the request-received and first-byte start estimates against the
   START edge; the same suites. Bench runs.
-- [x] 6. Results and conclusions (back to back or the fallback per bus, the
+- [x] 6. Results and conclusions (back to back or the fallback per bus, decided: packed on both; the
   I2C exchange-start event, the highest clean SPI clock); design §5.4,
   5.6, 5.7, §13 and the Phase 4, 5, 6 and 9 scopes; hardware log; restore
   the bench board's normal firmware and check its saved layout.
@@ -606,7 +630,8 @@ are in `build/spike_results/*.jsonl` (local, not committed).
 
 **Exit criteria:** every scope item has a measured result or a recorded
 reason it couldn't be measured; each bus has a back-to-back-or-fallback
-decision; the I2C exchange-start event and Phase 6's slave approach are
+decision (met: both buses pack the mailbox, a third option the user
+chose); the I2C exchange-start event and Phase 6's slave approach are
 chosen; the bench board is back on normal firmware with its layout intact.
 Size estimate: 2000–2800 changed lines, one PR.
 
@@ -696,8 +721,10 @@ Size estimate: 2000–2800 changed lines, one PR.
     non-real-time loop, a transfer timeout of at least two ticks
     (`msToTicksCeil(timeout) + 1`: Phase 2 found shorter ones expire early),
     the exchange start as the call time plus 33 µs, the mailbox frames packed
-    into the cyclic transfer, stuck-bus recovery, `BusFault` and
-    `BusRecovered`; the **bus budget** check and
+    into the cyclic transfer, stuck-bus recovery (and, when every node on
+    the bus replies badly after a recovery, deleting and re-creating the
+    bus: Phase 2 saw the S3 master read only zeros after an FSM-only reset),
+    `BusFault` and `BusRecovered`; the **bus budget** check and
     `BusOverloaded` against what the loop period leaves after the loop's
     measured run time, with I2C exchange time counted as loop run time
     (design §4.8); the optional BOOT0 pin (held low; used in Phase 11);
@@ -729,7 +756,7 @@ Size estimate: 2000–2800 changed lines, one PR.
   - the **DriveLink half of the conformance suite**: node against the Phase 4
     aux common end to end over the fake bus, with fake SPI and I2C drivers
     for bus-specific cases (a partial I2C read, SPI padding, the packed
-    mailbox frames);
+    mailbox frames, a packed transfer the aux didn't expect: design §13);
   - a **simulated aux in vdev** running the Phase 4 common code behind an
     in-process bus (a bus type only vdev registers, with no pin params; the
     phase names it), with **CTest cases** in the host suite (add, configure and
@@ -755,7 +782,9 @@ Size estimate: 2000–2800 changed lines, one PR.
   Phase 4 common code: the **SPI slave** (DMA, NSS exchange-start, the
   packed mailbox reply) and the **register-level I2C slave** grown from the
   Phase 2 spike's `i2c_ll_slave.cpp` (its own ISR, the reply preloaded, a
-  peripheral reset and reconfigure after every STOP on the bus, the
+  peripheral reset and reconfigure after every STOP of a transfer that
+  touched it, ISR and task state under one spinlock, no `Hist` or other
+  flash code in the ISR, the
   first-request-byte exchange start with its sanity check and fallback,
   design §5.6, SCL-low release),
   MCPWM/PCNT/LEDC HAL, driver enable, the S3 pin table, board files for an

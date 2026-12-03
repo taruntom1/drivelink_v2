@@ -48,7 +48,7 @@ JSON line. Arguments are `key=value`.
 | `pin pin=N mode=out\|up\|down\|off [level=0\|1]` | drive or read a wiring pin (only the pins above), for the jumper check |
 | `spi_master hz= n= clk= layout= mbx= pack= cs_post= node=` | run `n` exchanges at `hz` and print the result |
 | `spi_slave layout= pack= node= prio=` | start the SPI slave; `stop` prints its result |
-| `i2c_master hz= n= clk= layout= mbx= pack= both= short= short_reset= tmo= abort_at= abort_us= abort_ms= idle= core=` | run `n` I2C exchanges |
+| `i2c_master hz= n= clk= layout= mbx= pack= both= short= short_reset= reinit= tmo= abort_at= abort_us= abort_ms= idle= core=` | run `n` I2C exchanges |
 | `i2c_slave [drv=v2] mode=pre\|req layout= pack= flush=0..4 both= idle= prio=` | start the driver-v2 slave |
 | `i2c_slave drv=ll layout= pack= both= rst=0\|1 start=edge\|recv\|byte clk= recv_c= byte_c=` | start the register-level slave |
 | `i2c_hold line=sda\|scl ms= inst=` | the running I2C slave holds its own line low (a stuck slave) |
@@ -68,7 +68,13 @@ Main arguments:
   an FSM reset, 3 re-create the device when bytes were left, 4 re-create it
   before every reply.
 - `rst` (register level): 1 peripheral reset before every reply, 0 FIFO
-  resets only.
+  resets only. The register-level slave reloads after a STOP only if the
+  transfer touched it (addressed, a TX byte gone, or its last reload met a
+  busy bus).
+- `reinit=1` (master): after each bus reset also delete and re-create the
+  bus (a full peripheral reset).
+- `recv_c`, `byte_c` (register level): µs subtracted from the two start
+  estimates, signed.
 - `start` (register level): the exchange start its replies use: `edge` (a
   START detector on SDA), `recv` (the request's end minus its bit time at
   `clk`), `byte` (the first request byte minus two bytes).
@@ -90,6 +96,8 @@ python firmware/test/aux_link_spike/run_spike.py --list
 `--wire-check` drives every jumper both ways. Suites: `spi-smoke`,
 `spi-basic`, `spi-clock`, `spi-pack`; `i2c-smoke`, `i2c-basic`, `i2c-mbx`,
 `i2c-two`, `i2c-short`, `i2c-timing`, `i2c-stuck` (driver v2); `ll-basic`,
-`ll-mbx`, `ll-two`, `ll-short`, `ll-timing`, `ll-stuck` (register level).
+`ll-mbx`, `ll-two`, `ll-short`, `ll-timing`, `ll-stuck`, `ll-reinit`
+(register level; `ll-reinit` holds SDA with the master's `reinit` off and
+on).
 A third element in a suite's test is sent to the slave one second into the
 master's run (the stuck-line holds).
