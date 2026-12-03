@@ -27,8 +27,9 @@ namespace drivelink::protocol::aux_link {
 
 /// Command flags. Reserved bits must be 0.
 namespace command_flag {
-/// A mailbox exchange follows right after the **next** cyclic exchange (one
-/// tick ahead), so the aux has a whole tick to prepare that mailbox reply.
+/// A mailbox exchange runs with the **next** cyclic exchange (one tick ahead;
+/// on SPI and I2C in the same bus transfer), so the aux has a whole tick to
+/// prepare that mailbox reply.
 inline constexpr uint8_t kMailboxFollows = 0x01;
 /// DriveLink has a new session (it booted): the aux resets its mailbox
 /// streams on every command with this bit. DriveLink clears it once a reply's

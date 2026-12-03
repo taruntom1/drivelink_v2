@@ -17,7 +17,7 @@ rejects the frame or message; it is never applied.
 DriveLink is always the bus master. Each tick it runs, per aux:
 
 - one **cyclic exchange**: a command frame down, a state frame up;
-- a **mailbox exchange** right after it, only in a tick the previous command
+- a **mailbox exchange** with it, only in a tick the previous command
   announced (FLAGS bit 0, one tick ahead), at most one per tick.
 
 The aux prepares each reply **before** its exchange starts, so a reply never
@@ -29,16 +29,24 @@ request and that request's sequence. The aux keeps two replies ready:
   for the exchange in tick n+1 is built after tick n's mailbox exchange, so
   its ack is never more than one exchange behind.
 
-Command n with FLAGS bit 0 set means "a mailbox exchange follows right after
-cyclic exchange n+1". DriveLink sets it while either side has a mailbox
-fragment or an ack to deliver, and runs every exchange it announced. The aux
-thus has a whole tick to have the mailbox reply ready, and on the bus the
-mailbox exchange starts right after the cyclic one. Phase 2 measures that
-back-to-back start on SPI and I2C.
+Command n with FLAGS bit 0 set means "a mailbox exchange runs with cyclic
+exchange n+1". DriveLink sets it while either side has a mailbox fragment or
+an ack to deliver, and runs every exchange it announced. The aux thus has a
+whole tick to have the mailbox reply ready.
 
 A transport moves one exchange at a time and never reorders frames; it adds
 only its own wrapping (SPI padding and the like) and reports when each
-exchange started.
+exchange started. On **SPI and I2C** an announced mailbox exchange shares
+the cyclic exchange's bus transfer, its frames after the cyclic ones:
+
+| Bus | Request (down) | Reply (up) |
+|---|---|---|
+| SPI | command frame, zero padding to a multiple of 4 bytes, mailbox request frame | state frame, zero padding to a multiple of 4 bytes, mailbox reply frame |
+| I2C | write: command frame, mailbox request frame | read: state frame, mailbox reply frame |
+
+The SPI transaction is as long as the longer direction, padded to a multiple
+of 4 bytes; each side ignores the padding. A transfer without an announced
+mailbox exchange carries the cyclic frames alone.
 
 ## Frame
 
@@ -87,7 +95,7 @@ ARM_GEN u16 | FLAGS u8 | FORCE_MASK u16 | EPOCH u16 | channel fields
 | Field | Meaning |
 |---|---|
 | `ARM_GEN` | DriveLink's arm generation |
-| `FLAGS` | bit 0: a mailbox exchange follows right after the **next** cyclic exchange. Bit 1: DriveLink has a new session (see "Session"). Other bits reserved, 0. |
+| `FLAGS` | bit 0: a mailbox exchange runs with the **next** cyclic exchange. Bit 1: DriveLink has a new session (see "Session"). Other bits reserved, 0. |
 | `FORCE_MASK` | bit *i*: motor channel *i* is forced (PWM low). A bit on a channel that is not a motor, or past the last channel, is malformed. |
 | `EPOCH` | the configuration this command was built for |
 | `duty` | ±32767 is ±1.0 duty; -32768 is malformed |
