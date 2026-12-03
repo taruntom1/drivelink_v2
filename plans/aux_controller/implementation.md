@@ -953,7 +953,7 @@ CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
 
 #### Phase 4b — Link slave
 
-Next: step 2 (transfer framing helper `transfer.hpp/.cpp` and its tests).
+Next: step 3 (link slave engine and session `link_slave.hpp/.cpp` and its tests).
 
 - **Scope:** the transport interface and the transfer framing (SPI padding
   to L, I2C concatenation, the packed mailbox frames); the slave engine (the
@@ -1007,7 +1007,7 @@ Next: step 2 (transfer framing helper `transfer.hpp/.cpp` and its tests).
 **Steps:**
 
 - [x] 1. Record this plan; update `status.md` (4a `merged`, 4b `in progress`).
-- [ ] 2. Transfer framing (`transfer.hpp/.cpp`). Tests (`test_transfer.cpp`):
+- [x] 2. Transfer framing (`transfer.hpp/.cpp`). Tests (`test_transfer.cpp`):
   SPI padding to `L`, I2C concatenation, packed vs unpacked offsets, TX/RX
   lengths, RX capacity across layout transitions.
 - [ ] 3. Link slave engine & session (`link_slave.hpp/.cpp`). Tests
