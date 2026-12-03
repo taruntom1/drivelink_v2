@@ -953,7 +953,7 @@ CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
 
 #### Phase 4b — Link slave
 
-Next: step 5 (aux half of the transport conformance suite `test_conformance.cpp`).
+Next: step 6 (update README, `docs/protocol/aux-link.md`, `plans/aux_controller/design.md` §5.5 and later scope notes).
 
 - **Scope:** the transport interface and the transfer framing (SPI padding
   to L, I2C concatenation, the packed mailbox frames); the slave engine (the
@@ -1024,7 +1024,7 @@ Next: step 5 (aux half of the transport conformance suite `test_conformance.cpp`
   move `FakeHal` and `test_boards`, implement `FakeBus` (SPI full-duplex with
   RX length limit & zero-fill, I2C write-then-read with NACK, partial read,
   multi-slave isolation, simulated clock and fault injection).
-- [ ] 5. Aux half of the transport conformance suite (`test_conformance.cpp`),
+- [x] 5. Aux half of the transport conformance suite (`test_conformance.cpp`),
   parameterized over SPI and I2C (plus separate-frame checks): bring-up with
   multi-fragment `HELLO` (zero duplicates without loss), reconfiguration with
   growing and shrinking layouts, watchdog trip on dropped frames and
