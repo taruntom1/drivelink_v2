@@ -245,7 +245,7 @@ class AffectedTest(unittest.TestCase):
     FILES = ('firmware/main/app.cpp', 'firmware/components/core/core.cpp', 'protocol/frame.h',
              'protocol/defs/core.yaml', 'host/gui/main.cpp', 'host/ros/node.cpp', 'docs/development.md',
              'guide/index.md', 'plans/status.md', '.claude/skill.md', '.github/workflows/ci.yml',
-             'tools/validate.py', 'README.md')
+             'tools/validate.py', 'README.md', 'host/test/installed_packages_smoke.py')
     EVERYTHING = [check.name for check in validate.CHECKS]
 
     def setUp(self):
@@ -271,8 +271,8 @@ class AffectedTest(unittest.TestCase):
         for name in names:
             (self.root / name).write_text('v2')
         self.git('commit', '-q', '-am', 'change')
-        checks, reason = validate.affected('base')
-        return checks, validate.ci_jobs(checks), reason
+        checks, own, reason = validate.affected('base')
+        return checks, validate.ci_jobs(checks, own), reason
 
     def running(self, jobs):
         return {job for job, on in jobs.items() if on}
@@ -328,6 +328,12 @@ class AffectedTest(unittest.TestCase):
                 self.assertTrue(all(jobs.values()))
                 self.git('reset', '-q', '--hard', 'base')
 
+    def test_a_job_s_own_inputs_select_it_and_its_needs(self):
+        checks, jobs, _ = self.change('host/test/installed_packages_smoke.py')
+        self.assertNotIn('deb', checks)  # the deb check excludes host/test
+        self.assertTrue(jobs['linux-install'])
+        self.assertTrue(jobs['linux-package'])
+
     def test_a_job_pulls_in_the_jobs_it_needs(self):
         checks, jobs, _ = self.change('guide/index.md')
         self.assertEqual(checks, ['gen', 'guide'])
@@ -348,7 +354,7 @@ class AffectedTest(unittest.TestCase):
 
     def test_no_revision_or_a_git_error_selects_everything(self):
         self.assertEqual(validate.affected(None)[0], self.EVERYTHING)
-        checks, reason = validate.affected('no-such-revision')
+        checks, _, reason = validate.affected('no-such-revision')
         self.assertEqual(checks, self.EVERYTHING)
         self.assertIn('git diff failed', reason)
 
@@ -425,6 +431,14 @@ class CiJobsTest(unittest.TestCase):
                     found = {name for need in validate.CI_JOBS[job].needs
                              for name in validate.CI_JOBS[need].checks}
                 self.assertEqual(found, expected)
+
+    def test_a_job_s_own_inputs_are_what_its_steps_run(self):
+        for job, spec in validate.CI_JOBS.items():
+            script = '\n'.join(str(step.get('run', '')) for step in self.jobs[job]['steps'])
+            for path in spec.inputs:
+                with self.subTest(job=job, path=path):
+                    self.assertIn(path, script)
+                    self.assertTrue((validate.ROOT / path).is_file())
 
     def test_every_check_but_the_local_only_one_runs_in_ci(self):
         in_ci = {name for spec in validate.CI_JOBS.values() for name in spec.checks}

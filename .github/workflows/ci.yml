@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # aux_controller: every job on each merged phase PR (temporary, see changes).
+    branches: [main, aux_controller]
     # A v<VERSION> tag also publishes a GitHub Release (job release).
     tags: ['v*']
   pull_request:
