@@ -1,7 +1,7 @@
 #include "doctest.h"
 
 #include "drivelink/aux_common/configure_check.hpp"
-#include "test_boards.hpp"
+#include "aux_test/test_boards.hpp"
 
 using namespace aux_test;
 using link::ConfigResult;
@@ -278,4 +278,45 @@ TEST_CASE("configure: a pin tries its capabilities in table order")
     const auto resp = check(b, request({motor(0x01, 0x10), servo(0x00)}), plan);
     REQUIRE(resp.accepted());
     CHECK(plan.channels[1].pins[0].unit == 5);
+}
+
+TEST_CASE("configure: frame limits mark the channels past them TooManyChannels")
+{
+    // Command 13 + 2 + 0 + 4 = 19 bytes, state 13 + 8 = 21.
+    const auto req = request({motor(0x06, 0x10), encoder(0x00, 0x01), servo(0x09)});
+    Plan plan;
+    link::ConfigureResponse resp = check(stmBoard(), req, plan);
+    REQUIRE(resp.accepted());
+
+    // No room for an encoder in the state frame.
+    checkFrameLimits(req, FrameLimits{link::kMaxCommandFrameBytes, 13}, resp);
+    CHECK(resp.results[0] == ConfigResult::Ok); // a motor adds no state bytes
+    CHECK(resp.results[1] == ConfigResult::TooManyChannels);
+    CHECK(resp.results[2] == ConfigResult::TooManyChannels); // every channel after the first one past
+    CHECK_FALSE(resp.accepted());
+
+    // Room for the motor's duty only (13 + 2 bytes): the servo (4 more) is past it.
+    resp = check(stmBoard(), req, plan);
+    checkFrameLimits(req, FrameLimits{15, link::kMaxStateFrameBytes}, resp);
+    CHECK(resp.results[0] == ConfigResult::Ok);
+    CHECK(resp.results[1] == ConfigResult::Ok);
+    CHECK(resp.results[2] == ConfigResult::TooManyChannels);
+
+    // Exactly at the limits: accepted.
+    resp = check(stmBoard(), req, plan);
+    checkFrameLimits(req, FrameLimits{19, 21}, resp);
+    CHECK(resp.accepted());
+
+    // An earlier, more specific error is kept.
+    const auto bad = request({encoder(0x00, 0x01), motor(0x0F, 0x10)});
+    resp = check(stmBoard(), bad, plan);
+    REQUIRE(resp.results[1] == ConfigResult::UnsafePin);
+    checkFrameLimits(bad, FrameLimits{link::kMaxCommandFrameBytes, 13}, resp);
+    CHECK(resp.results[0] == ConfigResult::TooManyChannels);
+    CHECK(resp.results[1] == ConfigResult::UnsafePin);
+
+    CHECK(frameLimitsValid(FrameLimits{}));
+    CHECK(frameLimitsValid(FrameLimits{13, 13}));
+    CHECK_FALSE(frameLimitsValid(FrameLimits{12, 13}));
+    CHECK_FALSE(frameLimitsValid(FrameLimits{13, link::kMaxStateFrameBytes + 1U}));
 }

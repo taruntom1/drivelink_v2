@@ -132,3 +132,29 @@ TEST_CASE("watchdog: configure keeps the latch, disable clears it")
     w.feed(40'000, 0); // a rebooted DriveLink's low generation
     CHECK_FALSE(w.latched());
 }
+
+TEST_CASE("time: a now before since is a negative span, never a long one")
+{
+    using drivelink::aux_common::hasElapsed;
+    using drivelink::aux_common::kMaxSpanUs;
+    using drivelink::aux_common::sinceUs;
+    CHECK(sinceUs(1050U, 1000U) == 50U);
+    CHECK(sinceUs(1000U, 1050U) == 0U);                // 50 µs before
+    CHECK(sinceUs(0x10U, 0xFFFF'FFF0U) == 0x20U);      // across the wrap
+    CHECK(sinceUs(kMaxSpanUs, 0U) == kMaxSpanUs);      // the longest span
+    CHECK(sinceUs(kMaxSpanUs + 1U, 0U) == 0U);         // reads as negative
+    CHECK(hasElapsed(1050U, 1000U, 50U));
+    CHECK_FALSE(hasElapsed(1000U, 1050U, 50U));
+    CHECK_FALSE(hasElapsed(1000U, 1050U, 0U));         // before since: not even a 0 span
+    CHECK(hasElapsed(0x10U, 0xFFFF'FFF0U, 0x20U));
+}
+
+TEST_CASE("watchdog: a poll with a now slightly before the last feed does not trip")
+{
+    Watchdog w;
+    w.configure(20, 0);
+    w.feed(10'050, 1); // an interrupt fed it at 10 050 µs ...
+    CHECK_FALSE(w.poll(10'010)); // ... after a timer sampled 10 010 µs
+    CHECK_FALSE(w.latched());
+    CHECK(w.poll(30'050));
+}

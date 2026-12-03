@@ -953,6 +953,8 @@ CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
 
 #### Phase 4b — Link slave
 
+Next: Phase 4b is done (in review). Phase 5 starts after its merge.
+
 - **Scope:** the transport interface and the transfer framing (SPI padding
   to L, I2C concatenation, the packed mailbox frames); the slave engine (the
   next cyclic reply after each cyclic request, the next mailbox reply after
@@ -963,8 +965,100 @@ CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
   config also clears the latch), the new-session stream reset; sample
   offsets against the previous cyclic exchange; the fake bus (usable by
   Phase 5's DriveLink half) and the aux half of the conformance suite.
-- **Gate:** `gen native aux-native`, plus the `protocol/` row if it changes
-  `protocol/`.
+- **Files:** `aux_controller/common/` (`transfer.hpp/.cpp`,
+  `link_slave.hpp/.cpp`, `CMakeLists.txt`, `README.md`);
+  `aux_controller/test/support/` (`CMakeLists.txt`, `fake_bus.hpp/.cpp`,
+  moved `fake_hal.hpp/.cpp` and `test_boards.hpp`);
+  `aux_controller/test/native/` (`CMakeLists.txt`, `test_transfer.cpp`,
+  `test_link_slave.cpp`, `test_conformance.cpp`);
+  `docs/protocol/aux-link.md`, `plans/aux_controller/design.md` (§5.5).
+
+**Decisions (2026-12-03):**
+
+- **START wire-layout switch:** on `START` (`Ok`), the aux opens the new
+  channels (outputs off, watchdog started) and keeps replying with the
+  previous wire layout (`L_old`) so `StartResponse` rides at `L_old` in the
+  next packed transfer while DriveLink still clocks `L_old + 32`. It requests
+  RX capacity up to `max(L_old, L_new) + 32` so SPI DMA never truncates
+  `cmd(L_new)`. On RX it accepts `L_new` (at `new_epoch`) or `L_old` (and
+  empty); as soon as the first valid `cmd(L_new, new_epoch)` arrives it
+  switches its reply layout to `L_new` (and decodes any packed mailbox
+  request at `L_new`'s offset). A retried `START` with the same pending epoch
+  while waiting is idempotent (`Ok`). Documented in `docs/protocol/aux-link.md`
+  and `design.md` §5.5 (no wire format change).
+- **Transport interface:** passive `LinkSlave` + common `transfer.hpp`
+  framing helper (pull model). `LinkSlave` provides `init()`, `onTransfer(...)`
+  (SPI/I2C packed framing), separate `onCyclic(...)` / `onMailbox(...)` (for
+  future UART/CAN), `poll(now)` returning whether the prepared reply changed,
+  and `preparedReply()` returning the framed TX bytes plus needed RX capacity.
+  Target drivers own their DMA/ISR buffers and copy out on reload with no
+  re-entrant callback.
+- **Fake bus location:** test-only CMake library
+  `aux_controller/test/support/` (`drivelink_aux_test_support`) holding
+  `FakeBus`, `FakeHal` and `test_boards`, linked by `aux_controller/test/native`
+  now and by `firmware/test/native` in Phase 5; `aux_controller/common/` stays
+  strictly embedded-only.
+- **Counters:** keep `link::Counters` (8 wire `u32`s) unchanged; count
+  unexpected packed transfers (alongside mailbox `out_of_order` and `dropped`)
+  in `SlaveStats`. On a cyclic epoch mismatch, increment only
+  `cyclic_epoch_mismatches` (not `cyclic_good`) and echo `SEQ`; it does
+  not feed the watchdog (changed by the review below).
+- **Independent review (PR #159, user decisions 2026-12-03):** START applies
+  a newly accepted CONFIGURE before answering a retry idempotently, and a
+  retry for the started or running epoch answers Ok; any `kNewSession`
+  command drops a started configuration; CONFIGURE refuses a running or
+  started epoch (REJECTED, wrong state) and any non-accepted CONFIGURE drops
+  a held plan; a wrong-epoch command doesn't feed the watchdog; `hasElapsed`
+  reads a negative span as "not yet"; DriveLink switches after START Ok with
+  one old-layout command without "mailbox follows" and a cyclic-only switch
+  transfer whose reply it ignores (spec); HELLO's frame limits are checked
+  at `init()` and enforced at CONFIGURE; `init()` restarts every counter;
+  the reply storage is zero up to `rx_capacity`; channel-opening calls run
+  in task context. Tests: `test_link_slave.cpp` (review cases),
+  `test_conformance.cpp` (eager switch growing past the empty packed
+  transfer and shrinking, stale reply tail), `test_watchdog.cpp`,
+  `test_configure_check.cpp`.
+
+**Steps:**
+
+- [x] 1. Record this plan; update `status.md` (4a `merged`, 4b `in progress`).
+- [x] 2. Transfer framing (`transfer.hpp/.cpp`). Tests (`test_transfer.cpp`):
+  SPI padding to `L`, I2C concatenation, packed vs unpacked offsets, TX/RX
+  lengths, RX capacity across layout transitions.
+- [x] 3. Link slave engine & session (`link_slave.hpp/.cpp`). Tests
+  (`test_link_slave.cpp`): boot/init and `checkBoard` guard, straps to
+  `node_id`, `SEQ` echoing on good/bad frames, `kNewSession` reset, `HELLO`,
+  `CONFIGURE` (valid, channel reject, `timeout_ms` malformed, `WrongState`
+  while motor released), `START` (`NotConfigured`, `EpochMismatch`, `Ok`,
+  deferred layout switch, idempotent retry, `WrongState` while motor released),
+  `COUNTERS`, `UNSUPPORTED`, empty-image one-time transition (before vs after
+  first active-epoch command, latch cleared), `sample_offset_us` (u32 wrap,
+  across mailbox ticks), `poll()` watchdog trip updating prepared reply,
+  unexpected packed transfer, separate `onCyclic`/`onMailbox` entry points.
+- [x] 4. Test-support library & `FakeBus` (`aux_controller/test/support/`):
+  move `FakeHal` and `test_boards`, implement `FakeBus` (SPI full-duplex with
+  RX length limit & zero-fill, I2C write-then-read with NACK, partial read,
+  multi-slave isolation, simulated clock and fault injection).
+- [x] 5. Aux half of the transport conformance suite (`test_conformance.cpp`),
+  parameterized over SPI and I2C (plus separate-frame checks): bring-up with
+  multi-fragment `HELLO` (zero duplicates without loss), reconfiguration with
+  growing and shrinking layouts, watchdog trip on dropped frames and
+  request-direction corruption (MOSI/SDA cut) with latch hold/release across
+  `arm_gen` wrap, mailbox recovery under request/reply loss, unexpected packed
+  transfer recovery, I2C partial-read byte-0 reset, I2C two-slave isolation,
+  and `COUNTERS` / `Stats` accuracy.
+- [x] 6. Docs: update `aux_controller/common/README.md`,
+  `docs/protocol/aux-link.md`, `plans/aux_controller/design.md` (§5.5), and
+  Phase 5/6 scope notes if anything refined.
+- [x] 7. Gate: `python tools/validate.py --only gen native aux-native`, zero
+  warnings. 2026-12-03 at 2d17c7b: `gen` (89 s), `native` (41 s) and
+  `aux-native` (1 s, 73 test cases / 3,179 assertions) all passed with zero
+  warnings.
+- [x] 8. Status, handoff, PR into `aux_controller`.
+
+**Exit criteria:** all existing 4a tests and new transfer, slave and SPI+I2C
+conformance tests pass; the gate is green with zero warnings; docs updated.
+Size estimate: 2500–3000 changed lines (one PR).
 
 ### Phase 5 — DriveLink buses, node and aux raw-I/O types
 
@@ -1020,9 +1114,12 @@ CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
     sample times and `fresh` false on a lost cycle; the node opts in to the
     end-of-tick hook with `InstanceContext::wantEndTick()`;
   - the **DriveLink half of the conformance suite**: node against the Phase 4
-    aux common end to end over the fake bus, with fake SPI and I2C drivers
-    for bus-specific cases (a partial I2C read, SPI padding, the packed
-    mailbox frames, a packed transfer the aux didn't expect: design §13);
+    aux common (`drivelink::aux_common`) end to end over `FakeBus` from
+    `aux_controller/test/support/` (`drivelink::aux_test_support`, adding
+    `aux_controller` to `native`'s inputs in `tools/validate.py`), with fake
+    SPI and I2C drivers for bus-specific cases (a partial I2C read, SPI
+    padding, the packed mailbox frames, a packed transfer the aux didn't
+    expect: design §13);
   - a **simulated aux in vdev** running the Phase 4 common code behind an
     in-process bus (a bus type only vdev registers, with no pin params; the
     phase names it), with **CTest cases** in the host suite (add, configure and
@@ -1048,8 +1145,10 @@ CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
   Phase 4 common code (Phase 4a builds `aux_controller/common/` only as a
   plain CMake library; this phase adds its ESP-IDF component registration,
   as `protocol/CMakeLists.txt` has, and implements its `Hal` and board
-  file): the **SPI slave** (DMA, NSS exchange-start, the
-  packed mailbox reply) and the **register-level I2C slave** grown from the
+  file): the **SPI slave** (DMA sized from `PreparedReply::rx_capacity` with
+  TX zero-filled past `tx.size()` so unexpected packed transfers and START
+  layout switches never truncate RX, NSS exchange-start, the packed mailbox
+  reply) and the **register-level I2C slave** grown from the
   Phase 2 spike's `i2c_ll_slave.cpp` (its own ISR, the reply preloaded, a
   peripheral reset and reconfigure after every STOP of a transfer that
   touched it, ISR and task state under one spinlock, no `Hist` or other

@@ -1,5 +1,5 @@
 #include "doctest.h"
-#include "test_boards.hpp"
+#include "aux_test/test_boards.hpp"
 
 using namespace aux_test;
 

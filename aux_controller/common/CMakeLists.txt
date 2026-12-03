@@ -8,6 +8,8 @@ set(DRIVELINK_AUX_COMMON_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/src/board.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/channel_bank.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/configure_check.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/link_slave.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/transfer.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/watchdog.cpp
 )
 

@@ -6,6 +6,7 @@
 /// channel. Nothing here touches hardware.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include "drivelink/aux_common/board.hpp"
@@ -68,5 +69,26 @@ struct Plan {
 /// and must not be used otherwise. The caller checks configureNodeValid()
 /// first.
 link::ConfigureResponse checkConfigure(const Board &board, const link::ConfigureRequest &request, Plan &plan);
+
+/// The longest cyclic frames this aux handles (HELLO's max_command_bytes and
+/// max_state_bytes). Each is at least the empty frame (13 bytes).
+struct FrameLimits {
+    size_t command_bytes = link::kMaxCommandFrameBytes;
+    size_t state_bytes = link::kMaxStateFrameBytes;
+};
+
+/// True if both limits are within [empty frame, the link's longest frame].
+constexpr bool frameLimitsValid(const FrameLimits &limits)
+{
+    return limits.command_bytes >= link::kEmptyCyclicFrameBytes &&
+           limits.command_bytes <= link::kMaxCommandFrameBytes &&
+           limits.state_bytes >= link::kEmptyCyclicFrameBytes && limits.state_bytes <= link::kMaxStateFrameBytes;
+}
+
+/// Hold `response` (from checkConfigure) to `limits`: from the first channel
+/// whose fields make either cyclic frame longer than its limit, every channel
+/// still Ok becomes TooManyChannels, so the request is not accepted.
+void checkFrameLimits(const link::ConfigureRequest &request, const FrameLimits &limits,
+                      link::ConfigureResponse &response);
 
 } // namespace drivelink::aux_common
