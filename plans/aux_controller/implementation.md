@@ -787,11 +787,14 @@ found no behaviour change for existing types. Fixed in a follow-up PR:
   check points to.
 - `ServoOutput::setFallback`: a backend starts at 0 and keeps the value in
   an atomic (the servo's loop need not send its frames). README fixes.
-- Found while testing, not changed (it is a fault-clearing rule): while a
-  disarmed `hold_park` servo's park write keeps failing, `DriverFault`
-  clears on each tick whose stop succeeds and is raised again by the next
-  write, so it toggles every tick, as before Phase 3; the fallback follows
-  it, park and 0 alternately.
+- Found while testing: while a disarmed `hold_park` servo's park write kept
+  failing, `DriverFault` cleared on each tick whose stop succeeded and was
+  raised again by the next write, so it toggled every tick (as before
+  Phase 3), and the fallback alternated park and 0. Safety rule changed
+  (user decision, 2026-12-03): disarmed in `hold_park` with a valid config,
+  `DriverFault` clears only when a park write succeeds; it stays raised,
+  the output stopped and the fallback 0, while the write keeps failing.
+  `stop_pwm` and an invalid config clear as before.
 
 ### Phase 4 — Aux firmware common
 

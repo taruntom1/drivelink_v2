@@ -1240,7 +1240,7 @@ TEST_CASE("Servo fallback: the park pulse while hold_park holds, 0 otherwise, pa
         CHECK(trimmed != park);
     }
 
-    SUBCASE("a fault the monitor raises: the monitor never calls setFallback; the loop follows the fault")
+    SUBCASE("a fault the monitor raises: the monitor never calls setFallback; the fault holds the fallback at 0 until a park write succeeds")
     {
         ServoFixture f(ServoOptions{
             .extra = {
@@ -1267,21 +1267,24 @@ TEST_CASE("Servo fallback: the park pulse while hold_park holds, 0 otherwise, pa
         CHECK(ch.fallbacks.load() == calls);
         CHECK(ch.fallback_ticks.load() == park);
 
-        // The loop's ticks publish 0 whenever they leave DriverFault raised.
-        // (While the park write keeps failing, the fault clears on a tick
-        // whose stop succeeds and is raised again by the next park write, as
-        // before Phase 3; the fallback follows it.)
-        bool saw_zero = false;
+        // While the park write keeps failing, DriverFault stays raised (a stop
+        // that succeeds doesn't clear it) and the loop publishes 0, steadily.
+        f.tick();
+        CHECK(ch.fallback_ticks.load() == 0U);
+        const uint32_t zero_calls = ch.fallbacks.load();
         for (int i = 0; i < 4; ++i) {
             f.tick();
-            CHECK(ch.fallback_ticks.load() == (active(codes::kDriverFault) ? 0U : park));
-            saw_zero = saw_zero || ch.fallback_ticks.load() == 0U;
+            CHECK(active(codes::kDriverFault));
+            CHECK(ch.stopped.load());
+            CHECK(ch.fallback_ticks.load() == 0U);
         }
-        CHECK(saw_zero);
+        CHECK(ch.fallbacks.load() == zero_calls);
 
+        // The first park write that succeeds clears it.
         ch.fail_write = false;
-        f.tick(2);
+        f.tick();
         REQUIRE_FALSE(active(codes::kDriverFault));
+        CHECK_FALSE(ch.stopped.load());
         CHECK(ch.fallback_ticks.load() == park);
         REQUIRE(f.c.acknowledgeFault().ok());
     }

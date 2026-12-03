@@ -59,7 +59,7 @@ Both actions are refused with `Result::NotArmed` (`Detail::WrongState`) while di
 | Code | Name | Behavior |
 |---|---|---|
 | `1` | `InitFailed` | Start failed (`arg0 = 1`: `pwm_pin` unset; `arg0 = 2`: LEDC allocation failed, e.g. `ESP_ERR_NOT_FOUND` when all 8 channels or 4 frequency timers are used). |
-| `2` | `DriverFault` | Latched (`disarms: true`). Raised if any LEDC write or stop fails; forces output low. Clears on the next tick whose hardware call and last emergency stop both succeeded (still requires `ACK_FAULT`). |
+| `2` | `DriverFault` | Latched (`disarms: true`). Raised if any LEDC write or stop fails; forces output low. Clears on the next tick whose hardware call and last emergency stop both succeeded (still requires `ACK_FAULT`). Disarmed in `hold_park` with a valid config, that call is the park write: the fault stays raised, the output stopped, while the write keeps failing (it doesn't clear on a stop that succeeds). |
 | `3` | `ConfigInvalid` | Latched (`blocks_arm: true`). Raised on cross-parameter violation; forces output low and blocks ARM until corrected. |
 
 ## Kconfig
