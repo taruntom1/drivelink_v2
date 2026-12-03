@@ -16,14 +16,25 @@
 ///   DriveLink switches. `preparedReply().rx_capacity` covers `max(L_old,
 ///   L_new) + 32` so SPI DMA never truncates the first `cmd(L_new)`. As soon
 ///   as a valid command matches `L_new` and `new_epoch`, the wire layout
-///   switches to `L_new`.
+///   switches to `L_new`. A `START` for the epoch already started (pending or
+///   running) with no newer `CONFIGURE` is idempotent `Ok`.
 /// - **Safety rules** live in `ChannelBank` (watchdog latch, force bits,
-///   reversal rule, driver enable, outputs off until commanded). `CONFIGURE`
-///   and `START` are refused with `REJECTED` (`WrongState`) while any motor
-///   channel is released; an empty command after a configured layout has run
-///   drops the configuration and clears the watchdog latch.
+///   reversal rule, driver enable, outputs off until commanded). Only a valid
+///   command for the wire or started epoch, or the empty image, feeds the
+///   watchdog; a wrong-epoch command does not. `CONFIGURE` and `START` are
+///   refused with `REJECTED` (`WrongState`) while any motor channel is
+///   released, and `CONFIGURE` also for an epoch that is running or started.
+///   A started configuration is dropped (channels closed, watchdog latch
+///   cleared) on any command with `kNewSession`, or on an empty command once
+///   a configured wire layout has run: both mean DriveLink rebooted.
 ///
-/// Pure C++20, no allocation, bounded work, small stack footprint.
+/// Pure C++20, no allocation, bounded work, small stack footprint. Calls
+/// that can apply or drop a configuration (`onTransfer`, `onCyclic`,
+/// `onMailbox`) open and close channels through `Hal`, so a target runs them
+/// where its `Hal` open/close calls are allowed (a task on ESP-IDF); `poll()`
+/// and `preparedReply()` only write outputs and may run in an interrupt. One
+/// context calls the object at a time, and `now` should not go backwards
+/// between calls (a slightly older `now` is tolerated: see time.hpp).
 
 #include <array>
 #include <cstddef>
@@ -53,7 +64,11 @@ struct SlaveIdentity {
     link::McuKind mcu = link::McuKind::Esp32s3;
     uint8_t unique_id_len = 0;
     std::array<uint8_t, link::kMaxUniqueIdBytes> unique_id{};
+    /// Must change on every aux boot (DriveLink detects an aux reset by it).
     uint16_t session_id = 1;
+    /// The longest cyclic frames the target's transport handles, reported in
+    /// HELLO and enforced at CONFIGURE (13..77 and 13..141; init() refuses
+    /// others with BoardError::FrameLimits).
     uint16_t max_command_bytes = static_cast<uint16_t>(link::kMaxCommandFrameBytes);
     uint16_t max_state_bytes = static_cast<uint16_t>(link::kMaxStateFrameBytes);
 };
@@ -72,9 +87,9 @@ public:
     LinkSlave(const LinkSlave &) = delete;
     LinkSlave &operator=(const LinkSlave &) = delete;
 
-    /// Validate `board`, read the address straps once, reset state and build
-    /// the initial empty cyclic reply. Refuses to become ready on a board
-    /// error.
+    /// Validate `board` and the identity's frame limits, read the address
+    /// straps once, reset state (every counter restarts) and build the
+    /// initial empty cyclic reply. Refuses to become ready on an error.
     BoardError init(TimeUs now);
 
     bool ready() const { return m_ready; }
@@ -104,12 +119,14 @@ public:
     void onCyclic(std::span<const uint8_t> rx, TimeUs exchange_start, bool have_start, TimeUs now);
     void onMailbox(std::span<const uint8_t> rx, TimeUs now);
 
-    /// Poll the watchdog and due motor reversals. Rebuilds the prepared cyclic
-    /// reply (preserving any prepared packed mailbox reply) and returns true
-    /// if the watchdog tripped on this call.
+    /// Poll the watchdog and due motor reversals. When the watchdog latch sets
+    /// (STATUS bit 0 changes), rebuilds the prepared cyclic reply (keeping any
+    /// prepared packed mailbox reply, without a new outgoing fragment) and
+    /// returns true; otherwise false.
     bool poll(TimeUs now);
 
-    /// Framed TX bytes and needed RX capacity for SPI/I2C targets.
+    /// Framed TX bytes and needed RX capacity for SPI/I2C targets. The storage
+    /// behind `tx` is zero from `tx.size()` up to `rx_capacity`.
     PreparedReply preparedReply() const;
 
     /// Unframed cyclic and mailbox reply frames (for separate-frame
@@ -156,7 +173,6 @@ private:
     link::Layout m_wire_layout;
     uint16_t m_wire_epoch = 0;
     bool m_pending_switch = false;
-    bool m_seen_active_epoch = false;
 
     Plan m_staged_plan;
     bool m_has_staged_plan = false;
@@ -172,9 +188,12 @@ private:
     // Whether the currently prepared transfer packs a mailbox reply.
     bool m_expect_packed = false;
 
-    // Counters and diagnostics.
+    // Counters and diagnostics. The mailbox endpoint and the watchdog keep
+    // their own counts across init(); these baselines restart them.
     link::Counters m_counters;
     uint32_t m_unexpected_packed = 0;
+    link::MailboxEndpoint::Counters m_mailbox_base;
+    uint32_t m_trips_base = 0;
 
     // Prepared reply buffers.
     std::array<uint8_t, link::kMaxStateFrameBytes> m_cyc_reply{};

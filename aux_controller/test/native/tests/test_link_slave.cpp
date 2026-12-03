@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "drivelink/aux_common/link_slave.hpp"
@@ -123,14 +124,13 @@ struct DirectMaster {
     /// Send one mailbox request and pump exchanges until the response arrives
     /// (and the final ACK is delivered).
     bool roundTrip(uint8_t req_id, const uint8_t *body, size_t len, uint8_t &resp_id, std::vector<uint8_t> &resp_body,
-                   int max_ticks = 120)
+                   int max_ticks = 120, const link::CyclicCommand &base = link::CyclicCommand{})
     {
         REQUIRE(mailbox.send(req_id, body, len));
         bool got = false;
         for (int i = 0; i < max_ticks; ++i) {
             const bool want = mailbox.wantsExchange() || !got;
-            link::CyclicCommand cmd;
-            const auto res = exchange(cmd, want);
+            const auto res = exchange(base, want);
             if (res.had_mbx && res.mbx_err == link::FrameError::None && mailbox.hasMessage()) {
                 resp_id = mailbox.messageId();
                 resp_body.assign(mailbox.message(), mailbox.message() + mailbox.messageBytes());
@@ -565,10 +565,14 @@ TEST_CASE("LinkSlave unexpected packed transfer is ignored, counted and preserve
 
 TEST_CASE("LinkSlave sample_offset_us wraps across u32 and handles have_start false")
 {
+    // Start a second before the u32 wrap so the clock crosses it while
+    // commands keep flowing (no watchdog trip on the way).
+    constexpr TimeUs kBoot = 0xFFF0'0000U;
     FakeHal hal;
     LinkSlave slave(stmBoard(), testIdentity(), hal);
-    REQUIRE(slave.init(0) == BoardError::None);
+    REQUIRE(slave.init(kBoot) == BoardError::None);
     DirectMaster m(slave);
+    m.clock = kBoot;
 
     auto cfg = request({encoder(0x00, 0x01, 0)}, 1, 50);
     std::array<uint8_t, link::kMaxConfigureBytes> cfg_buf{};
@@ -582,12 +586,19 @@ TEST_CASE("LinkSlave sample_offset_us wraps across u32 and handles have_start fa
 
     m.layout = link::layoutOf(cfg);
     m.epoch = 1;
-    // Place clock right before u32 wrap-around.
-    m.clock = 0xFFFFFFE0U;
+    // Walk the clock up to just before the u32 wrap, one tick at a time.
+    constexpr TimeUs kNearWrap = 0xFFFFFFE0U;
+    while (elapsedUs(kNearWrap, m.clock) > 1000U && elapsedUs(kNearWrap, m.clock) <= kMaxSpanUs) {
+        (void)m.exchange(link::CyclicCommand{}, false);
+    }
+    REQUIRE(elapsedUs(kNearWrap, m.clock) <= 1000U);
+    (void)m.exchange(link::CyclicCommand{}, false, elapsedUs(kNearWrap, m.clock));
+    REQUIRE(m.clock == kNearWrap);
     hal.counts[0] = -42;
     (void)m.exchange(link::CyclicCommand{}, false, 1000, 0x50U); // start = -0x20, now = +0x30 -> offset = 0x50 (80 µs)
     const auto r1 = m.exchange(link::CyclicCommand{}, false, 1000, 30, false); // have_start = false for next reply
     CHECK(r1.cyc_err == link::FrameError::None);
+    CHECK(r1.state.status == 0); // no watchdog trip across the wrap
     CHECK(r1.state.channels[0].count == -42);
     CHECK(r1.state.channels[0].sample_offset_us == 0x50U);
 
@@ -687,4 +698,451 @@ TEST_CASE("LinkSlave separate-frame entry points onCyclic and onMailbox")
     REQUIRE(link::decodeState(l, slave.nodeId(), cyc_rep.data(), cyc_rep.size(), h, st) == link::FrameError::None);
     CHECK(st.channels[0].count == 77);
     CHECK(st.channels[0].sample_offset_us == 400);
+}
+
+// ---- Review fixes: START, epochs, reboots, watchdog, limits, counters ------
+
+namespace {
+
+bool logHas(const std::vector<std::string> &log, const std::string &entry)
+{
+    for (const auto &e : log) {
+        if (e == entry) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool logHasPrefix(const std::vector<std::string> &log, const std::string &prefix)
+{
+    for (const auto &e : log) {
+        if (e.rfind(prefix, 0) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// CONFIGURE over the mailbox; returns the response id and fills `body`.
+uint8_t configureVia(DirectMaster &m, const link::ConfigureRequest &cfg, std::vector<uint8_t> &body,
+                     const link::CyclicCommand &base = link::CyclicCommand{})
+{
+    std::array<uint8_t, link::kMaxConfigureBytes> buf{};
+    const size_t n = link::encodeConfigureRequest(cfg, buf.data(), buf.size());
+    REQUIRE(n > 0U);
+    uint8_t rid = 0;
+    REQUIRE(m.roundTrip(link::msg::kConfigureRequest, buf.data(), n, rid, body, 120, base));
+    return rid;
+}
+
+link::RejectReason rejectedReason(const std::vector<uint8_t> &body)
+{
+    link::Rejected rej;
+    REQUIRE(link::decodeRejected(body.data(), body.size(), rej));
+    CHECK(rej.request_id == link::msg::kConfigureRequest);
+    return rej.reason;
+}
+
+link::StartResult startVia(DirectMaster &m, uint16_t epoch, const link::CyclicCommand &base = link::CyclicCommand{})
+{
+    std::array<uint8_t, 8> buf{};
+    const size_t n = link::encodeStartRequest({epoch}, buf.data(), buf.size());
+    uint8_t rid = 0;
+    std::vector<uint8_t> body;
+    REQUIRE(m.roundTrip(link::msg::kStartRequest, buf.data(), n, rid, body, 120, base));
+    REQUIRE(rid == link::msg::kStartResponse);
+    link::StartResponse sr;
+    REQUIRE(link::decodeStartResponse(body.data(), body.size(), sr));
+    CHECK(sr.epoch == epoch);
+    return sr.result;
+}
+
+/// CONFIGURE (accepted), START (Ok) and the switch transfer.
+void bringUp(DirectMaster &m, const link::ConfigureRequest &cfg, const link::CyclicCommand &base = {},
+             const link::CyclicCommand &first = {})
+{
+    std::vector<uint8_t> body;
+    REQUIRE(configureVia(m, cfg, body, base) == link::msg::kConfigureResponse);
+    link::ConfigureResponse cr;
+    REQUIRE(link::decodeConfigureResponse(body.data(), body.size(), cr));
+    REQUIRE(cr.accepted());
+    REQUIRE(startVia(m, cfg.epoch, base) == link::StartResult::Ok);
+    m.layout = link::layoutOf(cfg);
+    m.epoch = cfg.epoch;
+    (void)m.exchange(first, false);
+    REQUIRE_FALSE(m.slave.pendingLayoutSwitch());
+    REQUIRE(m.slave.wireEpoch() == cfg.epoch);
+}
+
+} // namespace
+
+TEST_CASE("LinkSlave: a DriveLink reboot during a pending first START drops it, and a new plan with the same "
+          "epoch is applied")
+{
+    FakeHal hal;
+    LinkSlave slave(stmBoard(), testIdentity(), hal);
+    REQUIRE(slave.init(0) == BoardError::None);
+    DirectMaster m(slave);
+    std::vector<uint8_t> body;
+
+    // Old DriveLink: [servo] at epoch 1, START Ok, never switches; it stalls
+    // and the watchdog latches while the switch is pending.
+    const auto cfg_old = request({servo(0x09, 50)}, 1, 20);
+    REQUIRE(configureVia(m, cfg_old, body) == link::msg::kConfigureResponse);
+    REQUIRE(startVia(m, 1) == link::StartResult::Ok);
+    REQUIRE(slave.pendingLayoutSwitch());
+    CHECK(slave.poll(m.clock + 30000));
+    REQUIRE(slave.channels().watchdogTripped());
+    m.clock += 30000;
+
+    // New DriveLink: empty commands with kNewSession drop the started config.
+    hal.take();
+    link::CyclicCommand ns;
+    ns.flags = link::command_flag::kNewSession;
+    (void)m.exchange(ns, false);
+    CHECK(slave.activeEpoch() == 0);
+    CHECK_FALSE(slave.pendingLayoutSwitch());
+    CHECK_FALSE(slave.channels().configured());
+    CHECK_FALSE(slave.channels().watchdogTripped()); // the old session's latch is gone
+    CHECK(logHas(hal.take(), "servoClose 0"));
+    (void)m.exchange(link::CyclicCommand{}, false);
+    m.mailbox.reset();
+
+    // [motor, motor] at the same epoch 1: the same 11-byte command payload as
+    // [servo], so only a fresh plan keeps the frames apart.
+    const auto cfg_new = request({motor(0x08, 0x10, 20000), motor(0x00, 0x11, 20000)}, 1, 20);
+    REQUIRE(configureVia(m, cfg_new, body) == link::msg::kConfigureResponse);
+    REQUIRE(startVia(m, 1) == link::StartResult::Ok);
+    CHECK(slave.activeLayout() == link::layoutOf(cfg_new));
+    const auto open_log = hal.take();
+    CHECK(logHas(open_log, "motorOpen 0"));
+    CHECK(logHas(open_log, "motorOpen 1"));
+
+    m.layout = link::layoutOf(cfg_new);
+    m.epoch = 1;
+    link::CyclicCommand run;
+    run.arm_gen = 1;
+    run.channels[0].duty = 1500;
+    run.channels[1].duty = 1000;
+    for (int i = 0; i < 3; ++i) {
+        (void)m.exchange(run, false);
+    }
+    const auto run_log = hal.take();
+    CHECK_FALSE(logHasPrefix(run_log, "servo"));
+    CHECK(logHas(run_log, "motorWrite 0 1500 f"));
+    CHECK(slave.channels().anyMotorReleased());
+}
+
+TEST_CASE("LinkSlave: kNewSession on a configured command while running drops the configuration")
+{
+    FakeHal hal;
+    LinkSlave slave(stmBoard(), testIdentity(), hal);
+    REQUIRE(slave.init(0) == BoardError::None);
+    DirectMaster m(slave);
+    bringUp(m, request({servo(0x09, 50)}, 1, 20));
+
+    link::CyclicCommand cmd;
+    cmd.flags = link::command_flag::kNewSession;
+    cmd.channels[0].output_us = 1500;
+    hal.take();
+    (void)m.exchange(cmd, false);
+    CHECK(slave.activeEpoch() == 0);
+    CHECK(slave.wireEpoch() == 0);
+    CHECK_FALSE(slave.channels().configured());
+    const auto log = hal.take();
+    CHECK(logHas(log, "servoClose 0"));
+    CHECK_FALSE(logHas(log, "servoWrite 0 1500")); // dropped, never applied
+}
+
+TEST_CASE("LinkSlave: CONFIGURE refuses a running or started epoch, only an accepted CONFIGURE holds a plan, "
+          "and a late START retry is Ok")
+{
+    FakeHal hal;
+    LinkSlave slave(stmBoard(), testIdentity(), hal);
+    REQUIRE(slave.init(0) == BoardError::None);
+    DirectMaster m(slave);
+    std::vector<uint8_t> body;
+    bringUp(m, request({servo(0x09, 50)}, 1, 20));
+
+    // A START retried after the switch (its first answer came late): Ok, and
+    // nothing is reopened.
+    hal.take();
+    CHECK(startVia(m, 1) == link::StartResult::Ok);
+    const auto retry_log = hal.take();
+    CHECK_FALSE(logHasPrefix(retry_log, "servoOpen"));
+    CHECK_FALSE(logHasPrefix(retry_log, "servoClose"));
+    CHECK_FALSE(slave.pendingLayoutSwitch());
+    CHECK(slave.wireEpoch() == 1);
+
+    // The running epoch can't be configured again.
+    REQUIRE(configureVia(m, request({servo(0x09, 50)}, 1, 20), body) == link::msg::kRejected);
+    CHECK(rejectedReason(body) == link::RejectReason::WrongState);
+
+    // An accepted CONFIGURE (epoch 2) is dropped by a later refused one.
+    REQUIRE(configureVia(m, request({servo(0x09, 50)}, 2, 20), body) == link::msg::kConfigureResponse);
+    REQUIRE(configureVia(m, request({servo(0x09, 50)}, 1, 20), body) == link::msg::kRejected);
+    CHECK(startVia(m, 2) == link::StartResult::NotConfigured);
+
+    // ... and by a malformed one (timeout 0).
+    REQUIRE(configureVia(m, request({servo(0x09, 50)}, 2, 20), body) == link::msg::kConfigureResponse);
+    REQUIRE(configureVia(m, request({servo(0x09, 50)}, 3, 0), body) == link::msg::kRejected);
+    CHECK(rejectedReason(body) == link::RejectReason::Malformed);
+    CHECK(startVia(m, 2) == link::StartResult::NotConfigured);
+
+    // ... and by one whose channels fail their checks (unsafe pin).
+    REQUIRE(configureVia(m, request({servo(0x09, 50)}, 2, 20), body) == link::msg::kConfigureResponse);
+    REQUIRE(configureVia(m, request({motor(0x0F, 0x10, 20000)}, 3, 20), body) == link::msg::kConfigureResponse);
+    CHECK(startVia(m, 2) == link::StartResult::NotConfigured);
+
+    // A started, not yet switched epoch can't be configured again either.
+    REQUIRE(configureVia(m, request({servo(0x09, 50), servo(0x02, 50)}, 2, 20), body) ==
+            link::msg::kConfigureResponse);
+    REQUIRE(startVia(m, 2) == link::StartResult::Ok);
+    REQUIRE(slave.pendingLayoutSwitch());
+    REQUIRE(configureVia(m, request({servo(0x09, 50)}, 2, 20), body) == link::msg::kRejected);
+    CHECK(rejectedReason(body) == link::RejectReason::WrongState);
+    CHECK(startVia(m, 2) == link::StartResult::Ok); // the pending START still answers Ok
+    CHECK(slave.activeLayout() == link::layoutOf(request({servo(0x09, 50), servo(0x02, 50)}, 2, 20)));
+}
+
+TEST_CASE("LinkSlave: wrong-epoch commands do not feed the watchdog")
+{
+    FakeHal hal;
+    LinkSlave slave(stmBoard(), testIdentity(), hal);
+    REQUIRE(slave.init(0) == BoardError::None);
+    DirectMaster m(slave);
+    link::CyclicCommand forced;
+    forced.arm_gen = 3;
+    forced.force_mask = 0x0001;
+    bringUp(m, request({motor(0x08, 0x10, 20000)}, 1, 20), link::CyclicCommand{}, forced);
+
+    link::CyclicCommand run = forced;
+    run.force_mask = 0;
+    run.channels[0].duty = 10000;
+    for (int i = 0; i < 3; ++i) {
+        (void)m.exchange(run, false);
+    }
+    REQUIRE(slave.channels().anyMotorReleased());
+    REQUIRE(hal.enable);
+
+    // DriveLink's epoch goes wrong; it "disarms", but the aux applies nothing
+    // and now trips once the timeout passes without a valid command.
+    hal.take();
+    m.epoch = 2;
+    bool tripped = false;
+    int ticks = 0;
+    for (; ticks < 40 && !tripped; ++ticks) {
+        const auto r = m.exchange(forced, false);
+        tripped = r.cyc_err == link::FrameError::None && (r.state.status & link::status_flag::kWatchdogTripped) != 0U;
+    }
+    CHECK(tripped);
+    CHECK(ticks >= 20); // not before the 20 ms timeout
+    CHECK(ticks <= 23);
+    CHECK(slave.channels().watchdogTripped());
+    CHECK_FALSE(slave.channels().anyMotorReleased());
+    CHECK_FALSE(hal.enable);
+    CHECK(logHas(hal.take(), "motorWrite 0 0 f"));
+    CHECK(slave.counters().cyclic_epoch_mismatches >= 20);
+
+    // Right epoch, same generation: latched. A newer one releases.
+    m.epoch = 1;
+    (void)m.exchange(run, false);
+    CHECK(slave.channels().watchdogTripped());
+    CHECK_FALSE(slave.channels().anyMotorReleased());
+    run.arm_gen = 4;
+    (void)m.exchange(run, false);
+    CHECK_FALSE(slave.channels().watchdogTripped());
+    CHECK(slave.channels().anyMotorReleased());
+}
+
+TEST_CASE("LinkSlave: a now slightly older than the last command neither trips nor skews sample_offset_us")
+{
+    FakeHal hal;
+    LinkSlave slave(stmBoard(), testIdentity(), hal);
+    REQUIRE(slave.init(0) == BoardError::None);
+    DirectMaster m(slave);
+    bringUp(m, request({encoder(0x00, 0x01, 0)}, 1, 20));
+
+    // The exchange starts at `start` and is fed at start + 50; a timer that
+    // sampled start + 10 runs after it.
+    const TimeUs start = m.clock;
+    (void)m.exchange(link::CyclicCommand{}, false, 1000, 50);
+    CHECK_FALSE(slave.poll(start + 10));
+    CHECK_FALSE(slave.channels().watchdogTripped());
+
+    // A separate-frame mailbox handled with a `now` before the cyclic start:
+    // the rebuilt reply's sample offset is 0, not ~71 minutes.
+    std::array<uint8_t, link::kMailboxFrameBytes> idle{};
+    REQUIRE(link::encodeMailbox(idle.data(), idle.size(), {link::Kind::MailboxRequest, slave.nodeId(), 1},
+                                link::Fragment{}) == link::kMailboxFrameBytes);
+    slave.onMailbox(idle, start - 5);
+    link::FrameHeader h;
+    link::CyclicState st;
+    const auto rep = slave.cyclicReply();
+    REQUIRE(link::decodeState(m.layout, slave.nodeId(), rep.data(), rep.size(), h, st) == link::FrameError::None);
+    CHECK(st.channels[0].sample_offset_us == 0U);
+}
+
+TEST_CASE("LinkSlave: identity frame limits are validated at init and enforced at CONFIGURE")
+{
+    FakeHal hal;
+    SlaveIdentity bad = testIdentity();
+    bad.max_command_bytes = 12;
+    LinkSlave s1(stmBoard(), bad, hal);
+    CHECK(s1.init(0) == BoardError::FrameLimits);
+    CHECK_FALSE(s1.ready());
+    bad = testIdentity();
+    bad.max_command_bytes = static_cast<uint16_t>(link::kMaxCommandFrameBytes + 1U);
+    LinkSlave s2(stmBoard(), bad, hal);
+    CHECK(s2.init(0) == BoardError::FrameLimits);
+    bad = testIdentity();
+    bad.max_state_bytes = static_cast<uint16_t>(link::kMaxStateFrameBytes + 1U);
+    LinkSlave s3(stmBoard(), bad, hal);
+    CHECK(s3.init(0) == BoardError::FrameLimits);
+
+    // Room for one encoder in the state frame (13 + 8 bytes).
+    SlaveIdentity id = testIdentity();
+    id.max_state_bytes = 21;
+    LinkSlave slave(stmBoard(), id, hal);
+    REQUIRE(slave.init(0) == BoardError::None);
+    DirectMaster m(slave);
+
+    uint8_t rid = 0;
+    std::vector<uint8_t> body;
+    REQUIRE(m.roundTrip(link::msg::kHelloRequest, nullptr, 0, rid, body));
+    link::Hello hello;
+    REQUIRE(link::decodeHello(body.data(), body.size(), hello));
+    CHECK(hello.max_state_bytes == 21);
+    CHECK(hello.max_command_bytes == link::kMaxCommandFrameBytes);
+
+    REQUIRE(configureVia(m, request({encoder(0x00, 0x01), encoder(0x06, 0x07)}, 1, 20), body) ==
+            link::msg::kConfigureResponse);
+    link::ConfigureResponse cr;
+    REQUIRE(link::decodeConfigureResponse(body.data(), body.size(), cr));
+    CHECK(cr.results[0] == link::ConfigResult::Ok);
+    CHECK(cr.results[1] == link::ConfigResult::TooManyChannels);
+    CHECK_FALSE(cr.accepted());
+    CHECK(startVia(m, 1) == link::StartResult::NotConfigured);
+
+    REQUIRE(configureVia(m, request({encoder(0x00, 0x01)}, 1, 20), body) == link::msg::kConfigureResponse);
+    REQUIRE(link::decodeConfigureResponse(body.data(), body.size(), cr));
+    CHECK(cr.accepted());
+}
+
+TEST_CASE("LinkSlave: init() restarts every counter")
+{
+    FakeHal hal;
+    LinkSlave slave(stmBoard(), testIdentity(), hal);
+    REQUIRE(slave.init(0) == BoardError::None);
+    DirectMaster m(slave);
+    bringUp(m, request({servo(0x09, 50)}, 1, 20));
+    REQUIRE(slave.poll(m.clock + 25000));
+
+    // A fragment past a gap after the reset: out of order.
+    link::Fragment stray;
+    stray.fseq = 9;
+    stray.msg_id = link::msg::kCountersRequest;
+    stray.index = 1;
+    stray.last = true;
+    std::array<uint8_t, link::kMailboxFrameBytes> frame{};
+    REQUIRE(link::encodeMailbox(frame.data(), frame.size(), {link::Kind::MailboxRequest, slave.nodeId(), 1}, stray) ==
+            link::kMailboxFrameBytes);
+    slave.onMailbox(frame, m.clock + 26000);
+    REQUIRE(slave.counters().watchdog_trips == 1);
+    REQUIRE(slave.stats().mailbox_out_of_order == 1);
+    REQUIRE(slave.counters().cyclic_good > 0);
+
+    REQUIRE(slave.init(m.clock + 30000) == BoardError::None);
+    const link::Counters c = slave.counters();
+    CHECK(c.cyclic_good == 0);
+    CHECK(c.mailbox_good == 0);
+    CHECK(c.mailbox_duplicates == 0);
+    CHECK(c.watchdog_trips == 0);
+    CHECK(slave.stats().mailbox_out_of_order == 0);
+    CHECK(slave.stats().mailbox_dropped == 0);
+    CHECK(slave.stats().unexpected_packed == 0);
+}
+
+TEST_CASE("LinkSlave: the reply storage is zero up to rx_capacity, and poll() keeps a prepared mailbox reply")
+{
+    FakeHal hal;
+    LinkSlave slave(stmBoard(), testIdentity(), hal);
+    REQUIRE(slave.init(0) == BoardError::None);
+    DirectMaster m(slave);
+    bringUp(m, request({servo(0x09, 50)}, 1, 20));
+
+    // Prepare a packed reply, then run it: the next (unpacked) reply must not
+    // leave the old mailbox frame behind it.
+    (void)m.exchange(link::CyclicCommand{}, true);
+    const PreparedReply packed = slave.preparedReply();
+    REQUIRE(packed.packed);
+    const std::vector<uint8_t> mbx(packed.tx.begin() + 20, packed.tx.end()); // SPI L = 20 for [servo]
+    REQUIRE(mbx.size() == link::kMailboxFrameBytes);
+
+    // poll() trips the watchdog: the cyclic part is rebuilt, the mailbox part
+    // (and its fragment) stays as it was.
+    CHECK(slave.poll(m.clock + 25000));
+    const PreparedReply after_trip = slave.preparedReply();
+    REQUIRE(after_trip.packed);
+    CHECK(std::vector<uint8_t>(after_trip.tx.begin() + 20, after_trip.tx.end()) == mbx);
+    link::FrameHeader h;
+    link::CyclicState st;
+    REQUIRE(link::decodeState(m.layout, slave.nodeId(), after_trip.tx.data(), after_trip.tx.size(), h, st) ==
+            link::FrameError::None);
+    CHECK((st.status & link::status_flag::kWatchdogTripped) != 0U);
+
+    m.clock += 25000;
+    (void)m.exchange(link::CyclicCommand{}, false);
+    const PreparedReply plain = slave.preparedReply();
+    REQUIRE_FALSE(plain.packed);
+    REQUIRE(plain.tx.size() == 20U);
+    REQUIRE(plain.rx_capacity == 52U);
+    for (size_t i = plain.tx.size(); i < plain.rx_capacity; ++i) {
+        CHECK(plain.tx.data()[i] == 0U);
+    }
+}
+
+TEST_CASE("LinkSlave: unexpected packed transfer and counter classes while a switch is pending")
+{
+    FakeHal hal;
+    LinkSlave slave(stmBoard(), testIdentity(), hal);
+    REQUIRE(slave.init(0) == BoardError::None);
+    DirectMaster m(slave);
+    bringUp(m, request({servo(0x09, 50)}, 1, 20));
+    std::vector<uint8_t> body;
+    const auto cfg2 = request({servo(0x09, 50), servo(0x02, 50)}, 2, 20);
+    REQUIRE(configureVia(m, cfg2, body) == link::msg::kConfigureResponse);
+    REQUIRE(startVia(m, 2) == link::StartResult::Ok);
+    REQUIRE(slave.pendingLayoutSwitch());
+
+    // An L_old command (wire layout [servo], SPI L = 20) with a bad CRC is a
+    // CRC error, not a header error from the longer L_new attempt.
+    const link::Layout l_old = link::layoutOf(request({servo(0x09, 50)}, 1, 20));
+    std::array<uint8_t, kMaxTransferBytes> wire{};
+    link::CyclicCommand cmd;
+    cmd.epoch = 1;
+    const size_t n = link::encodeCommand(l_old, slave.nodeId(), 77, cmd, wire.data(), wire.size());
+    REQUIRE(n == 17U);
+    wire[n - 1U] ^= 0xFFU;
+    const link::Counters before = slave.counters();
+    slave.onTransfer({wire.data(), 20}, m.clock, true, m.clock + 50);
+    CHECK(slave.counters().cyclic_crc_errors == before.cyclic_crc_errors + 1U);
+    CHECK(slave.counters().cyclic_header_errors == before.cyclic_header_errors);
+
+    // An L_old command with a mailbox frame nobody announced: decoded, the
+    // mailbox frame ignored and counted, the switch still pending.
+    wire.fill(0);
+    REQUIRE(link::encodeCommand(l_old, slave.nodeId(), 78, cmd, wire.data(), wire.size()) == 17U);
+    link::MailboxEndpoint peer;
+    REQUIRE(peer.send(link::msg::kHelloRequest, nullptr, 0));
+    REQUIRE(link::encodeMailbox(wire.data() + 20, link::kMailboxFrameBytes,
+                                {link::Kind::MailboxRequest, slave.nodeId(), 9}, peer.outgoing()) ==
+            link::kMailboxFrameBytes);
+    const uint32_t mbx_good = slave.counters().mailbox_good;
+    slave.onTransfer({wire.data(), 52}, m.clock + 1000, true, m.clock + 1050);
+    CHECK(slave.stats().unexpected_packed == 1U);
+    CHECK(slave.counters().mailbox_good == mbx_good);
+    CHECK(slave.pendingLayoutSwitch());
+    CHECK(slave.counters().cyclic_good == before.cyclic_good + 1U);
 }

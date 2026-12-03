@@ -346,4 +346,22 @@ link::ConfigureResponse checkConfigure(const Board &board, const link::Configure
     return response;
 }
 
+void checkFrameLimits(const link::ConfigureRequest &request, const FrameLimits &limits,
+                      link::ConfigureResponse &response)
+{
+    size_t command = link::kEmptyCyclicFrameBytes;
+    size_t state = link::kEmptyCyclicFrameBytes;
+    bool over = false;
+    const size_t count = request.count <= link::kMaxChannels ? request.count : link::kMaxChannels;
+    for (size_t i = 0; i < count; ++i) {
+        const ChannelClass cls = request.channels[i].cls;
+        command += link::commandFieldBytes(cls);
+        state += link::stateFieldBytes(cls);
+        over = over || command > limits.command_bytes || state > limits.state_bytes;
+        if (over && response.results[i] == ConfigResult::Ok) {
+            response.results[i] = ConfigResult::TooManyChannels;
+        }
+    }
+}
+
 } // namespace drivelink::aux_common

@@ -134,7 +134,11 @@ TransferResult FakeBus::transfer(uint8_t node_id, std::span<const uint8_t> maste
         actual_rx_len = fault.byte_index;
     }
     res.rx.assign(actual_rx_len, idle_fill);
-    const size_t copy_tx = actual_rx_len < prep.tx.size() ? actual_rx_len : prep.tx.size();
+    // SPI: the driver clocks the reply storage up to rx_capacity (LinkSlave
+    // keeps it zero past tx.size(), so a stale frame there would show), then
+    // idle zeros. I2C: the reply, then 0xFF filler.
+    const size_t tx_avail = (is_spi && prep.rx_capacity > prep.tx.size()) ? prep.rx_capacity : prep.tx.size();
+    const size_t copy_tx = actual_rx_len < tx_avail ? actual_rx_len : tx_avail;
     if (copy_tx > 0U) {
         std::copy_n(prep.tx.data(), copy_tx, res.rx.data());
     }
@@ -145,7 +149,8 @@ TransferResult FakeBus::transfer(uint8_t node_id, std::span<const uint8_t> maste
     }
 
     // Build slave's received request bytes.
-    const size_t max_rx = is_spi ? prep.rx_capacity : kMaxTransferBytes;
+    // Both drivers size their receive buffer from rx_capacity.
+    const size_t max_rx = prep.rx_capacity;
     const size_t delivered_len = master_tx.size() < max_rx ? master_tx.size() : max_rx;
     std::vector<uint8_t> slave_rx(master_tx.begin(), master_tx.begin() + static_cast<std::ptrdiff_t>(delivered_len));
     if (fault.kind == BusFault::Kind::DropRequest) {

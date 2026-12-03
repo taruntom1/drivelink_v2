@@ -6,13 +6,20 @@
 ///
 /// Models real transport rules from design §5.4 and §5.7:
 /// - Replies are captured BEFORE delivering the request (prepared ahead).
-/// - **SPI:** full-duplex, clocks `master_tx.size()` bytes; MISO clocks zeros
-///   past `prep.tx.size()`; slave RX is capped at `prep.rx_capacity`. An
-///   unattached node_id clocks all zeros.
-/// - **I2C:** write-then-read; an unattached node_id returns `BusStatus::Nack`
-///   without disturbing other slaves on the bus; bytes read past `prep.tx.size()`
-///   are `0xFF`; a `PartialRead` returns only `byte_index` bytes while the slave
-///   still resets its next reply to byte 0 on STOP.
+/// - **SPI:** full-duplex, clocks `master_tx.size()` bytes; MISO clocks the
+///   reply storage up to `prep.rx_capacity` (as a driver that DMAs from it
+///   would; LinkSlave keeps it zero past `prep.tx.size()`), then zeros; slave
+///   RX is capped at `prep.rx_capacity`. An unattached node_id clocks all
+///   zeros.
+/// - **I2C:** write-then-read; slave RX is capped at `prep.rx_capacity`; an
+///   unattached node_id returns `BusStatus::Nack` without disturbing other
+///   slaves on the bus; bytes read past `prep.tx.size()` are `0xFF` filler (a
+///   real slave must send filler rather than stretch SCL); a `PartialRead`
+///   returns only `byte_index` bytes while the slave still resets its next
+///   reply to byte 0 on STOP. A write with `master_rx_len == 0` is a
+///   write-only (aborted) exchange: the slave still handles the request.
+/// - Not modelled: SCL stretching, DMA alignment, and the slave being late to
+///   reload its reply (the reply is always ready).
 /// - Supports one-shot (`injectNext`) and persistent (`setPersistentFault`)
 ///   fault injection, plus a simulated microsecond clock (`advance`,
 ///   `pollSlaves`).

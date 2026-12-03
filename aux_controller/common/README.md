@@ -13,10 +13,15 @@ test harness (`FakeBus`, `FakeHal`, test boards) is in
 - No IDF, HAL, RTOS or OS headers, no clocks, logging, exceptions, RTTI or
   allocation. Time comes in as a `TimeUs`, a free-running u32 µs counter
   ([time.hpp](include/drivelink/aux_common/time.hpp)); spans compare across
-  its wrap.
-- Every call is bounded, so a target may call it from an interrupt. One
-  context calls an object at a time; the target serializes (a spinlock, or
-  one task).
+  its wrap, and a `now` slightly older than the time it is compared with
+  reads as "not yet" (a span of 2^31 µs or more is negative).
+- Every call is bounded. Calls that only write outputs (`ChannelBank::poll`,
+  `LinkSlave::poll`, `preparedReply`) may run in an interrupt; calls that
+  can open or close channels through `Hal` (`ChannelBank::start`/`stop`, and
+  `LinkSlave::init`, `onTransfer`, `onCyclic`, `onMailbox`, which apply
+  START and drop configurations) run where the target's `Hal` open and close
+  are allowed (a task on ESP-IDF). One context calls an object at a time;
+  the target serializes (a spinlock, or one task).
 - Link codecs and constants come from `drivelink::protocol::aux_link`
   ([docs/protocol/aux-link.md](../../docs/protocol/aux-link.md)).
 
@@ -67,6 +72,11 @@ B must name the same fixed unit, or the same pool) and a fixed unit whole.
 An encoder whose A and B can never share a unit gets `PinFunction` (a
 property of the board); `PeripheralBusy` means a fitting unit exists but is
 taken.
+`checkFrameLimits()` then holds an answer to the frame limits HELLO reports
+(`max_command_bytes`, `max_state_bytes`): from the first channel whose
+fields make either cyclic frame longer than its limit, every channel still
+Ok becomes `TooManyChannels`.
+
 Pool units are numbered from 0 in the order taken; `freq_slot` names the
 pool frequency a PWM channel shares. Units are picked greedily in record
 order and each pin's capabilities in table order, so a request a smarter
@@ -87,7 +97,10 @@ trip **latches** (STATUS bit 0): it releases only when a command carries an
 arm generation strictly newer than the one at the trip (`armGenNewer`), or
 when the aux drops its configuration (`disable()`, for the empty-image
 transition: DriveLink rebooted and its generation restarted; it also
-forgets the last generation seen). A new START keeps it. Every valid command, of either image, feeds it.
+forgets the last generation seen). A new START keeps it. Every valid
+command feeds it: one for the configured layout and epoch (or, while a
+START switch is pending, the old layout and epoch), or the empty image. A
+command for another epoch does not (it drives nothing either).
 
 ## Channel bank ([channel_bank.hpp](include/drivelink/aux_common/channel_bank.hpp))
 
@@ -130,16 +143,22 @@ Byte geometry and packing for SPI and I2C transfers
 - `PreparedReply`: the framed TX bytes (`tx`), whether a mailbox reply is
   packed (`packed`), and the minimum RX capacity (`rx_capacity`) the transport
   driver should accept so neither an unexpected packed transfer nor a growing
-  layout switch at START is truncated by SPI DMA.
+  layout switch at START is truncated by SPI DMA. LinkSlave keeps the storage
+  behind `tx` zero up to `rx_capacity`, so an SPI driver may clock it for
+  `rx_capacity` bytes; past `tx` an I2C driver sends filler (zero or 0xFF),
+  never stretching SCL.
 
 ## Link slave ([link_slave.hpp](include/drivelink/aux_common/link_slave.hpp))
 
 Passive pull-model state machine driven by a target transport driver and a
 periodic timer:
 
-- `init(now)`: runs `checkBoard()`, reads the address straps once via `Hal` to
-  compute `nodeId()`, resets state and prepares the initial empty cyclic reply.
-  Refuses to start (`ready() == false`) on a board error.
+- `init(now)`: runs `checkBoard()`, checks the identity's frame limits
+  (`max_command_bytes` 13..77, `max_state_bytes` 13..141, else
+  `BoardError::FrameLimits`), reads the address straps once via `Hal` to
+  compute `nodeId()`, resets state (every counter, wire and local, restarts)
+  and prepares the initial empty cyclic reply. Refuses to start
+  (`ready() == false`) on an error.
 - `onTransfer(rx, exchange_start, have_start, now)`: handles one completed SPI
   or I2C transfer (cyclic request plus packed mailbox request when announced
   one tick ahead), drives `ChannelBank` (`poll`, `feed`, `apply`) and
@@ -148,20 +167,34 @@ periodic timer:
 - `onCyclic(...)` / `onMailbox(...)`, `cyclicReply()` / `mailboxReply()`:
   separate-frame entry points for transports that do not pack mailbox frames
   into the cyclic transfer (future UART / CAN).
-- `poll(now)`: runs `ChannelBank::poll(now)`; if the watchdog tripped, rebuilds
-  the prepared cyclic reply (keeping any prepared packed mailbox reply) and
-  returns `true` so an idle transport driver can reload.
+- `poll(now)`: runs `ChannelBank::poll(now)`; when the watchdog latch sets
+  (STATUS bit 0 changes), rebuilds the prepared cyclic reply (keeping any
+  prepared packed mailbox reply, without taking a new fragment) and returns
+  `true` so an idle transport driver can reload.
 - **Session & deferred START switch:** serves `HELLO`, `CONFIGURE` (through
-  `configureNodeValid()` and `checkConfigure()`), `START`, `COUNTERS`,
-  `REJECTED` (`Malformed` or `WrongState` while `anyMotorReleased()`) and
-  `UNSUPPORTED`. On `START` (`Ok`), channels open immediately (outputs off)
-  while replies keep the previous wire layout (`L_old`) so `StartResponse`
-  rides at `L_old` until DriveLink switches; `LinkSlave` accepts `L_new` (at
-  the new epoch) or `L_old` on RX, switches its reply layout to `L_new` on the
-  first valid `L_new` command, and treats a retried `START` with the same
-  pending epoch as idempotent `Ok`.
-- **Empty image & unexpected packed:** an empty command drops the configuration
-  (closing channels and clearing the watchdog latch) once a configured wire
-  layout has run. An unexpected packed transfer decodes only the cyclic
+  `configureNodeValid()`, `checkConfigure()` and `checkFrameLimits()` against
+  the identity's frame limits), `START`, `COUNTERS`, `REJECTED` and
+  `UNSUPPORTED`. CONFIGURE is `REJECTED` as `Malformed` when its body or
+  timeout is bad, and as `WrongState` while `anyMotorReleased()` or for an
+  epoch that is running or started (frames carry no length: only the epoch
+  tells the layouts apart). Any CONFIGURE that is not accepted drops a plan
+  held from an earlier one. On `START` (`Ok`), channels open immediately
+  (outputs off) while replies keep the previous wire layout (`L_old`) so
+  `StartResponse` rides at `L_old` until DriveLink switches; `LinkSlave`
+  accepts `L_new` (at the new epoch) or `L_old` on RX and switches its reply
+  layout to `L_new` on the first valid `L_new` command. START applies a newly
+  accepted CONFIGURE first; without one, a START for the epoch already
+  started (pending or switched to) is idempotent `Ok`. While a switch is
+  pending, `L_old` replies carry zero channel fields and fault bits (the old
+  channels are closed; DriveLink ignores them until it switches).
+- **Dropping the configuration:** an empty command once a configured wire
+  layout has run, or any command with `kNewSession` while a configuration is
+  started (switched to or not), drops it: channels closed, watchdog latch
+  cleared. Both mean DriveLink rebooted or restarted its session.
+- **Wrong epoch:** a command for another epoch counts in
+  `cyclic_epoch_mismatches` and its `SEQ` is echoed, but it neither feeds the
+  watchdog nor drives anything, so a DriveLink stuck on the wrong epoch trips
+  the watchdog after `timeout_ms`.
+- **Unexpected packed:** an unexpected packed transfer decodes only the cyclic
   command, ignores trailing bytes, increments `stats().unexpected_packed`, and
   leaves the mailbox state untouched.

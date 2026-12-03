@@ -1000,9 +1000,24 @@ Next: Phase 4b is done (in review). Phase 5 starts after its merge.
   strictly embedded-only.
 - **Counters:** keep `link::Counters` (8 wire `u32`s) unchanged; count
   unexpected packed transfers (alongside mailbox `out_of_order` and `dropped`)
-  in `LinkSlave::Stats`. On a cyclic epoch mismatch, increment only
-  `cyclic_epoch_mismatches` (not `cyclic_good`), while still feeding the
-  watchdog and echoing `SEQ`.
+  in `SlaveStats`. On a cyclic epoch mismatch, increment only
+  `cyclic_epoch_mismatches` (not `cyclic_good`) and echo `SEQ`; it does
+  not feed the watchdog (changed by the review below).
+- **Independent review (PR #159, user decisions 2026-12-03):** START applies
+  a newly accepted CONFIGURE before answering a retry idempotently, and a
+  retry for the started or running epoch answers Ok; any `kNewSession`
+  command drops a started configuration; CONFIGURE refuses a running or
+  started epoch (REJECTED, wrong state) and any non-accepted CONFIGURE drops
+  a held plan; a wrong-epoch command doesn't feed the watchdog; `hasElapsed`
+  reads a negative span as "not yet"; DriveLink switches after START Ok with
+  one old-layout command without "mailbox follows" and a cyclic-only switch
+  transfer whose reply it ignores (spec); HELLO's frame limits are checked
+  at `init()` and enforced at CONFIGURE; `init()` restarts every counter;
+  the reply storage is zero up to `rx_capacity`; channel-opening calls run
+  in task context. Tests: `test_link_slave.cpp` (review cases),
+  `test_conformance.cpp` (eager switch growing past the empty packed
+  transfer and shrinking, stale reply tail), `test_watchdog.cpp`,
+  `test_configure_check.cpp`.
 
 **Steps:**
 

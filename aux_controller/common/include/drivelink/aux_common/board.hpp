@@ -80,6 +80,8 @@ enum class BoardError : uint8_t {
     MissingPool,    ///< an "any" unit of a kind with no pool (or a pool of 0 units)
     MixedUnits,     ///< a fixed unit of a kind that has a pool
     Limits,         ///< a minimum above its maximum
+    FrameLimits,    ///< LinkSlave::init() only: a SlaveIdentity frame limit below the empty
+                    ///< frame (13) or above the link's longest frame (77 command, 141 state)
 };
 
 /// Check a board description; a target checks its board at boot (and its

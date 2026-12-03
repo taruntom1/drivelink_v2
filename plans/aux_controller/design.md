@@ -455,8 +455,9 @@ firmware `VERSION` is compared too (§4.5).
   with its own layout and, failing that, as the empty image. Acting on one is
   a **one-time transition**, since both sides exchange empty images all
   through HELLO, CONFIGURE and START: the aux drops its config (outputs off,
-  empty replies) only on an empty command after at least one good command
-  with its current epoch since START (DriveLink rebooted); DriveLink restarts
+  empty replies) only on an empty command once a configured layout has run,
+  or on a "new session" command while it holds a started configuration
+  (DriveLink rebooted, Phase 4b review); DriveLink restarts
   the session only from its running state, on a new session id or on an
   empty or unconfigured reply after at least one good reply with the new
   epoch.
@@ -537,7 +538,13 @@ index, last-fragment flag). Fragments travel only in **mailbox exchanges**:
    until the first valid command with the new layout and epoch arrives,
    accepting either layout on RX (with SPI RX capacity covering
    `max(L_old, L_new) + 32`), and answers a retried `START` for that pending
-   epoch with Ok (Phase 4b, no wire change).
+   epoch with Ok (Phase 4b, no wire change). DriveLink, on START Ok, sends
+   one more old-layout command without "mailbox follows", then switches with
+   a cyclic-only transfer whose reply (still the old layout) it ignores, so
+   no mailbox frame is lost at a START; until then it ignores the old
+   layout's channel fields and fault bits. CONFIGURE refuses an epoch that is
+   running or started (REJECTED, wrong state): the epoch alone tells the two
+   layouts' frames apart (Phase 4b review, user decisions 2026-12-03).
 
 An aux reset (a new session id) while disarmed restarts the session
 automatically. Aux-side error counters run over the same mailbox (COUNTERS),
@@ -712,7 +719,9 @@ motors and encoders don't run on I2C anyway (§4.2).
 
 ### 6.1 Aux-side
 
-- **Watchdog:** no valid command frame for the effective timeout puts every
+- **Watchdog:** no valid command frame (one for the aux's layout and epoch,
+  or the empty image; a wrong-epoch frame doesn't count, Phase 4b review,
+  user decision 2026-12-03) for the effective timeout puts every
   channel in its safe state: motors PWM low (and the driver enable dropped),
   servos their fallback pulse. Frames run every tick, armed or not, so this
   watches the link and DriveLink's loop, separately from DriveLink's 200 ms

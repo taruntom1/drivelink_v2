@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -77,6 +78,7 @@ struct ConformanceMaster {
     link::MailboxEndpoint mailbox;
     bool next_packed = false;
     uint32_t tick_us = 1000;
+    uint32_t mbx_errors = 0; ///< packed mailbox replies that failed to decode
 
     ConformanceMaster(FakeBus &b, uint8_t id) : bus(b), node_id(id) {}
 
@@ -147,8 +149,38 @@ struct ConformanceMaster {
             } else {
                 r.mbx_err = link::FrameError::Short;
             }
+            if (r.mbx_err != link::FrameError::None) {
+                ++mbx_errors;
+            }
         }
         return r;
+    }
+
+    /// The motor channels of `l` as a force mask (every motor forced).
+    static uint16_t motorMask(const link::Layout &l)
+    {
+        uint16_t mask = 0;
+        for (size_t i = 0; i < l.size(); ++i) {
+            if (l.at(i) == link::ChannelClass::Motor) {
+                mask = static_cast<uint16_t>(mask | (1U << i));
+            }
+        }
+        return mask;
+    }
+
+    /// Switch to `new_layout` and `new_epoch` the way DriveLink does after
+    /// START Ok (docs/protocol/aux-link.md, START): one more command at the
+    /// old layout that announces no mailbox exchange (running the one already
+    /// announced), then the switch transfer at the new layout, cyclic-only,
+    /// whose reply (prepared at the old layout) is ignored.
+    TickResult switchLayout(const link::Layout &new_layout, uint16_t new_epoch, const link::CyclicCommand &old_cmd,
+                            const link::CyclicCommand &new_cmd)
+    {
+        (void)tick(old_cmd, false);
+        REQUIRE_FALSE(next_packed);
+        layout = new_layout;
+        epoch = new_epoch;
+        return tick(new_cmd, false);
     }
 
     /// Perform the new-session handshake: send kNewSession until a reply's SEQ
@@ -200,9 +232,14 @@ struct ConformanceMaster {
         return got;
     }
 
-    /// Send CONFIGURE + START and switch this master to the new layout/epoch.
+    /// Send CONFIGURE + START and switch this master to the new layout/epoch
+    /// as soon as the START response arrives (switchLayout). `base_cmd` runs at
+    /// the old layout; the switch transfer carries `new_cmd`, by default
+    /// `base_cmd` with every motor of the new layout forced (DriveLink
+    /// switches while disarmed).
     void configureAndStart(const link::ConfigureRequest &cfg,
-                           const link::CyclicCommand &base_cmd = link::CyclicCommand{})
+                           const link::CyclicCommand &base_cmd = link::CyclicCommand{},
+                           std::optional<link::CyclicCommand> new_cmd = std::nullopt)
     {
         std::array<uint8_t, link::kMaxConfigureBytes> cbuf{};
         const size_t clen = link::encodeConfigureRequest(cfg, cbuf.data(), cbuf.size());
@@ -217,15 +254,27 @@ struct ConformanceMaster {
 
         std::array<uint8_t, 8> sbuf{};
         const size_t slen = link::encodeStartRequest({cfg.epoch}, sbuf.data(), sbuf.size());
-        REQUIRE(request(link::msg::kStartRequest, sbuf.data(), slen, rid, rbody, base_cmd));
-        REQUIRE(rid == link::msg::kStartResponse);
-        link::StartResponse sr;
-        REQUIRE(link::decodeStartResponse(rbody.data(), rbody.size(), sr));
-        REQUIRE(sr.result == link::StartResult::Ok);
-        REQUIRE(sr.epoch == cfg.epoch);
+        REQUIRE(mailbox.send(link::msg::kStartRequest, sbuf.data(), slen));
+        bool got = false;
+        for (int i = 0; i < 250 && !got; ++i) {
+            const auto r = tick(base_cmd, true);
+            if (r.bus_status == BusStatus::Ok && r.had_mbx && r.mbx_err == link::FrameError::None &&
+                mailbox.hasMessage()) {
+                REQUIRE(mailbox.messageId() == link::msg::kStartResponse);
+                link::StartResponse sr;
+                REQUIRE(link::decodeStartResponse(mailbox.message(), mailbox.messageBytes(), sr));
+                REQUIRE(sr.result == link::StartResult::Ok);
+                REQUIRE(sr.epoch == cfg.epoch);
+                mailbox.release();
+                got = true;
+            }
+        }
+        REQUIRE(got);
 
-        layout = link::layoutOf(cfg);
-        epoch = cfg.epoch;
+        const link::Layout new_layout = link::layoutOf(cfg);
+        link::CyclicCommand first = base_cmd;
+        first.force_mask = motorMask(new_layout);
+        (void)switchLayout(new_layout, cfg.epoch, base_cmd, new_cmd.value_or(first));
     }
 };
 
@@ -515,7 +564,22 @@ void runMailboxUnderLossAndUnexpectedPacked(link::Transport transport)
         (void)m.tick(link::CyclicCommand{}, m.mailbox.wantsExchange());
     }
 
+    // 1b. The same after packed exchanges: past its cyclic frame the aux's
+    // reply storage holds zeros, not the last (still valid) mailbox frame.
+    REQUIRE_FALSE(m.next_packed);
+    bus.injectNext({BusFault::Kind::CorruptRequestByte, link::kEmptyCyclicFrameBytes - 1U, 0xFF, BusFault::kAnyNode});
+    (void)m.tick(link::CyclicCommand{}, true);
+    const auto stale = m.tick(link::CyclicCommand{}, false);
+    CHECK(stale.had_mbx);
+    CHECK(stale.mbx_err != link::FrameError::None);
+    CHECK(slave.stats().unexpected_packed == 2);
+    for (int i = 0; i < 4; ++i) {
+        (void)m.tick(link::CyclicCommand{}, m.mailbox.wantsExchange());
+    }
+
     // 2. Multi-fragment HELLO under both request and reply corruption:
+    const uint32_t aux_errors_before = slave.counters().mailbox_errors;
+    const uint32_t master_errors_before = m.mbx_errors;
     REQUIRE(m.mailbox.send(link::msg::kHelloRequest, nullptr, 0));
     bool got_hello = false;
     for (int i = 0; i < 200 && !got_hello; ++i) {
@@ -537,7 +601,8 @@ void runMailboxUnderLossAndUnexpectedPacked(link::Transport transport)
         }
     }
     CHECK(got_hello);
-    CHECK(slave.counters().mailbox_errors >= 2);
+    CHECK(slave.counters().mailbox_errors - aux_errors_before == 2U); // requests corrupted at 12 and 31
+    CHECK(m.mbx_errors - master_errors_before == 3U);                 // replies corrupted at 5, 23 and 41
 
     // 3. Lost StartResponse recovers cleanly at L_old before layout switch!
     for (int i = 0; i < 6; ++i) {
@@ -571,12 +636,83 @@ void runMailboxUnderLossAndUnexpectedPacked(link::Transport transport)
         }
     }
     CHECK(got_start);
-    m.layout = link::layoutOf(cfg);
-    m.epoch = 1;
-    (void)m.tick(link::CyclicCommand{}, m.mailbox.wantsExchange());
-    const auto run_r = m.tick(link::CyclicCommand{}, false);
+    // Switch at once, as DriveLink does: no mailbox frame is lost on the way.
+    const uint32_t aux_errors = slave.counters().mailbox_errors;
+    const uint32_t master_errors = m.mbx_errors;
+    link::CyclicCommand forced;
+    forced.force_mask = 0x0001;
+    (void)m.switchLayout(link::layoutOf(cfg), 1, link::CyclicCommand{}, forced);
+    for (int i = 0; i < 6; ++i) {
+        (void)m.tick(forced, m.mailbox.wantsExchange());
+    }
+    const auto run_r = m.tick(forced, false);
     REQUIRE(run_r.cyc_err == link::FrameError::None);
     CHECK(run_r.state.epoch == 1);
+    CHECK(slave.counters().mailbox_errors == aux_errors);
+    CHECK(m.mbx_errors == master_errors);
+}
+
+/// START switches from the empty image to a layout whose SPI transfer (52
+/// bytes) is longer than the empty packed transfer (48), then shrinks back
+/// to one motor, each time switching as soon as START answers: no cyclic or
+/// mailbox frame is lost or repeated on either side.
+void runEagerSwitchGrowAndShrink(link::Transport transport)
+{
+    LargeBoardFixture fix(transport);
+    FakeHal hal;
+    LinkSlave slave(fix.board, makeIdentity(link::McuKind::Esp32s3, 0x6161), hal);
+    REQUIRE(slave.init(1000) == BoardError::None);
+    FakeBus bus(transport, 1000);
+    REQUIRE(bus.attach(slave));
+    ConformanceMaster m(bus, slave.nodeId());
+    REQUIRE(m.handshakeNewSession());
+
+    // 8 servos, 2 motors, 4 encoders: command 49 bytes, state 45, SPI L = 52.
+    const auto big = request({servo(1, 50), servo(2, 50), servo(3, 50), servo(4, 50), servo(5, 50), servo(6, 50),
+                              servo(7, 50), servo(8, 50), motor(9, 10, 20000), motor(11, 12, 20000),
+                              encoder(13, 14, 0), encoder(15, 16, 0), encoder(17, 18, 0), encoder(19, 20, 0)},
+                             1, 30);
+    REQUIRE(link::layoutOf(big).commandFrameBytes() == 49U);
+    if (transport == link::Transport::Spi) {
+        REQUIRE(transferGeometry(transport, link::layoutOf(big)).rx_cyclic_bytes > 48U);
+    }
+    const link::Counters c0 = slave.counters();
+    m.configureAndStart(big);
+    CHECK(slave.wireEpoch() == 1);
+    CHECK_FALSE(slave.pendingLayoutSwitch());
+
+    link::CyclicCommand disarmed;
+    disarmed.force_mask = 0x0300; // motors 8 and 9
+    hal.counts[12] = 4242;
+    (void)m.tick(disarmed, false);
+    const auto r1 = m.tick(disarmed, false);
+    REQUIRE(r1.cyc_err == link::FrameError::None);
+    CHECK(r1.image == link::Image::Configured);
+    CHECK(r1.state.epoch == 1);
+    CHECK(r1.state.channels[12].count == 4242);
+
+    // Shrink to one motor, again switching at once.
+    const auto small = request({motor(9, 10, 20000)}, 2, 30);
+    m.configureAndStart(small, disarmed);
+    CHECK(slave.wireEpoch() == 2);
+    link::CyclicCommand one;
+    one.force_mask = 0x0001;
+    (void)m.tick(one, false);
+    const auto r2 = m.tick(one, false);
+    REQUIRE(r2.cyc_err == link::FrameError::None);
+    CHECK(r2.state.epoch == 2);
+
+    const link::Counters c = slave.counters();
+    CHECK(c.cyclic_crc_errors == c0.cyclic_crc_errors);
+    CHECK(c.cyclic_header_errors == c0.cyclic_header_errors);
+    CHECK(c.cyclic_epoch_mismatches == 0U);
+    CHECK(c.mailbox_errors == 0U);
+    CHECK(c.mailbox_duplicates == 0U);
+    CHECK(slave.stats().unexpected_packed == 0U);
+    CHECK(slave.stats().mailbox_out_of_order == 0U);
+    CHECK(m.mbx_errors == 0U);
+    CHECK(m.mailbox.counters().duplicates == 0U);
+    CHECK(m.mailbox.counters().out_of_order == 0U);
 }
 
 } // namespace
@@ -593,6 +729,13 @@ TEST_CASE("Conformance (SPI and I2C): reconfiguration growing/shrinking and mid-
 {
     SUBCASE("SPI") { runReconfigGrowingShrinkingAndReboot(link::Transport::Spi); }
     SUBCASE("I2C") { runReconfigGrowingShrinkingAndReboot(link::Transport::I2c); }
+}
+
+TEST_CASE("Conformance (SPI and I2C): START switches at once, growing past the empty packed transfer and "
+          "shrinking, without loss")
+{
+    SUBCASE("SPI") { runEagerSwitchGrowAndShrink(link::Transport::Spi); }
+    SUBCASE("I2C") { runEagerSwitchGrowAndShrink(link::Transport::I2c); }
 }
 
 TEST_CASE("Conformance (SPI and I2C): watchdog trip on request cut, latch hold and u16 wrap release")

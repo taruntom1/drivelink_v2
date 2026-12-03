@@ -121,7 +121,11 @@ SESSION_ID u16 | EPOCH u16 | STATUS u8 | FAULT_MASK u16 | channel fields
 ### Watchdog
 
 When no valid command arrives for the timeout CONFIGURE gave, the aux puts
-every channel in its safe state and sets STATUS bit 0. The trip is
+every channel in its safe state and sets STATUS bit 0. A valid command is
+one that decodes with the aux's layout and its epoch (or, while a START
+switch is pending, the old layout and epoch or the new ones), or the empty
+image; a command for another epoch is counted and its `SEQ` echoed, but it
+neither feeds the watchdog nor drives anything. The trip is
 **latched**: every motor channel stays forced, and bit 0 stays set, until a
 command carries an arm generation newer than the one at the trip
 (`armGenNewer`: up to 32767 steps ahead, with u16 wrap-around), or until the
@@ -146,8 +150,9 @@ START):
   clears the watchdog latch and replies with the empty image on an empty
   command that comes once a configured wire layout has run (either in running
   state after at least one good command with its current epoch since START, or
-  during a reconfiguration START from a non-empty layout). That is DriveLink
-  rebooting.
+  during a reconfiguration START from a non-empty layout), and on any command
+  with FLAGS bit 1 while it holds a started configuration (switched to or
+  not). Both are DriveLink rebooting or restarting its session.
 - **DriveLink** restarts the session only from its running state: on a new
   `SESSION_ID`, or on an empty or unconfigured reply after at least one good
   reply with the epoch it switched to at START.
@@ -251,7 +256,8 @@ the third it raises `LinkDown` and restarts the session.
    again during bring-up just starts over.
 2. **HELLO**, **CONFIGURE**, **START** over the mailbox, all with empty
    cyclic images.
-3. **Running.** On START Ok both sides switch to the new layout and epoch.
+3. **Running.** After START Ok both sides switch to the new layout and
+   epoch (see START for when).
 
 DriveLink restarts the session (back to step 1) on the transitions in "Empty
 images", after a request's last retry, or on a REJECTED response.
@@ -270,7 +276,7 @@ The request body is empty. The response:
 | `transport u8` | 1 SPI, 2 I2C |
 | `program u8` | 0 app, 1 bootloader |
 | `max_channels u8` | the most channels it serves, at most 16 |
-| `max_command_bytes u16, max_state_bytes u16` | the longest cyclic frames it handles |
+| `max_command_bytes u16, max_state_bytes u16` | the longest cyclic frames it handles (13..77, 13..141); CONFIGURE refuses a layout past them |
 | `pin_count u8` | at most 48, then that many pin entries |
 
 A pin entry: `code u8, flags u8, capability_count u8`, then up to 4
@@ -294,7 +300,7 @@ The aux's transport pins are never listed.
 | Field | Meaning |
 |---|---|
 | `timeout_ms u16` | the effective watchdog timeout, 1..1000; any other value makes the aux refuse the whole request (REJECTED, reason 1) |
-| `epoch u16` | the epoch START will switch to, never 0 |
+| `epoch u16` | the epoch START will switch to, never 0, and never the epoch running or already started: the aux refuses that request (REJECTED, reason 2), since only the epoch tells an old layout's frames from a new one's |
 | `count u8` | 1..16 channel records |
 
 Each record is `class u8` and its body:
@@ -319,9 +325,11 @@ The aux checks every record before it changes anything and answers
 | FrequencyConflict (its timer's other channels differ) | 6 |
 | UnsafePin | 7 |
 | OutOfRange | 8 |
-| TooManyChannels | 9 |
+| TooManyChannels (past `max_channels`, or a cyclic frame longer than HELLO's `max_command_bytes` or `max_state_bytes`) | 9 |
 
-It holds the new configuration for START only if every channel is Ok.
+It holds the new configuration for START only if every channel is Ok; any
+other answer to a CONFIGURE (a refused channel or REJECTED) drops a
+configuration it held from an earlier one.
 
 ### START
 
@@ -331,15 +339,28 @@ and starts the watchdog with every output off: a motor needs a clear force bit
 (and, after a watchdog trip, a newer arm generation), a servo a nonzero
 `output_us`.
 
-**Deferred wire-layout switch:** `StartResponse` itself rides in the next
-packed mailbox transfer while DriveLink is still clocking the previous layout
-(`L_old`). The aux therefore keeps replying with `L_old` until it receives a
-valid cyclic command carrying the new layout and epoch (`L_new`), accepting
-both `L_new` and `L_old` on receive (and decoding any packed mailbox frame in
-that transfer at the matched layout's offset). On SPI the slave sizes its RX
-DMA buffer for `max(L_old, L_new) + 32` bytes so `L_new` is never truncated.
-A retried `START` with the same pending epoch while waiting is idempotent and
-answers Ok.
+**Deferred wire-layout switch:** `StartResponse` itself rides in a mailbox
+exchange while DriveLink still clocks the previous layout (`L_old`). The aux
+therefore keeps replying with `L_old` until it receives a valid cyclic
+command carrying the new layout and epoch (`L_new`), accepting both `L_new`
+and `L_old` on receive (and decoding any packed mailbox frame in that
+transfer at the matched layout's offset). On SPI the slave sizes its RX DMA
+buffer for `max(L_old, L_new) + 32` bytes so `L_new` is never truncated.
+
+- **DriveLink's side.** On START Ok it sends one more command at `L_old`
+  without FLAGS bit 0 (running the mailbox exchange it already announced, if
+  any), then switches: the next transfer is the first at `L_new`, and it is
+  cyclic-only. Its reply was prepared at `L_old` before the switch, so
+  DriveLink ignores it: no lost cycle, no session restart. Any mailbox ack
+  it owes goes out after the switch.
+- **While the switch is pending** the old channels are closed: replies in a
+  non-empty `L_old` carry the right `EPOCH` and `STATUS`, but zero channel
+  fields and `FAULT_MASK`, which DriveLink ignores from sending START until
+  its switch transfer (it is disarmed then).
+- **A retried START** for the epoch already started, pending or switched to,
+  with no newer CONFIGURE held, answers Ok and changes nothing (its first
+  answer was lost or late). A START after a newer accepted CONFIGURE applies
+  that one.
 
 ### COUNTERS
 

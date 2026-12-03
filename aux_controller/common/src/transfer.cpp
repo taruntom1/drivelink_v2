@@ -37,17 +37,21 @@ TransferGeometry transferGeometry(link::Transport transport, const link::Layout 
     const size_t cmd = layout.commandFrameBytes();
     const size_t state = layout.stateFrameBytes();
     TransferGeometry g;
-    if (transport == link::Transport::Spi) {
+    switch (transport) {
+    case link::Transport::Spi: {
         const size_t l = roundUp4(cmd > state ? cmd : state);
         g.rx_cyclic_bytes = l;
         g.tx_cyclic_bytes = l;
         g.rx_mailbox_offset = l;
         g.tx_mailbox_offset = l;
-    } else {
+        break;
+    }
+    case link::Transport::I2c:
         g.rx_cyclic_bytes = cmd;
         g.tx_cyclic_bytes = state;
         g.rx_mailbox_offset = cmd;
         g.tx_mailbox_offset = state;
+        break;
     }
     return g;
 }

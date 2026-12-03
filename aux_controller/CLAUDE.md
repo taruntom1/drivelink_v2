@@ -8,9 +8,10 @@ contract is [docs/protocol/aux-link.md](../docs/protocol/aux-link.md).
   Windows reserves the name. Use `aux_common`, `aux_controller` and the like.
 - `common/` (and later `bootloader/`) is pure C++20 without compiler
   extensions: no IDF, HAL, RTOS or OS headers, logging, clocks, exceptions or
-  RTTI. The caller passes time in. No allocation; every call is bounded, so a
-  target may call it from an interrupt. One context calls an object at a time:
-  the target serializes.
+  RTTI. The caller passes time in. No allocation; every call is bounded. Calls
+  that only write outputs may run in an interrupt; calls that open or close
+  channels through `Hal` run where the target allows that (the common README
+  names which). One context calls an object at a time: the target serializes.
 - Hardware goes through the virtual `Hal` (`common/include/drivelink/aux_common/hal.hpp`);
   targets implement it under `targets/<mcu>/`.
 - The link codecs and constants come from `protocol/` (`drivelink::protocol::aux_link`);
