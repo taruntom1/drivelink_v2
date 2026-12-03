@@ -130,3 +130,22 @@ TEST_CASE("cascade: resetIntegrators clears both PID histories; disarm clears ev
     CHECK(c.duty == 0); CHECK(c.waiting);
     CHECK(c.step(at(Mode::Position, 0, 0, 1.F, true)) == 0);
 }
+
+TEST_CASE("cascade: re-arming clears both integrators; at rest the position hold drives exactly zero")
+{
+    // The host motor smoke's re-arm check can't be exact (its mock plant
+    // still creeps after the watchdog stop); this is the exact one.
+    Cascade c = armed();
+    c.pos.ki = 2.F;
+    (void)c.step(at(Mode::Position, 0, 0, .05F, true)); // primes; small error, unsaturated
+    for (int i = 0; i < 20; ++i) { (void)c.step(at(Mode::Position, 0, 0, .05F, false)); }
+    REQUIRE(c.vel.i != 0); REQUIRE(c.pos.i != 0);
+    c.armTransition(false);
+    (void)c.step(at(Mode::Position, .02F, 0, .05F, false));
+    c.armTransition(true);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(c.step(at(Mode::Position, .02F, 0, .05F, false)) == 0);
+        CHECK(c.vel.i == 0); CHECK(c.pos.i == 0);
+        CHECK(c.waiting); CHECK(c.velocity_target == 0);
+    }
+}

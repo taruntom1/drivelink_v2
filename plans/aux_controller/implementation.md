@@ -771,6 +771,31 @@ passes unchanged; the new tests pass; the gate is green with zero warnings;
 the descriptor hash is unchanged. Size estimate: 2500–3500 changed lines,
 mostly moved code; one PR.
 
+**Independent review (after the merge, 2026-12-03):** a fresh reviewer
+found no behaviour change for existing types. Fixed in a follow-up PR:
+- A measured encoder sample whose time is not after the previous one (an
+  aux time-base reset, a reordered reply) now becomes the new base
+  (`VelocityEstimator::rebase`), keeping the velocity. Before, the time base
+  moved while the estimator kept the old count, so the next interval paired
+  one sample's time with another's count. `update()` checks the caller's dt
+  before adding skipped time.
+- Tests the plan promised and missed: a nominal counter's stale ticks
+  through the module, subscriptions latching after the end-of-tick hooks,
+  the servo fallback following `park_position` and a monitor-raised fault,
+  the generator's loop-type error, and an exact cascade re-arm test
+  (integrators cleared, zero duty at rest), which the host smoke's relaxed
+  check points to.
+- `ServoOutput::setFallback`: a backend starts at 0 and keeps the value in
+  an atomic (the servo's loop need not send its frames). README fixes.
+- Found while testing: while a disarmed `hold_park` servo's park write kept
+  failing, `DriverFault` cleared on each tick whose stop succeeded and was
+  raised again by the next write, so it toggled every tick (as before
+  Phase 3), and the fallback alternated park and 0. Safety rule changed
+  (user decision, 2026-12-03): disarmed in `hold_park` with a valid config,
+  `DriverFault` clears only when a park write succeeds; it stays raised,
+  the output stopped and the fallback 0, while the write keeps failing.
+  `stop_pwm` and an invalid config clear as before.
+
 ### Phase 4 — Aux firmware common
 
 - **Scope:** `aux_controller/common/`, pure C++20 and target-independent:

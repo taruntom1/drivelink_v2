@@ -75,17 +75,27 @@ public:
             if (!measured) { m_estimator.skip(t.dt_s); }
             return;
         }
-        // Nominal: the tick's dt, as the local counter always had. Measured:
-        // the time since the previous fresh sample.
-        const float dt_s = !measured ? t.dt_s :
-            (m_have_sample ? static_cast<float>(sample.time_us - m_sample_us) * 1e-6F : 0.F);
-        m_sample_us = sample.time_us; m_have_sample = true;
         const int32_t raw = sample.count;
         // Negate in unsigned arithmetic, so INT32_MIN stays defined.
         const int32_t count = m_invert ? static_cast<int32_t>(0U - static_cast<uint32_t>(raw)) : raw;
         m_measurement.count = count;
         m_measurement.position = velocity_estimator::countsToRadians(count, m_cpr, m_ratio);
-        m_measurement.velocity = m_estimator.update(count, dt_s, m_cpr, m_ratio, m_cutoff);
+        if (!measured) {
+            // The tick's dt, as the local counter always had.
+            m_measurement.velocity = m_estimator.update(count, t.dt_s, m_cpr, m_ratio, m_cutoff);
+            return;
+        }
+        // Measured: the time since the previous fresh sample. A sample that
+        // is not after it (the sender's time base reset, or a reordered
+        // reply) gives no interval: it becomes the new base and the velocity
+        // stays, so the next interval pairs its own time and count.
+        if (m_have_sample && sample.time_us <= m_sample_us) {
+            m_estimator.rebase(count);
+        } else {
+            const float dt_s = m_have_sample ? static_cast<float>(sample.time_us - m_sample_us) * 1e-6F : 0.F;
+            m_measurement.velocity = m_estimator.update(count, dt_s, m_cpr, m_ratio, m_cutoff);
+        }
+        m_sample_us = sample.time_us; m_have_sample = true;
     }
 
     void onArmTransition(bool) override { m_estimator.reset(); }

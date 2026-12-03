@@ -34,7 +34,7 @@ public:
     /// - The first sample after construction or reset() only records the
     ///   count, and the estimate is 0.
     /// - A dt that is not > 0 (or not finite) changes nothing and returns
-    ///   the previous estimate.
+    ///   the previous estimate, whatever skip() added.
     /// - The count delta is taken in unsigned arithmetic, so an int32 wrap
     ///   between samples still gives the right delta.
     /// - cutoff_hz <= 0 disables the filter.
@@ -48,6 +48,13 @@ public:
     /// update() instead. Ignored before the first sample and for a dt_s that
     /// is not > 0 or not finite.
     void skip(float dt_s);
+
+    /// Take `count` as the previous sample and keep the estimate: the next
+    /// update() measures from here. For a sample whose interval can't be
+    /// trusted (a measured sample time that is not after the previous one),
+    /// so a broken time base neither sets a speed nor pairs one sample's
+    /// time with another's count. Primes if nothing was recorded yet.
+    void rebase(int32_t count);
 
     /// Forget the previous count, so the next update() re-primes. Use it when
     /// the encoder count jumps (for example after the count is cleared).

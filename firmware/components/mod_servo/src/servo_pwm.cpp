@@ -484,34 +484,41 @@ private:
 
     void tickStopped()
     {
-        const bool hard_stop = !m_hold_park.load(std::memory_order_acquire) ||
-            m_config_invalid.load(std::memory_order_acquire) ||
-            m_fault_raised.load(std::memory_order_acquire);
-        if (hard_stop) {
+        const bool park_mode = m_hold_park.load(std::memory_order_acquire) &&
+            !m_config_invalid.load(std::memory_order_acquire);
+        // Outside hold_park, and in hold_park after a failed stop, stop first.
+        if (!park_mode || m_stop_failed.load(std::memory_order_seq_cst)) {
             const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
             const core_os::Err err = m_out->stop();
             if (err != core_os::kOk) {
                 m_stop_failed.store(true, std::memory_order_seq_cst);
                 updateFault(true);
-            } else {
-                if (m_stop_epoch.load(std::memory_order_seq_cst) == epoch) {
-                    m_stop_failed.store(false, std::memory_order_seq_cst);
-                }
-                updateFault(m_stop_failed.load(std::memory_order_seq_cst));
+                syncStoppedSignals();
+                return;
             }
-            syncStoppedSignals();
-            return;
+            if (m_stop_epoch.load(std::memory_order_seq_cst) == epoch) {
+                m_stop_failed.store(false, std::memory_order_seq_cst);
+            }
+            if (!park_mode || m_stop_failed.load(std::memory_order_seq_cst)) {
+                updateFault(m_stop_failed.load(std::memory_order_seq_cst));
+                syncStoppedSignals();
+                return;
+            }
+            // hold_park: the stop worked; the park write below decides the fault.
         }
 
-        // Disarmed in hold_park with valid config and no fault: keep park pulse
-        // updated (e.g. if trim or park_position changed while disarmed).
+        // Disarmed in hold_park with valid config: keep the park pulse updated
+        // (e.g. if trim or park_position changed while disarmed). A DriverFault
+        // clears only when this write succeeds, so it stays raised (and the
+        // output stopped) while the write keeps failing, instead of clearing
+        // on every successful stop.
         const float park_pos = clampedParkPosition();
         const float park_pulse = angleToPulseUs(park_pos);
         const uint32_t ticks = pulseUsToTicks(park_pulse, m_pwm_freq_hz, m_resolution_bits);
         const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
         const core_os::Err err = m_out->writeDuty(ticks);
         if (err != core_os::kOk) {
-            raiseFault();
+            updateFault(true);
             applyEmergencyOutput(true);
             syncStoppedSignals();
             return;

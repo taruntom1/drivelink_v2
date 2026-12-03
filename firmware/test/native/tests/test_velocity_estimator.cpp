@@ -135,3 +135,28 @@ TEST_CASE("VelocityEstimator: skipped ticks keep the estimate and join the next 
     est.update(0, 0.01f, kCpr, 1.0f, 0.0f);
     CHECK(est.update(100, 0.01f, kCpr, 1.0f, 0.0f) == doctest::Approx(10.0f * kTwoPi));
 }
+
+TEST_CASE("VelocityEstimator: a bad dt changes nothing even with skipped time pending")
+{
+    VelocityEstimator est;
+    est.update(0, 0.01f, kCpr, 1.0f, 0.0f);
+    const float v = est.update(100, 0.01f, kCpr, 1.0f, 0.0f); // 10 rev/s
+    est.skip(0.05f);
+    CHECK(est.update(900, -0.01f, kCpr, 1.0f, 0.0f) == v); // -10 ms + 50 ms would pass
+    // The count was not taken and the skipped time is still pending.
+    CHECK(est.update(700, 0.01f, kCpr, 1.0f, 0.0f) == doctest::Approx(10.0f * kTwoPi));
+}
+
+TEST_CASE("VelocityEstimator: rebase keeps the estimate and measures from the new count")
+{
+    VelocityEstimator est;
+    est.rebase(50); // unprimed: it primes
+    CHECK(est.isPrimed());
+    CHECK(est.estimate() == 0.0f);
+    const float v = est.update(150, 0.01f, kCpr, 1.0f, 0.0f); // 100 counts in 10 ms: 10 rev/s
+    CHECK(v == doctest::Approx(10.0f * kTwoPi));
+    est.skip(0.01f);
+    est.rebase(1000); // a jump, not a speed; the skipped time is dropped
+    CHECK(est.estimate() == v);
+    CHECK(est.update(1050, 0.01f, kCpr, 1.0f, 0.0f) == doctest::Approx(5.0f * kTwoPi));
+}

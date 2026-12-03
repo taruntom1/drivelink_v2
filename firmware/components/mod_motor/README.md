@@ -1,6 +1,6 @@
 # Motor modules
 
-The motor module types, the pure motor interfaces ([`interfaces.hpp`](include/mod_motor/interfaces.hpp)) built on the [velocity estimator](../velocity_estimator/README.md). Runtime settings come from the type YAML; the MCPWM timer resolution and PCNT limits are Kconfig in [motor_hal](../motor_hal/README.md) and [rotary_encoder_hal](../rotary_encoder_hal/README.md).
+The motor module types and the pure motor interfaces ([`interfaces.hpp`](include/mod_motor/interfaces.hpp)). `feedback.quadrature` uses the [velocity estimator](../velocity_estimator/README.md) and `controller.cascade_pid` the [cascade](../cascade/README.md) library. Runtime settings come from the type YAML; the MCPWM timer resolution and PCNT limits are Kconfig in [motor_hal](../motor_hal/README.md) and [rotary_encoder_hal](../rotary_encoder_hal/README.md).
 
 | Type | Generated reference | Definition | Registered by |
 |---|---|---|---|
@@ -12,7 +12,7 @@ Diagnostic codes, stages and arguments are in [diag codes](../../../docs/protoco
 
 ## Hardware types
 
-The module logic ([`pwm_dir.cpp`](src/pwm_dir.cpp), [`quadrature.cpp`](src/quadrature.cpp)) is pure. It reaches hardware only through [`hardware.hpp`](include/mod_motor/hardware.hpp): `PwmDirOutput` (`write`, `forceLow`, `releaseForce`) and `QuadratureCounter` (`read`, `timing`), opened at `start()`. A read returns a `QuadratureSample`: the count, its sample time and whether it is new. The local counter has `Nominal` timing: it samples at the read, every sample is new, and the estimator gets the tick's nominal dt (period × elapsed ticks). A `Measured` counter (the aux backend, later) gives its own sample times: dt is the time between fresh samples, and a stale sample keeps the measurement unchanged (with nominal timing the stale tick's dt would join the next interval). The device backend is [`src/idf/motor_hw_idf.cpp`](src/idf/motor_hw_idf.cpp) over `motor_hal::Motor` and `rotary_encoder_hal::Encoder`; native tests link [`fake_motor_hw.cpp`](../../test/native/tests/fake_motor_hw.cpp).
+The module logic ([`pwm_dir.cpp`](src/pwm_dir.cpp), [`quadrature.cpp`](src/quadrature.cpp)) is pure. It reaches hardware only through [`hardware.hpp`](include/mod_motor/hardware.hpp): `PwmDirOutput` (`write`, `forceLow`, `releaseForce`) and `QuadratureCounter` (`read`, `timing`), opened at `start()`. A read returns a `QuadratureSample`: the count, its sample time and whether it is new. The local counter has `Nominal` timing: it samples at the read, every sample is new, and the estimator gets the tick's nominal dt (period × elapsed ticks). A `Measured` counter (the aux backend, later) gives its own sample times: dt is the time between fresh samples, and a sample not after the previous one (a reset or reordered time base) updates the count and position, keeps the velocity and becomes the base of the next interval (`VelocityEstimator::rebase`). Either timing, a stale sample keeps the measurement unchanged; with nominal timing the stale tick's dt joins the next interval. The device backend is [`src/idf/motor_hw_idf.cpp`](src/idf/motor_hw_idf.cpp) over `motor_hal::Motor` and `rotary_encoder_hal::Encoder`; native tests link [`fake_motor_hw.cpp`](../../test/native/tests/fake_motor_hw.cpp).
 
 **Shared logic.** The logic of both types is one compiled class each, reached through [`shared_logic.hpp`](include/mod_motor/shared_logic.hpp): `createPwmDir(traits)` and `createQuadrature(traits)`. A traits struct names the items the logic binds, its runtime diag codes (`DriverFault`, `ReadFailed`) and an `open` function that binds the type's own hardware params (GPIO pins here; aux pins and the node ref for the aux types) and opens its backend. `kPwmDirTraits` and `kQuadratureTraits` are the local types'; the aux types (aux controller Phase 5) are second instantiations with their own traits. A type's `InitFailed` comes from its own diag source, which the core resolves from the type.
 
@@ -52,7 +52,6 @@ The actuator gates the port's duty with its independent emergency force, which t
 
 The control logic is the [cascade](../cascade/README.md) library; [`controller.cpp`](src/controller.cpp) binds its params, signals and inputs, owns the refs and the actuator claim, and passes `fresh` from the input receipts against the boundary of the last mode change or arm transition.
 
-
 - `open_loop`: bounded `duty_sp` to duty.
 - `velocity`: bounded `velocity_sp` through the velocity PID to duty.
 - `position`: position PID through `velocity_limit`, then velocity PID through `duty_limit`. Position feeds velocity, velocity feeds duty.
@@ -71,6 +70,6 @@ The PID kernel is allocation-free and nonlogging, with derivative on measurement
 
 ## Validation
 
-`test_motor_modules.cpp` covers control, six directed mode changes, receipts, ownership, delays, emergency force, count wrap and repeatable noise under the native real-time guard. `test_motor_hardware.cpp` drives the hardware types through the fake backend (and a second, test-only instantiation of each with its own traits; a counter with measured timing and stale samples): forced from creation, the arm gate, cap, invert, the reversal tick and sign alternation, a monitor stop inside the ARM release, monitor stops concurrent with ticks, DriverFault and ReadFailed, start stages, destruction, the PWM frequency and glitch filter from settings to driver, count scaling, invert and wrap, and velocity and position control on a fake plant.
+`test_motor_modules.cpp` covers control, six directed mode changes, receipts, ownership, delays, emergency force, count wrap and repeatable noise under the native real-time guard. `test_motor_hardware.cpp` drives the hardware types through the fake backend (and a second, test-only instantiation of each with its own traits; a counter with measured timing, stale samples and sample times that don't advance; a nominal counter's stale ticks): forced from creation, the arm gate, cap, invert, the reversal tick and sign alternation, a monitor stop inside the ARM release, monitor stops concurrent with ticks, DriverFault and ReadFailed, start stages, destruction, the PWM frequency and glitch filter from settings to driver, count scaling, invert and wrap, and velocity and position control on a fake plant.
 
 Host integration runs `host/test/motor_smoke.py` through the CLI on vdev. For bare-board runs, real-module pins and first-run safety, see the [motor controller smoke](../../../host/README.md#motor-controller-smoke-f5a-1) and the [bench instructions](../../../docs/bench.md#pins-for-real-modules).
