@@ -143,7 +143,7 @@ Core::Core(const CoreConfig &config)
     m_params.setPendingLayout(&m_pending);
     m_params.useArmWord(&m_arm.word);
     m_pending.setLinkGate(&Core::linkChangeAllowed, this);
-    m_actuators = std::make_unique<Instance *[]>(m_config.max_instances);
+    m_emergency = std::make_unique<Instance *[]>(m_config.max_instances);
     std::unique_ptr<detail::InstanceRecord> record =
         makeRecord(systemType(), drivelink::protocol::defs::kSystemTypeId, 0, kNoLoop, "system", nullptr);
     record->object = std::make_unique<SystemInstance>();
@@ -437,8 +437,8 @@ Status Core::boot(BootPlan plan)
         detail::InstanceRecord &record = *records[i];
         (void)loop(record.loop).addInstance(record.object.get(), record.end_tick); // sized for max_instances
         loop(record.loop).addInputs(record);
-        if (defs::inCategory(record.desc->name, "actuator")) {
-            m_actuators[m_actuator_count++] = record.object.get();
+        if (record.desc->emergency_stop) {
+            m_emergency[m_emergency_count++] = record.object.get();
         }
     }
 
@@ -517,12 +517,12 @@ void Core::stop()
     m_arm.word.fetch_or(ArmState::kStopping, std::memory_order_acq_rel);
     m_arm.disarm(DisarmReason::Shutdown);
     m_monitor.stop();
-    for (size_t i = 0; i < m_actuator_count; ++i) { m_actuators[i]->emergencyStop(); }
+    for (size_t i = 0; i < m_emergency_count; ++i) { m_emergency[i]->emergencyStop(); }
     for (size_t i = 0; i < m_config.max_loops; ++i) {
         if (m_loops[i]) { m_loops[i]->enable(false); }
         m_tasks[i].stop();
     }
-    for (size_t i = 0; i < m_actuator_count; ++i) { m_actuators[i]->emergencyStop(); }
+    for (size_t i = 0; i < m_emergency_count; ++i) { m_emergency[i]->emergencyStop(); }
     m_running = false;
     if (m_observing) { core_os::setDiagDisarmHandler(nullptr, nullptr); m_observing = false; }
 }

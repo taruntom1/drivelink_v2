@@ -667,7 +667,7 @@ Size estimate: 2000–2800 changed lines, one PR.
   `controller.cascade_pid` and a servo if the phase plan finds device
   behaviour could change.
 
-Next: step 3, the emergency-stop flag.
+Next: step 4, the `velocity_estimator` component and the encoder seam.
 
 **Decisions (2026-12-03):**
 
@@ -731,7 +731,7 @@ Next: step 3, the emergency-stop flag.
 - [x] 2. End-of-tick hook. Tests: called after every module tick of the loop
   and before the groups' end of tick, only on opted-in instances, in tick
   order, not on a paused tick, `dt_s` and `now_us` as the tick's.
-- [ ] 3. Emergency-stop flag (generator, defs, core). Tests: gen (the key,
+- [x] 3. Emergency-stop flag (generator, defs, core). Tests: gen (the key,
   the actuator error, the descriptor hash unchanged for today's defs); core
   (a flagged non-actuator fixture gets `emergencyStop()` on the watchdog,
   loop-stall and Shutdown paths; an unflagged one doesn't).

@@ -736,6 +736,7 @@ inline constexpr TypeDesc kDesc{
     .type_id = kTypeId,
     .loops = loopMask(LoopClass::Realtime),
     .items = kItems,
+    .emergency_stop = false,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of controller.cascade_pid share an id");

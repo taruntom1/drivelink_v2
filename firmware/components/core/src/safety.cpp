@@ -83,7 +83,7 @@ void Core::monitor(int64_t now) {
         stop_claimed = m_arm.claimStop(after);
     }
     if (stop_claimed) {
-        for (size_t i = 0; i < m_actuator_count; ++i) { m_actuators[i]->emergencyStop(); }
+        for (size_t i = 0; i < m_emergency_count; ++i) { m_emergency[i]->emergencyStop(); }
         m_arm.word.fetch_and(~ArmState::kStopping, std::memory_order_release);
     }
 }

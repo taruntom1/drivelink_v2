@@ -166,7 +166,7 @@ class GoldenOutput(TempCase):
         self.assertIn("&fixture_sensor::kDesc,", t)
         self.assertIn("static_assert(typeIdsUnique(kTypeTable)", t)
         # The system type comes first: the table is sorted by type id.
-        self.assertIn("std::array<const TypeDesc *, 6> kTypeTable{{\n    &system::kDesc,\n    &fixture_full::kDesc,", t)
+        self.assertIn("std::array<const TypeDesc *, 7> kTypeTable{{\n    &system::kDesc,\n    &fixture_full::kDesc,", t)
         self.assertIn('#include "type_system.hpp"', t)
 
     def test_system_header(self) -> None:
@@ -315,6 +315,7 @@ class DescriptorHash(TempCase):
             ("fixture.wired.yaml", "name: pin_a, type: u8, flags: [reboot_required], gpio: true",
              "name: pin_a, type: u8, flags: [reboot_required]"),
             ("system.yaml", "unit: s}", "unit: ms}"),
+            ("fixture.estop.yaml", "emergency_stop: true\n", ""),
         ]
         seen = {base}
         for file, old, new in changes:
@@ -580,12 +581,50 @@ class GpioAndRefOrder(TempCase):
                 self.assertSpecError(file, expected)
 
 
+class EmergencyStop(TempCase):
+    ESTOP = "fixture.estop.yaml"
+
+    def test_generated(self) -> None:
+        code, _, err = self.run_gen()
+        self.assertEqual(code, 0, err)
+        self.assertIn("    .emergency_stop = true,\n};", self.read(f"{GEN_DIR}/type_fixture_estop.hpp"))
+        self.assertIn("    .emergency_stop = true,\n};", self.read(f"{GEN_DIR}/type_actuator_fixture.hpp"))  # implicit
+        self.assertIn("    .emergency_stop = false,\n};", self.read(f"{GEN_DIR}/type_fixture_full.hpp"))
+        self.assertIn("    .emergency_stop = false,\n};", self.read(f"{GEN_DIR}/type_system.hpp"))
+        self.assertIn("Loops: realtime, non_realtime. On the core's emergency-stop list.",
+                      self.read("docs/protocol/types/fixture.estop.md"))
+        self.assertIn("On the core's emergency-stop list (as an actuator).",
+                      self.read("docs/protocol/types/actuator.fixture.md"))
+        self.assertNotIn("emergency-stop", self.read("docs/protocol/types/fixture.full.md"))
+
+    def test_hash_only_where_set(self) -> None:
+        types = {t["type"]: t for t in model.load_defs(self.defs)["types"]}
+        self.assertTrue(types["fixture.estop"]["emergency_stop"])
+        self.assertNotIn("emergency_stop", types["actuator.fixture"])  # implicit, not stored
+        before = self.hash()
+        self.mutate("fixture.sensor.yaml", "realtime: forbidden\n", "realtime: forbidden\nemergency_stop: false\n")
+        self.assertEqual(self.hash(), before)  # false is the default: a type without it hashes as before
+
+    def test_rejected(self) -> None:
+        cases = [
+            ("on an actuator", "actuator.fixture.yaml", "realtime: any\n", "realtime: any\nemergency_stop: true\n",
+             "actuators are on the emergency-stop list implicitly"),
+            ("not a bool", self.ESTOP, "emergency_stop: true", "emergency_stop: 1", "emergency_stop must be true or false"),
+        ]
+        for label, file, old, new, expected in cases:
+            with self.subTest(label):
+                shutil.rmtree(self.defs)
+                shutil.copytree(FIXTURES, self.defs)
+                self.mutate(file, old, new)
+                self.assertSpecError(file, expected)
+
+
 class SystemType(TempCase):
     SYS = "system.yaml"
 
     def test_loads_as_type_zero_with_no_loops(self) -> None:
         types = model.load_defs(self.defs)["types"]
-        self.assertEqual([t["type_id"] for t in types], [0x00, 0x01, 0x02, 0x03, 0x04, 0x06])
+        self.assertEqual([t["type_id"] for t in types], [0x00, 0x01, 0x02, 0x03, 0x04, 0x06, 0x08])
         system = types[0]
         self.assertEqual(system["type"], "system")
         self.assertEqual(system["ns"], "system")
@@ -600,7 +639,7 @@ class SystemType(TempCase):
     def test_is_optional(self) -> None:
         (self.defs / self.SYS).unlink()
         types = model.load_defs(self.defs)["types"]
-        self.assertEqual([t["type_id"] for t in types], [0x01, 0x02, 0x03, 0x04, 0x06])
+        self.assertEqual([t["type_id"] for t in types], [0x01, 0x02, 0x03, 0x04, 0x06, 0x08])
         code, _, err = self.run_gen()
         self.assertEqual(code, 0, err)
         self.assertFalse((self.out / GEN_DIR / "type_system.hpp").exists())

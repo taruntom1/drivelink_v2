@@ -5,7 +5,7 @@ Each function returns the text of one file. All text uses "\\n" line ends.
 
 from __future__ import annotations
 
-from model import KINDS, SEVERITIES, pascal, descriptor_min_payload
+from model import KINDS, SEVERITIES, pascal, descriptor_min_payload, on_emergency_list
 
 GEN_DIR = "protocol/include/drivelink/protocol/gen"
 
@@ -326,6 +326,7 @@ def gen_type(t: dict) -> str:
     w("    .type_id = kTypeId,")
     w(f"    .loops = loopMask({loops}),")
     w("    .items = kItems,")
+    w(f"    .emergency_stop = {'true' if on_emergency_list(t) else 'false'},")
     w("};")
     w("")
     w(f"static_assert(itemIdsUnique(kItems), \"two items of {t['type']} share an id\");")

@@ -1,0 +1,8 @@
+# A non-actuator type on the core's emergency-stop list (emergency_stop),
+# for the core tests of the watchdog, stall and Shutdown paths.
+type: fixture.estop
+type_id: 0x08
+realtime: any
+emergency_stop: true
+items:
+  - {id: 0x0100, kind: signal, name: stops, type: u32}

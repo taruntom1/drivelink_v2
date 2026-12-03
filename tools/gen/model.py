@@ -631,7 +631,7 @@ def load_type(path: Path, system_id: int, loop_id: int = 5) -> dict:
     if not isinstance(doc, dict):
         fail(f, "must be a mapping")
     builtin = path.stem == "loop"
-    check_keys(f, doc, {"type", "type_id", "description", "realtime", "items"},
+    check_keys(f, doc, {"type", "type_id", "description", "realtime", "emergency_stop", "items"},
                {"type", "type_id", "items"} | (set() if builtin else {"realtime"}))
     name = doc["type"]
     if not isinstance(name, str) or not DOTTED.match(name):
@@ -659,9 +659,19 @@ def load_type(path: Path, system_id: int, loop_id: int = 5) -> dict:
             fail(where, "realtime must be required, forbidden or any")
         loops = {"required": ["realtime"], "forbidden": ["non_realtime"], "any": list(LOOP_CLASSES)}[requirement]
 
+    # On the core's emergency-stop list: actuators always are; any other
+    # type opts in. Stored only when set, so the descriptor hash of a type
+    # without it doesn't change.
+    estop = doc.get("emergency_stop", False)
+    if not isinstance(estop, bool):
+        fail(where, "emergency_stop must be true or false")
+    if estop and (builtin or name.split(".")[0] == "actuator"):
+        fail(where, "emergency_stop: actuators are on the emergency-stop list implicitly"
+             if not builtin else "emergency_stop: the loop type runs in no loop")
+
     items = load_items(f, name, doc["items"])
 
-    return {
+    out = {
         "type": name,
         "ns": name.replace(".", "_"),
         "type_id": tid,
@@ -669,6 +679,14 @@ def load_type(path: Path, system_id: int, loop_id: int = 5) -> dict:
         "loops": [lp for lp in LOOP_CLASSES if lp in loops],
         "items": items,
     }
+    if estop:
+        out["emergency_stop"] = True
+    return out
+
+
+def on_emergency_list(t: dict) -> bool:
+    """Whether the core calls emergencyStop() on the type's instances."""
+    return t["type"].split(".")[0] == "actuator" or t.get("emergency_stop", False)
 
 
 SYSTEM_TYPE = "system"

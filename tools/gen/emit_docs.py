@@ -6,7 +6,7 @@ between marker comments. docs/protocol/types/<type>.md is generated whole.
 
 from __future__ import annotations
 
-from model import SpecError
+from model import SpecError, on_emergency_list
 
 REGISTRY_DOC = "docs/protocol/registry.md"
 DIAG_DOC = "docs/protocol/diag-codes.md"
@@ -156,6 +156,9 @@ def type_doc(t: dict) -> str:
         "",
         f"Type id `0x{t['type_id']:02X}`. Loops: {', '.join(t['loops']) or 'none (built-in items are applied on the config task)'}.",
     ]
+    if on_emergency_list(t):
+        out[-1] += " On the core's emergency-stop list" + (
+            " (as an actuator)." if t["type"].split(".")[0] == "actuator" else ".")
     if t["description"]:
         out += ["", t["description"]]
 

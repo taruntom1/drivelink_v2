@@ -99,6 +99,7 @@ set(GEN_FIXTURE_HEADERS
     ${GEN_FIXTURE_INCLUDE}/type_actuator_fixture.hpp
     ${GEN_FIXTURE_INCLUDE}/type_feedback_fixture.hpp
     ${GEN_FIXTURE_INCLUDE}/type_fixture_wired.hpp
+    ${GEN_FIXTURE_INCLUDE}/type_fixture_estop.hpp
 )
 file(GLOB GEN_SOURCES ${GEN_DIR}/*.py)
 file(GLOB GEN_FIXTURE_FILES ${GEN_FIXTURE_DEFS}/*.yaml)

@@ -39,7 +39,7 @@ public:
             return false;
         }
         // The hardware is taken last: an instance that failed after taking it
-        // would hold an output that the monitor's actuator list never stops.
+        // would hold an output that the monitor's emergency list never stops.
         core_os::Err err = core_os::kOk;
         m_out = hw::openPwmDir(m_pwm_pin, m_dir_pin, m_pwm_freq_hz, err);
         if (!m_out) {
