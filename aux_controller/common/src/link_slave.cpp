@@ -1,0 +1,542 @@
+#include "drivelink/aux_common/link_slave.hpp"
+
+#include <cstring>
+
+namespace drivelink::aux_common {
+
+namespace {
+
+size_t maxSize(size_t a, size_t b) { return a > b ? a : b; }
+
+} // namespace
+
+LinkSlave::LinkSlave(const Board &board, const SlaveIdentity &identity, Hal &hal)
+    : m_board(board), m_identity(identity), m_hal(hal), m_bank(hal)
+{
+}
+
+BoardError LinkSlave::init(TimeUs now)
+{
+    m_ready = false;
+    m_bank.stop();
+    const BoardError err = checkBoard(m_board);
+    if (err != BoardError::None) {
+        return err;
+    }
+    const uint8_t straps = m_hal.readStraps();
+    m_node_id = drivelink::aux_common::nodeId(m_board, straps);
+
+    m_mailbox.reset();
+    m_active_layout.clear();
+    m_active_epoch = 0;
+    m_wire_layout.clear();
+    m_wire_epoch = 0;
+    m_pending_switch = false;
+    m_seen_active_epoch = false;
+    m_has_staged_plan = false;
+    m_last_cyc_seq = 0;
+    m_last_mbx_seq = 0;
+    m_prev_cyclic_start = 0;
+    m_have_prev_cyclic_start = false;
+    m_expect_packed = false;
+    m_counters = link::Counters{};
+    m_unexpected_packed = 0;
+
+    m_ready = true;
+    encodeIdleMailboxReply();
+    buildCyclicReply(now);
+    rebuildPreparedTransfer();
+    return BoardError::None;
+}
+
+link::Counters LinkSlave::counters() const
+{
+    link::Counters c = m_counters;
+    c.mailbox_duplicates = m_mailbox.counters().duplicates;
+    c.watchdog_trips = m_bank.watchdogTrips();
+    return c;
+}
+
+SlaveStats LinkSlave::stats() const
+{
+    SlaveStats s;
+    s.unexpected_packed = m_unexpected_packed;
+    s.mailbox_out_of_order = m_mailbox.counters().out_of_order;
+    s.mailbox_dropped = m_mailbox.counters().dropped;
+    return s;
+}
+
+void LinkSlave::onTransfer(std::span<const uint8_t> rx, TimeUs exchange_start, bool have_start, TimeUs now)
+{
+    if (!m_ready) {
+        return;
+    }
+    m_bank.poll(now);
+
+    const bool expected_packed = m_expect_packed;
+    m_prev_cyclic_start = exchange_start;
+    m_have_prev_cyclic_start = have_start;
+
+    const CyclicOutcome cyc = processCyclic(rx, now);
+    const link::Layout &mbx_layout = cyc.valid ? cyc.matched_layout : m_wire_layout;
+    const TransferGeometry mbx_geom = transferGeometry(m_board.transport, mbx_layout);
+
+    if (expected_packed) {
+        if (!cyc.reset_mailbox) {
+            if (rx.size() >= mbx_geom.rxBytes(true)) {
+                processMailbox(rx.subspan(mbx_geom.rx_mailbox_offset, link::kMailboxFrameBytes), now);
+            } else {
+                ++m_counters.mailbox_errors;
+            }
+        }
+    } else {
+        size_t max_unpacked = mbx_geom.rx_cyclic_bytes;
+        if (!cyc.valid && m_pending_switch) {
+            max_unpacked =
+                maxSize(max_unpacked, transferGeometry(m_board.transport, m_active_layout).rx_cyclic_bytes);
+        }
+        if (rx.size() > max_unpacked) {
+            // Unexpected packed transfer (design §13): decode cyclic only,
+            // ignore trailing bytes, count it, and keep mailbox state intact.
+            ++m_unexpected_packed;
+        }
+    }
+
+    if (cyc.reset_mailbox) {
+        encodeIdleMailboxReply();
+    }
+    m_expect_packed = cyc.next_packed;
+    if (m_expect_packed) {
+        buildMailboxReply();
+    }
+    buildCyclicReply(now);
+    rebuildPreparedTransfer();
+}
+
+void LinkSlave::onCyclic(std::span<const uint8_t> rx, TimeUs exchange_start, bool have_start, TimeUs now)
+{
+    if (!m_ready) {
+        return;
+    }
+    m_bank.poll(now);
+    m_prev_cyclic_start = exchange_start;
+    m_have_prev_cyclic_start = have_start;
+    const CyclicOutcome cyc = processCyclic(rx, now);
+    if (cyc.reset_mailbox) {
+        encodeIdleMailboxReply();
+    }
+    m_expect_packed = false;
+    buildCyclicReply(now);
+    rebuildPreparedTransfer();
+}
+
+void LinkSlave::onMailbox(std::span<const uint8_t> rx, TimeUs now)
+{
+    if (!m_ready) {
+        return;
+    }
+    m_bank.poll(now);
+    processMailbox(rx, now);
+    buildMailboxReply();
+    buildCyclicReply(now);
+    rebuildPreparedTransfer();
+}
+
+bool LinkSlave::poll(TimeUs now)
+{
+    if (!m_ready) {
+        return false;
+    }
+    const bool was_tripped = m_bank.watchdogTripped();
+    m_bank.poll(now);
+    if (m_bank.watchdogTripped() != was_tripped) {
+        // Watchdog just tripped: refresh cyclic state (STATUS bit 0) while
+        // preserving any already-prepared packed mailbox reply.
+        buildCyclicReply(now);
+        rebuildPreparedTransfer();
+        return true;
+    }
+    return false;
+}
+
+PreparedReply LinkSlave::preparedReply() const
+{
+    PreparedReply r;
+    if (!m_ready) {
+        return r;
+    }
+    r.tx = {m_tx_buf.data(), m_tx_len};
+    r.rx_capacity = m_rx_capacity;
+    r.packed = m_expect_packed;
+    return r;
+}
+
+LinkSlave::CyclicOutcome LinkSlave::processCyclic(std::span<const uint8_t> rx, TimeUs now)
+{
+    CyclicOutcome out;
+    link::FrameHeader header;
+    link::CyclicCommand cmd;
+    link::FrameError err = link::FrameError::Short;
+
+    enum class MatchKind : uint8_t {
+        None,
+        SwitchToActive,
+        Active,
+        PreSwitchWire,
+        EpochMismatch,
+        Empty,
+    };
+    MatchKind match = MatchKind::None;
+
+    if (m_pending_switch) {
+        // Try the newly started layout first; only switch if its epoch matches
+        // the newly started epoch.
+        link::FrameHeader h_new;
+        link::CyclicCommand c_new;
+        const link::FrameError err_new =
+            link::decodeCommand(m_active_layout, m_node_id, rx.data(), rx.size(), h_new, c_new);
+        if (err_new == link::FrameError::None && c_new.epoch == m_active_epoch) {
+            header = h_new;
+            cmd = c_new;
+            out.matched_layout = m_active_layout;
+            match = MatchKind::SwitchToActive;
+        } else if (!m_wire_layout.empty() &&
+                   link::decodeCommand(m_wire_layout, m_node_id, rx.data(), rx.size(), header, cmd) ==
+                       link::FrameError::None) {
+            out.matched_layout = m_wire_layout;
+            match = (cmd.epoch == m_wire_epoch) ? MatchKind::PreSwitchWire : MatchKind::EpochMismatch;
+        } else if (link::decodeCommand(link::Layout{}, m_node_id, rx.data(), rx.size(), header, cmd) ==
+                   link::FrameError::None) {
+            out.matched_layout.clear();
+            match = MatchKind::Empty;
+        } else if (err_new == link::FrameError::None) {
+            header = h_new;
+            cmd = c_new;
+            out.matched_layout = m_active_layout;
+            match = MatchKind::EpochMismatch;
+        } else {
+            err = err_new;
+        }
+    } else if (m_active_epoch != 0U) {
+        link::Image image = link::Image::Configured;
+        err = link::decodeRequest(m_active_layout, m_node_id, rx.data(), rx.size(), header, cmd, image);
+        if (err == link::FrameError::None) {
+            if (image == link::Image::Empty) {
+                out.matched_layout.clear();
+                match = MatchKind::Empty;
+            } else {
+                out.matched_layout = m_active_layout;
+                match = (cmd.epoch == m_active_epoch) ? MatchKind::Active : MatchKind::EpochMismatch;
+            }
+        }
+    } else {
+        err = link::decodeCommand(link::Layout{}, m_node_id, rx.data(), rx.size(), header, cmd);
+        if (err == link::FrameError::None) {
+            out.matched_layout.clear();
+            match = MatchKind::Empty;
+        }
+    }
+
+    if (match == MatchKind::None) {
+        if (err == link::FrameError::Crc) {
+            ++m_counters.cyclic_crc_errors;
+        } else {
+            ++m_counters.cyclic_header_errors;
+        }
+        return out;
+    }
+
+    out.valid = true;
+    m_last_cyc_seq = header.seq;
+    m_bank.feed(now, cmd.arm_gen);
+
+    if ((cmd.flags & link::command_flag::kNewSession) != 0U) {
+        m_mailbox.reset();
+        m_last_mbx_seq = 0;
+        m_has_staged_plan = false;
+        out.reset_mailbox = true;
+    }
+    out.next_packed = (cmd.flags & link::command_flag::kMailboxFollows) != 0U;
+
+    switch (match) {
+    case MatchKind::SwitchToActive:
+        m_wire_layout = m_active_layout;
+        m_wire_epoch = m_active_epoch;
+        m_pending_switch = false;
+        m_seen_active_epoch = true;
+        ++m_counters.cyclic_good;
+        m_bank.apply(cmd, now);
+        break;
+    case MatchKind::Active:
+        m_seen_active_epoch = true;
+        ++m_counters.cyclic_good;
+        m_bank.apply(cmd, now);
+        break;
+    case MatchKind::PreSwitchWire:
+        ++m_counters.cyclic_good;
+        break;
+    case MatchKind::EpochMismatch:
+        ++m_counters.cyclic_epoch_mismatches;
+        break;
+    case MatchKind::Empty:
+        ++m_counters.cyclic_good;
+        // One-time transition: drop config only once a configured wire layout
+        // has run (m_wire_epoch != 0 covers both running and mid-reconfig
+        // DriveLink reboot, without dropping during first START bring-up).
+        if (m_wire_epoch != 0U) {
+            dropConfig();
+        }
+        break;
+    case MatchKind::None:
+        break;
+    }
+
+    return out;
+}
+
+void LinkSlave::processMailbox(std::span<const uint8_t> rx, TimeUs now)
+{
+    link::FrameHeader header;
+    link::Fragment frag;
+    const link::FrameError err =
+        link::decodeMailbox(rx.data(), rx.size(), link::Kind::MailboxRequest, m_node_id, header, frag);
+    if (err != link::FrameError::None) {
+        ++m_counters.mailbox_errors;
+        return;
+    }
+    ++m_counters.mailbox_good;
+    m_last_mbx_seq = header.seq;
+    m_mailbox.incoming(frag);
+    dispatchMailbox(now);
+}
+
+void LinkSlave::dispatchMailbox(TimeUs now)
+{
+    if (!m_mailbox.hasMessage() || m_mailbox.sending()) {
+        return;
+    }
+    const uint8_t id = m_mailbox.messageId();
+    const uint8_t *body = m_mailbox.message();
+    const size_t len = m_mailbox.messageBytes();
+
+    switch (id) {
+    case link::msg::kHelloRequest:
+        if (!link::decodeEmptyRequest(body, len)) {
+            sendRejected(id, link::RejectReason::Malformed);
+        } else {
+            handleHello();
+        }
+        break;
+    case link::msg::kConfigureRequest:
+        handleConfigure(body, len);
+        break;
+    case link::msg::kStartRequest:
+        handleStart(body, len, now);
+        break;
+    case link::msg::kCountersRequest:
+        if (!link::decodeEmptyRequest(body, len)) {
+            sendRejected(id, link::RejectReason::Malformed);
+        } else {
+            handleCounters();
+        }
+        break;
+    default:
+        sendUnsupported(id);
+        break;
+    }
+    m_mailbox.release();
+}
+
+void LinkSlave::handleHello()
+{
+    link::Hello &h = m_scratch_hello;
+    h = link::Hello{};
+    h.link_version = link::kVersion;
+    h.fw_major = m_identity.fw_major;
+    h.fw_minor = m_identity.fw_minor;
+    h.fw_patch = m_identity.fw_patch;
+    h.build_id = m_identity.build_id;
+    h.mcu = m_identity.mcu;
+    h.unique_id_len = m_identity.unique_id_len <= link::kMaxUniqueIdBytes
+                          ? m_identity.unique_id_len
+                          : static_cast<uint8_t>(link::kMaxUniqueIdBytes);
+    for (size_t i = 0; i < h.unique_id_len; ++i) {
+        h.unique_id[i] = m_identity.unique_id[i];
+    }
+    h.transport = m_board.transport;
+    h.program = link::Program::App;
+    h.max_channels = m_board.max_channels;
+    h.max_command_bytes = m_identity.max_command_bytes;
+    h.max_state_bytes = m_identity.max_state_bytes;
+    h.pin_count = static_cast<uint8_t>(m_board.pins.size());
+    for (size_t i = 0; i < m_board.pins.size(); ++i) {
+        h.pins[i] = m_board.pins[i];
+    }
+
+    const size_t n = link::encodeHello(h, m_resp_buf.data(), m_resp_buf.size());
+    if (n > 0U) {
+        (void)m_mailbox.send(link::msg::kHelloResponse, m_resp_buf.data(), n);
+    }
+}
+
+void LinkSlave::handleConfigure(const uint8_t *body, size_t len)
+{
+    if (!link::decodeConfigureRequest(body, len, m_scratch_configure) || !configureNodeValid(m_scratch_configure)) {
+        sendRejected(link::msg::kConfigureRequest, link::RejectReason::Malformed);
+        return;
+    }
+    if (m_bank.anyMotorReleased()) {
+        sendRejected(link::msg::kConfigureRequest, link::RejectReason::WrongState);
+        return;
+    }
+    const link::ConfigureResponse resp = checkConfigure(m_board, m_scratch_configure, m_scratch_plan);
+    if (resp.accepted()) {
+        m_staged_plan = m_scratch_plan;
+        m_has_staged_plan = true;
+    } else {
+        m_has_staged_plan = false;
+    }
+    const size_t n = link::encodeConfigureResponse(resp, m_resp_buf.data(), m_resp_buf.size());
+    if (n > 0U) {
+        (void)m_mailbox.send(link::msg::kConfigureResponse, m_resp_buf.data(), n);
+    }
+}
+
+void LinkSlave::handleStart(const uint8_t *body, size_t len, TimeUs now)
+{
+    link::StartRequest req;
+    if (!link::decodeStartRequest(body, len, req)) {
+        sendRejected(link::msg::kStartRequest, link::RejectReason::Malformed);
+        return;
+    }
+    if (m_bank.anyMotorReleased()) {
+        sendRejected(link::msg::kStartRequest, link::RejectReason::WrongState);
+        return;
+    }
+
+    link::StartResponse resp;
+    resp.epoch = req.epoch;
+    if (m_pending_switch && m_active_epoch == req.epoch) {
+        // Idempotent retry of the in-flight START while waiting for DriveLink
+        // to switch its cyclic layout.
+        resp.result = link::StartResult::Ok;
+    } else if (!m_has_staged_plan) {
+        resp.result = link::StartResult::NotConfigured;
+    } else if (m_staged_plan.epoch != req.epoch) {
+        resp.result = link::StartResult::EpochMismatch;
+    } else {
+        m_bank.start(m_staged_plan, now);
+        m_active_layout = m_staged_plan.layout();
+        m_active_epoch = m_staged_plan.epoch;
+        m_has_staged_plan = false;
+        m_seen_active_epoch = false;
+        m_pending_switch = true;
+        resp.result = link::StartResult::Ok;
+    }
+
+    const size_t n = link::encodeStartResponse(resp, m_resp_buf.data(), m_resp_buf.size());
+    if (n > 0U) {
+        (void)m_mailbox.send(link::msg::kStartResponse, m_resp_buf.data(), n);
+    }
+}
+
+void LinkSlave::handleCounters()
+{
+    const link::Counters c = counters();
+    const size_t n = link::encodeCounters(c, m_resp_buf.data(), m_resp_buf.size());
+    if (n > 0U) {
+        (void)m_mailbox.send(link::msg::kCountersResponse, m_resp_buf.data(), n);
+    }
+}
+
+void LinkSlave::sendRejected(uint8_t request_id, link::RejectReason reason)
+{
+    const link::Rejected rej{request_id, reason};
+    const size_t n = link::encodeRejected(rej, m_resp_buf.data(), m_resp_buf.size());
+    if (n > 0U) {
+        (void)m_mailbox.send(link::msg::kRejected, m_resp_buf.data(), n);
+    }
+}
+
+void LinkSlave::sendUnsupported(uint8_t request_id)
+{
+    const size_t n = link::encodeUnsupported(request_id, m_resp_buf.data(), m_resp_buf.size());
+    if (n > 0U) {
+        (void)m_mailbox.send(link::msg::kUnsupported, m_resp_buf.data(), n);
+    }
+}
+
+void LinkSlave::dropConfig()
+{
+    m_bank.stop();
+    m_active_layout.clear();
+    m_active_epoch = 0;
+    m_wire_layout.clear();
+    m_wire_epoch = 0;
+    m_pending_switch = false;
+    m_seen_active_epoch = false;
+    m_has_staged_plan = false;
+}
+
+void LinkSlave::buildCyclicReply(TimeUs now)
+{
+    link::CyclicState state;
+    state.session_id = m_identity.session_id;
+    state.epoch = m_wire_epoch;
+
+    uint8_t status = 0;
+    if (m_bank.watchdogTripped()) {
+        status = static_cast<uint8_t>(status | link::status_flag::kWatchdogTripped);
+    }
+    if (m_wire_epoch == 0U) {
+        status = static_cast<uint8_t>(status | link::status_flag::kUnconfigured);
+    }
+    if (m_mailbox.wantsExchange()) {
+        status = static_cast<uint8_t>(status | link::status_flag::kMailboxPending);
+    }
+    state.status = status;
+
+    if (!m_pending_switch && m_wire_epoch != 0U) {
+        state.fault_mask = m_bank.faultMask();
+        m_bank.readEncoders(state);
+        const uint32_t offset = m_have_prev_cyclic_start ? elapsedUs(now, m_prev_cyclic_start) : 0U;
+        for (size_t i = 0; i < m_wire_layout.size(); ++i) {
+            if (m_wire_layout.at(i) == link::ChannelClass::Encoder) {
+                state.channels[i].sample_offset_us = offset;
+            }
+        }
+    }
+
+    m_cyc_reply_len =
+        link::encodeState(m_wire_layout, m_node_id, m_last_cyc_seq, state, m_cyc_reply.data(), m_cyc_reply.size());
+}
+
+void LinkSlave::buildMailboxReply()
+{
+    const link::Fragment frag = m_mailbox.outgoing();
+    const link::FrameHeader header{link::Kind::MailboxReply, m_node_id, m_last_mbx_seq};
+    m_mbx_reply_len = link::encodeMailbox(m_mbx_reply.data(), m_mbx_reply.size(), header, frag);
+}
+
+void LinkSlave::encodeIdleMailboxReply()
+{
+    const link::Fragment idle;
+    const link::FrameHeader header{link::Kind::MailboxReply, m_node_id, 0};
+    m_mbx_reply_len = link::encodeMailbox(m_mbx_reply.data(), m_mbx_reply.size(), header, idle);
+}
+
+void LinkSlave::rebuildPreparedTransfer()
+{
+    const std::span<const uint8_t> cyc{m_cyc_reply.data(), m_cyc_reply_len};
+    const std::span<const uint8_t> mbx = m_expect_packed ? std::span<const uint8_t>{m_mbx_reply.data(), m_mbx_reply_len}
+                                                         : std::span<const uint8_t>{};
+    m_tx_len = packReply(m_board.transport, m_wire_layout, cyc, mbx, m_tx_buf.data(), m_tx_buf.size());
+
+    size_t rx_cap = transferGeometry(m_board.transport, m_wire_layout).rxBytes(true);
+    if (m_pending_switch) {
+        rx_cap = maxSize(rx_cap, transferGeometry(m_board.transport, m_active_layout).rxBytes(true));
+    }
+    m_rx_capacity = rx_cap;
+}
+
+} // namespace drivelink::aux_common

@@ -953,7 +953,7 @@ CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
 
 #### Phase 4b — Link slave
 
-Next: step 3 (link slave engine and session `link_slave.hpp/.cpp` and its tests).
+Next: step 4 (test-support library and FakeBus in `aux_controller/test/support/`).
 
 - **Scope:** the transport interface and the transfer framing (SPI padding
   to L, I2C concatenation, the packed mailbox frames); the slave engine (the
@@ -1010,7 +1010,7 @@ Next: step 3 (link slave engine and session `link_slave.hpp/.cpp` and its tests)
 - [x] 2. Transfer framing (`transfer.hpp/.cpp`). Tests (`test_transfer.cpp`):
   SPI padding to `L`, I2C concatenation, packed vs unpacked offsets, TX/RX
   lengths, RX capacity across layout transitions.
-- [ ] 3. Link slave engine & session (`link_slave.hpp/.cpp`). Tests
+- [x] 3. Link slave engine & session (`link_slave.hpp/.cpp`). Tests
   (`test_link_slave.cpp`): boot/init and `checkBoard` guard, straps to
   `node_id`, `SEQ` echoing on good/bad frames, `kNewSession` reset, `HELLO`,
   `CONFIGURE` (valid, channel reject, `timeout_ms` malformed, `WrongState`
