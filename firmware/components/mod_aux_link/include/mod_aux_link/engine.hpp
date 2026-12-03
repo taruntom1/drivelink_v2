@@ -36,7 +36,7 @@
 /// from any context (the monitor's emergency stop). No allocation, no
 /// blocking, bounded work: real-time safe. The decoded HELLO, the
 /// CONFIGURE request and the mailbox endpoint live in the object (about
-/// 4.5 KiB), never on the loop's stack.
+/// 4.7 KiB), never on the loop's stack.
 
 #include <array>
 #include <atomic>

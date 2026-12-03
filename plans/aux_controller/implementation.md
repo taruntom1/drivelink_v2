@@ -1189,7 +1189,7 @@ and need nothing from each other.
 
 #### Phase 5a — Bus API, node and `bus.sim`
 
-Next: steps 1–8 are done; start step 9 (docs).
+Next: steps 1–9 are done; start step 10 (the gate).
 
 - **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
   transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
@@ -1260,7 +1260,7 @@ Next: steps 1–8 are done; start step 9 (docs).
   packed mailbox frames, a packed transfer the aux didn't expect, an aux
   reset disarmed and armed, a request-direction cut (the aux's watchdog
   flag raising `LinkLost`), mailbox retries under loss.
-- [ ] 9. Docs: the `mod_bus` and `mod_aux_link` READMEs, the core README
+- [x] 9. Docs: the `mod_bus` and `mod_aux_link` READMEs, the core README
   (pause rule), `aux-link.md` (DriveLink's side), design §4.1/§4.3, the 5b
   and 5c scopes.
 - [ ] 10. Gate: `python tools/validate.py --only gen native aux-native fw
@@ -1290,6 +1290,19 @@ estimate: 4300–4600 changed lines.
   instances; `LinkDown` without an aux; aux types by name in the CLI and the
   Tune page), an aux case in the agent integration tests and the `ros`
   check where they use vdev; host code that filters by type name checked.
+- **From 5a:** the channel attach API is `mod_aux_link::Node`
+  (`queryInterface(kNodeInterface)` on the `node` ref) and its engine's
+  `addChannel(config, owner)` in the aux type's `start()`, the atomic slots
+  `setDuty`, `setServo` and `setForced` (every motor starts forced), and
+  `reading(channel)` (count, sample time on DriveLink's clock, `fresh`,
+  `fault`) and `channelResult(channel)` in the loop. A node with no channels
+  runs on the empty image, so adding the first aux type changes nothing
+  else. vdev builds `bus.sim` from `mod_bus/src/sim/` with
+  `drivelink::aux_common` (add `aux_controller` to `host-win`'s inputs), sets
+  `core_os::native::setFirmwareVersion` to the repo VERSION (or leaves both
+  sides at 0.0.0), and drives its plant through `simChannel()` and
+  `setSimEncoder()`. The core destroys instances in layout order: an aux
+  type never calls its node from its destructor.
 - **Gate:** `gen native fw fw-nolog host-win aux-native agent ros` (`ros`
   left to CI if the PC can't run it).
 
@@ -1302,8 +1315,18 @@ estimate: 4300–4600 changed lines.
   time + 33 µs, recovery and bus re-creation on I2C; `BusFault`,
   `BusRecovered`); the shared I2C port pool with `imu.bno055`; the bus
   budget against the loop's measured run time (`BusOverloaded`); BOOT0 held
-  low; the IDF NRST seam; registering `link.aux`, `bus.spi` and `bus.i2c` in
+  low; registering `link.aux`, `bus.spi` and `bus.i2c` in
   `kModuleTypes`; native tests for the pure parts (estimate, budget, pool).
+- **From 5a:** the IDF NRST seam is built (`mod_aux_link/src/idf/`,
+  open-drain, held released). A `link.aux` object is about 4.8 KiB (the
+  engine holds the decoded HELLO, the CONFIGURE request and the mailbox
+  endpoint), above the core's flat `kModuleRamBytes` (1536): raise it, or
+  count the type apart, when registering it. The exchange-time estimates
+  `bus.sim` uses (SPI 10 MHz + 26 µs; I2C 400 kHz, nine bits a byte plus the
+  addresses and starts, + 33 µs) are the ones the real buses should start
+  from. The node sends its two records from the loop with `reportDiag`
+  (an ESP_LOG line, capped at one per second per code): check the tick cost
+  of one on the bench.
 - **Gate:** `gen native fw fw-nolog host-win aux-native` and the bare-board
   checks with no aux attached (instances run, `LinkDown` blocks ARM, the bus
   budget check, add/save/reload).

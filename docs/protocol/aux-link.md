@@ -369,6 +369,32 @@ aux's boot: cyclic good, cyclic CRC errors, cyclic header errors (length,
 version, kind, node id, malformed), cyclic epoch mismatches, mailbox good,
 mailbox errors, mailbox duplicates, watchdog trips.
 
+## DriveLink's side
+
+DriveLink's `link.aux` node
+([mod_aux_link](../../firmware/components/mod_aux_link/README.md)) is the
+master. Where the rules above leave a choice, it does this:
+
+- **Each tick** it polls the reply of the exchange it started the tick
+  before, then starts the next one at the end of the tick, with that tick's
+  commands. A reply that did not finish, fails a check or does not echo the
+  previous request's `SEQ` is a lost cycle.
+- **Restarts.** Besides the transitions in "Empty images", a new
+  `SESSION_ID` restarts the session in any phase after the new-session
+  handshake. A REJECTED or UNSUPPORTED answer, a refused channel or START,
+  and a HELLO that does not decode or reports another link version or
+  firmware `VERSION` hold the link down for 1 s on the empty image, then
+  start a new session. While running, no good reply for the effective
+  watchdog timeout restarts the session too.
+- **Retries.** After a stall it sends the request again as a new message
+  once its previous send was acked in full; a send still in flight keeps
+  going back on its own, and the stall still counts as an attempt.
+- **No channels.** A node no aux instance uses skips CONFIGURE and START: it
+  runs on the empty image after HELLO (epoch 0, no watchdog on the aux).
+- **Timeout.** The CONFIGURE timeout is the node's `timeout_ms`, or the floor
+  of 3 loop periods + 5 ms + one cyclic and one mailbox exchange; a new value
+  goes out by a new CONFIGURE, only while disarmed.
+
 ## Golden frames
 
 Checked by the [protocol tests](../../protocol/test/).

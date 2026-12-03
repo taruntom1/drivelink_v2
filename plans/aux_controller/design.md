@@ -115,7 +115,14 @@ ROS joints.
 
 ### 4.1 Node and bus types
 
-Three new instance types; type ids to be assigned.
+Three new instance types, and a simulated bus for native builds (Phase 5a:
+`link.aux` 0x48, `bus.spi` 0x40, `bus.i2c` 0x41, `bus.sim` 0x42; the bus API
+and `bus.sim` are in `mod_bus`, the node in `mod_aux_link`).
+
+**`bus.sim`** (native builds only: tests and vdev) hosts a simulated aux,
+aux_common's `LinkSlave` on a built-in ESP32-S3-like board, for each node that
+attaches; `transport`, a live `present_mask` and a deterministic
+`loss_permille` ([mod_bus README](../../firmware/components/mod_bus/README.md)).
 
 **`link.aux`** — one instance per aux board, transport-agnostic.
 `realtime: any`; it takes the loop of its bus (refs must share a loop,
@@ -262,9 +269,11 @@ method called after every module of the loop has ticked and before
 3. **End-of-tick hook, node:** `start` the next cyclic exchange, carrying this
    tick's commands, and a mailbox exchange after it when one is due (§5.4).
 
-The **bus API** is the same for every bus type: `start(node_id, kind, tx, rx)`
-and `poll(node_id)`, plus the time the bus started each exchange and its
-exchange-time estimate (§4.8). Each bus implements it its own way:
+The **bus API** is the same for every bus type (`mod_bus/bus.hpp`, Phase 5a):
+`start(node_id, tx, rx_len)` and `poll(node_id)`, plus the time the bus
+started each exchange, its exchange-time estimate (§4.8) and its framing (SPI
+or I2C, which fixes the transfer geometry). A node attaches its node id at
+start. Each bus implements it its own way:
 
 - **`bus.spi`** (real-time loop): `start` queues the transaction with zero
   timeout and `poll` fetches it with zero timeout, so neither blocks.
@@ -304,7 +313,9 @@ non-real-time loop, often the IMU's, whose calibration and mode actions pause
 it; armed, that would trip every aux on the loop and `LinkLost` would disarm
 the device. So while armed the core refuses a paused action on **any loop
 that hosts a `link.aux` node** (Phase 5). Disarmed, the pause runs and the
-node counts the gap as above.
+node counts the gap as above. Built in Phase 5a as an opt-in: an instance
+calls `InstanceContext::refusePauseWhileArmed()` at start, and the core
+refuses paused actions on its loop while armed, as on a real-time loop.
 
 ### 4.4 Arming, emergency stop and servo outputs
 
