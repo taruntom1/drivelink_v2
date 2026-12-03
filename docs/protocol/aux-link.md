@@ -17,7 +17,7 @@ rejects the frame or message; it is never applied.
 DriveLink is always the bus master. Each tick it runs, per aux:
 
 - one **cyclic exchange**: a command frame down, a state frame up;
-- a **mailbox exchange** right after it, only in a tick the previous command
+- a **mailbox exchange** with it, only in a tick the previous command
   announced (FLAGS bit 0, one tick ahead), at most one per tick.
 
 The aux prepares each reply **before** its exchange starts, so a reply never
@@ -29,16 +29,25 @@ request and that request's sequence. The aux keeps two replies ready:
   for the exchange in tick n+1 is built after tick n's mailbox exchange, so
   its ack is never more than one exchange behind.
 
-Command n with FLAGS bit 0 set means "a mailbox exchange follows right after
-cyclic exchange n+1". DriveLink sets it while either side has a mailbox
-fragment or an ack to deliver, and runs every exchange it announced. The aux
-thus has a whole tick to have the mailbox reply ready, and on the bus the
-mailbox exchange starts right after the cyclic one. Phase 2 measures that
-back-to-back start on SPI and I2C.
+Command n with FLAGS bit 0 set means "a mailbox exchange runs with cyclic
+exchange n+1". DriveLink sets it while either side has a mailbox fragment or
+an ack to deliver, and runs every exchange it announced. The aux thus has a
+whole tick to have the mailbox reply ready.
 
-A transport moves one exchange at a time and never reorders frames; it adds
-only its own wrapping (SPI padding and the like) and reports when each
-exchange started.
+A transport moves one bus transfer at a time and never reorders frames; it
+adds only its own wrapping (SPI padding and the like) and reports when each
+exchange started. On **SPI and I2C** an announced mailbox exchange shares
+the cyclic exchange's bus transfer, its frames after the cyclic ones:
+
+| Bus | Request (down) | Reply (up) |
+|---|---|---|
+| SPI | command frame, zero padding up to offset L, mailbox request frame | state frame, zero padding up to offset L, mailbox reply frame |
+| I2C | write: command frame, mailbox request frame | read: state frame, mailbox reply frame |
+
+On SPI, L is the longer of the session's command and state frames, rounded
+up to a multiple of 4 bytes, so both mailbox frames start at the same
+offset and the transaction is L + 32 bytes. A transaction without a mailbox
+exchange is L bytes. Each side ignores the padding.
 
 ## Frame
 
@@ -87,7 +96,7 @@ ARM_GEN u16 | FLAGS u8 | FORCE_MASK u16 | EPOCH u16 | channel fields
 | Field | Meaning |
 |---|---|
 | `ARM_GEN` | DriveLink's arm generation |
-| `FLAGS` | bit 0: a mailbox exchange follows right after the **next** cyclic exchange. Bit 1: DriveLink has a new session (see "Session"). Other bits reserved, 0. |
+| `FLAGS` | bit 0: a mailbox exchange runs with the **next** cyclic exchange. Bit 1: DriveLink has a new session (see "Session"). Other bits reserved, 0. |
 | `FORCE_MASK` | bit *i*: motor channel *i* is forced (PWM low). A bit on a channel that is not a motor, or past the last channel, is malformed. |
 | `EPOCH` | the configuration this command was built for |
 | `duty` | ±32767 is ±1.0 duty; -32768 is malformed |
@@ -107,7 +116,7 @@ SESSION_ID u16 | EPOCH u16 | STATUS u8 | FAULT_MASK u16 | channel fields
 | `STATUS` | bit 0: watchdog tripped, latched (see "Watchdog"); bit 1: unconfigured, set exactly when `EPOCH` is 0; bit 2: mailbox pending (the aux has a fragment to send). Other bits reserved, 0. |
 | `FAULT_MASK` | bit *i*: channel *i* has a hardware fault. Bits past the last channel must be 0. |
 | `count` | the encoder count |
-| `sample_offset_us` | when the count was sampled, in µs after the start of the previous **cyclic** exchange: the one before the cyclic exchange carrying this reply. Mailbox exchanges between them don't count. |
+| `sample_offset_us` | when the count was sampled, in µs after the start of the previous **cyclic** exchange: the one before the cyclic exchange carrying this reply. Mailbox exchanges between them don't count (on transports that send them separately). |
 
 ### Watchdog
 
@@ -329,5 +338,5 @@ Checked by the [protocol tests](../../protocol/test/).
 |---|---|
 | Empty cyclic request, node 0, seq 0 | `01 01 00 00 00 00 00 00 00 00 00 03 63` |
 | Empty cyclic reply of a reset aux, session 0x0042 | `01 81 00 00 42 00 00 00 02 00 00 58 54` |
-| Cyclic request, node 0, seq 5, arm gen 2, a mailbox exchange after the next cyclic one, epoch 1; motor at duty -0.5, servo output and fallback 1500 µs | `01 01 00 05 02 00 01 00 00 01 00 00 C0 DC 05 DC 05 24 D3` |
+| Cyclic request, node 0, seq 5, arm gen 2, a mailbox exchange with the next cyclic one, epoch 1; motor at duty -0.5, servo output and fallback 1500 µs | `01 01 00 05 02 00 01 00 00 01 00 00 C0 DC 05 DC 05 24 D3` |
 | Idle mailbox request, node 0, seq 1, acking `FSEQ` 7 | `01 02 00 01 00 07`, 24 bytes of `00`, `FC 0F` |

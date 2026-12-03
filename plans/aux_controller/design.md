@@ -51,8 +51,8 @@ DriveLink commands over a board-level bus. Goals:
 | Exchange driving | The **node** drives it through an async bus API (`start` / `poll`), from the loop tick and a new **core end-of-tick hook** | Refined 2026-12-02 |
 | Logic reuse | The pure logic of `pwm_dir`, `quadrature` and `servo_pwm` is **parameterised** (item ids, diag codes, backend factory); local and aux types are two instantiations | From the review |
 | Frame | **One link frame format on every bus**: header, payload, CRC-16. Lengths are fixed per session for each exchange kind and direction. A bus adds only its own wrapping (SPI padding, UART delimiters, CAN splitting). | Changed 2026-12-02 |
-| Mailbox | **Separate mailbox exchanges**, flagged from the cyclic exchange; at most one per tick per node | Changed 2026-12-02: was a slot in every SPI frame |
-| Timestamps | The aux reports each sample's time **relative to the start of the previous cyclic exchange**, as each aux transport driver reports it (SPI NSS edge; on I2C the event Phase 2 finds, §5.6). DriveLink converts to its own clock. No clock sync. | Refined 2026-12-02: was the CS edge; the reference exchange defined 2026-12-03 |
+| Mailbox | **Separate mailbox exchanges** (their own frames), announced one tick ahead in the cyclic command; at most one per tick per node. On SPI and I2C the mailbox frames ride in the announced tick's cyclic transfer, after the cyclic frames | Changed 2026-12-02: was a slot in every SPI frame; packed into the cyclic transfer in Phase 2 (2026-12-03), as the S3 SPI slave can't re-arm between back-to-back transfers above 26.67 MHz |
+| Timestamps | The aux reports each sample's time **relative to the start of the previous cyclic exchange**, as each aux transport driver reports it (SPI NSS edge; on I2C the first request byte, §5.6). DriveLink converts to its own clock. No clock sync. | Refined 2026-12-02: was the CS edge; the reference exchange defined 2026-12-03; the I2C event chosen in Phase 2 (2026-12-03) |
 | Lost samples | The encoder seam reports **"no new sample"**; the estimator skips it and takes dt from its caller (the aux backend the measured time between samples, the local backend the nominal period as today). Only the link rule disarms. | From the review; dt from the caller 2026-12-03 |
 | Aux count | **Several per bus**: `node_id` is unique on its bus and the bus maps it (I2C address, SPI CS slot) | Refined 2026-12-02 |
 | Aux identity | A **build-time board file** per aux board (transport, pins, pin table, node id), plus optional **address straps** added to the node id | New 2026-12-02 |
@@ -467,13 +467,23 @@ index, last-fragment flag). Fragments travel only in **mailbox exchanges**:
   send; DriveLink has its own queue.
 - **One tick ahead** (decided in the Phase 1 review): when either side has
   something, the node sets "a mailbox exchange follows" in cyclic command n,
-  and the mailbox exchange runs right after cyclic exchange n+1, at most one
-  per tick per node. The aux keeps both next replies ready; the mailbox reply
+  and the mailbox exchange runs with cyclic exchange n+1, at most one per
+  tick per node. The aux keeps both next replies ready; the mailbox reply
   for tick n+1 is rebuilt after tick n's mailbox exchange, so its ack is one
-  exchange behind and no more. Phase 2 tests the back-to-back start on SPI
-  and I2C. If a bus can't do it, the mailbox exchange **replaces** cyclic
-  exchange n+1 instead: the aux must then know which kind to preload, and
-  that tick feeds no command to the aux watchdog.
+  exchange behind and no more.
+- **Packed on SPI and I2C** (Phase 2): the mailbox exchange travels in the
+  same bus transfer as cyclic exchange n+1, its frames right after the
+  cyclic ones (the request after the command, the reply after the state;
+  on SPI both start at the same offset, the longer cyclic frame rounded up
+  to 4 bytes). The aux knows from command n that
+  the next transfer is the longer one and preloads both replies together.
+  A separate transfer right behind the cyclic one failed on the S3 SPI
+  slave, which needs 18 µs after CS rises to load its next reply while
+  IDF's master leaves about 21 µs: 1.6–5.4 % of mailbox exchanges failed
+  (cut short, or the previous reply again) at 40–60 MHz. Packed, every
+  clock up to 60 MHz was clean, with one queue and fetch per tick; on I2C
+  packing saves an address phase and the slave's reset between transfers. Later transports (UART, CAN) may send the
+  mailbox frames as their own message.
 - An idle mailbox costs nothing on any bus.
 - A mailbox exchange is a request/reply pair like the cyclic one, so the same
   loss and retry rules apply; a lost fragment is resent.
@@ -534,14 +544,28 @@ started**:
 | Transport | Exchange-start event on the aux |
 |---|---|
 | SPI | NSS falling edge (EXTI or a timer capture on NSS) |
-| I2C | the start of the request write: the address-match interrupt if the slave driver exposes one (unverified, §13; Phase 2 finds the event) |
+| I2C | the first request byte arriving (an RX interrupt at one byte) minus two byte times; falls back to the request's end minus its bit time |
 | UART (later) | start of the request frame |
 | CAN (later) | the request's RX timestamp |
 
-On I2C the IDF v5.5 slave driver (v2) exposes receive and request callbacks
-rather than an address-match event (from memory, unverified), and a GPIO
-interrupt on the start condition also sees starts aimed at other aux on the
-bus. Phase 2 settles which event each I2C slave uses.
+On I2C (Phase 2): the IDF slave driver (v2) has no address-match event; its
+receive callback comes at the repeated start, the request's bit time plus
+21–31 µs after the START, and the real SCL period with weak pull-ups is
+longer than nominal (6 % at 400 kHz), so "request end minus bit time" was
+11–25 µs late for 21–29-byte requests and 71 µs for 61 bytes. The first
+request byte (the RX FIFO watermark at one byte, then raised) minus two
+byte times was within −5…+1 µs of the START edge at 100–400 kHz. A GPIO interrupt on the
+START is exact for a lone aux but on a shared bus marks the first exchange
+of the tick, another aux's (1.1–2.7 ms early for the second address), so no
+I2C aux uses it. The first-byte time is checked against the request's end
+(it must lie within the request's bit time, ±25 %); outside it, after a bus
+fault left a stale first byte, the aux uses the fallback.
+
+DriveLink's side: `bus.spi` records each exchange's CS falling edge (a GPIO
+interrupt on its own CS pin); the queue time plus the measured 27 µs is
+within 16 µs. `bus.i2c` records the transfer call time plus 33 µs, the
+measured call-to-START latency (max 109 µs): an error under 80 µs, 0.8 %
+of a 100 Hz tick and 1.6 % at 200 Hz, without an interrupt per exchange.
 
 The aux samples its inputs when it prepares the next cyclic reply, and
 reports each sample's time as an offset from the start of the **previous
@@ -565,19 +589,20 @@ so identical boards can share one bus without separate builds. DriveLink's
 - DriveLink is master; mode and clock are `bus.spi` params. Start at 10 MHz;
   the ESP32-S3 slave allows up to 60 MHz
   ([spi_slave, IDF v5.5.2](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/api-reference/peripherals/spi_slave.html)),
-  so the real limit is the PCB and the F411.
+  and Phase 2 ran clean up to 60 MHz between two devkits on jumper wires (at
+  80 MHz the slave's replies fail), so the real limit is the PCB and the F411.
 - A transaction is as long as the longer of the two frames, padded to a
-  multiple of 4 bytes, at most 256 bytes (to confirm).
+  multiple of 4 bytes, at most 256 bytes (to confirm). In a tick with a
+  mailbox exchange the mailbox frames follow the cyclic ones from the next
+  4-byte boundary, in the same transaction (§5.4).
 - No data-ready line. A slave that is not ready produces a CRC or sequence
   miss, counted as a lost cycle.
-- A mailbox exchange right after a cyclic one needs the slave re-armed with
-  its preloaded mailbox reply (one tick ahead, §5.4). IDF `spi_master` has no
-  delay between queued transactions, and the real-time loop can't wait, so
-  Phase 2 tests whether back-to-back queued transactions leave the slave its
-  re-arm time; if not, the §5.4 fallback (the mailbox exchange replaces the
-  next cyclic one) applies.
+- **Master cost** (Phase 2, ESP32-S3 at 1 and 2 kHz in a real-time task):
+  zero-timeout queue 5 µs and fetch 2.5 µs (max 20 and 8), queue to CS edge
+  26–27 µs (max 43).
 - **ESP32-S3 slave:** its next transaction must be queued before the master
-  clocks; the re-arm time after each exchange is to be measured.
+  clocks; after CS rises it needs about 18 µs to load the next reply, which
+  is why a second transfer right behind the first can fail (§5.4).
 - **F411 slave:** double-buffered replies (the buffer in flight is never
   written), and the SPI and its DMA are reset on every NSS edge so a clock
   glitch can't shift the frame.
@@ -590,22 +615,52 @@ so identical boards can share one bus without separate builds. DriveLink's
 - DriveLink is master at **400 kHz** (Fast mode). The F411 has, as far as we
   know, no Fast-mode Plus I2C (to verify), so 400 kHz is the design target;
   S3-only buses may run faster, and the budget check uses the real clock.
-- One exchange = write the request, repeated start, read the reply. The reply
-  is prepared before the exchange (§5.2), so the protocol never needs clock
-  stretching; masters still tolerate a slave that stretches.
+- One exchange = write the request, repeated start, read the reply; in a
+  tick with a mailbox exchange the mailbox request follows the command in
+  the write and the mailbox reply follows the state in the read (§5.4). The
+  reply is prepared before the exchange (§5.2), so the protocol never needs
+  clock stretching; masters still tolerate a slave that stretches (the S3
+  slaves stretched 1–6 µs at the read-address match, counted from ISR
+  entry).
 - 7-bit addresses 0x08–0x77, never the ROM bootloader's fixed address (§8).
+- **Transfer time** (Phase 2, ESP32-S3 master with internal pull-ups): the bit
+  estimate plus about 100–130 µs. A servo aux's cyclic exchange (29 B down,
+  13 B up) takes 1.12 ms at 400 kHz, 2.62 ms with its mailbox frames packed;
+  4.09 ms and 2.09 ms at 100 and 200 kHz.
+- **Bus timeout:** the IDF master converts its timeout with `pdMS_TO_TICKS`,
+  which rounds down to 10 ms ticks, so a timeout under two ticks expires
+  anywhere from 0 to 10 ms early: Phase 2 saw failed transfers and 2–4 ms
+  stalls that changed from boot to boot. `bus.i2c` passes at least two ticks
+  (`msToTicksCeil(timeout) + 1`, as `imu.bno055` does).
 - **Stuck bus:** DriveLink's transfers are bounded by the bus timeout. When SDA
   or SCL stays low, `bus.i2c` clocks out 9 SCL pulses and a STOP, re-inits,
   records `BusRecovered`, and raises `BusFault` while the bus stays unusable.
   The aux slave releases the bus itself when SCL stays low past a timeout
   (a timer on the F411, whose I2C has no hardware timeout) and resets its I2C
-  peripheral.
-- **ESP32-S3 slave:** the IDF v5.5 I2C slave driver (v2); its behaviour with a
-  preloaded reply and repeated start is to be checked on the bench.
-- **Every I2C slave** flushes leftover TX bytes at the start of each new
-  transaction: a master that read only part of a reply would otherwise shift
-  every later reply. (The F411 SPI slave gets the same from its NSS-edge
-  reset.)
+  peripheral. Phase 2: a line held low 100 ms cost three master resets and
+  the bus was back 90–99 ms after the fault began; a master dying mid-read
+  (SCL low 50 ms) one reset and 51–61 ms. In 4 of about 60 stuck-SDA runs
+  the S3 master then read only zeros until the run ended, though the slave
+  got every request: its bus reset resets only the FSM, not the
+  peripheral. `bus.i2c` therefore treats bad replies from every node on the
+  bus after a recovery as its own fault and deletes and re-creates its bus
+  (a full peripheral reset), and counts it.
+- **Every I2C slave starts each reply at its first byte**, whatever the
+  last transfer did: a master that read only part of a reply (a timeout,
+  an abort, a bus clear) would otherwise shift every later reply.
+- **ESP32-S3 slave:** a register-level slave (its own ISR on the
+  controller), not the IDF slave driver. After a partial read the S3's TX
+  path stays one byte behind for good (it sends the received address byte
+  first), and only a peripheral reset clears it: neither a TX FIFO reset nor
+  an FSM reset does, and the IDF driver v2 neither resets nor can be reset
+  without deleting and re-creating it (236 µs and allocations per reply).
+  The S3 slave therefore resets and reconfigures its I2C peripheral and
+  preloads the next reply after every STOP of a transfer that touched it:
+  addressed since the last reload, a byte gone from the preloaded TX FIFO,
+  or a last reload that met a busy bus (15–24 µs typical with the reply
+  build, 56 max, no allocation). The S3 raises transfer-complete for every
+  STOP on the bus; after another aux's transfer it does nothing, so it
+  never resets in front of the next aux's exchange.
 - **F411 slave:** interrupt-driven, with the I2C errata of the F4 family in
   mind; the I2C pins must also be the ROM bootloader's I2C pins for recovery
   (§8, AN2606).
@@ -638,8 +693,9 @@ leaves, §4.8):
 **I2C sizing.** At 400 kHz a byte takes 22.5 µs, and the budget counts a
 mailbox exchange (32 B each way, ~1.5 ms) for every node. A servo aux with 4
 servos needs ~26 B down and ~12 B up, about 1 ms per cyclic exchange with
-addressing, so ~2.5 ms with its mailbox: two such aux fit a 100 Hz loop's
-5 ms. A closed-loop motor aux at 100 Hz (~125 B per cycle, ~3 ms, ~4.5 ms
+addressing, so ~2.5 ms with its mailbox (Phase 2 measured 1.12 ms and
+2.62 ms packed): two such aux fit a 100 Hz loop's 5 ms. A closed-loop
+motor aux at 100 Hz (~125 B per cycle, ~3 ms, ~4.5 ms
 with its mailbox) fits one per bus; a second needs a slower loop. Raw-I/O
 motors and encoders don't run on I2C anyway (§4.2).
 
@@ -892,7 +948,7 @@ it runs on SPI or I2C.
 | Layer | What | Where |
 |---|---|---|
 | Native | Codecs (round-trip, exact length, malformed input), fragmentation, session, watchdog, epoch handling, the reversal rule; the refactored local and aux types against fakes; the estimator with skipped samples; the extracted cascade library (the existing `controller.cascade_pid` tests, unchanged), the aux closed-loop channel against a fake HAL (command counter, param acknowledgement and resend, stop on watchdog and force) | `protocol/test/`, `firmware/test/native/`, `aux_controller/test/native/` |
-| Native: transport conformance | One suite that runs the common node and aux code over a fake bus and checks every transport the same way: lost, corrupted, late and stuck exchanges, node id mismatch, mailbox under loss, exchange-start offsets, the bus budget and the automatic timeout. Fake SPI and I2C drivers add their bus-specific cases (I2C stuck lines and recovery, NACK, SPI padding and re-arm gap). | `firmware/test/native/`, `aux_controller/test/native/` |
+| Native: transport conformance | One suite that runs the common node and aux code over a fake bus and checks every transport the same way: lost, corrupted, late and stuck exchanges, node id mismatch, mailbox under loss, exchange-start offsets, the bus budget and the automatic timeout. Fake SPI and I2C drivers add their bus-specific cases (I2C stuck lines and recovery, NACK, a partial read, SPI padding, the packed mailbox frames). | `firmware/test/native/`, `aux_controller/test/native/` |
 | vdev | The pure aux firmware core behind an in-process bus (a bus type only vdev registers, with no pin params, as vdev has no pins; named in Phase 5), so host, CLI, GUI and ROS workflows can use aux instances without hardware | `host/vdev/` |
 | HIL | Two ESP32-S3 devkits wired for **SPI and I2C at once**, each board file picking the transport. Every check runs on both: lost-cycle rates, watchdog trip, servo fallback, reset recovery, link loss while armed, request-direction cut (MOSI or SDA), I2C stuck-bus recovery, the I2C address straps | bench checks in [the hardware checklist](../hardware-checklist.md) |
 | HIL closed loop | The motor with its encoder under `controller.aux_cascade_pid` on SPI and on I2C: step responses against the same motor under local `controller.cascade_pid`, mode switches, gain changes while running, watchdog trip and link loss while moving, Tune page and ROS by name | bench checks in the hardware checklist |
@@ -940,9 +996,12 @@ an aux-side high-rate capture (§13).
 - The aux bootloader: its flash layout on the F411, the length of its wait
   window after reset, and whether the ESP32-S3 aux gets one or keeps USB
   flashing.
-- The ESP32-S3 SPI slave's re-arm time, whether a mailbox exchange can follow
-  a cyclic one back to back on each bus (§5.4 has the fallback), and the
-  PCB's maximum SPI clock.
+- The PCB's maximum SPI clock (two devkits on jumper wires ran clean to
+  60 MHz, Phase 2).
+- A packed transfer the aux didn't expect (it missed command n): whether it
+  takes the mailbox request by the transfer's length, and that its reply
+  past the cyclic frame fails the mailbox CRC so the window resends (Phases 4
+  and 5 decide it with the conformance suite).
 - The maximum cyclic frame length a transport allows (the link itself caps
   a layout at 16 channels: a 77-byte command and a 141-byte state). The
   mailbox frame is 32 bytes (Phase 1).
@@ -966,6 +1025,4 @@ an aux-side high-rate capture (§13).
 - **Unverified facts:** the F411 ROM bootloader's SPI and I2C pins and its I2C
   address (AN2606); the F411 JTAG pin pulls at reset (RM0383); the F411 timer,
   SPI and I2C alternate-function pins (datasheet); that the F411 has no
-  Fast-mode Plus I2C; the ESP32-S3 I2C slave driver v2's behaviour with a
-  preloaded reply, and whether it exposes an address-match event for the
-  exchange start (§5.6); that the ESP32-S3 ROM loader has no SPI-slave mode.
+  Fast-mode Plus I2C; that the ESP32-S3 ROM loader has no SPI-slave mode.

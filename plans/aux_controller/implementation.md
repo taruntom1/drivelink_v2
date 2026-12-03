@@ -441,6 +441,200 @@ gate is green; the spec's golden frames match the tests.
   hand, or as a check if the plan keeps the code), plus `gen native` and the
   rows for anything else it touches.
 
+Next: Phase 2 is done (in review). Bench state: the bench board (COM3) is
+back on its normal firmware and layout (checked 2026-12-03, after the
+review re-run too); the second devkit (COM5) stays on the spike. The raw results
+are in `build/spike_results/*.jsonl` (local, not committed).
+
+**Decisions (2026-12-03):**
+
+- Bench: the bench board (COM3, CH343) is the DriveLink-side master, the
+  second devkit (COM5, CH343) the aux-side slave. The user allowed flashing
+  both and driving their bus and timing pins (no motor attached), the forced
+  stuck-bus faults included; the bench board's normal firmware and saved
+  layout are restored at the end. The spike uses the firmware's partition
+  table, so NVS is kept.
+- One IDF app, `firmware/test/aux_link_spike/`, the role and the test picked
+  over a UART0 console (921600 baud, the CH343 port: one cable per board),
+  results as JSON lines; a Python runner drives both boards.
+- The spike code is kept as a reference, built by hand (no validate check);
+  Phase 6 deletes it once the S3 target covers its drivers.
+- I2C slave: measure the IDF v5.5.2 slave driver v2 first. Its source
+  (`i2c_slave_v2.c`) stretches SCL on address match, runs the receive and
+  request callbacks in that ISR and clears the stretch only in
+  `i2c_slave_write`, which is not ISR-safe; it also resets a dirty TX FIFO
+  (32 bytes). If v2 stretches or can't serve a back-to-back mailbox, a
+  register-level (`i2c_ll`) slave with its own ISR is tried too, and the
+  winner is Phase 6's.
+- Wiring (same GPIOs on both boards): SPI on the FSPI IOMUX pins CS 10,
+  MOSI 11, SCLK 12, MISO 13; I2C pairs 8/9 (slave I2C0) and 4/5 (slave
+  I2C1, a second address), point to point: the master's I2C0 outputs drive
+  both pairs and its input is routed to the addressed slave's pair before
+  each transfer (no breadboard to join the lines). Both slaves see every
+  START and address; the test can't see one slave corrupting the other's
+  transfer, which Phase 9's real shared bus covers. A marker line slave
+  GPIO 14 → master GPIO 14, and GND. Internal pull-ups only: I2C runs at
+  100, 200 and 400 kHz and the results give the highest clean clock.
+- Timing end to end: the slave pulses the marker when it samples and
+  reports the offset from its exchange-start event; the master timestamps
+  the marker, converts the offset with its own recorded exchange start and
+  logs the error. The master also reads back its own CS edge (input on the
+  CS pin) for the queue-to-edge latency.
+- Results in [phase-2-results.md](phase-2-results.md); status gets a summary
+  and the hardware log a row per run.
+- Found while building (2026-12-03): the console runs at 115200 (921600
+  needs IDF's custom-UART console option; 115200 is enough and matches the
+  boot log). The runner has a `--wire-check` that drives each jumper both
+  ways before a run.
+- **SPI mailbox exchange (user decision, 2026-12-03): packed.** Back to back,
+  the S3 slave needs 18 µs after CS rises to load its next reply and IDF's
+  master leaves about 21 µs between queued transactions: 0 loss up to
+  26.67 MHz, 1.6–5.4 % of mailbox exchanges failed at 40–60 MHz (cut
+  short, or the previous reply again: corrected in step 6, which also
+  counted the stale ones). Packing
+  the announced mailbox frame into the cyclic exchange's CS frame (cyclic
+  frame padded to 4, then the 32-byte mailbox frame) gave 0 errors at every
+  clock up to 60 MHz with one queue/fetch per tick. Design §5.4/§5.7 and the
+  later scopes change in step 6.
+- **SPI measurements so far** (10 MHz unless noted, 1 and 2 kHz, 10–20 k
+  exchanges each, 0 lost cyclic frames): queue 5 µs, fetch 2.5 µs (max
+  20/8), queue→CS edge 26–27 µs (max 43); cyclic exchanges clean to
+  60 MHz both ways, at 80 MHz the slave receives but its replies fail (S3
+  slave TX limit 60 MHz); `sample_offset_us` converted from the master's
+  CS-edge time is within −4…0 µs of the marker, from the queue time
+  −46…−26 µs (so `bus.spi` should record the CS edge, or the queue
+  time plus a measured latency).
+- **I2C driver v2 measurements so far** (servo layout: 29 B down, 13 B up;
+  internal pull-ups only): 100, 200 and 400 kHz at 100 and 200 Hz, both slave
+  modes, every exchange clean (1–2 k each). Transfer time is the bit
+  estimate plus about 100 µs (pre) or 110–130 µs (req): 4.09 ms at 100 kHz,
+  2.09 ms at 200 kHz, 1.11–1.13 ms at 400 kHz. Address-match stretch: 1–2 µs in
+  `pre` mode (preloaded reply, stretch cleared from on_request), 13 µs
+  (max 35) in `req` mode (reply written by a task). The first SDA fall after
+  ≥ 500 µs idle is a reliable START event (1 per exchange); on_receive comes
+  at the repeated-start read address match, not at the exchange start.
+- **Found: the I2C transfer timeout must be ≥ 2 FreeRTOS ticks.** The IDF
+  master converts `xfer_timeout_ms` with `pdMS_TO_TICKS` (rounds down), so
+  10 ms is one 10 ms tick and expires anywhere from 0 to 10 ms: transfers
+  then failed (`ESP_ERR_INVALID_STATE`) or stalled 2–4 ms, varying by boot.
+  With 30 ms, 8 runs × 1000 at 100 kHz were clean. The IMU module already
+  passes `msToTicksCeil(timeout)+1` ticks; Phase 5's `bus.i2c` must too.
+- **I2C driver v2, the rest of step 4** (400 kHz, 100 Hz, 1000 exchanges per
+  run unless noted): back-to-back and packed mailbox exchanges clean in both
+  modes (cyclic 1.12 ms + mailbox 1.65 ms back to back, 2.62 ms packed); two
+  addresses (two controllers on the slave board, both pads seeing every
+  START) clean, one START per tick on each, so the second address's
+  START-detector event is the first address's START (its request arrived
+  1.87 ms after it); `sample_offset_us` against the START edge −8…−4 µs
+  (pre) and −3…−2 µs (req), against the transfer call −113…−35 µs (call →
+  START 33 µs, max 109); stuck SDA or SCL held 100 ms by the slave: 3 master
+  resets, back in 90–99 ms; master dying mid-read (SCL low 50 ms): 1 reset,
+  back in 52–61 ms. The request-received callback lags the START by the
+  request's bit time plus 21–31 µs; the real SCL period at 400 kHz with
+  internal pull-ups is about 6 % longer than nominal (73 µs extra over a
+  61-byte request).
+- **Found: an S3 slave on driver v2 never recovers from a partial read.**
+  After a master reads part of a reply (or aborts mid-read), every later
+  reply arrives shifted by one byte: the slave sends its own address byte
+  (0x51) and then the FIFO, for good. On the S3 `i2c_slave_write`'s
+  dirty-FIFO reset isn't built (only for targets that can't read the stretch
+  cause); resetting the TX FIFO or the FSM ourselves doesn't clear it either.
+  Re-creating the slave device (a peripheral reset) does: re-created when
+  bytes were left over, 142 of 142 partial reads recovered; re-created
+  before every reply (236 µs, max 493, with allocations) too. (One stuck-bus
+  run in 12 that never recovered was first counted against the slave here;
+  the review below showed it was the master.)
+  Design §5.7's "flush leftover TX bytes" is not enough on the S3.
+- **User decisions (2026-12-03), after step 4:**
+  - Build the register-level I2C slave now (step 5): its own ISR, the reply
+    preloaded, and a peripheral reset and reconfigure before every reply,
+    without allocation. It is Phase 6's slave if it passes.
+  - I2C packs the mailbox frame into the cyclic transfer, like SPI.
+  - The aux's I2C exchange-start event is the request-received moment minus
+    the request's write time (only its own address counts; no wire change).
+    Step 5 also measures a first-byte timestamp (an RX FIFO watermark of 1)
+    minus two bytes, which is less sensitive to the real SCL period.
+  - DriveLink's `bus.i2c` takes each exchange's start as the transfer call
+    time plus 33 µs (no interrupt; error under 80 µs at 100–200 Hz).
+- **Register-level slave (step 5, `i2c_slave drv=ll`):** its own ISR on the
+  controller, the reply preloaded into the TX FIFO, and before every reply a
+  peripheral reset and reconfigure (14 µs typical, max 57, reply build
+  included, no allocation). Every suite clean: 100/200/400 kHz at 100 and
+  200 Hz, packed mailbox, two addresses, 142 of 142 partial reads recovered
+  (with only the FIFOs reset instead, the same permanent shift as v2, so it
+  is the S3 controller, not the driver), 12 stuck-bus runs back in 52–98 ms
+  with at most one bad reply each. Address-match stretch 5 µs. The S3 raises
+  transfer-complete for every STOP on the bus, addressed or not, so with two
+  addresses each slave also reloads after the other's exchange (harmless).
+  Start estimates against the START edge: request-received minus the bit
+  time +20…+24 µs (69 µs for a 61-byte packed request); the first request
+  byte (RX watermark 1) minus two bytes −6…0 µs; end to end through the
+  marker −4…+3 µs. Once per bus fault the first-byte time was stale (from
+  the aborted transfer).
+- **User decision (2026-12-03), after step 5:** Phase 6's I2C exchange-start
+  event is the first request byte minus two bytes, with a sanity check that
+  falls back to request-received minus the write time.
+- **Independent review (2026-12-03, before the PR, at the user's request):**
+  a fresh reviewer read the branch. Fixed: the wire doc's SPI packed layout
+  now matches what was measured (both mailbox frames at one offset L, the
+  longer cyclic frame rounded up to 4); the register-level slave's ISR and
+  task (different cores) share state under a spinlock and the reply is
+  built in a staging buffer; its teardown frees the interrupt before the
+  task; figures corrected (start estimate late, not early; reset time by
+  layout). Its point that resetting after every STOP on the bus can make an
+  aux miss an exchange that follows another aux's STOP closely led to a
+  narrower rule: reset after a STOP only if the transfer touched this slave
+  (addressed, a TX byte gone, or the last reload met a busy bus). A first
+  try with "addressed" alone left one stuck-SDA run in 12 bad for good,
+  and its bytes showed the fault was the **master**: after the stuck-SDA
+  recovery it read `19 19 …` and then only zeros while the slave got every
+  request. The same signature explains every earlier "stuck-bus run shifted
+  for good" (4 in about 60 stuck-SDA runs, driver v2 and register level).
+  The S3 master's `i2c_master_bus_reset` resets only the FSM; re-creating
+  the master bus after each reset (`reinit=1`) was tried, but the fault
+  didn't recur in 24 more runs with or without it, so the cure is open
+  (Phase 5 detects and re-creates, Phase 7 checks). The LL suites were
+  re-run on the final code (these numbers are in the results). Recorded as
+  open: a packed transfer the aux didn't expect (design §13), and the
+  shortest gap between two aux's exchanges (Phase 9).
+
+**Steps:**
+
+- [x] 1. Record this plan; status `in progress`.
+- [x] 2. App skeleton: console, role and test commands, JSON output, the
+  runner `run_spike.py`, frames from the Phase 1 codecs for a raw-I/O
+  layout (4 motors, 4 encoders) and the 16-channel worst case; the master
+  loop on `rtos_util::TaskTimer`. Zero-warning `idf.py build`.
+- [x] 3. SPI: master queue/fetch with zero timeout at 1 and 2 kHz (their
+  cost, CS loopback latency, exchange-start jitter), slave re-arm time, a
+  back-to-back mailbox exchange after each cyclic one, the clock sweep
+  10/20/40/60 MHz, CRC and sequence loss, `sample_offset_us` end to end.
+  Bench runs.
+- [x] 4. I2C with driver v2 at 100/200/400 kHz and 100–200 Hz: transfer time
+  against §5.8, stretch time, preload, the exchange-start event (address
+  match, callbacks, a START GPIO interrupt) and a START aimed at the other
+  address, TX flush after a partial read, back-to-back mailbox, forced
+  stuck SDA/SCL with the master's 9-pulse recovery, the slave's SCL-low
+  release, `sample_offset_us`. Bench runs.
+- [x] 5. Register-level I2C slave (the user chose to build it after v2's
+  partial-read finding): a peripheral reset before every reply, packed
+  mailbox, the request-received and first-byte start estimates against the
+  START edge; the same suites. Bench runs.
+- [x] 6. Results and conclusions (back to back or the fallback per bus, decided: packed on both; the
+  I2C exchange-start event, the highest clean SPI clock); design §5.4,
+  5.6, 5.7, §13 and the Phase 4, 5, 6 and 9 scopes; hardware log; restore
+  the bench board's normal firmware and check its saved layout.
+- [x] 7. Gate: `python tools/validate.py --only gen native` plus the rows of
+  anything else touched, and the spike's `idf.py build` by hand with zero
+  warnings. Status, handoff, PR into `aux_controller`.
+
+**Exit criteria:** every scope item has a measured result or a recorded
+reason it couldn't be measured; each bus has a back-to-back-or-fallback
+decision (met: both buses pack the mailbox, a third option the user
+chose); the I2C exchange-start event and Phase 6's slave approach are
+chosen; the bench board is back on normal firmware with its layout intact.
+Size estimate: 2000–2800 changed lines, one PR.
+
 ### Phase 3 — Core hook and shared logic
 
 - **Scope:** DriveLink changes with **no behaviour change** for existing
@@ -479,7 +673,9 @@ gate is green; the spec's golden frames match the tests.
   - the **transport interface** ("a request arrived, here is the prepared
     reply, an exchange started at t") and the slave side of both exchange
     kinds: the next cyclic reply rebuilt after each cyclic request, the next
-    mailbox reply after each mailbox exchange (one tick ahead), and the
+    mailbox reply after each mailbox exchange (one tick ahead), the two
+    packed into one reply for a tick that carries a mailbox exchange (SPI
+    and I2C, Phase 2; the SPI padding to 4 bytes between them), and the
     previous-request sequence rule in every reply;
   - the session (HELLO, CONFIGURE validation of every record before any
     change, START, COUNTERS, REJECTED for a refused body, UNSUPPORTED for
@@ -519,9 +715,16 @@ gate is green; the spec's golden frames match the tests.
     regenerated headers and docs;
   - the **bus API** (`start` / `poll`, exchange start times, exchange-time
     estimate) and both bus types: `bus.spi` with zero-timeout queue/fetch in
-    the real-time loop, CS slots and the mailbox gap from Phase 2; `bus.i2c`
-    with bounded blocking transfers in a non-real-time loop, stuck-bus
-    recovery, `BusFault` and `BusRecovered`; the **bus budget** check and
+    the real-time loop, CS slots, the exchange start from its own CS falling
+    edge (a GPIO interrupt) and the mailbox frames packed into the cyclic
+    transaction (Phase 2); `bus.i2c` with bounded blocking transfers in a
+    non-real-time loop, a transfer timeout of at least two ticks
+    (`msToTicksCeil(timeout) + 1`: Phase 2 found shorter ones expire early),
+    the exchange start as the call time plus 33 µs, the mailbox frames packed
+    into the cyclic transfer, stuck-bus recovery (and, when every node on
+    the bus replies badly after a recovery, deleting and re-creating the
+    bus: Phase 2 saw the S3 master read only zeros after an FSM-only reset),
+    `BusFault` and `BusRecovered`; the **bus budget** check and
     `BusOverloaded` against what the loop period leaves after the loop's
     measured run time, with I2C exchange time counted as loop run time
     (design §4.8); the optional BOOT0 pin (held low; used in Phase 11);
@@ -538,7 +741,7 @@ gate is green; the spec's golden frames match the tests.
     `kRequestStallExchanges` without progress, `kRequestAttempts` sends;
     REJECTED raises `LinkDown` with the reason in a record), the
     previous-request sequence rule on replies, mailbox exchanges announced
-    one tick ahead (back to back, or the fallback Phase 2 chose),
+    one tick ahead and packed into that tick's cyclic transfer,
     `LinkDown` / `LinkLost` (cleared once DriveLink has disarmed) /
     `VersionMismatch` / `TimeoutTooShort`, the **automatic timeout** (max
     1000 ms; a floor above the cap raises `TimeoutTooShort`; a recomputed
@@ -552,7 +755,8 @@ gate is green; the spec's golden frames match the tests.
     the aux backend (atomic slots, force bits, output and fallback pulses);
   - the **DriveLink half of the conformance suite**: node against the Phase 4
     aux common end to end over the fake bus, with fake SPI and I2C drivers
-    for bus-specific cases;
+    for bus-specific cases (a partial I2C read, SPI padding, the packed
+    mailbox frames, a packed transfer the aux didn't expect: design §13);
   - a **simulated aux in vdev** running the Phase 4 common code behind an
     in-process bus (a bus type only vdev registers, with no pin params; the
     phase names it), with **CTest cases** in the host suite (add, configure and
@@ -575,13 +779,21 @@ gate is green; the spec's golden frames match the tests.
 ### Phase 6 — ESP32-S3 aux target
 
 - **Scope:** `aux_controller/targets/esp32s3/`, an ESP-IDF project on the
-  Phase 4 common code: the **SPI slave** (DMA, NSS exchange-start) and the
-  **I2C slave** (driver v2, the exchange-start event Phase 2 chose, TX flush at
-  each new transaction, SCL-low release),
+  Phase 4 common code: the **SPI slave** (DMA, NSS exchange-start, the
+  packed mailbox reply) and the **register-level I2C slave** grown from the
+  Phase 2 spike's `i2c_ll_slave.cpp` (its own ISR, the reply preloaded, a
+  peripheral reset and reconfigure after every STOP of a transfer that
+  touched it, ISR and task state under one spinlock, no `Hist` or other
+  flash code in the ISR, the
+  first-request-byte exchange start with its sanity check and fallback,
+  design §5.6, SCL-low release),
   MCPWM/PCNT/LEDC HAL, driver enable, the S3 pin table, board files for an
   SPI board and an I2C board with address straps, USB flashing. The phase adds
   the `aux-s3` check (zero-warning `idf.py build`, its scoped inputs) and its
   CI job in the ESP-IDF container; `tools/version.py` covers the aux build.
+  The phase deletes the Phase 2 spike (`firmware/test/aux_link_spike/`) once
+  the S3 target covers its drivers, and moves anything still useful from its
+  runner into the Phase 7 bench scripts.
 - **Gate:** `python tools/validate.py full` (a new check), which includes
   `aux-s3` and `aux-native`.
 
@@ -656,7 +868,12 @@ gate is green; the spec's golden frames match the tests.
   ROM bootloader's pins (AN2606) for Phase 11. Repeat the Phase 7 and Phase 8
   bench checks on the F411 on both buses, and run **two aux on one I2C bus**
   (an S3 aux and the F411, at different addresses): both cyclic, the bus
-  budget, stuck-bus recovery with both on the bus.
+  budget, stuck-bus recovery with both on the bus, a partial read on one
+  while the other keeps its replies whole, and each aux's exchange-start
+  offset against its own exchange (the Phase 2 spike had no breadboard to
+  join the lines, so it could not show one slave disturbing another's
+  transfer). The F411 I2C slave must start each reply at its first byte
+  after a partial read (design §5.7).
 - **Gate:** `python tools/validate.py full` (a new check and toolchain),
   which includes `aux-f411`, plus the F411 bench checks, which can't be
   deferred.
