@@ -12,7 +12,7 @@
 /// next one.
 ///
 /// Rules:
-/// - `attach` and `detach` run at start (and destruction) only; `start` and
+/// - `attach` and `detach` run at start only; `start` and
 ///   `poll` only in the loop of the bus and its nodes (refs share a loop).
 ///   They follow that loop's rules: on a real-time loop neither blocks or
 ///   allocates; a bus on a non-real-time loop may block in `start` for a
@@ -75,7 +75,9 @@ public:
     /// Claim `node_id` on this bus. False if the bus cannot reach that id
     /// (out of its range) or another node holds it. Start only.
     virtual bool attach(uint8_t node_id) = 0;
-    /// Release a node attach() claimed. Destruction only.
+    /// Release a node attach() claimed, when the node's own start fails
+    /// after it. Start only: a node never calls its bus while it is
+    /// destroyed (the core destroys instances in layout order).
     virtual void detach(uint8_t node_id) = 0;
 
     /// Start one exchange with an attached node. False (nothing started) if

@@ -93,6 +93,9 @@ set(FIRMWARE_SOURCES
     ${COMPONENTS_DIR}/diag/src/diag_protocol.cpp
     ${COMPONENTS_DIR}/diag/src/diag_table.cpp
     ${COMPONENTS_DIR}/mod_aux_link/src/engine.cpp
+    ${COMPONENTS_DIR}/mod_aux_link/src/module.cpp
+    ${COMPONENTS_DIR}/mod_aux_link/src/native/reset_line_native.cpp
+    ${COMPONENTS_DIR}/mod_bus/src/sim/bus_sim.cpp
 )
 
 # Generator fixtures: the generator runs on tools/gen/tests/fixtures at build
@@ -174,6 +177,7 @@ set(TEST_SOURCES
     tests/test_diag_protocol.cpp
     tests/test_diag_table.cpp
     tests/test_aux_link_engine.cpp
+    tests/test_aux_link_module.cpp
 )
 
 add_executable(native_tests ${TEST_SOURCES} ${CORE_SOURCES} ${FIRMWARE_SOURCES} ${GEN_FIXTURE_HEADERS})
@@ -189,6 +193,8 @@ target_include_directories(native_tests PRIVATE
     ${COMPONENTS_DIR}/mod_motor/include
     ${COMPONENTS_DIR}/mod_bus/include
     ${COMPONENTS_DIR}/mod_aux_link/include
+    ${COMPONENTS_DIR}/mod_aux_link/src/native
+    ${COMPONENTS_DIR}/mod_bus/src/sim
     ${COMPONENTS_DIR}/mod_servo/include
     ${COMPONENTS_DIR}/pid/include
     ${COMPONENTS_DIR}/velocity_estimator/include

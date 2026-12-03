@@ -1189,7 +1189,7 @@ and need nothing from each other.
 
 #### Phase 5a — Bus API, node and `bus.sim`
 
-Next: steps 1–5 are done; start step 6 (the `link.aux` Instance and the pause rule). The core's `refusePauseWhileArmed()` and `core_os::firmwareVersion()` are in the working tree, uncommitted.
+Next: steps 1–7 are done; start step 8 (the DriveLink half of the conformance suite).
 
 - **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
   transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
@@ -1244,11 +1244,11 @@ Next: steps 1–5 are done; start step 6 (the `link.aux` Instance and the pause 
   rule, the empty and unconfigured restart, aux reset, force bits and arm
   generation, sample-time conversion, the timeout floor and
   `TimeoutTooShort`.
-- [ ] 6. `link.aux` Instance and the pause rule. Tests: binds and signals,
+- [x] 6. `link.aux` Instance and the pause rule. Tests: binds and signals,
   diag raise and clear (LinkLost only while armed, cleared on disarm), the
   rate-limited records, NRST held released, a paused action refused while
   armed on a loop with a node and allowed disarmed.
-- [ ] 7. `bus.sim`. Tests (a Core with `bus.sim` and `link.aux`): reaches
+- [x] 7. `bus.sim`. Tests (a Core with `bus.sim` and `link.aux`): reaches
   cyclic and arms; an absent aux gives `LinkDown` and blocks ARM; an aux
   vanishing while armed raises `LinkLost` and disarms, which clears after
   the disarm; the aux coming back restarts the session; `loss_permille`

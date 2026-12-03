@@ -120,6 +120,9 @@ struct InstanceRecord {
     InstanceState state = InstanceState::Running;
     /// Set by `InstanceContext::wantEndTick()`: the loop calls endTick().
     bool end_tick = false;
+    /// Set by `InstanceContext::refusePauseWhileArmed()`: while armed, the
+    /// core refuses paused actions on this instance's loop.
+    bool refuse_pause_armed = false;
     /// Null unless `state` is Running.
     std::unique_ptr<Instance> object;
     /// One per item of `desc`, by index.
@@ -206,6 +209,12 @@ public:
 
     /// Opt in to `Instance::endTick()`. Start only.
     void wantEndTick() { m_record.end_tick = true; }
+
+    /// While armed, refuse every paused action on this instance's loop, as
+    /// the core does on a real-time loop: a pause would stop something the
+    /// instance must run every tick (an aux link's frames). Start only; it
+    /// takes effect only if the instance starts.
+    void refusePauseWhileArmed() { m_record.refuse_pause_armed = true; }
 
     /// Record why `start()` failed. `stage` is the instance's own (below
     /// 0x100) and goes into `core.InstanceStartFailed` arg1; `err` is its
