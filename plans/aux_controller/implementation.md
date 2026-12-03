@@ -667,7 +667,7 @@ Size estimate: 2000–2800 changed lines, one PR.
   `controller.cascade_pid` and a servo if the phase plan finds device
   behaviour could change.
 
-Next: step 5, the `cascade` component.
+Next: step 6, `PwmDirLogic` and `QuadratureLogic` with traits.
 
 **Decisions (2026-12-03):**
 
@@ -738,7 +738,7 @@ Next: step 5, the `cascade` component.
 - [x] 4. `velocity_estimator` component and the encoder seam. Tests: the
   existing estimator tests, a stale sample skipped, nominal dt accumulated,
   measured dt.
-- [ ] 5. `cascade` component; `controller.cascade_pid` as a wrapper. Tests:
+- [x] 5. `cascade` component; `controller.cascade_pid` as a wrapper. Tests:
   `test_motor_modules` unchanged, plus library tests (mode switch, hold,
   fresh command, limits, reset).
 - [ ] 6. `PwmDirLogic` and `QuadratureLogic` with traits. Tests:

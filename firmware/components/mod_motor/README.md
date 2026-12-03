@@ -48,6 +48,9 @@ The actuator gates the port's duty with its independent emergency force, which t
 
 ## Controller
 
+The control logic is the [cascade](../cascade/README.md) library; [`controller.cpp`](src/controller.cpp) binds its params, signals and inputs, owns the refs and the actuator claim, and passes `fresh` from the input receipts against the boundary of the last mode change or arm transition.
+
+
 - `open_loop`: bounded `duty_sp` to duty.
 - `velocity`: bounded `velocity_sp` through the velocity PID to duty.
 - `position`: position PID through `velocity_limit`, then velocity PID through `duty_limit`. Position feeds velocity, velocity feeds duty.
