@@ -1189,7 +1189,7 @@ and need nothing from each other.
 
 #### Phase 5a — Bus API, node and `bus.sim`
 
-Next: step 1 is done; start step 2 (definitions).
+Next: steps 1–2 are done; start step 3 (transfer geometry into `protocol/`).
 
 - **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
   transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
@@ -1225,7 +1225,7 @@ Next: step 1 is done; start step 2 (definitions).
 
 - [x] 1. Record this plan; status rows 4b `merged`, 5a `in progress`, 5b
   and 5c `planned`.
-- [ ] 2. Definitions: `link.aux` (0x48: `bus` ref, `node_id`, `nrst`,
+- [x] 2. Definitions: `link.aux` (0x48: `bus` ref, `node_id`, `nrst`,
   `timeout_ms`; the signals of design §4.1; its diag codes) and `bus.sim`
   (0x42: `transport`, `present_mask`, `loss_permille`; `InitFailed`); run
   `python tools/gen/gen.py`. Tests: `gen` stays clean.
