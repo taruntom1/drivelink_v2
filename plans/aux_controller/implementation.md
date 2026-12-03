@@ -441,7 +441,15 @@ gate is green; the spec's golden frames match the tests.
   hand, or as a check if the plan keeps the code), plus `gen native` and the
   rows for anything else it touches.
 
-Next: step 4, I2C with driver v2 (SPI done: packed mailbox chosen).
+Next: step 4 is half done. Driver v2 basic exchanges are measured (below);
+still to run: `run_spike.py --suite` i2c-mbx, i2c-two, i2c-short,
+i2c-timing, i2c-stuck (each reboots both boards first), then decide whether
+step 5 (register-level slave) is needed, then steps 6–7. Bench state: both
+devkits run the spike (COM3 master = bench board, COM5 slave); the bench
+board's original flash is backed up locally in `build/spike_bench_backup/`
+(0x0–0x9000 bootloader and partition table, otadata, ota_0) for the restore
+in step 6; raw results are in `build/spike_results/*.jsonl` (local, not
+committed).
 
 **Decisions (2026-12-03):**
 
@@ -491,6 +499,29 @@ Next: step 4, I2C with driver v2 (SPI done: packed mailbox chosen).
   frame padded to 4, then the 32-byte mailbox frame) gave 0 errors at every
   clock up to 60 MHz with one queue/fetch per tick. Design §5.4/§5.7 and the
   later scopes change in step 6.
+- **SPI measurements so far** (10 MHz unless noted, 1 and 2 kHz, 10–20 k
+  exchanges each, 0 lost cyclic frames): queue 5 µs, fetch 2.5 µs (max
+  18/10), queue→CS edge 26–27 µs (max 42); cyclic exchanges clean to
+  60 MHz both ways, at 80 MHz the slave receives but its replies fail (S3
+  slave TX limit 60 MHz); `sample_offset_us` converted from the master's
+  CS-edge time is within −3…0 µs of the marker, from the queue time −28 µs
+  with 16 µs spread (so `bus.spi` should record the CS edge, or the queue
+  time plus a measured latency).
+- **I2C driver v2 measurements so far** (servo layout: 29 B down, 13 B up;
+  internal pull-ups only): 100, 200 and 400 kHz at 100 and 200 Hz, both slave
+  modes, every exchange clean (1–2 k each). Transfer time is the bit
+  estimate plus about 100 µs (pre) or 110–130 µs (req): 4.09 ms at 100 kHz,
+  2.09 ms at 200 kHz, 1.11 ms at 400 kHz. Address-match stretch: 1–2 µs in
+  `pre` mode (preloaded reply, stretch cleared from on_request), 13 µs
+  (max 35) in `req` mode (reply written by a task). The first SDA fall after
+  ≥ 500 µs idle is a reliable START event (1 per exchange); on_receive comes
+  at the repeated-start read address match, not at the exchange start.
+- **Found: the I2C transfer timeout must be ≥ 2 FreeRTOS ticks.** The IDF
+  master converts `xfer_timeout_ms` with `pdMS_TO_TICKS` (rounds down), so
+  10 ms is one 10 ms tick and expires anywhere from 0 to 10 ms: transfers
+  then failed (`ESP_ERR_INVALID_STATE`) or stalled 2–4 ms, varying by boot.
+  With 30 ms, 8 runs × 1000 at 100 kHz were clean. The IMU module already
+  passes `msToTicksCeil(timeout)+1` ticks; Phase 5's `bus.i2c` must too.
 
 **Steps:**
 

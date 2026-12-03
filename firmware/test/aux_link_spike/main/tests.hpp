@@ -16,6 +16,7 @@ bool spiSlaveRunning();
 void runI2cMaster(const Args &args);
 bool startI2cSlave(const Args &args);
 void stopI2cSlave();
+void holdI2cLine(const Args &args);
 bool i2cSlaveRunning();
 
 /// Print `{"error":"<what>","detail":"<detail>"}`.

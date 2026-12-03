@@ -8,14 +8,14 @@
 
 namespace spike {
 
-/// A histogram of integer samples (µs, or any unit) with 1-unit bins from
-/// `kLo` to `kLo + kBins - 1`; samples outside land in the edge bins but
-/// still count in min, max and mean.
+/// A histogram of integer samples (µs, or any unit) with `width`-unit bins
+/// from `lo` to `lo + kBins * width - 1`; samples outside land in the edge
+/// bins but still count in min, max and mean. Quantiles are bin floors.
 class Hist {
 public:
     static constexpr int32_t kBins = 2048;
 
-    explicit Hist(int32_t lo = 0) : m_lo(lo) {}
+    explicit Hist(int32_t lo = 0, int32_t width = 1) : m_lo(lo), m_width(width > 0 ? width : 1) {}
 
     void reset()
     {
@@ -30,7 +30,7 @@ public:
 
     void add(int32_t v)
     {
-        int32_t i = v - m_lo;
+        int32_t i = (v - m_lo) / m_width;
         if (i < 0) {
             i = 0;
         } else if (i >= kBins) {
@@ -60,10 +60,10 @@ public:
         for (int32_t i = 0; i < kBins; ++i) {
             seen += m_bins[i];
             if (seen >= want && seen > 0) {
-                return m_lo + i;
+                return m_lo + i * m_width;
             }
         }
-        return m_lo + kBins - 1;
+        return m_lo + (kBins - 1) * m_width;
     }
 
     /// `"name":{"n":..,"min":..,"p50":..,"p99":..,"p999":..,"max":..,"mean":..}`
@@ -81,6 +81,7 @@ public:
 
 private:
     int32_t m_lo;
+    int32_t m_width;
     uint32_t m_bins[kBins] = {};
     uint32_t m_count = 0;
     int64_t m_sum = 0;

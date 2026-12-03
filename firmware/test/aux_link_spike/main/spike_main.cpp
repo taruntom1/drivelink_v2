@@ -13,6 +13,7 @@
 #include "esp_err.h"
 #include "esp_mac.h"
 #include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -101,6 +102,14 @@ void dispatch(char *line)
         runI2cMaster(args);
     } else if (strcmp(cmd, "i2c_slave") == 0) {
         startI2cSlave(args);
+    } else if (strcmp(cmd, "i2c_hold") == 0) {
+        holdI2cLine(args);
+    } else if (strcmp(cmd, "reboot") == 0) {
+        // A clean start for the next test: no driver, pin or ISR state left.
+        printf("{\"rebooting\":1}\n");
+        fflush(stdout);
+        vTaskDelay(pdMS_TO_TICKS(50));
+        esp_restart();
     } else if (strcmp(cmd, "stop") == 0) {
         if (spiSlaveRunning()) {
             stopSpiSlave();

@@ -74,6 +74,13 @@ class Board:
                 return obj
         return None
 
+    def reboot(self) -> dict:
+        """Restart the app (esp_restart) and wait until it answers again."""
+        self.send("reboot")
+        self.read_json(2.0, "rebooting")
+        time.sleep(1.5)
+        return self.ready()
+
     def ready(self, tries: int = 10) -> dict:
         self.ser.reset_input_buffer()
         for _ in range(tries):
@@ -112,12 +119,56 @@ def spi_suite(name: str) -> list[tuple[str, str]]:
     return tests
 
 
-SUITES = ["spi-smoke", "spi-basic", "spi-clock", "spi-pack"]
+def i2c_suite(name: str) -> list:
+    """(slave command, master command) pairs; a third element is sent to the
+    slave one second into the master run."""
+    tests: list = []
+    if name == "i2c-smoke":
+        tests.append(("i2c_slave mode=pre", "i2c_master hz=100 n=300 clk=100000"))
+    elif name == "i2c-basic":
+        for mode in ("pre", "req"):
+            for clk in (100000, 200000, 400000):
+                for hz in (100, 200):
+                    tests.append((f"i2c_slave mode={mode}", f"i2c_master hz={hz} n={10 * hz} clk={clk}"))
+    elif name == "i2c-mbx":
+        for mode in ("pre", "req"):
+            tests.append((f"i2c_slave mode={mode}", "i2c_master hz=100 n=1000 clk=400000 mbx=1"))
+            tests.append((f"i2c_slave mode={mode} pack=1", "i2c_master hz=100 n=1000 clk=400000 mbx=1 pack=1"))
+            tests.append((f"i2c_slave mode={mode} pack=1", "i2c_master hz=100 n=1000 clk=400000 mbx=3 pack=1"))
+    elif name == "i2c-two":
+        for mode in ("pre", "req"):
+            tests.append((f"i2c_slave mode={mode} both=1", "i2c_master hz=100 n=1000 clk=400000 both=1"))
+            tests.append((f"i2c_slave mode={mode} both=1 pack=1",
+                          "i2c_master hz=100 n=1000 clk=400000 both=1 mbx=1 pack=1"))
+    elif name == "i2c-short":
+        for mode in ("pre", "req"):
+            tests.append((f"i2c_slave mode={mode}", "i2c_master hz=100 n=1000 clk=400000 short=7"))
+    elif name == "i2c-timing":
+        for mode in ("pre", "req"):
+            for clk in (100000, 400000):
+                tests.append((f"i2c_slave mode={mode} layout=raw", f"i2c_master hz=100 n=1000 clk={clk} layout=raw"))
+    elif name == "i2c-stuck":
+        for mode in ("pre", "req"):
+            for line in ("sda", "scl"):
+                tests.append((f"i2c_slave mode={mode}", "i2c_master hz=100 n=300 clk=400000",
+                              f"i2c_hold line={line} ms=100"))
+            # The master forces SCL low mid-transfer (dies mid-read) for 50 ms.
+            tests.append((f"i2c_slave mode={mode}",
+                          "i2c_master hz=100 n=300 clk=400000 abort_at=100 abort_us=300 abort_ms=50"))
+    else:
+        raise KeyError(name)
+    return tests
 
 
-def suite(name: str) -> list[tuple[str, str]]:
+SUITES = ["spi-smoke", "spi-basic", "spi-clock", "spi-pack", "i2c-smoke", "i2c-basic", "i2c-mbx", "i2c-two",
+          "i2c-short", "i2c-timing", "i2c-stuck"]
+
+
+def suite(name: str) -> list:
     if name.startswith("spi-"):
         return spi_suite(name)
+    if name.startswith("i2c-"):
+        return i2c_suite(name)
     raise KeyError(name)
 
 
@@ -140,15 +191,29 @@ def summary(master: dict, slave: dict | None) -> str:
         return f"p50 {h['p50']} p99 {h['p99']} max {h['max']}"
 
     parts = [master.get("test", "?")]
-    for key in ("hz", "clk", "layout", "mbx_every", "pack"):
+    for key in ("hz", "clk", "layout", "mbx_every", "pack", "both", "short"):
         if key in master:
             parts.append(f"{key}={master[key]}")
-    parts.append(f"| cyc {counts(master.get('cyc', {}))} | mbx {counts(master.get('mbx', {}))}")
-    parts.append(f"| late {master.get('late')} overruns {master.get('overruns')}")
-    for key in ("cs_lat_us", "gap_us", "soff_cs_us", "xfer_us"):
-        if key in master:
+    if "cyc" in master:
+        parts.append(f"| cyc {counts(master.get('cyc', {}))} | mbx {counts(master.get('mbx', {}))}")
+        parts.append(f"| late {master.get('late')} overruns {master.get('overruns')}")
+    for peer in ("a", "b"):
+        p = master.get(peer)
+        if p and (p.get("ok") or p.get("timeout") or p.get("fail")):
+            parts.append(f"| {peer}: xfer ok {p['ok']} tmo {p['timeout']} fail {p['fail']} "
+                         f"cyc {counts(p['cyc'])} mbx {counts(p['mbx'])}")
+    if "resets" in master:
+        parts.append(f"| resets {master['resets']} overruns {master.get('overruns')}")
+    for key in ("cs_lat_us", "gap_us", "soff_cs_us", "xfer_us", "over_us", "soff_edge_us", "recovery_ms"):
+        if key in master and master[key].get("n"):
             parts.append(f"| {key} {pct(master[key])}")
-    if slave:
+    if slave and "a" in slave:
+        for peer in ("a", "b"):
+            p = slave.get(peer)
+            if p:
+                parts.append(f"|| slave {peer}: ex {p['exchanges']} starts {p['starts']} cyc {counts(p['cyc'])} "
+                             f"mbx {counts(p['mbx'])} stretch {pct(p['stretch_us'])} busy_to {p['busy_timeout']}")
+    elif slave:
         parts.append(f"|| slave phase {slave.get('phase')} garbage {slave.get('garbage')}")
         for key in ("margin_cyc_us", "margin_mbx_us", "load_lat_us"):
             if key in slave:
@@ -193,13 +258,14 @@ def main() -> int:
     ap.add_argument("--echo", action="store_true", help="show the console traffic")
     ap.add_argument("--list", action="store_true", help="list the suites")
     ap.add_argument("--wire-check", action="store_true", help="check every jumper both ways, then exit")
+    ap.add_argument("--no-reboot", action="store_true", help="don't restart both boards before each test")
     args = ap.parse_args()
 
     if args.list:
         for name in SUITES:
             print(name)
-            for s, m in suite(name):
-                print(f"  {s}  |  {m}")
+            for t in suite(name):
+                print("  " + "  |  ".join(t))
         return 0
     if not args.master or not args.slave:
         ap.error("--master and --slave are required")
@@ -221,8 +287,13 @@ def main() -> int:
         print(f"master {info_m.get('mac')} {info_m.get('version')}; slave {info_s.get('mac')} {info_s.get('version')}")
         if args.wire_check:
             return 0 if wire_check(master, slave) else 1
-        for s_cmd, m_cmd in tests:
-            if info_s.get("spi_slave") or info_s.get("i2c_slave"):
+        for test in tests:
+            s_cmd, m_cmd = test[0], test[1]
+            during = test[2] if len(test) > 2 else None
+            if not args.no_reboot:
+                master.reboot()
+                slave.reboot()
+            elif info_s.get("spi_slave") or info_s.get("i2c_slave"):
                 slave.send("stop")
                 slave.read_json(2.0, "test")
                 info_s = {}
@@ -234,6 +305,11 @@ def main() -> int:
                 continue
             time.sleep(0.1)
             master.send(m_cmd)
+            held = None
+            if during:
+                time.sleep(1.0)
+                slave.send(during)
+                held = slave.read_json(10.0, "held")
             m_res = master.read_json(run_master_cmd(m_cmd) + 15.0, "test")
             slave.send("stop")
             s_res = slave.read_json(5.0, "test")
@@ -245,7 +321,8 @@ def main() -> int:
             if args.out:
                 with args.out.open("a", encoding="utf-8") as f:
                     f.write(json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "master_cmd": m_cmd,
-                                        "slave_cmd": s_cmd, "master": m_res, "slave": s_res}) + "\n")
+                                        "slave_cmd": s_cmd, "during": during, "held": held,
+                                        "master": m_res, "slave": s_res}) + "\n")
     finally:
         master.close()
         slave.close()
