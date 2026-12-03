@@ -9,7 +9,7 @@ This is the operational reference; agent constraints stay in the scoped
 **All the checks, one command** (from the repository root, in any shell; it exports ESP-IDF itself):
 
 ```bash
-python tools/validate.py quick             # generator, native tests, this OS's host tests; no IDF
+python tools/validate.py quick             # generator, native and aux native tests, this OS's host tests; no IDF
 python tools/validate.py full              # every check, as CI runs them (30 to 45 min)
 python tools/validate.py --only fw-nolog   # one check (--list names them)
 ```
@@ -67,6 +67,21 @@ cmake -S firmware/test/native -B firmware/test/native/build -G Ninja
 cmake --build firmware/test/native/build
 ctest --test-dir firmware/test/native/build --output-on-failure
 firmware/test/native/build/native_tests -tc="*SetTiming*"    # one test (doctest filter)
+```
+
+**Aux native tests** (the aux firmware common code in `aux_controller/common/`,
+[README](../aux_controller/common/README.md)): their own CMake project,
+C++20 without extensions as the aux targets build it, with the same
+compilers and tools as the native tests (`build/ucrt64/` on Windows).
+
+```powershell
+python tools/validate.py --only aux-native --force
+```
+
+```bash
+cmake -S aux_controller/test/native -B aux_controller/test/native/build -G Ninja
+cmake --build aux_controller/test/native/build
+ctest --test-dir aux_controller/test/native/build --output-on-failure
 ```
 
 **Definitions** (after editing anything in `protocol/defs/`, regenerate and commit the outputs; the generator needs PyYAML, which the IDF Python env and this machine's Python both have):
@@ -197,6 +212,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 | `guide` | Guide builder tests, warning-free build, Pagefind index, navigation, links, anchors and local assets | The guide virtual environment in `build/guide-venv`, or the calling Python with `guide/requirements.txt` installed |
 | `gen` | `gen.py --check`, `version.py --check` (every consumer names the root `VERSION`), the generator's tests, the script's own tests (`tools/tests`), `protocol.py`, the GUI `Theme` (`gen_theme.py --check` and its tests), the third-party notices (`gen_notices.py --check` for the GUI, the firmware and the CLI and agent packages' `host/notices/`, and its tests) | The Python that runs the script |
 | `native` | Configure, build and ctest of `firmware/test/native` (C++23) | Windows: explicitly named MSYS2 UCRT64 GCC 16.2 and Qt CMake/CTest/Ninja, isolated `build/ucrt64/` and runtime PATH. Linux: GCC, CMake/CTest and Ninja from `PATH` |
+| `aux-native` | Configure, build and ctest of `aux_controller/test/native` (C++20, no extensions) | The same tools as `native` |
 | `host-win` | The `windows-mingw` preset: build, ctest (including the offscreen GUI tests), `install_smoke.py`. Windows only | Qt's MinGW GCC 13.1.0 (version checked), CMake and Ninja, first on `PATH`; Qt 6.12.0 from `C:/Qt/6.12.0/mingw_64` |
 | `installer` | `tools/package_win.py`: the `windows-mingw-release` preset, the `windeployqt` staging directory, its notices coverage and a self-contained smoke (Qt and MinGW off `PATH`), then the Inno Setup installer in `build/installer/`. Windows only | As `host-win`, plus Inno Setup 6 (`ISCC`): `winget install --id JRSoftware.InnoSetup -e` |
 | `host-linux` | The `linux` preset (with the GUI against Ubuntu's Qt 6.10): build, ctest (not label `agent`), `install_smoke.py` | On Windows it runs inside WSL (the default distro, or `DRIVELINK_WSL_DISTRO`). It first runs `tools/setup_linux.sh --check host` and names the fix when a package is missing |
@@ -210,7 +226,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 | `fw`, `fw-nolog`, `fw-hil-app` | `idf.py build` of the firmware, its no-log variant and the HIL test app, each from inside its app, failing on any `warning:` | ESP-IDF: the caller's export if there is one. Otherwise, on Windows, `export.ps1` with the two fixes of this guide |
 | `fw-package` | `idf.py reconfigure build` of the firmware (the version is read at configure time), then `tools/package_fw.py`: checks the app image's embedded version and project name, and writes `build/firmware/drivelink-firmware-<version>/` (a merged image for 0x0, the parts at their offsets, the OTA app, the ELF, `flash_args.json`, `README.txt`, licence, `firmware/notices/THIRD_PARTY_NOTICES.txt`, `SHA256SUMS`) | As `fw` (esptool comes with ESP-IDF) |
 
-- **Modes.** `quick` is `gen`, `native` and the host check of this OS (on Linux also `agent`). `full` is every check. `--only` and `--skip` pick by name. The summary names the checks a run left out. A `full` run with nothing left out is the full gate; a PR needs less ([Checks before a PR](#checks-before-a-pr)).
+- **Modes.** `quick` is `gen`, `native`, `aux-native` and the host check of this OS (on Linux also `agent`). `full` is every check. `--only` and `--skip` pick by name. The summary names the checks a run left out. A `full` run with nothing left out is the full gate; a PR needs less ([Checks before a PR](#checks-before-a-pr)).
 - **One check at a time.** Checks never run concurrently against each other (`--jobs` caps CMake builds; `idf.py` has no job option for Ninja). Within `host-win` and `host-linux`, CTest runs isolated unit/GUI suites with up to 2 parallel workers on Windows and 4 on Linux while `host-concurrency` (`RUN_SERIAL`) and the separate `host-integration` step run alone.
 - **Unchanged checks are skipped.** A check that passed shows as `pass (unchanged)` until a file in its scoped inputs changes. `--force` runs it anyway.
   - A change under `plans/`, `.claude/`, `.agents/` or `.github/` reruns nothing. A change under `docs/` or to a `.md` file reruns `gen` (and `guide` when under `guide/`). Code changes rerun only the checks whose input paths cover the edited subsystem (`gen` always covers the whole checkout).
@@ -248,6 +264,7 @@ CI runs every check on every pull request (a PR into `aux_controller` only those
 | ROS packages, or what they use of the host library | `ros` |
 | Installer, `.deb`, apt, ROS or firmware packages | the check of that package |
 | Guide, or text the guide includes | `guide` |
+| `aux_controller/common/`, the aux link in `protocol/` | `aux-native` (plus the `protocol/` row for `protocol/`) |
 
 - On Linux, `host-linux` takes the place of `host-win`. A check that cannot run on the PC is left to CI and named in the PR.
 - **Keep `native` local.** CI runs it only on Linux, the PC with UCRT64 GCC.
@@ -315,7 +332,7 @@ upgrades anything.
 
 | Profile | Packages for | Used by |
 |---|---|---|
-| `base` | compilers, CMake, Ninja, Python 3, PyYAML, git, gpg | `gen`, `native` (CI native-tests), `apt-repo` |
+| `base` | compilers, CMake, Ninja, Python 3, PyYAML, git, gpg | `gen`, `native`, `aux-native` (CI native-tests), `apt-repo` |
 | `agent` | the `base` packages (the GUI-less superbuild; no Qt) | `agent` (WSL and CI), `deb` on 24.04 (CI) |
 | `host` (default) | `base` plus Ubuntu's Qt 6.10 development packages, the QML modules (including Qt Quick Dialogs for the GUI's file picker) and the offscreen platform plugin | `host-linux` and `deb` on 26.04 (WSL and CI) |
 | `ros` | `base` plus ROS 2 (Lyrical on 26.04, Jazzy on 24.04), with `ros-base`, `ros2-control`, `ros2-controllers`, `ament-cmake-gtest`, `xacro`, `robot-state-publisher` and `ros-dev-tools` (colcon, rosdep). The setup script adds the ROS apt source when needed and checks the key fingerprint | `ros` (WSL and CI), `ros-jazzy` (its image) |
@@ -342,7 +359,7 @@ CI runs on every pull request, on pushes to `main` (and, until the aux controlle
 - `release` runs only on a pushed `v*` tag, after every other job passed; it
   and `apt-publish` are the only jobs with `contents: write` (see "Version" for what it checks and
   publishes).
-- `gen` and `native` in an `ubuntu:26.04` container with `tools/setup_linux.sh base`.
+- `gen`, `native` and `aux-native` in an `ubuntu:26.04` container with `tools/setup_linux.sh base`.
 - Host tests and host packages are separate jobs, so a test failure never hides
   the package's result and each job finishes sooner.
 - `host-linux-tests` runs `host-linux` in an `ubuntu:26.04` container with `tools/setup_linux.sh host` (Ubuntu's Qt 6.10, the GUI's API floor). It also covers the installed CMake packages and the Linux PTY serial path. Both host checks run CLI golden/replay and device-model CTest cases; Linux additionally checks SIGINT during testgen START. The installed consumer uses typed model headers with JSON package discovery disabled.

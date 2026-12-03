@@ -879,7 +879,7 @@ Phase 5 after 4b.
 
 #### Phase 4a — Config and channels
 
-Next: Phase 4a step 7, docs and later scopes.
+Next: Phase 4a step 8, the gate (`python tools/validate.py full`).
 
 - **Scope:** board description and checks, CONFIGURE dry run, target HAL
   interface and fake HAL, latched watchdog, channel bank (motors with the
@@ -917,7 +917,7 @@ Next: Phase 4a step 7, docs and later scopes.
   commands arrive in between; DIR only with a nonzero compare); the enable
   rule; encoder reads; a failed open gives a held fault bit and no output;
   `anyMotorReleased()`; stop closes everything.
-- [ ] 7. Docs: READMEs, design and `aux-link.md` (latch clearing), later
+- [x] 7. Docs: READMEs, design and `aux-link.md` (latch clearing), later
   scopes.
 - [ ] 8. Gate: `python tools/validate.py full`, zero warnings; checks the PC
   can't run are named in the PR and left to CI.
@@ -1020,7 +1020,10 @@ CI runs `aux-native`. Size estimate: 2000–2500 changed lines.
 ### Phase 6 — ESP32-S3 aux target
 
 - **Scope:** `aux_controller/targets/esp32s3/`, an ESP-IDF project on the
-  Phase 4 common code: the **SPI slave** (DMA, NSS exchange-start, the
+  Phase 4 common code (Phase 4a builds `aux_controller/common/` only as a
+  plain CMake library; this phase adds its ESP-IDF component registration,
+  as `protocol/CMakeLists.txt` has, and implements its `Hal` and board
+  file): the **SPI slave** (DMA, NSS exchange-start, the
   packed mailbox reply) and the **register-level I2C slave** grown from the
   Phase 2 spike's `i2c_ll_slave.cpp` (its own ISR, the reply preloaded, a
   peripheral reset and reconfigure after every STOP of a transfer that
