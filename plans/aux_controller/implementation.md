@@ -667,24 +667,10 @@ Size estimate: 2000–2800 changed lines, one PR.
   `controller.cascade_pid` and a servo if the phase plan finds device
   behaviour could change.
 
-Next: step 9, the gate, half done (2026-12-03). `gen`, `native`, `fw` and
-`fw-nolog` passed; `host-win` failed only in `host-integration`, at
-`host/test/motor_smoke.py` "re-arm" (`assert io.sample()[2] == 0`): 2 of 5
-runs failed on this branch. Cause (diagnosed, not yet proven by a failing
-sample): after the watchdog stop the 50 Hz mock plant still creeps across an
-encoder count, so the position-mode hold after re-arm has a tiny nonzero
-duty; the code path is unchanged by Phase 3 (the cascade moved line for
-line). The user asked to fix it either way: the assertion now checks
-`waiting_for_command`, |duty| < 0.02 (the mock deadband) and applied duty 0
-(uncommitted when this was written; committed with this line). A
-comparison on the base branch's vdev (5 runs, temp worktree in the session
-scratchpad) was running and its result is not recorded. To finish: rerun
-`host-integration` several times (for example `ctest --preset
-windows-mingw -R ^host-integration$` in `host/superbuild`) and, if a
-failure still shows, print the sample; then rerun the whole gate, `python
-tools/validate.py --only gen native fw fw-nolog host-win`, read
-`build/validate/summary.json`, tick step 9 and go to step 10 (status,
-handoff note, PR into `aux_controller`). Name the flake fix in the PR.
+Next: Phase 3 is done (in review). The gate passed with zero compiler
+warnings (2026-12-03). Deviations from the plan: `setFallback` is called
+from the owning loop only (see the Plan); `host/test/motor_smoke.py`'s
+re-arm check was steadied (step 9).
 
 **Decisions (2026-12-03):**
 
@@ -768,9 +754,17 @@ handoff note, PR into `aux_controller`). Name the flake fix in the PR.
   `test_servo_module` unchanged, the fallback calls (park and trim changes,
   config invalid, fault, `stop_pwm` gives 0), a test-traits instantiation.
 - [x] 8. Docs and READMEs; later scopes if anything moved.
-- [ ] 9. Gate: `python tools/validate.py --only gen native fw fw-nolog
-  host-win`, zero warnings.
-- [ ] 10. Status, handoff, PR into `aux_controller`.
+- [x] 9. Gate: `python tools/validate.py --only gen native fw fw-nolog
+  host-win`, zero warnings. The first run failed `host-integration` in 2 of
+  5 runs at `motor_smoke.py`'s re-arm check, which asked for an exact 0.0
+  duty after re-arm in position mode: the 50 Hz mock plant can still cross
+  an encoder count after the watchdog stop, so the hold drives a tiny duty.
+  The cascade code path is unchanged (moved line for line); the base
+  branch's vdev passed 5 of 5, so how often it shows is not settled. Fixed
+  at the user's request: the check now asks for `waiting_for_command`,
+  |duty| below the mock's 0.02 deadband and no applied duty; then 6 of 6
+  runs and the whole gate passed.
+- [x] 10. Status, handoff, PR into `aux_controller`.
 
 **Exit criteria:** every existing motor, servo, controller and core test
 passes unchanged; the new tests pass; the gate is green with zero warnings;

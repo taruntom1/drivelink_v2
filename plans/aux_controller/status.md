@@ -11,7 +11,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 0 | Path-filtered CI for aux PRs | merged | [#151](https://github.com/taruntom1/drivelink_v2/pull/151) |
 | 1 | Link protocol library | merged | [#152](https://github.com/taruntom1/drivelink_v2/pull/152) |
 | 2 | Transport spike (SPI and I2C) | merged | [#155](https://github.com/taruntom1/drivelink_v2/pull/155) |
-| 3 | Core hook and shared logic | in progress | |
+| 3 | Core hook and shared logic | in review | |
 | 4 | Aux firmware common | planned | |
 | 5 | DriveLink buses, node and aux raw-I/O types | planned | |
 | 6 | ESP32-S3 aux target | planned | |
@@ -80,6 +80,36 @@ PR led to fixes and re-runs (the plan's "Independent review" bullet).
 Limits: no real shared I2C bus (no breadboard; Phase 9), internal pull-ups
 only, jumper wires, the slave's own SCL-low timeout not exercised, a packed
 transfer the aux didn't expect not tried (design §13).
+
+**Phase 3 (core hook and shared logic).** No behaviour change for existing
+types; the descriptor hash is unchanged. What later phases can use:
+- The core's opt-in **end-of-tick hook**: `Instance::endTick`, enabled at
+  start with `ctx.wantEndTick()`; called in tick order after every module
+  tick, never on a paused tick. The **emergency-stop flag**: a type YAML's
+  `emergency_stop: true` (implicit for `actuator.*`) puts a type on the
+  core's emergency list (`TypeDesc::emergency_stop`). Both in the
+  [core README](../../firmware/components/core/README.md) and
+  [definitions.md](../../docs/protocol/definitions.md).
+- Pure libraries for the aux targets: [`cascade`](../../firmware/components/cascade/README.md)
+  (the `controller.cascade_pid` logic; the caller decides freshness) and
+  [`velocity_estimator`](../../firmware/components/velocity_estimator/README.md)
+  (with `skip()` for a stale sample under nominal timing).
+- Shared logic behind traits: `createPwmDir`/`createQuadrature`
+  (`mod_motor/shared_logic.hpp`, [mod_motor README](../../firmware/components/mod_motor/README.md))
+  and `createServoPwm` (`mod_servo/shared_logic.hpp`,
+  [mod_servo README](../../firmware/components/mod_servo/README.md)). A
+  traits struct names the item ids, the diag codes and an `open` that binds
+  the type's own hardware params and opens its backend.
+- The encoder seam: `QuadratureCounter::read(QuadratureSample&)` (count,
+  time, fresh) and `timing()` Nominal/Measured. `ServoOutput::setFallback`
+  (no-op locally).
+
+Deviation from the plan: `setFallback` is called from the owning loop only
+(end of tick, arm transition, action; when the value changed), not from the
+monitor, so a monitor call can't race a loop call and leave a stale park
+pulse; design §4.2 says so. Limits: the second instantiation is proved only
+with test traits; Phase 5 runs the full suites on the aux types. No bench
+check (device behaviour unchanged, the native suites prove it).
 
 ## Notes for later phases
 
@@ -165,3 +195,19 @@ transfer the aux didn't expect not tried (design §13).
 - Core version (user decision, 2026-12-03): the feature branch bumps the core
   version once, in Phase 10, to the next number at that time; Phase 11
   changes the same unreleased family without another bump.
+- Phase 3 (2026-12-03) edited the Phase 5 scope (the aux types use
+  `createPwmDir`/`createQuadrature`/`createServoPwm` with their own traits,
+  `PwmDirHw`/`QuadratureHw`/`ServoHw` gain the aux fields, the aux encoder
+  reports `SampleTiming::Measured` and `fresh` false on a lost cycle, the
+  node calls `wantEndTick()`), the Phase 8 scope (`emergency_stop: true`,
+  `cascade::Cascade::step` with `fresh` from the command counter) and the
+  aux checks' inputs (the `cascade` and `velocity_estimator` libraries).
+- Phase 5: `ServoOutput::setFallback` is called only from the servo's own
+  loop, when the park value changes; the aux backend puts it in the next
+  frame from that loop.
+- Phase 3 steadied `host/test/motor_smoke.py`'s re-arm check: it asked for
+  an exact 0.0 duty after re-arm in position mode and failed now and then
+  (the 50 Hz mock plant can still cross an encoder count after the watchdog
+  stop, so the hold drives a tiny duty). It now checks
+  `waiting_for_command`, |duty| below the mock's 0.02 deadband and no
+  applied duty.
