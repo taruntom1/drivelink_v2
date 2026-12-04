@@ -66,7 +66,7 @@ exchange. These came from the PR #152 review (Phase 1 section of the plan,
 **Phase 2 (transport spike).** Measured on two S3 devkits; numbers and
 method in [phase-2-results.md](phase-2-results.md), the decisions in the
 Phase 2 section of the plan. What later phases can use: the spike app
-[`firmware/test/aux_link_spike/`](../../firmware/test/aux_link_spike/README.md)
+[`firmware/test/aux_link_spike/`](https://github.com/taruntom1/drivelink_v2/tree/edd374eefc2ac45ae1171ba26bca6c54be4be4a7/firmware/test/aux_link_spike)
 (built by hand, outside every check), whose `i2c_ll_slave.cpp` is the seed of
 Phase 6's I2C slave and whose `spi_master.cpp`/`spi_slave.cpp` show the IDF
 calls `bus.spi` and the S3 SPI slave need. Deviations from the design, now in

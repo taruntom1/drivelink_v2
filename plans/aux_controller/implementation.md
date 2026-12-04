@@ -1612,7 +1612,7 @@ Phase 7 has the GPIO waveform and two-node recovery pass criteria.
 - **Gate:** `python tools/validate.py full` (a new check), which includes
   `aux-s3` and `aux-native`.
 
-Next: step 7, delete the spike and edit the Phase 7 scope.
+Next: step 8, the gate (`python tools/validate.py full`).
 
 **Approved decisions (2026-12-04).**
 
@@ -1668,7 +1668,7 @@ Next: step 7, delete the spike and edit the Phase 7 scope.
   bit time ±25 %, else request end minus bit time).
 - [x] The stats task, the target README, the `aux-s3` check, its CI job,
   `tools/version.py` and the validate tests, and the docs.
-- [ ] Delete the spike; edit the Phase 7 scope.
+- [x] Delete the spike; edit the Phase 7 scope.
 - [ ] Gate: `python tools/validate.py full`, zero warnings.
 - [ ] Bench: both builds boot on the spare devkit, the board check passes,
   the node id matches the straps, the session id changes per boot, no
@@ -1698,6 +1698,21 @@ Next: step 7, delete the spike and edit the Phase 7 scope.
   - host and ROS-facing behaviour through the agent.
   Bench checks and pass criteria in the hardware checklist; runs in the
   hardware log.
+- **From Phase 6:** the aux is `aux_controller/targets/esp32s3`
+  ([README](../../aux_controller/targets/esp32s3/README.md)) on the COM5
+  devkit, flashed per board file (SPI: node id 0 on GPIO 10-13; I2C: 0x28
+  plus straps on GPIO 15/16, SDA 4 / SCL 5; driver enable GPIO 14). Its
+  console prints the link and driver counters every 5 s (UART0, 115200): use
+  them for the aux side of every check. DriveLink's `bus.i2c` `clock_hz` must
+  match the I2C board's assumed 400 kHz, or the aux's sample offsets shift.
+  The Phase 2 runner's serial helper (CH343 DTR/RTS handling, JSON-lines
+  reads) and wire check are at
+  [`run_spike.py`](https://github.com/taruntom1/drivelink_v2/blob/edd374eefc2ac45ae1171ba26bca6c54be4be4a7/firmware/test/aux_link_spike/run_spike.py)
+  (the spike was deleted in Phase 6): lift them into the bench scripts.
+  Check on the bench: the SPI reply lag after a watchdog latch (the queued
+  reply can't be recalled, `stale_reply`), the I2C `start_fallback` and
+  `busy_timeouts` counts, the link task's longest service, and the free
+  stack of both aux tasks (above 1 KiB).
 - **Gate:** a bench phase: it merges only with every bench check run and
   recorded (a check can't be deferred here). Plus the checks-before-a-PR rows
   for whatever fixes the bring-up needs.
