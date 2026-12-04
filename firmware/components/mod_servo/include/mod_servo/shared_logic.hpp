@@ -19,6 +19,7 @@ namespace mod_servo {
 /// Storage for a servo type's own hardware params, bound by its `open`.
 struct ServoHw {
     uint8_t pwm_pin = drivelink::protocol::defs::kNoGpio;
+    uint32_t node = 0; ///< the aux type's `node` ref (wiringRef), unused locally
 };
 
 struct ServoTraits {

@@ -162,6 +162,12 @@ public:
 
     /// The channel's state from the latest good reply (the loop only).
     const ChannelReading &reading(size_t channel) const { return m_readings[channel]; }
+    /// The channel's fault bit from the latest good reply, from any context
+    /// (the monitor's emergency stop writes the servo slot and checks it).
+    bool channelFault(size_t channel) const
+    {
+        return channel < link::kMaxChannels && (m_fault_mask.load(std::memory_order_relaxed) & (1U << channel)) != 0U;
+    }
     /// The channel's answer to the last CONFIGURE (Ok before one).
     link::ConfigResult channelResult(size_t channel) const { return m_results[channel]; }
 
@@ -331,6 +337,7 @@ private:
     std::atomic<uint16_t> m_forced{0xFFFF}; ///< every motor forced until its owner releases it
     uint16_t m_motor_mask = 0;
     std::array<ChannelReading, link::kMaxChannels> m_readings{};
+    std::atomic<uint16_t> m_fault_mask{0}; ///< the readings' fault bits, for any context
 
     // Events and status.
     bool m_link_lost = false;

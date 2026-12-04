@@ -1360,7 +1360,7 @@ two consecutive ids always differ, which is all the restart rule compares.
 - **Gate:** `gen native fw fw-nolog host-win aux-native agent ros` (`ros`
   left to CI if the PC can't run it).
 
-Next: step 4, the aux backends and types (the CLI golden is re-recorded in step 6, once vdev builds).
+Next: step 5, Core tests on bus.sim and the firmware registration (the CLI golden is re-recorded in step 6, once vdev builds).
 
 **Decisions (user, 2026-12-04):**
 
@@ -1412,7 +1412,7 @@ plant, CMake, README); `tools/validate.py` (`aux_controller` in
   and a loop `setFallback()` must not undo each other); `bus.sim`'s
   `SimChannelState::cls`. Tests: the shared-logic suites (poll each tick,
   restart), the engine tests.
-- [ ] 4. The aux backends and types in `mod_aux_link`: `open` binds the
+- [x] 4. The aux backends and types in `mod_aux_link`: `open` binds the
   node ref and the pins and adds the channel; motor (duty slot, force bit,
   fault as a write error), encoder (measured timing, `fresh` false on a lost
   cycle, the count continued across an aux reset), servo (ticks to µs,

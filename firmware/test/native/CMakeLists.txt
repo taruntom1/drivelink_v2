@@ -94,6 +94,8 @@ set(FIRMWARE_SOURCES
     ${COMPONENTS_DIR}/diag/src/diag_table.cpp
     ${COMPONENTS_DIR}/mod_aux_link/src/engine.cpp
     ${COMPONENTS_DIR}/mod_aux_link/src/module.cpp
+    ${COMPONENTS_DIR}/mod_aux_link/src/backends.cpp
+    ${COMPONENTS_DIR}/mod_aux_link/src/aux_types.cpp
     ${COMPONENTS_DIR}/mod_aux_link/src/native/reset_line_native.cpp
     ${COMPONENTS_DIR}/mod_bus/src/sim/bus_sim.cpp
 )
@@ -179,6 +181,7 @@ set(TEST_SOURCES
     tests/test_aux_link_engine.cpp
     tests/test_aux_link_module.cpp
     tests/test_aux_conformance.cpp
+    tests/test_aux_types.cpp
 )
 
 add_executable(native_tests ${TEST_SOURCES} ${CORE_SOURCES} ${FIRMWARE_SOURCES} ${GEN_FIXTURE_HEADERS})

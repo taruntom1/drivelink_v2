@@ -428,6 +428,8 @@ void AuxLinkEngine::handleState(const link::CyclicState &state, link::Image imag
     good();
     m_good_since_switch = true;
     const int64_t base_us = m_prev.have_start ? m_prev.start_us : now_us;
+    m_fault_mask.store(static_cast<uint16_t>(state.fault_mask & ((1U << m_configure.count) - 1U)),
+                       std::memory_order_relaxed);
     for (size_t i = 0; i < m_configure.count; ++i) {
         ChannelReading &reading = m_readings[i];
         reading.fault = (state.fault_mask & (1U << i)) != 0U;
