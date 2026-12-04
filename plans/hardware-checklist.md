@@ -230,6 +230,34 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 - **Verify.** Confirm horn stays limp before ARM and on ARM before the first command; moves smoothly to center, limits, and under `max_speed` slew; `release` de-energizes the horn; `park` moves to `park_position`; watchdog timeout stops pulses in `stop_pwm` and holds `park_position` in `hold_park`.
 - **Pass.** Smooth, glitch-free mechanical motion matching polarity and limits; safe failsafe behavior verified in both `stop_pwm` and `hold_park`.
 
+## Aux bus bring-up (Phase 5c and 7)
+
+### SPI and I2C bare-board smoke (Phase 5c)
+
+- **Run.** On normal Phase 5c firmware, after approval for SPI GPIO10–13,
+  I2C GPIO4–5 and BOOT0 GPIO14–15, use
+  `python host/test/aux_bus_bench.py --cli <cli> --endpoint serial://COM3 --confirm-bare-board --report <path>`.
+  Use a bare board with a clean saved loops-only layout and idle groups.
+  Collect stack high-water marks for main and both loops via the native USB
+  console when available.
+- **Pass.** Both bus instances, both nodes and their aux feedback types start
+  after SAVE/reboot. On each bus `LinkDown` blocks ARM with the aux absent,
+  `BusOverloaded` raises at 2 kHz and clears at the baseline rate, and
+  `BusFault` stays clear with the bus idle. The original saved layout and
+  rates are restored, disarmed. Record loop timings and stack marks above
+  1 KiB free.
+
+### Responding aux timing and recovery (Phase 7)
+
+- **Verify.** On both transports measure loop timing with a responding aux
+  using cyclic and packed mailbox exchanges. Trigger `AuxReset` and
+  `ConfigRejectReason` and compare tick runtimes with a matching baseline.
+  On I2C exercise a stuck line and verify that valid frames return after
+  bus clear, including whether re-creation is needed.
+- **Pass.** The records arrive within the planned loop budget and rate cap.
+  I2C reports the stuck condition and recovery, valid frames resume, and
+  the bus can return to cyclic. Record observed recovery times and counts.
+
 ## Board state
 
 The latest [Servo Phase 5 (`S5-1`) run](hardware-log.md) on 2026-11-29 left bare device `1cdbd446ff38` on normal firmware `0.2.1+ged14cd5.dirty` (ELF `bbb4c82f22f4831a`, core v12, descriptor hash `320486486`) with UART at 921600 on GPIO43/44, a clean saved loops-only layout (`control` at 1000 Hz realtime, `sensor` at 100 Hz non-realtime; previously saved `imu.bno055` removed with user approval), disarmed, zero overruns, no active errors, and `bench-stall` refused (`1/9`). The aux controller's Phase 2 spike (2026-12-03) ran on this board and on a second devkit (`1cdbd446eba8`, COM5, CH343, still on the spike app), then wrote this board's pre-spike flash back and checked the same build and layout. Verify the running build and saved layout before testing. See [bench ports and traps](../docs/bench.md) for COM3, COM4 and lending the CH343 to WSL.

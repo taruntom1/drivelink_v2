@@ -1488,7 +1488,7 @@ missing `LinkDown` entry as not cyclic, the 4096-report reserve.
 
 #### Phase 5c — SPI and I2C buses on the device
 
-Next: Document the bare-board smoke and run the local validation gate.
+Next: Run the local validation gate and collect available bench evidence.
 
 - **Scope:** the definitions of `bus.spi` (0x40) and `bus.i2c` (0x41) and
   their diag codes; their IDF implementations in `mod_bus/src/idf/` as in the
@@ -1537,14 +1537,14 @@ excluding generated outputs.
   multi-node recovery natively. Use the existing transport conformance
   suites. The I2C estimate uses 130 µs fixed overhead, and the synchronous driver
   combines NACK, timeout and arbitration loss in the aborted counter.
-- [ ] Add the CLI bare-board smoke and update the affected READMEs. Verify
-  both buses and a dependent aux type, `LinkDown` ARM refusal, overload
-  rise/clear, save and reboot, and layout restoration. Ask before driving
-  bench GPIOs. Link diagnostic record timing with a responding aux goes
-  to Phase 7.
-- [ ] Run `gen native fw fw-nolog host-win aux-native` with zero warnings;
-  record available bench evidence and defer blocked hardware checks to
-  Phase 7 with their criteria.
+- [x] Add the CLI bare-board smoke and update the affected READMEs. Dry-run
+  restoration with an injected failure after save and reboot.
+- [ ] Run `gen native fw fw-nolog host-win aux-native` with zero warnings.
+  On the approved bench verify both buses and a dependent aux type,
+  `LinkDown` ARM refusal, overload rise/clear, save and reboot, and layout
+  restoration. Ask before driving GPIOs. Record available bench evidence
+  and defer blocked hardware checks to Phase 7 with their criteria. Link
+  diagnostic record timing with a responding aux goes to Phase 7.
 - [ ] Record the handoff and open the PR into `aux_controller`.
 
 
