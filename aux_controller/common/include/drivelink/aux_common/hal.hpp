@@ -5,7 +5,11 @@
 ///
 /// Rules every implementation keeps:
 /// - At boot the driver enable is off and every channel pin as at reset.
-/// - Calls come from one context at a time, never block and never allocate.
+/// - Calls come from one context at a time. Writes, reads, `setDriverEnable`
+///   and `readStraps` never block and never allocate. Opens and closes run
+///   where the target allows (a task on ESP-IDF) and may allocate and take an
+///   uncontended lock: they happen only at START and when a configuration is
+///   dropped, never per exchange.
 /// - `*Open` sets the channel up on the resolved resources with its output
 ///   **off** (PWM low, no servo pulses) and returns false if the hardware
 ///   refuses; the channel is then never written and gets its fault bit.

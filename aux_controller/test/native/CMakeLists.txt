@@ -31,10 +31,16 @@ add_executable(aux_native_tests
     tests/test_channel_bank.cpp
     tests/test_link_slave.cpp
     tests/test_conformance.cpp
+    tests/test_s3_target.cpp
 )
+# The S3 target's pure headers and board files, and DriveLink's own S3 pin
+# policy (a pure header in core) to check the board files against.
 target_include_directories(aux_native_tests PRIVATE
     tests
     ${REPO_DIR}/firmware/test/native/third_party/doctest
+    ${REPO_DIR}/aux_controller/targets/esp32s3/include
+    ${REPO_DIR}/aux_controller/targets/esp32s3
+    ${REPO_DIR}/firmware/components/core/include
 )
 target_link_libraries(aux_native_tests PRIVATE drivelink::aux_test_support)
 target_compile_options(aux_native_tests PRIVATE -Wall -Wextra -Werror)

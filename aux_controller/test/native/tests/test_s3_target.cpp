@@ -1,0 +1,282 @@
+// The S3 aux target's pure parts: its board files (against aux_common's
+// checks and DriveLink's own S3 pin policy), the identity helpers and the
+// exchange-start estimates of its slave drivers.
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+
+#include "doctest.h"
+
+#include "aux_s3/exchange_start.hpp"
+#include "aux_s3/hal_math.hpp"
+#include "aux_s3/identity.hpp"
+#include "aux_test/fake_hal.hpp"
+#include "aux_test/test_boards.hpp"
+#include "boards/devkit.hpp"
+#include "core/gpio_policy.hpp"
+#include "drivelink/aux_common/link_slave.hpp"
+
+using namespace aux_test;
+using aux_s3::S3Board;
+namespace gp = core::gpio_policy;
+
+namespace {
+
+void checkS3Board(const S3Board &s)
+{
+    CAPTURE(s.name);
+    const Board &b = s.board;
+    CHECK(checkBoard(b) == BoardError::None);
+    // Every pin the board names is one DriveLink's S3 policy lets a module use.
+    for (const link::PinEntry &p : b.pins) {
+        CAPTURE(p.code);
+        CHECK((gp::gpioBit(p.code) & gp::kEsp32s3ModulePins) != 0U);
+        CHECK(p.code != 38); // RGB LED on some devkits
+        CHECK(p.code != 48);
+        const bool strapping = p.code == 0 || p.code == 3 || p.code == 45 || p.code == 46;
+        CHECK(((p.flags & link::pin_flag::kUnsafeAtReset) != 0) == strapping);
+    }
+    for (uint8_t pin : b.transport_pins) {
+        CHECK((gp::gpioBit(pin) & gp::kEsp32s3ModulePins) != 0U);
+    }
+    for (uint8_t pin : b.strap_pins) {
+        CHECK((gp::gpioBit(pin) & gp::kEsp32s3ModulePins) != 0U);
+    }
+    CHECK((gp::gpioBit(b.driver_enable_pin) & gp::kEsp32s3ModulePins) != 0U);
+    // Neither bus's pins are offered, so one devkit can sit on both buses.
+    for (uint8_t pin : {aux_s3::devkit::kSpiPins[0], aux_s3::devkit::kSpiPins[1], aux_s3::devkit::kSpiPins[2],
+                        aux_s3::devkit::kSpiPins[3], aux_s3::devkit::kI2cPins[0], aux_s3::devkit::kI2cPins[1]}) {
+        CHECK(findPin(b, pin) == nullptr);
+    }
+    // The pool sizes are those of the firmware HALs the target uses.
+    REQUIRE(findPool(b, link::PeripheralKind::Mcpwm) != nullptr);
+    CHECK(findPool(b, link::PeripheralKind::Mcpwm)->units == 6);
+    REQUIRE(findPool(b, link::PeripheralKind::Ledc) != nullptr);
+    CHECK(findPool(b, link::PeripheralKind::Ledc)->units == 8);
+    CHECK(findPool(b, link::PeripheralKind::Ledc)->frequencies == 4);
+    REQUIRE(findPool(b, link::PeripheralKind::Pcnt) != nullptr);
+    CHECK(findPool(b, link::PeripheralKind::Pcnt)->units == 4);
+}
+
+} // namespace
+
+TEST_CASE("s3 boards: both devkit boards pass the board checks and the S3 pin policy")
+{
+    checkS3Board(aux_s3::devkit::devkitSpi());
+    checkS3Board(aux_s3::devkit::devkitI2c());
+}
+
+TEST_CASE("s3 boards: transport pins match the slave driver pins")
+{
+    const S3Board spi = aux_s3::devkit::devkitSpi();
+    CHECK(spi.board.transport == link::Transport::Spi);
+    const std::array<uint8_t, 4> spi_pins{spi.spi.cs, spi.spi.mosi, spi.spi.sclk, spi.spi.miso};
+    CHECK(std::equal(spi_pins.begin(), spi_pins.end(), spi.board.transport_pins.begin(),
+                     spi.board.transport_pins.end()));
+    CHECK(spi.spi.cs == 10); // SPI2's IOMUX pins
+    CHECK(spi.spi.mosi == 11);
+    CHECK(spi.spi.sclk == 12);
+    CHECK(spi.spi.miso == 13);
+
+    const S3Board i2c = aux_s3::devkit::devkitI2c();
+    CHECK(i2c.board.transport == link::Transport::I2c);
+    const std::array<uint8_t, 2> i2c_pins{i2c.i2c.sda, i2c.i2c.scl};
+    CHECK(std::equal(i2c_pins.begin(), i2c_pins.end(), i2c.board.transport_pins.begin(),
+                     i2c.board.transport_pins.end()));
+    CHECK(i2c.i2c.port <= 1);
+    CHECK(i2c.i2c.clock_hz == 400000);
+}
+
+TEST_CASE("s3 boards: node ids for every strap setting")
+{
+    const S3Board spi = aux_s3::devkit::devkitSpi();
+    CHECK(nodeId(spi.board, 0) == 0);
+    CHECK(nodeId(spi.board, 0xFF) == 0); // no straps
+
+    const S3Board i2c = aux_s3::devkit::devkitI2c();
+    CHECK(nodeId(i2c.board, 0b00) == 0x28);
+    CHECK(nodeId(i2c.board, 0b01) == 0x29);
+    CHECK(nodeId(i2c.board, 0b10) == 0x2A);
+    CHECK(nodeId(i2c.board, 0b11) == 0x2B);
+
+    FakeHal hal;
+    hal.straps = 0b10;
+    SlaveIdentity id;
+    LinkSlave slave(i2c.board, id, hal);
+    CHECK(slave.init(0) == BoardError::None);
+    CHECK(slave.ready());
+    CHECK(slave.nodeId() == 0x2A);
+}
+
+TEST_CASE("s3 boards: a full devkit configuration fits the pools")
+{
+    const S3Board s = aux_s3::devkit::devkitSpi();
+    // 4 encoder motors, 2 open-loop motors and 4 servos at two frequencies:
+    // 6 MCPWM, 4 PCNT, 4 LEDC on 2 timers.
+    const auto req = request({
+        motor(1, 2, 25000), encoder(6, 7, 1000), motor(8, 9, 25000), encoder(17, 18, 1000),
+        motor(21, 39, 20000), encoder(40, 41, 1000), motor(42, 47, 20000), servo(45, 50),
+        motor(0, 3, 25000), // unsafe pins: refused for outputs
+    });
+    Plan plan;
+    const link::ConfigureResponse r = checkConfigure(s.board, req, plan);
+    CHECK(r.results[0] == link::ConfigResult::Ok);
+    CHECK(r.results[1] == link::ConfigResult::Ok);
+    CHECK(r.results[3] == link::ConfigResult::Ok);
+    CHECK(r.results[5] == link::ConfigResult::Ok);
+    CHECK(r.results[7] == link::ConfigResult::UnsafePin);
+    CHECK(r.results[8] == link::ConfigResult::UnsafePin);
+
+    const auto too_fast = request({motor(1, 2, 200000)});
+    CHECK(checkConfigure(s.board, too_fast, plan).results[0] == link::ConfigResult::OutOfRange);
+    const auto servo_fast = request({servo(1, 400)});
+    CHECK(checkConfigure(s.board, servo_fast, plan).results[0] == link::ConfigResult::OutOfRange);
+    const auto bus_pin = request({motor(10, 2, 25000)});
+    CHECK(checkConfigure(s.board, bus_pin, plan).results[0] == link::ConfigResult::PinConflict);
+    const auto other_bus_pin = request({motor(4, 2, 25000)});
+    CHECK(checkConfigure(s.board, other_bus_pin, plan).results[0] == link::ConfigResult::NoSuchPin);
+
+    // The fifth encoder finds no PCNT unit.
+    const auto encoders = request({encoder(1, 2), encoder(6, 7), encoder(8, 9), encoder(17, 18), encoder(21, 39)});
+    const link::ConfigureResponse e = checkConfigure(s.board, encoders, plan);
+    CHECK(e.results[3] == link::ConfigResult::Ok);
+    CHECK(e.results[4] == link::ConfigResult::PeripheralBusy);
+}
+
+TEST_CASE("s3 HAL: servo pulses in LEDC ticks and motor magnitudes as speeds")
+{
+    // 1500 µs at 50 Hz is 7.5 % of 16384 ticks.
+    CHECK(aux_s3::servoDutyTicks(1500, 50) == 1229);
+    CHECK(aux_s3::servoDutyTicks(1000, 50) == 819);
+    CHECK(aux_s3::servoDutyTicks(2000, 333) == 10912);
+    CHECK(aux_s3::servoDutyTicks(0, 50) == 0);
+    CHECK(aux_s3::servoDutyTicks(20000, 50) == aux_s3::kServoMaxDutyTicks); // a whole period
+    CHECK(aux_s3::servoDutyTicks(65535, 333) == aux_s3::kServoMaxDutyTicks);
+
+    constexpr auto kFull = static_cast<uint16_t>(link::kDutyFullScale);
+    CHECK(aux_s3::motorSpeed(0, false) == 0.0f);
+    CHECK(aux_s3::motorSpeed(kFull, false) == 1.0f);
+    CHECK(aux_s3::motorSpeed(kFull, true) == -1.0f);
+    CHECK(aux_s3::motorSpeed(0xFFFF, true) == -1.0f); // clamped
+    CHECK(aux_s3::motorSpeed(16384, false) == doctest::Approx(0.5).epsilon(0.001));
+}
+
+TEST_CASE("s3 identity: version strings")
+{
+    aux_s3::Version v;
+    CHECK(aux_s3::parseVersion("0.2.1", v));
+    CHECK(v.major == 0);
+    CHECK(v.minor == 2);
+    CHECK(v.patch == 1);
+    CHECK(aux_s3::parseVersion("12.34.56+gabc1234.dirty", v));
+    CHECK(v.major == 12);
+    CHECK(v.minor == 34);
+    CHECK(v.patch == 56);
+    CHECK(aux_s3::parseVersion("1.0.0-rc1", v));
+
+    const aux_s3::Version keep = v;
+    const std::array<const char *, 9> bad_versions{"", "1", "1.2", "1.2.", "1..3", "a.b.c", "1.2.3x", "1.2.65536",
+                                                   nullptr};
+    for (const char *bad : bad_versions) {
+        CAPTURE(bad == nullptr ? "(null)" : bad);
+        CHECK_FALSE(aux_s3::parseVersion(bad, v));
+        CHECK(v.major == keep.major);
+        CHECK(v.patch == keep.patch);
+    }
+}
+
+TEST_CASE("s3 identity: the session id changes every boot and is never 0")
+{
+    CHECK(aux_s3::nextSessionId(0, 0x00001234U) == 0x1234);
+    CHECK(aux_s3::nextSessionId(0x1234, 0x56781234U) == 0x5678); // same as last boot: the high half
+    CHECK(aux_s3::nextSessionId(0, 0x56780000U) == 0x5678);      // 0: the high half
+    CHECK(aux_s3::nextSessionId(0x1234, 0x12341234U) == 0x1235); // both halves taken: step past
+    CHECK(aux_s3::nextSessionId(0xFFFF, 0xFFFFFFFFU) == 1);      // wraps past 0
+    CHECK(aux_s3::nextSessionId(0, 0) == 1);
+    for (uint32_t r : {0U, 1U, 0xFFFFU, 0x10000U, 0xDEADBEEFU}) {
+        for (uint16_t prev : {uint16_t{0}, uint16_t{1}, uint16_t{0xBEEF}, uint16_t{0xFFFF}}) {
+            const uint16_t id = aux_s3::nextSessionId(prev, r);
+            CHECK(id != 0);
+            CHECK(id != prev);
+        }
+    }
+}
+
+TEST_CASE("s3 SPI: the exchange starts at the latest NSS edge at or before its end")
+{
+    std::array<int64_t, 4> ring{};
+    int64_t out = -1;
+    CHECK_FALSE(aux_s3::latestEdgeAtOrBefore(ring, 0, 100, out));
+
+    // Pushes 0..5 at times 10, 20, ... 60: the ring keeps 30..60.
+    for (uint32_t i = 0; i < 6; ++i) {
+        ring[i % ring.size()] = static_cast<int64_t>(10 * (i + 1));
+    }
+    CHECK(aux_s3::latestEdgeAtOrBefore(ring, 6, 100, out));
+    CHECK(out == 60);
+    CHECK(aux_s3::latestEdgeAtOrBefore(ring, 6, 55, out));
+    CHECK(out == 50);
+    CHECK(aux_s3::latestEdgeAtOrBefore(ring, 6, 50, out)); // at the end itself
+    CHECK(out == 50);
+    CHECK(aux_s3::latestEdgeAtOrBefore(ring, 6, 30, out));
+    CHECK(out == 30);
+    out = -1;
+    CHECK_FALSE(aux_s3::latestEdgeAtOrBefore(ring, 6, 25, out)); // 20 has left the ring
+    CHECK(out == -1);
+    // An edge with no transfer (the master clocked while no reply was
+    // queued) is skipped by time, not by count.
+    CHECK(aux_s3::latestEdgeAtOrBefore(ring, 6, 45, out));
+    CHECK(out == 40);
+}
+
+TEST_CASE("s3 I2C: exchange start from the first request byte, with the fallback")
+{
+    // 29-byte request at 400 kHz: a byte time is 22.5 µs.
+    CHECK(aux_s3::i2cByteTimesUs(1, 400000) == 22);
+    CHECK(aux_s3::i2cByteTimesUs(2, 400000) == 45);
+    CHECK(aux_s3::i2cByteTimesUs(29, 400000) == 652);
+    CHECK(aux_s3::i2cByteTimesUs(31, 400000) == 697);
+
+    aux_s3::I2cStartInput in;
+    in.request_bytes = 29;
+    in.clock_hz = 400000;
+    in.first_byte_us = 10045; // START at 10000
+    in.have_first_byte = true;
+    in.match_us = 10045 + 652;
+    aux_s3::I2cStart s = aux_s3::i2cExchangeStart(in);
+    CHECK(s.from_first_byte);
+    CHECK(s.start_us == 10000);
+
+    // A slower real clock (6 %) still passes the check.
+    in.match_us = 10045 + 691;
+    CHECK(aux_s3::i2cExchangeStart(in).from_first_byte);
+    // 25 % either way is the limit.
+    in.match_us = 10045 + 489; // 652 * 0.75 = 489
+    CHECK(aux_s3::i2cExchangeStart(in).from_first_byte);
+    in.match_us = 10045 + 488;
+    CHECK_FALSE(aux_s3::i2cExchangeStart(in).from_first_byte);
+    in.match_us = 10045 + 815; // 652 * 1.25 = 815
+    CHECK(aux_s3::i2cExchangeStart(in).from_first_byte);
+    in.match_us = 10045 + 816;
+    s = aux_s3::i2cExchangeStart(in);
+    CHECK_FALSE(s.from_first_byte);
+    CHECK(s.start_us == 10045 + 816 - 697); // the match minus 31 byte times
+
+    // A stale first byte (from before a bus fault) falls back.
+    in.first_byte_us = 2000;
+    in.match_us = 10045 + 652;
+    s = aux_s3::i2cExchangeStart(in);
+    CHECK_FALSE(s.from_first_byte);
+    CHECK(s.start_us == 10045 + 652 - 697);
+    // A first byte after the match, or none at all, too.
+    in.first_byte_us = 20000;
+    CHECK_FALSE(aux_s3::i2cExchangeStart(in).from_first_byte);
+    in.first_byte_us = 10045;
+    in.have_first_byte = false;
+    CHECK_FALSE(aux_s3::i2cExchangeStart(in).from_first_byte);
+    // No clock or an empty request can't be judged.
+    in.have_first_byte = true;
+    in.clock_hz = 0;
+    CHECK_FALSE(aux_s3::i2cExchangeStart(in).from_first_byte);
+}

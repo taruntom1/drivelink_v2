@@ -88,7 +88,11 @@ The virtual interface a target implements: open, write and close per
 channel class, encoder reads, the driver enable and the straps. Opens leave
 the output off and may fail (the channel gets its fault bit); closes leave
 the pins as at reset; `motorWrite` writes DIR only with a nonzero
-magnitude; at boot the enable is off.
+magnitude; at boot the enable is off. Writes, reads, the enable and the
+straps never block or allocate; opens and closes run only at START and when
+a configuration is dropped, where the target allows them (a task on
+ESP-IDF), and may allocate (the S3 target's opens create IDF driver
+handles).
 
 ## Watchdog ([watchdog.hpp](include/drivelink/aux_common/watchdog.hpp))
 
