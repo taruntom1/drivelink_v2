@@ -1612,8 +1612,8 @@ Phase 7 has the GPIO waveform and two-node recovery pass criteria.
 - **Gate:** `python tools/validate.py full` (a new check), which includes
   `aux-s3` and `aux-native`.
 
-Next: step 2, the common IDF component, the project skeleton and the board
-files.
+Next: step 6, the target README and the docs (the stats task, the `aux-s3`
+check, its CI job and `tools/version.py` are in).
 
 **Approved decisions (2026-12-04).**
 
@@ -1652,17 +1652,17 @@ files.
 **Steps and acceptance:**
 
 - [x] Record the plan; Phase 6 in progress.
-- [ ] IDF component registration for `aux_controller/common`, the amended
+- [x] IDF component registration for `aux_controller/common`, the amended
   `Hal` rule, the project skeleton (CMake, sdkconfig defaults and the I2C
   fragment, Kconfig board choice, identity and boot log) and both board
   files. Native tests: both boards pass `checkBoard`, node ids for every
   strap combination, every pin inside `kEsp32s3ModulePins`.
-- [ ] The S3 `Hal` over the firmware HALs, the driver enable and the strap
+- [x] The S3 `Hal` over the firmware HALs, the driver enable and the strap
   reads.
-- [ ] The SPI slave (DMA sized from `rx_capacity`, TX zero-filled, NSS edge
+- [x] The SPI slave (DMA sized from `rx_capacity`, TX zero-filled, NSS edge
   start, packed mailbox reply), the link task and the 1 kHz poll timer.
   Native tests for the pure NSS edge matching.
-- [ ] The register-level I2C slave from the spike (own IRAM ISR, preloaded
+- [x] The register-level I2C slave from the spike (own IRAM ISR, preloaded
   reply, reset after every STOP of a transfer that touched it, other STOPs
   ignored, SCL-low release). Native tests for the pure exchange-start
   estimate (first byte minus two byte times, checked against the request's
