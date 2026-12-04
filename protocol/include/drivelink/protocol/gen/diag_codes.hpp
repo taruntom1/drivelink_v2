@@ -24,6 +24,8 @@ enum class Source : uint8_t {
     FeedbackQuadrature = 0x22,
     ActuatorServoPwm = 0x23,
     ImuBno055 = 0x30,
+    BusSim = 0x42,
+    LinkAux = 0x48,
     ActuatorMock = 0x70,
     FeedbackMock = 0x71,
     ImuMock = 0x72,
@@ -171,6 +173,48 @@ inline constexpr Code kReadFailed{39, Source::ImuBno055, 0x0002, Severity::Warni
 inline constexpr Code kActionFailed{40, Source::ImuBno055, 0x0003, Severity::Error, CodeKind::Record, false, "ActionFailed", false, false};
 } // namespace imu_bno055
 
+namespace bus_sim {
+/// The simulated bus failed to start. Reported in place of core.InstanceStartFailed.
+/// arg0: stage (core 0x100..0x103 only: the bus itself has no failing stage). arg1: unused.
+inline constexpr Code kInitFailed{59, Source::BusSim, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
+} // namespace bus_sim
+
+namespace link_aux {
+/// The node failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1. A missing or silent aux never fails start (LinkDown instead).
+/// arg0: stage (1 bus unwired or not a bus, 2 node_id refused by the bus - taken or out of its range, 3 NRST pin setup failed; core 0x100..0x103 retain their meaning). arg1: unused.
+inline constexpr Code kInitFailed{44, Source::LinkAux, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
+/// The link is not cyclic: no aux, HELLO, CONFIGURE or START not done, a refused request (last_refusal and a ConfigRejectReason record give the reason), no good reply for the effective timeout, or the aux's node id does not match. Clears once the link is cyclic.
+inline constexpr Code kLinkDown{45, Source::LinkAux, 0x0002, Severity::Error, CodeKind::Latched, true, "LinkDown", true, false};
+/// Raised only while armed: no good cyclic reply for the effective timeout, an aux reset, or a reply flag (watchdog tripped, unconfigured, another epoch). Clears once DriveLink has disarmed, so ACK_FAULT can clear the Fault; LinkDown keeps ARM blocked while the link is not cyclic.
+inline constexpr Code kLinkLost{46, Source::LinkAux, 0x0003, Severity::Error, CodeKind::Latched, true, "LinkLost", false, true};
+/// The aux speaks another link version or runs another firmware VERSION (the link_version and fw_version signals). Clears when a HELLO matches.
+inline constexpr Code kVersionMismatch{47, Source::LinkAux, 0x0004, Severity::Error, CodeKind::Latched, true, "VersionMismatch", true, false};
+/// An explicit timeout_ms is below the floor (3 loop periods + 5 ms + the bus's exchange time for this node), or the floor is above the 1000 ms cap. Clears when the effective timeout fits.
+inline constexpr Code kTimeoutTooShort{48, Source::LinkAux, 0x0005, Severity::Error, CodeKind::Latched, true, "TimeoutTooShort", true, false};
+/// The aux's session id changed: it rebooted. The node restarts its session; while armed LinkLost disarms. At most one per second; more are counted in RecordsDropped.
+/// arg0: old session id. arg1: new session id.
+inline constexpr Code kAuxReset{49, Source::LinkAux, 0x0006, Severity::Warning, CodeKind::Record, false, "AuxReset", false, false};
+/// The aux refused a request or a channel. LinkDown stays raised. At most one per second; more are counted in RecordsDropped.
+/// arg0: the refused channel's owner as type << 8 | instance, or 0xFFFF for the whole request. arg1: kind << 8 | reason, as the last_refusal signal: 1 REJECTED (1 malformed, 2 wrong state), 2 a CONFIGURE channel result (2 NoSuchPin .. 9 TooManyChannels), 3 a START result (1 not configured, 2 epoch mismatch), 4 UNSUPPORTED.
+inline constexpr Code kConfigRejectReason{50, Source::LinkAux, 0x0007, Severity::Warning, CodeKind::Record, false, "ConfigRejectReason", false, false};
+/// AuxReset or ConfigRejectReason records not sent: over the one-per-second cap of their code.
+inline constexpr Code kRecordsDropped{51, Source::LinkAux, 0x0008, Severity::Warning, CodeKind::Counter, false, "RecordsDropped", false, false};
+/// A cyclic exchange had not finished at the next tick's poll (a lost cycle).
+inline constexpr Code kReplyLate{52, Source::LinkAux, 0x0009, Severity::Warning, CodeKind::Counter, false, "ReplyLate", false, false};
+/// A cyclic or mailbox reply failed its CRC (a lost cycle, or a lost mailbox frame).
+inline constexpr Code kReplyCrcError{53, Source::LinkAux, 0x000A, Severity::Warning, CodeKind::Counter, false, "ReplyCrcError", false, false};
+/// A cyclic or mailbox reply was short, or had another version, kind or a malformed payload.
+inline constexpr Code kReplyHeaderError{54, Source::LinkAux, 0x000B, Severity::Warning, CodeKind::Counter, false, "ReplyHeaderError", false, false};
+/// A reply carried another node id.
+inline constexpr Code kReplyNodeIdError{55, Source::LinkAux, 0x000C, Severity::Warning, CodeKind::Counter, false, "ReplyNodeIdError", false, false};
+/// A cyclic reply did not echo the previous request's SEQ (a lost request).
+inline constexpr Code kReplySeqError{56, Source::LinkAux, 0x000D, Severity::Warning, CodeKind::Counter, false, "ReplySeqError", false, false};
+/// The bus failed an exchange (NACK, timeout or driver error).
+inline constexpr Code kBusError{57, Source::LinkAux, 0x000E, Severity::Warning, CodeKind::Counter, false, "BusError", false, false};
+/// A session request stalled for 16 mailbox exchanges and was sent again.
+inline constexpr Code kRequestRetried{58, Source::LinkAux, 0x000F, Severity::Warning, CodeKind::Counter, false, "RequestRetried", false, false};
+} // namespace link_aux
+
 namespace actuator_mock {
 /// The module instance failed to start.
 /// arg0: stage (instance-specific below 0x100, core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound). arg1: unused.
@@ -195,7 +239,7 @@ inline constexpr Code kInitFailed{25, Source::ImuMock, 0x0001, Severity::Error, 
 
 } // namespace codes
 
-inline constexpr size_t kSlotCount = 44;
+inline constexpr size_t kSlotCount = 60;
 
 /// Every live code, indexed by slot.
 inline constexpr std::array<Code, kSlotCount> kCodeTable = {{
@@ -243,6 +287,22 @@ inline constexpr std::array<Code, kSlotCount> kCodeTable = {{
     codes::actuator_servo_pwm::kInitFailed,
     codes::actuator_servo_pwm::kDriverFault,
     codes::actuator_servo_pwm::kConfigInvalid,
+    codes::link_aux::kInitFailed,
+    codes::link_aux::kLinkDown,
+    codes::link_aux::kLinkLost,
+    codes::link_aux::kVersionMismatch,
+    codes::link_aux::kTimeoutTooShort,
+    codes::link_aux::kAuxReset,
+    codes::link_aux::kConfigRejectReason,
+    codes::link_aux::kRecordsDropped,
+    codes::link_aux::kReplyLate,
+    codes::link_aux::kReplyCrcError,
+    codes::link_aux::kReplyHeaderError,
+    codes::link_aux::kReplyNodeIdError,
+    codes::link_aux::kReplySeqError,
+    codes::link_aux::kBusError,
+    codes::link_aux::kRequestRetried,
+    codes::bus_sim::kInitFailed,
 }};
 
 } // namespace drivelink::protocol::defs::diag

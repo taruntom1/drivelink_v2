@@ -9,7 +9,7 @@
 | `system.yaml` | the system items (type `0x00`) | `gen/types.hpp`, `gen/type_system.hpp`, [types/system.md](types/system.md) |
 | `<type>.yaml`, one per module type | the items a module type exposes | `gen/types.hpp`, `gen/type_<type>.hpp`, `types/<type>.md` |
 
-The definitions include system, loop, motor and IMU types, including four mock types. Native tests also generate separate fixture types.
+The definitions include system, loop, motor, IMU, bus and aux link types, including four mock types and `bus.sim` (registered only by native builds). Native tests also generate separate fixture types.
 
 The headers are in `protocol/include/drivelink/protocol/gen/`, namespace `drivelink::protocol::defs`. Never edit them by hand.
 

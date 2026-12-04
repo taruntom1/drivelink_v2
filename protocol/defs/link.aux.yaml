@@ -1,0 +1,22 @@
+type: link.aux
+type_id: 0x48
+description: "One auxiliary controller (aux) on a bus: runs the aux link session and its cyclic and mailbox exchanges (docs/protocol/aux-link.md). It runs in its bus's loop, and every aux instance wired to it runs there too."
+realtime: any
+items:
+  - {id: 1, kind: param, name: bus, type: u32, flags: [reboot_required], ref: bus, description: "The bus the aux is on. Required."}
+  - {id: 2, kind: param, name: node_id, type: u8, min: 0, max: 127, default: 0, flags: [reboot_required], description: "The aux's node id, unique on its bus: the CS slot on SPI, the 7-bit address on I2C (0x08..0x77), on bus.sim 0..15 with SPI framing or 0x08..0x17 with I2C. The bus refuses others."}
+  - {id: 3, kind: param, name: nrst, type: u8, flags: [reboot_required], gpio: true, description: "The aux's reset line, driven open-drain and held released. Optional."}
+  - {id: 4, kind: param, name: timeout_ms, type: u16, unit: ms, min: 0, max: 1000, default: 0, flags: [locked_while_armed], description: "The aux watchdog timeout. 0 is automatic (from the loop period); an explicit value below the floor raises TimeoutTooShort. A change reaches the aux by a new CONFIGURE while disarmed."}
+  - {id: 256, kind: signal, name: state, type: enum, values: {down: 0, hello: 1, configuring: 2, cyclic: 3, held_in_reset: 4, updating: 5}, description: "The link state: down (no session), hello, configuring (CONFIGURE and START), cyclic (running), held in reset, updating."}
+  - {id: 257, kind: signal, name: good_cycles, type: u32, description: "Good cyclic replies since boot."}
+  - {id: 258, kind: signal, name: lost_cycles, type: u32, description: "Lost cyclic replies since boot: not finished, failed checks, or for another node."}
+  - {id: 259, kind: signal, name: reply_age_us, type: u32, unit: us, description: "Time since the last good cyclic reply (saturates)."}
+  - {id: 260, kind: signal, name: effective_timeout_ms, type: u16, unit: ms, description: "The watchdog timeout the node sends at CONFIGURE: timeout_ms, or the automatic value."}
+  - {id: 261, kind: signal, name: link_version, type: u8, description: "The aux's link version from HELLO, 0 before HELLO."}
+  - {id: 262, kind: signal, name: fw_version, type: u32, description: "The aux's firmware VERSION from HELLO as major << 16 | minor << 8 | patch (each field clamped to 255), 0 before HELLO."}
+  - {id: 263, kind: signal, name: build_id, type: u32, description: "The aux's build id from HELLO."}
+  - {id: 264, kind: signal, name: mcu, type: enum, values: {unknown: 0, esp32s3: 1, stm32f411: 2}, description: "The aux's MCU from HELLO."}
+  - {id: 265, kind: signal, name: transport, type: enum, values: {unknown: 0, spi: 1, i2c: 2}, description: "The transport the aux reports in HELLO."}
+  - {id: 266, kind: signal, name: program, type: enum, values: {app: 0, bootloader: 1, unknown: 255}, description: "What the aux runs, from HELLO."}
+  - {id: 267, kind: signal, name: reset_count, type: u32, description: "Aux resets DriveLink saw: changes of the aux's session id."}
+  - {id: 268, kind: signal, name: last_refusal, type: u16, description: "The last refusal from the aux: kind << 8 | reason. Kind 1 REJECTED (reason 1 malformed, 2 wrong state), 2 a CONFIGURE channel result (the first channel not Ok), 3 a START result, 4 UNSUPPORTED; 0 none."}

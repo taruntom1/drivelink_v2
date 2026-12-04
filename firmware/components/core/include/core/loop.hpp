@@ -75,6 +75,11 @@ public:
     uint8_t id() const { return m_id; }
     const char *name() const { return m_name; }
     bool realtime() const { return m_realtime; }
+    /// While armed the core refuses paused actions on this loop: it is
+    /// real-time, or an instance on it asked (`refusePauseWhileArmed()`).
+    bool refusesPauseWhileArmed() const { return m_realtime || m_refuse_pause_armed; }
+    /// Boot only, before the loop runs: an instance on it asked.
+    void refusePauseWhileArmed() { m_refuse_pause_armed = true; }
     void enable(bool enabled) { m_enabled.store(enabled, std::memory_order_release); }
 
     /// Append an instance. Boot only: the core adds them in tick order.
@@ -141,6 +146,7 @@ private:
     const uint8_t m_id;
     const char *const m_name;
     const bool m_realtime;
+    bool m_refuse_pause_armed = false; // set at boot only
     std::atomic<bool> m_enabled{false};
     LoopStats *m_published;
     GroupService *m_groups = nullptr;

@@ -1139,6 +1139,252 @@ Size estimate: 2500–3000 changed lines (one PR).
   bare-board checks with no aux attached (instances run, `LinkDown` blocks
   ARM, the bus budget check, add/save/reload).
 
+Split (user decision, 2026-12-03): the phase was estimated at 8000–9500
+changed lines, so it ships as **5a** (bus API, node, `bus.sim`), **5b** (aux
+raw-I/O types and vdev) and **5c** (SPI and I2C buses on the device), each
+its own branch, PR and status row. 5b and 5c each start after 5a is merged
+and need nothing from each other.
+
+**Decisions (2026-12-03):**
+
+- Type ids: `actuator.aux_pwm_dir` 0x24, `feedback.aux_quadrature` 0x25,
+  `actuator.aux_servo_pwm` 0x26 (0x27 kept for Phase 8's
+  `controller.aux_cascade_pid`); `bus.spi` 0x40, `bus.i2c` 0x41, `bus.sim`
+  0x42; `link.aux` 0x48. Each sub-phase adds the definitions of the types it
+  implements.
+- The vdev-only bus is **`bus.sim`**: no pin params; it hosts a simulated
+  aux (aux_common's `LinkSlave` on a built-in S3-like sim board and a sim
+  HAL) for each node that attaches. Params: `transport` (spi or i2c
+  framing, `reboot_required`), a live `present_mask` (u16, a bit per node id
+  0–15, default all: clearing a bit makes that aux vanish, setting it brings
+  a freshly booted one back) and a live `loss_permille` (drops that share of
+  exchanges, deterministic). Its definition is in `protocol/defs`, so a
+  device lists it in GetTypes, but only native builds register it (adding
+  one on a device fails with `NoFactory`).
+- Components: **`mod_bus`** (the bus API, `bus.sim` under `src/sim/` built
+  only natively, later `bus.spi`/`bus.i2c` under `src/idf/` and the shared
+  I2C port pool that `mod_imu_bno055` uses) and **`mod_aux_link`** (the
+  `link.aux` node, later the aux types on `mod_motor`, `mod_servo` and
+  `mod_bus`). Each with a README.
+- The node is a pure **`AuxLinkEngine`** (session, cyclic and mailbox
+  exchanges, retries, timeouts, counters, link state; it takes a bus
+  interface and times, no core types) and a thin **`link.aux` Instance**
+  (binds, diag raise/clear, arm transitions, end-of-tick, channel attach).
+  The conformance suite drives the engine; core tests drive the instance.
+- **Lost cycles:** a link that was cyclic drops to `LinkDown` and restarts
+  its session when no good cyclic reply came for the effective timeout (the
+  same clock as `LinkLost` and the aux watchdog); until then lost cycles
+  only count.
+- **Pause rule:** opt-in at start, `InstanceContext::refusePauseWhileArmed()`
+  (like `wantEndTick()`); the core marks the loop and refuses a paused action
+  there while armed. No generator change, nothing aux-specific in the core.
+- **Records from the loop** (`AuxReset`, `ConfigRejectReason`): reported
+  from the node's loop, which may be real-time. They come only on session
+  transitions; the node also caps each code at one per second and counts
+  what it drops (the console line is the only cost; fw-nolog has none).
+- The aux link's **transfer geometry** (SPI padding to `L`, I2C
+  concatenation, packed offsets) moves from `aux_common/transfer.hpp` into
+  `protocol/` (`aux_link/transfer.hpp`) so both ends share one copy;
+  `aux_common` keeps its `PreparedReply` on top of it. No wire change.
+
+#### Phase 5a — Bus API, node and `bus.sim`
+
+Next: Phase 5a is in review (PR #160), with the independent review's fixes (below). 5b and 5c start after the merge.
+
+- **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
+  transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
+  `link.aux` Instance (session, the new-session flag, HELLO/CONFIGURE/START
+  with stall and attempt retries, a new epoch per CONFIGURE, the START
+  layout switch of aux-link.md, the mailbox one tick ahead packed into the
+  cyclic transfer, the previous-request sequence rule, link version and
+  firmware `VERSION` checks, node-id checks, lost cycles and `LinkDown`,
+  `LinkLost` only while armed and cleared once disarmed, `VersionMismatch`,
+  the automatic timeout and `TimeoutTooShort`, force bits and the arm
+  generation, sample times converted to DriveLink's clock, NRST held
+  released through a seam, the channel attach API 5b's types use, the stack
+  budget: decoded HELLO, CONFIGURE and the `MailboxEndpoint` in the
+  instance); the pause rule (core); `bus.sim`; the DriveLink half of the
+  conformance suite.
+- **Files:** `protocol/defs/link.aux.yaml`, `protocol/defs/bus.sim.yaml`,
+  `protocol/defs/diag_codes.yaml` and the generated outputs;
+  `protocol/include/drivelink/protocol/aux_link/transfer.hpp` (+ source and
+  `protocol/test/` cases), `aux_controller/common/` using it;
+  `firmware/components/mod_bus/` (`CMakeLists.txt`, `README.md`,
+  `include/mod_bus/bus.hpp`, `src/sim/` for `bus.sim`);
+  `firmware/components/mod_aux_link/` (`CMakeLists.txt`, `README.md`, the
+  engine, the instance, the NRST seam with a native fake);
+  `firmware/components/core/` (`refusePauseWhileArmed`, the loop flag, the
+  refusal, README); `firmware/main/` (REQUIRES the two components, no new
+  type in `kModuleTypes`); `firmware/test/native/` (CMake links
+  `drivelink::aux_common` and `drivelink::aux_test_support`; engine,
+  instance and conformance tests); `tools/validate.py` (`aux_controller` in
+  `native`'s inputs); docs (`aux-link.md`, design §4.1/§4.3, the core
+  README, later scopes).
+
+**Steps:**
+
+- [x] 1. Record this plan; status rows 4b `merged`, 5a `in progress`, 5b
+  and 5c `planned`.
+- [x] 2. Definitions: `link.aux` (0x48: `bus` ref, `node_id`, `nrst`,
+  `timeout_ms`; the signals of design §4.1; its diag codes) and `bus.sim`
+  (0x42: `transport`, `present_mask`, `loss_permille`; `InitFailed`); run
+  `python tools/gen/gen.py`. Tests: `gen` stays clean.
+- [x] 3. Transfer geometry into `protocol/aux_link/transfer.hpp`;
+  `aux_common` uses it. Tests: the geometry cases move to `protocol/test/`;
+  `aux-native` unchanged and green.
+- [x] 4. Bus API (`mod_bus/bus.hpp`): attach, `start(node, tx, rx_len)`,
+  `poll(node)` (pending, done, failed; rx bytes; exchange start time), the
+  exchange-time estimate, the framing kind; reached by `queryInterface`.
+- [x] 5. `AuxLinkEngine`. Tests (`test_aux_link_engine.cpp`, scripted bus
+  and aux_common's `LinkSlave` over `FakeBus`): bring-up to cyclic, the
+  new-session flag, request stall and attempt retries, REJECTED and
+  UNSUPPORTED to `LinkDown`, versions, node id, a new epoch per CONFIGURE,
+  the START switch (one old-layout command without "mailbox follows", the
+  ignored switch reply), the sequence rule, lost cycles and the timeout
+  rule, the empty and unconfigured restart, aux reset, force bits and arm
+  generation, sample-time conversion, the timeout floor and
+  `TimeoutTooShort`.
+- [x] 6. `link.aux` Instance and the pause rule. Tests: binds and signals,
+  diag raise and clear (LinkLost only while armed, cleared on disarm), the
+  rate-limited records, NRST held released, a paused action refused while
+  armed on a loop with a node and allowed disarmed.
+- [x] 7. `bus.sim`. Tests (a Core with `bus.sim` and `link.aux`): reaches
+  cyclic and arms; an absent aux gives `LinkDown` and blocks ARM; an aux
+  vanishing while armed raises `LinkLost` and disarms, which clears after
+  the disarm; the aux coming back restarts the session; `loss_permille`
+  counts lost cycles; I2C and SPI framing.
+- [x] 8. DriveLink half of the conformance suite
+  (`test_aux_conformance.cpp`, SPI and I2C over `FakeBus` through an async
+  adapter): HELLO in fragments, reconfiguration, the START switch, lost and
+  corrupt exchanges, node-id mismatch, an I2C partial read, SPI padding, the
+  packed mailbox frames, a packed transfer the aux didn't expect, an aux
+  reset disarmed and armed, a request-direction cut (the aux's watchdog
+  flag raising `LinkLost`), mailbox retries under loss.
+- [x] 9. Docs: the `mod_bus` and `mod_aux_link` READMEs, the core README
+  (pause rule), `aux-link.md` (DriveLink's side), design §4.1/§4.3, the 5b
+  and 5c scopes.
+- [x] 10. Gate: `python tools/validate.py --only gen native aux-native fw
+  fw-nolog host-win`, zero warnings.
+- [x] 11. Status, handoff, PR into `aux_controller`.
+
+**Exit criteria:** a Core with `bus.sim` and `link.aux` reaches cyclic and
+arms; with the aux gone, `LinkDown` blocks ARM, and while armed `LinkLost`
+disarms and clears after the disarm; the conformance suite passes on SPI and
+I2C framing; the gate is green with zero warnings. No bare-board check: no
+type is registered on the device and only the descriptor hash changes. Size
+estimate: 4300–4600 changed lines.
+
+**Deviations and additions while building (2026-12-04):**
+
+- A node without channels skips CONFIGURE and START and runs cyclic on the
+  empty image after HELLO (CONFIGURE needs 1..16 channels), so the exit
+  criterion "bus.sim and link.aux reach cyclic and arm" holds before 5b.
+- The session also restarts on a new aux session id in any phase after the
+  new-session handshake, and a refusal or a bad HELLO holds the link down
+  for 1 s on the empty image first; the aux-reset and dropped-configuration
+  checks run before the SEQ rule, since a rebooted aux echoes none of our
+  requests. In `docs/protocol/aux-link.md` ("DriveLink's side").
+- `core_os::firmwareVersion()` was added for the HELLO VERSION check (not in
+  the file list).
+- `bus.sim`'s I2C node ids are 0x08..0x17: aux_common refuses an I2C board
+  whose address is not a valid one.
+- The bus's `detach` runs only when a node's own start fails: the core
+  destroys instances in layout order, so no destructor calls a bus or node.
+- The NRST native fake is in `mod_aux_link/src/native/`; the engine tests'
+  rig is shared with the conformance suite (`aux_link_rig.hpp`).
+- Core-level tests that expect records run the node on a non-real-time
+  loop: the native diag sink allocates when it records a report (on the
+  device `reportDiag` queues with zero timeout). A real-time-loop case covers
+  the steady state.
+
+**Independent review (PR #160, user decisions 2026-12-04):** a fresh
+reviewer checked the PR against the wire contract, the design and the plan.
+No wire change; fixed in this PR:
+- **Armed implies cyclic (safety rule, the user's decision):** an ARM could
+  race a session restart (the core checks `LinkDown` before the node raises
+  it), and the engine then ran HELLO, CONFIGURE and START armed. Now armed
+  while not cyclic reports `LinkLost` at every poll, and CONFIGURE, START and
+  the switch run only disarmed: a HELLO answered armed waits for the disarm,
+  a CONFIGURE or START answered (or a switch due) armed holds the link down
+  and starts over. Design §6.3 records it.
+- A `Pending` exchange is polled again each tick and no new one starts until
+  it ends (its late reply is discarded), so a bus that retires transactions
+  in `poll` (5c's `bus.spi`) cannot jam the node.
+- Mailbox frames in replies before one echoes a new-session command are
+  ignored (the aux prepared them before its mailbox reset); the peer-ack
+  progress marker resets with the mailbox.
+- `bus.sim`: `simChannel`/`setSimEncoder` are thread-safe for vdev's plant (a
+  lock that only start, attach, detach and the destructor take, never the
+  tick; a `present` atomic), and follow the next running bus.sim once the
+  first is destroyed.
+- Tests: a pending exchange, the ARM race, arming at every tick of a
+  reconfiguration, an epoch-mismatch reply, `simChannel` from another thread
+  while `present_mask` changes, and the conformance case for a stalled
+  DriveLink loop (the watchdog flag). The "cut request direction" case is
+  renamed: its lost link comes from the timeout (the SEQ rule rejects every
+  reply), and design §6.3's rationale is corrected to match.
+- Docs: `aux-link.md` ("DriveLink's side"), both READMEs and design §4.3
+  (a pause keeps the session; nothing counts the gap).
+Left as is: `bus.sim`'s session id repeats after 256 boots of one aux, but
+two consecutive ids always differ, which is all the restart rule compares.
+
+#### Phase 5b — Aux raw-I/O types and vdev
+
+- **Scope:** the definitions of `actuator.aux_pwm_dir` (0x24),
+  `feedback.aux_quadrature` (0x25) and `actuator.aux_servo_pwm` (0x26) with
+  their diag codes (a latched `ConfigRejected`, `blocks_arm`, per design
+  §4.5); their traits and aux backends on 5a's channel attach API (atomic
+  slots, force bits, output and fallback pulses, the encoder's
+  `SampleTiming::Measured` and `fresh` false on a lost cycle, encoder count
+  continuity across an aux reset, §4.6); registering them in the firmware's
+  `kModuleTypes` (they run only once 5c brings a bus); native tests running
+  the Phase 3 suites on the aux instantiations; vdev registering `bus.sim`,
+  `link.aux` and the aux types (with a simple plant so an aux motor moves
+  its encoder), CTest cases in the host suite (add, configure and arm aux
+  instances; `LinkDown` without an aux; aux types by name in the CLI and the
+  Tune page), an aux case in the agent integration tests and the `ros`
+  check where they use vdev; host code that filters by type name checked.
+- **From 5a:** the channel attach API is `mod_aux_link::Node`
+  (`queryInterface(kNodeInterface)` on the `node` ref) and its engine's
+  `addChannel(config, owner)` in the aux type's `start()`, the atomic slots
+  `setDuty`, `setServo` and `setForced` (every motor starts forced), and
+  `reading(channel)` (count, sample time on DriveLink's clock, `fresh`,
+  `fault`) and `channelResult(channel)` in the loop. A node with no channels
+  runs on the empty image, so adding the first aux type changes nothing
+  else. vdev builds `bus.sim` from `mod_bus/src/sim/` with
+  `drivelink::aux_common` (add `aux_controller` to `host-win`'s inputs), sets
+  `core_os::native::setFirmwareVersion` to the repo VERSION (or leaves both
+  sides at 0.0.0), and drives its plant through `simChannel()` and
+  `setSimEncoder()`. The core destroys instances in layout order: an aux
+  type never calls its node from its destructor.
+- **Gate:** `gen native fw fw-nolog host-win aux-native agent ros` (`ros`
+  left to CI if the PC can't run it).
+
+#### Phase 5c — SPI and I2C buses on the device
+
+- **Scope:** the definitions of `bus.spi` (0x40) and `bus.i2c` (0x41) and
+  their diag codes; their IDF implementations in `mod_bus/src/idf/` as in the
+  Phase 5 scope above (zero-timeout queue/fetch and the CS-edge start on
+  SPI; bounded blocking transfers, the timeout of at least two ticks, call
+  time + 33 µs, recovery and bus re-creation on I2C; `BusFault`,
+  `BusRecovered`); the shared I2C port pool with `imu.bno055`; the bus
+  budget against the loop's measured run time (`BusOverloaded`); BOOT0 held
+  low; registering `link.aux`, `bus.spi` and `bus.i2c` in
+  `kModuleTypes`; native tests for the pure parts (estimate, budget, pool).
+- **From 5a:** the IDF NRST seam is built (`mod_aux_link/src/idf/`,
+  open-drain, held released). A `link.aux` object is about 4.8 KiB (the
+  engine holds the decoded HELLO, the CONFIGURE request and the mailbox
+  endpoint), above the core's flat `kModuleRamBytes` (1536): raise it, or
+  count the type apart, when registering it. `bus.sim` estimates an exchange
+  as SPI at 10 MHz + 26 µs and I2C at 400 kHz (nine bits a byte plus the
+  addresses and starts) + 33 µs; Phase 2 measured the real I2C fixed cost
+  at 100–130 µs over the bit estimate, so `bus.i2c` uses that. The node sends its two records from the loop with `reportDiag`
+  (an ESP_LOG line, capped at one per second per code): check the tick cost
+  of one on the bench.
+- **Gate:** `gen native fw fw-nolog host-win aux-native` and the bare-board
+  checks with no aux attached (instances run, `LinkDown` blocks ARM, the bus
+  budget check, add/save/reload).
+
 ### Phase 6 — ESP32-S3 aux target
 
 - **Scope:** `aux_controller/targets/esp32s3/`, an ESP-IDF project on the

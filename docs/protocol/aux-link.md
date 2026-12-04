@@ -369,6 +369,42 @@ aux's boot: cyclic good, cyclic CRC errors, cyclic header errors (length,
 version, kind, node id, malformed), cyclic epoch mismatches, mailbox good,
 mailbox errors, mailbox duplicates, watchdog trips.
 
+## DriveLink's side
+
+DriveLink's `link.aux` node
+([mod_aux_link](../../firmware/components/mod_aux_link/README.md)) is the
+master. Where the rules above leave a choice, it does this:
+
+- **Each tick** it polls the reply of the exchange it started the tick
+  before, then starts the next one at the end of the tick, with that tick's
+  commands. A reply that did not finish, fails a check or does not echo the
+  previous request's `SEQ` is a lost cycle. An exchange the bus still has
+  pending is polled again each tick and no new one starts until it ends;
+  its late reply is discarded.
+- **Mailbox frames** in replies before one echoes a new-session command are
+  ignored: the aux prepared them before it reset its mailbox streams.
+- **Restarts.** Besides the transitions in "Empty images", a new
+  `SESSION_ID` restarts the session in any phase after the new-session
+  handshake, except during a hold, which runs out first. A REJECTED or
+  UNSUPPORTED answer, a refused channel or START, a HELLO, CONFIGURE or
+  START response that does not decode or carries another epoch or channel
+  count, and a HELLO that reports another link version or firmware
+  `VERSION` hold the link down for 1 s on the empty image, then start a new
+  session. While running, no good reply for the effective watchdog timeout
+  restarts the session too.
+- **Armed.** CONFIGURE, START and the switch run only while disarmed: a
+  HELLO answered while armed waits for the disarm, and a CONFIGURE or START
+  answered (or a switch due) while armed holds the link down as above.
+  Armed while the link is not cyclic is a lost link (design §6.3).
+- **Retries.** After a stall it sends the request again as a new message
+  once its previous send was acked in full; a send still in flight keeps
+  going back on its own, and the stall still counts as an attempt.
+- **No channels.** A node no aux instance uses skips CONFIGURE and START: it
+  runs on the empty image after HELLO (epoch 0, no watchdog on the aux).
+- **Timeout.** The CONFIGURE timeout is the node's `timeout_ms`, or the floor
+  of 3 loop periods + 5 ms + one cyclic and one mailbox exchange; a new value
+  goes out by a new CONFIGURE, only while disarmed.
+
 ## Golden frames
 
 Checked by the [protocol tests](../../protocol/test/).

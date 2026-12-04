@@ -64,10 +64,12 @@ TEST_CASE("Descriptor hash is set, and the diag table comes through")
     CHECK(kDescriptorHash != 0);
     CHECK(diag::kCodeTable.size() == diag::kSlotCount);
     CHECK(diag::kSlotCount > 0);
-    // System, loop, the controller, the hardware motor/servo/IMU types and four
-    // mock types, ordered by type id.
-    REQUIRE(kTypeTable.size() == 11);
+    // System, loop, the controller, the hardware motor/servo/IMU types, four
+    // mock types, bus.sim and link.aux, ordered by type id.
+    REQUIRE(kTypeTable.size() == 13);
     CHECK(kTypeTable[0] == &system::kDesc);
+    CHECK(kTypeTable[7] == &bus_sim::kDesc);
+    CHECK(kTypeTable[8] == &link_aux::kDesc);
 }
 
 TEST_CASE("Built-in descriptors: system rates retired, configurable loop parameters")

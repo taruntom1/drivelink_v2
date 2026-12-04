@@ -1,0 +1,302 @@
+// The DriveLink half of the aux link conformance suite (aux controller design
+// §10, §13): DriveLink's AuxLinkEngine against the aux's own common code
+// (aux_common's LinkSlave) end to end, over FakeBus with SPI and I2C framing.
+// The aux half is aux_controller/test/native/tests/test_conformance.cpp.
+
+#include "doctest.h"
+
+#include <array>
+#include <vector>
+
+#include "aux_link_rig.hpp"
+
+using namespace aux_link_test;
+
+namespace {
+
+constexpr std::array kTransports{link::Transport::Spi, link::Transport::I2c};
+
+/// A board with the most pins HELLO can carry (48): the largest HELLO
+/// (about 949 bytes, 46 fragments).
+struct LargeBoard {
+    explicit LargeBoard(link::Transport transport)
+    {
+        for (size_t i = 0; i < pins.size(); ++i) {
+            pins[i] = aux_test::espPin(static_cast<uint8_t>(i + 1U),
+                                       i == pins.size() - 1U ? link::pin_flag::kUnsafeAtReset : uint8_t{0});
+        }
+        board.transport = transport;
+        board.node_id_base = transport == link::Transport::Spi ? uint8_t{1} : uint8_t{0x28};
+        if (transport == link::Transport::Spi) {
+            board.transport_pins = spi_pins;
+        } else {
+            board.transport_pins = i2c_pins;
+        }
+        board.driver_enable_pin = 56;
+        board.pins = pins;
+        board.pools = pools;
+        board.max_channels = 16;
+        board.limits = {1000, 40000, 40, 400, 1000};
+    }
+
+    std::array<link::PinEntry, link::kMaxPins> pins{};
+    std::array<uint8_t, 4> spi_pins{50, 51, 52, 53};
+    std::array<uint8_t, 2> i2c_pins{50, 51};
+    std::array<ac::PeripheralPool, 3> pools{
+        ac::PeripheralPool{link::PeripheralKind::Mcpwm, 6, 0},
+        ac::PeripheralPool{link::PeripheralKind::Ledc, 8, 4},
+        ac::PeripheralPool{link::PeripheralKind::Pcnt, 4, 0},
+    };
+    ac::Board board;
+};
+
+std::vector<link::ChannelConfig> espChannels()
+{
+    return {aux_test::motor(1, 2), aux_test::encoder(3, 4), aux_test::servo(5)};
+}
+
+} // namespace
+
+TEST_CASE("aux conformance (DriveLink): the largest HELLO in fragments")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        LargeBoard large(transport);
+        Rig rig(large.board, espChannels());
+        REQUIRE(rig.toCyclic(800));
+        CHECK(rig.engine.hello().pin_count == link::kMaxPins);
+        CHECK(rig.engine.hello().transport == transport);
+        CHECK(rig.engine.counters().request_retries == 0U);
+        const link::Counters aux = rig.slave->counters();
+        CHECK(aux.mailbox_duplicates == 0U);
+        CHECK(aux.mailbox_errors == 0U);
+        CHECK(aux.cyclic_crc_errors == 0U);
+        CHECK(rig.slave->stats().unexpected_packed == 0U);
+    }
+}
+
+TEST_CASE("aux conformance (DriveLink): SPI padding and packed mailbox frames")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        Rig rig(transport);
+        REQUIRE(rig.toCyclic());
+        for (int i = 0; i < 10; ++i) {
+            rig.tick();
+        }
+        const link::TransferGeometry empty = link::transferGeometry(transport, link::Layout{});
+        const link::TransferGeometry full = link::transferGeometry(transport, layoutFor(transport));
+        size_t packed = 0;
+        for (const std::vector<uint8_t> &tx : rig.adapter.txs) {
+            const size_t n = tx.size();
+            const bool known = n == empty.rxBytes(false) || n == empty.rxBytes(true) || n == full.rxBytes(false) ||
+                               n == full.rxBytes(true);
+            CHECK(known);
+            if (n == empty.rxBytes(true) || n == full.rxBytes(true)) {
+                ++packed;
+            }
+            if (transport == link::Transport::Spi) {
+                CHECK(n % 4U == 0U);
+            }
+        }
+        CHECK(packed > 0U); // HELLO, CONFIGURE and START went packed
+        if (transport == link::Transport::Spi) {
+            CHECK(empty.rxBytes(false) == 16U); // the 13-byte empty frame padded to L
+        } else {
+            CHECK(empty.rxBytes(true) == 13U + link::kMailboxFrameBytes); // no padding
+        }
+        CHECK(rig.slave->stats().unexpected_packed == 0U);
+        CHECK(rig.slave->counters().mailbox_errors == 0U);
+        CHECK(rig.engine.counters().header_errors == 0U);
+    }
+}
+
+TEST_CASE("aux conformance (DriveLink): reconfiguration and the START switch")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        Rig rig(transport);
+        REQUIRE(rig.toCyclic());
+        const uint16_t first = rig.engine.epoch();
+        const uint32_t lost = rig.engine.counters().lost_cycles;
+        rig.engine.setTiming(kPeriodUs, static_cast<uint16_t>(rig.engine.effectiveTimeoutMs() + 10U));
+        rig.tick();
+        REQUIRE(rig.toCyclic());
+        CHECK(rig.engine.epoch() != first);
+        CHECK(rig.slave->activeEpoch() == rig.engine.epoch());
+        CHECK(rig.slave->wireEpoch() == rig.engine.epoch());
+        // The old layout ran until the switch, the switch reply was ignored:
+        // no cycle was lost.
+        CHECK(rig.engine.counters().lost_cycles == lost);
+        CHECK(rig.slave->counters().cyclic_epoch_mismatches == 0U);
+    }
+}
+
+TEST_CASE("aux conformance (DriveLink): lost and corrupt exchanges")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        Rig rig(transport);
+        REQUIRE(rig.toCyclic());
+        const EngineCounters before = rig.engine.counters();
+        rig.bus.injectNext({aux_test::BusFault::Kind::CorruptReplyByte, 5});
+        rig.tick();
+        rig.tick();
+        CHECK(rig.engine.counters().crc_errors == before.crc_errors + 1U);
+        rig.bus.injectNext({aux_test::BusFault::Kind::CorruptRequestByte, 5});
+        for (int i = 0; i < 3; ++i) {
+            rig.tick();
+        }
+        CHECK(rig.engine.counters().seq_errors == before.seq_errors + 1U);
+        CHECK(rig.slave->counters().cyclic_crc_errors == 1U);
+        rig.bus.injectNext({aux_test::BusFault::Kind::DropBoth});
+        for (int i = 0; i < 5; ++i) {
+            rig.tick();
+        }
+        CHECK(rig.engine.state() == LinkState::Cyclic);
+        CHECK(rig.engine.counters().lost_cycles >= before.lost_cycles + 3U);
+        CHECK(rig.engine.counters().lost_cycles <= before.lost_cycles + 5U);
+    }
+}
+
+TEST_CASE("aux conformance (DriveLink): an I2C partial read is a lost cycle")
+{
+    Rig rig(link::Transport::I2c);
+    REQUIRE(rig.toCyclic());
+    const EngineCounters before = rig.engine.counters();
+    rig.bus.injectNext({aux_test::BusFault::Kind::PartialRead, 6});
+    rig.tick();
+    rig.tick();
+    CHECK(rig.engine.counters().header_errors == before.header_errors + 1U);
+    CHECK(rig.engine.counters().lost_cycles == before.lost_cycles + 1U);
+    for (int i = 0; i < 5; ++i) {
+        rig.tick();
+    }
+    CHECK(rig.engine.counters().lost_cycles == before.lost_cycles + 1U);
+    CHECK(rig.engine.state() == LinkState::Cyclic);
+}
+
+TEST_CASE("aux conformance (DriveLink): a packed transfer the aux did not expect")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        Rig rig(transport);
+        REQUIRE(rig.tickUntil([&] { return rig.engine.state() == LinkState::Hello; }, 10));
+        rig.tick();
+        rig.tick();
+        // The aux misses a command that announced a mailbox exchange: the next
+        // transfer is packed, and the aux did not expect it.
+        rig.bus.injectNext({aux_test::BusFault::Kind::DropRequest});
+        rig.tick();
+        rig.tick();
+        CHECK(rig.slave->stats().unexpected_packed >= 1U);
+        REQUIRE(rig.toCyclic());
+        CHECK(rig.slave->activeEpoch() == rig.engine.epoch());
+    }
+}
+
+TEST_CASE("aux conformance (DriveLink): an aux reset, disarmed and armed")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        Rig rig(transport);
+        REQUIRE(rig.toCyclic());
+        rig.bootAux(identity(0x2222));
+        REQUIRE(rig.tickUntil([&] { return rig.engine.state() != LinkState::Cyclic; }, 5));
+        uint16_t old_session = 0;
+        uint16_t new_session = 0;
+        CHECK(rig.engine.takeAuxReset(old_session, new_session));
+        CHECK_FALSE(rig.engine.takeLinkLost());
+        REQUIRE(rig.toCyclic());
+        CHECK(rig.slave->activeEpoch() == rig.engine.epoch());
+
+        rig.engine.setArmed(true);
+        rig.tick();
+        rig.bootAux(identity(0x3333));
+        REQUIRE(rig.tickUntil([&] { return rig.engine.state() != LinkState::Cyclic; }, 5));
+        CHECK(rig.engine.takeLinkLost());
+        CHECK(rig.engine.resetCount() == 2U);
+        rig.engine.setArmed(false);
+        REQUIRE(rig.toCyclic());
+    }
+}
+
+TEST_CASE("aux conformance (DriveLink): a cut request direction while armed (the timeout)")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        Rig rig(transport);
+        REQUIRE(rig.toCyclic());
+        rig.engine.setArmed(true);
+        for (int i = 0; i < 3; ++i) {
+            rig.tick();
+        }
+        CHECK_FALSE(rig.engine.takeLinkLost());
+        // MOSI or SDA cut: the aux gets nothing, its replies still come but
+        // echo no request, so none is good (the SEQ rule) and DriveLink's own
+        // timeout reports the lost link; the aux's watchdog trips on the same
+        // timeout. The watchdog flag is never seen here: the next case.
+        rig.bus.setPersistentFault({aux_test::BusFault::Kind::DropRequest});
+        bool lost = false;
+        for (int i = 0; i < rig.engine.effectiveTimeoutMs() + 3 && !lost; ++i) {
+            rig.tick();
+            lost = rig.engine.takeLinkLost();
+        }
+        CHECK(lost);
+        CHECK(rig.engine.state() == LinkState::Down);
+        CHECK(rig.slave->counters().watchdog_trips == 1U);
+        rig.bus.clearPersistentFault();
+        rig.engine.setArmed(false);
+        REQUIRE(rig.toCyclic());
+    }
+}
+
+TEST_CASE("aux conformance (DriveLink): a stalled DriveLink loop while armed (the watchdog flag)")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        Rig rig(transport);
+        REQUIRE(rig.toCyclic());
+        rig.engine.setArmed(true);
+        for (int i = 0; i < 3; ++i) {
+            rig.tick();
+        }
+        CHECK_FALSE(rig.engine.takeLinkLost());
+        // No exchange for longer than the timeout: the aux trips. Its
+        // replies stay good, so DriveLink's own timeout never fires (that
+        // would restart the session); the tripped flag after a command of
+        // this arm generation reports the lost link.
+        rig.bus.advanceAndPoll(static_cast<uint32_t>(rig.engine.effectiveTimeoutMs()) * 1000U + 2000U, 1000);
+        CHECK(rig.slave->counters().watchdog_trips == 1U);
+        REQUIRE(rig.tickUntil([&] { return rig.engine.takeLinkLost(); }, 3));
+        CHECK(rig.engine.state() == LinkState::Cyclic);
+        rig.engine.setArmed(false);
+    }
+}
+
+TEST_CASE("aux conformance (DriveLink): mailbox retries under loss")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        LargeBoard large(transport);
+        Rig rig(large.board, espChannels());
+        // Every third exchange lost while the session comes up.
+        int i = 0;
+        REQUIRE(rig.tickUntil(
+            [&] {
+                if (++i % 3 == 0) {
+                    rig.bus.injectNext({aux_test::BusFault::Kind::DropBoth});
+                }
+                return rig.engine.state() == LinkState::Cyclic;
+            },
+            3000));
+        const link::Counters aux = rig.slave->counters();
+        const ac::SlaveStats stats = rig.slave->stats();
+        // Losses show as duplicates or out-of-order fragments; the window
+        // recovered them all.
+        CHECK(aux.mailbox_duplicates + stats.mailbox_out_of_order > 0U);
+        CHECK(stats.mailbox_dropped == 0U);
+        CHECK(rig.engine.hello().pin_count == link::kMaxPins);
+        CHECK(rig.slave->activeEpoch() == rig.engine.epoch());
+    }
+}

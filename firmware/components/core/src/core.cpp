@@ -262,6 +262,7 @@ void Core::createObject(detail::InstanceRecord &record)
     if (!startInstance(record).ok()) {
         record.object.reset();
         record.end_tick = false;
+        record.refuse_pause_armed = false;
         // Forget the binds into the freed object; the shadow (its config) stays.
         record.bindings = std::make_unique<detail::Binding[]>(record.desc->items.size());
         return;
@@ -436,6 +437,7 @@ Status Core::boot(BootPlan plan)
     for (const size_t i : tickOrder(entries, include)) {
         detail::InstanceRecord &record = *records[i];
         (void)loop(record.loop).addInstance(record.object.get(), record.end_tick); // sized for max_instances
+        if (record.refuse_pause_armed) { loop(record.loop).refusePauseWhileArmed(); }
         loop(record.loop).addInputs(record);
         if (record.desc->emergency_stop) {
             m_emergency[m_emergency_count++] = record.object.get();
@@ -887,7 +889,7 @@ Status Core::runAction(Ref ref, const ActionArgs &args, ActionOut &out)
     const auto *item = defs::findItem(*record->desc, ref.id);
     if (!item) { return Status::fail(Result::NotFound, Detail::UnknownRef); }
     if (item->kind != defs::ItemKind::Action) { return Status::fail(Result::InvalidArgument, Detail::WrongKind); }
-    if (item->runs_in == defs::ActionPlacement::Paused && findLoop(record->loop) && findLoop(record->loop)->realtime() && m_params.armed()) {
+    if (item->runs_in == defs::ActionPlacement::Paused && findLoop(record->loop) && findLoop(record->loop)->refusesPauseWhileArmed() && m_params.armed()) {
         return Status::fail(Result::Armed, Detail::LockedWhileArmed);
     }
     if (args.blob.size() > kActionBlobBytes ||

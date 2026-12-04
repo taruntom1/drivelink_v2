@@ -7,6 +7,8 @@ cmake_minimum_required(VERSION 3.20)
 #     loops, the param service, the layout, NVS persistence, safe mode and the
 #     boot), with the generator's fixture types as test module types
 #   - time v1, diag and its slot table, the PID and the velocity estimator
+#   - the aux link node (mod_aux_link) and bus.sim (mod_bus), against the aux
+#     firmware's common code (aux_controller/common) and its test support
 # Non-core sources may include two IDF headers; shim/ provides them
 # (sdkconfig.h, esp_log.h). The core includes neither.
 #
@@ -29,6 +31,15 @@ find_package(Threads REQUIRED)
 # errors here, like for the firmware sources below.
 add_subdirectory(${PROTOCOL_DIR} ${CMAKE_CURRENT_BINARY_DIR}/protocol)
 target_compile_options(drivelink_protocol PRIVATE -Werror)
+
+# The aux firmware's common code and its test support (FakeBus, FakeHal, the
+# test boards): DriveLink's aux link node runs against the real aux side.
+# bus.sim hosts aux_common too.
+set(AUX_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../aux_controller)
+add_subdirectory(${AUX_DIR}/common ${CMAKE_CURRENT_BINARY_DIR}/aux_common)
+target_compile_options(drivelink_aux_common PRIVATE -Werror)
+add_subdirectory(${AUX_DIR}/test/support ${CMAKE_CURRENT_BINARY_DIR}/aux_test_support)
+target_compile_options(drivelink_aux_test_support PRIVATE -Werror)
 
 # core_os, native backend (backend/native), and the pure core: every core
 # source except src/idf/, which reads Kconfig.
@@ -81,6 +92,10 @@ set(CORE_SOURCES
 set(FIRMWARE_SOURCES
     ${COMPONENTS_DIR}/diag/src/diag_protocol.cpp
     ${COMPONENTS_DIR}/diag/src/diag_table.cpp
+    ${COMPONENTS_DIR}/mod_aux_link/src/engine.cpp
+    ${COMPONENTS_DIR}/mod_aux_link/src/module.cpp
+    ${COMPONENTS_DIR}/mod_aux_link/src/native/reset_line_native.cpp
+    ${COMPONENTS_DIR}/mod_bus/src/sim/bus_sim.cpp
 )
 
 # Generator fixtures: the generator runs on tools/gen/tests/fixtures at build
@@ -126,6 +141,7 @@ set(TEST_SOURCES
     ${PROTOCOL_DIR}/test/test_aux_link_frame.cpp
     ${PROTOCOL_DIR}/test/test_aux_link_mailbox.cpp
     ${PROTOCOL_DIR}/test/test_aux_link_session.cpp
+    ${PROTOCOL_DIR}/test/test_aux_link_transfer.cpp
     tests/test_core_commands.cpp
     tests/test_core_ota.cpp
     tests/test_core_link.cpp
@@ -160,10 +176,13 @@ set(TEST_SOURCES
     tests/test_cascade.cpp
     tests/test_diag_protocol.cpp
     tests/test_diag_table.cpp
+    tests/test_aux_link_engine.cpp
+    tests/test_aux_link_module.cpp
+    tests/test_aux_conformance.cpp
 )
 
 add_executable(native_tests ${TEST_SOURCES} ${CORE_SOURCES} ${FIRMWARE_SOURCES} ${GEN_FIXTURE_HEADERS})
-target_link_libraries(native_tests PRIVATE drivelink::protocol Threads::Threads)
+target_link_libraries(native_tests PRIVATE drivelink::protocol drivelink::aux_test_support Threads::Threads)
 
 target_include_directories(native_tests PRIVATE
     shim
@@ -173,6 +192,10 @@ target_include_directories(native_tests PRIVATE
     ${COMPONENTS_DIR}/mod_imu_bno055/include
     ${COMPONENTS_DIR}/mod_mock/include
     ${COMPONENTS_DIR}/mod_motor/include
+    ${COMPONENTS_DIR}/mod_bus/include
+    ${COMPONENTS_DIR}/mod_aux_link/include
+    ${COMPONENTS_DIR}/mod_aux_link/src/native
+    ${COMPONENTS_DIR}/mod_bus/src/sim
     ${COMPONENTS_DIR}/mod_servo/include
     ${COMPONENTS_DIR}/pid/include
     ${COMPONENTS_DIR}/velocity_estimator/include

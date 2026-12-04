@@ -115,7 +115,14 @@ ROS joints.
 
 ### 4.1 Node and bus types
 
-Three new instance types; type ids to be assigned.
+Three new instance types, and a simulated bus for native builds (Phase 5a:
+`link.aux` 0x48, `bus.spi` 0x40, `bus.i2c` 0x41, `bus.sim` 0x42; the bus API
+and `bus.sim` are in `mod_bus`, the node in `mod_aux_link`).
+
+**`bus.sim`** (native builds only: tests and vdev) hosts a simulated aux,
+aux_common's `LinkSlave` on a built-in ESP32-S3-like board, for each node that
+attaches; `transport`, a live `present_mask` and a deterministic
+`loss_permille` ([mod_bus README](../../firmware/components/mod_bus/README.md)).
 
 **`link.aux`** — one instance per aux board, transport-agnostic.
 `realtime: any`; it takes the loop of its bus (refs must share a loop,
@@ -262,9 +269,11 @@ method called after every module of the loop has ticked and before
 3. **End-of-tick hook, node:** `start` the next cyclic exchange, carrying this
    tick's commands, and a mailbox exchange after it when one is due (§5.4).
 
-The **bus API** is the same for every bus type: `start(node_id, kind, tx, rx)`
-and `poll(node_id)`, plus the time the bus started each exchange and its
-exchange-time estimate (§4.8). Each bus implements it its own way:
+The **bus API** is the same for every bus type (`mod_bus/bus.hpp`, Phase 5a):
+`start(node_id, tx, rx_len)` and `poll(node_id)`, plus the time the bus
+started each exchange, its exchange-time estimate (§4.8) and its framing (SPI
+or I2C, which fixes the transfer geometry). A node attaches its node id at
+start. Each bus implements it its own way:
 
 - **`bus.spi`** (real-time loop): `start` queues the transaction with zero
   timeout and `poll` fetches it with zero timeout, so neither blocks.
@@ -296,7 +305,8 @@ the same bounded-timeout rule as the IMU.
 (`loop.cpp`), and `Core::stop()` calls `emergencyStop()` after the loops are
 disabled (`core.cpp`). In both cases no exchange is started, and the aux falls
 back on its own watchdog. A paused loop is not an aux reset: the node keeps the
-session, counts the gap and resumes.
+session and resumes (the reply waiting from before the pause is accepted;
+the aux's tripped watchdog clears at the next arm generation).
 
 **Paused actions while armed (new safety rule).** Today the core refuses a
 paused action while armed only on a real-time loop. An I2C aux node runs on a
@@ -304,7 +314,9 @@ non-real-time loop, often the IMU's, whose calibration and mode actions pause
 it; armed, that would trip every aux on the loop and `LinkLost` would disarm
 the device. So while armed the core refuses a paused action on **any loop
 that hosts a `link.aux` node** (Phase 5). Disarmed, the pause runs and the
-node counts the gap as above.
+node resumes as above. Built in Phase 5a as an opt-in: an instance
+calls `InstanceContext::refusePauseWhileArmed()` at start, and the core
+refuses paused actions on its loop while armed, as on a real-time loop.
 
 ### 4.4 Arming, emergency stop and servo outputs
 
@@ -795,10 +807,17 @@ motors and encoders don't run on I2C anyway (§4.2).
 - **Armed:** lost cycles past the effective timeout, an aux reset, or a reply
   flag (watchdog tripped, unconfigured, epoch mismatch) raise `LinkLost`
   (`disarms`): the whole DriveLink disarms and latches Fault, like a local
-  `DriverFault`. The reply flags matter: with the request direction broken and
-  replies still arriving (SPI MOSI cut), the aux trips its watchdog while
-  DriveLink still gets valid replies. The aux independently reaches its safe
-  states.
+  `DriverFault`. With the request direction broken and replies still
+  arriving (SPI MOSI cut), the replies echo no request, fail the SEQ rule and
+  end in the timeout, which the aux's watchdog shares. The watchdog flag
+  matters when DriveLink's loop stalls past the timeout: the aux trips, but
+  its replies stay good. The aux independently reaches its safe states.
+- **Armed implies cyclic (added 2026-12-04, Phase 5a review):** armed while
+  the link is not cyclic also raises `LinkLost`, since an ARM can race a
+  session restart (the core checks `LinkDown` before the node raises it), and
+  CONFIGURE, START and the switch run only while disarmed: a HELLO answered
+  while armed waits for the disarm, a CONFIGURE or START answered while armed
+  holds the link down and starts over.
 - **Clearing (changed 2026-12-03):** `LinkLost` clears once DriveLink has
   disarmed. The Fault stays latched until ACK_FAULT, which the core refuses
   while a `disarms` code is active, and `LinkDown` keeps ARM blocked while
