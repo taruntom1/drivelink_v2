@@ -1488,6 +1488,8 @@ missing `LinkDown` entry as not cyclic, the 4096-report reserve.
 
 #### Phase 5c — SPI and I2C buses on the device
 
+Next: Implement the bus definitions, common timing, and core integration.
+
 - **Scope:** the definitions of `bus.spi` (0x40) and `bus.i2c` (0x41) and
   their diag codes; their IDF implementations in `mod_bus/src/idf/` as in the
   Phase 5 scope above (zero-timeout queue/fetch and the CS-edge start on
@@ -1517,6 +1519,34 @@ missing `LinkDown` entry as not cyclic, the 4096-report reserve.
   budget check, add/save/reload), with an aux type on the node among the
   instances (5b had no bare-board check: on the device only GetTypes and the
   descriptor hash changed).
+
+**Approved decisions (2026-12-04).** Measure the current tick immediately
+before end-of-tick exchanges while retaining total runtime for overruns.
+Allow each module type to supply its RAM allowance, keeping the existing
+default for other types. Use a CLI smoke script that restores the saved
+layout even if a check fails. One PR, estimated at 2,800–3,700 changed lines
+excluding generated outputs.
+
+**Steps and acceptance:**
+
+- [ ] Add the two bus definitions, regenerate, and implement shared timing,
+  loop budget and RAM admission. Cover the 50% boundary, budget recovery,
+  timing estimates and the new RAM allowances in native tests.
+- [ ] Implement SPI and I2C in `mod_bus/src/idf/` and register both and
+  `link.aux` in main. Test port ownership, failed-start cleanup and
+  multi-node recovery natively. Use the existing transport conformance
+  suites. The I2C estimate uses 130 µs fixed overhead, and arbitration
+  shares the timeout counter when the driver conflates them.
+- [ ] Add the CLI bare-board smoke and update the affected READMEs. Verify
+  both buses and a dependent aux type, `LinkDown` ARM refusal, overload
+  rise/clear, save and reboot, and layout restoration. Ask before driving
+  bench GPIOs. Link diagnostic record timing with a responding aux goes
+  to Phase 7.
+- [ ] Run `gen native fw fw-nolog host-win aux-native` with zero warnings;
+  record available bench evidence and defer blocked hardware checks to
+  Phase 7 with their criteria.
+- [ ] Record the handoff and open the PR into `aux_controller`.
+
 
 ### Phase 6 — ESP32-S3 aux target
 
