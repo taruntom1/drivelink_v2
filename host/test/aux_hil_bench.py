@@ -667,7 +667,10 @@ def verify_wiring(args, report):
 def run(args, report):
     cli = Device(args.cli, args.endpoint)
     if args.case == 'bare':
-        require(cli.connect()['device_id'] == args.device_id, 'wrong main devkit')
+        info = cli.connect()
+        require(info['device_id'] == args.device_id, 'wrong main devkit')
+        report['firmware'] = info
+        report['initial_status'] = cli('status')
         from serial.tools.list_ports import comports
         if args.main_console.casefold() not in {port.device.casefold() for port in comports()}:
             raise Pending(f'connect the main stack console at {args.main_console} before running the bare-board check')
