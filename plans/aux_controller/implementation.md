@@ -1563,7 +1563,7 @@ pass criteria. No aux link frame format or arming policy changed.
 
 **Independent review follow-up (PR #165, approved 2026-12-04).**
 
-Next: Verify the reviewed changes with the seven-check local gate.
+Next: Review the updated PR #165. Phase 7 picks up the bench checks.
 
 - [x] Bound the I2C reply window after abort or clear (250 ms or three
   periods, whichever is longer). Ignore stale replies and empty evidence;
@@ -1577,7 +1577,14 @@ Next: Verify the reviewed changes with the seven-check local gate.
   and end-of-tick timing with native checks.
 - [x] Make the bare-board smoke run per transport, persist original settings,
   verify the sole ARM blocker, and test partial failure and cleanup offline.
-- [ ] Run the seven local checks and update the existing PR.
+- [x] Run the seven local checks and update the existing PR.
+
+The seven-check gate passed at `f71b205`. The normal firmware, guide, and
+aux-native checks reused results for unchanged inputs. The Windows host
+check ran the four offline recovery cases, the integration suite, and the
+installed consumer smoke. Firmware builds were warning-free. Windows host
+configuration still emitted the Qt QML style output-directory warning.
+Phase 7 has the GPIO waveform and two-node recovery pass criteria.
 
 ### Phase 6 — ESP32-S3 aux target
 

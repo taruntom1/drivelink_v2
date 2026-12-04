@@ -296,6 +296,16 @@ per-module RAM allowances. All seven local software checks passed at
 `6665155`. Phase 7 picks up the approved-GPIO bare-board run and the
 responding-aux timing and recovery checks from the [hardware checklist](../hardware-checklist.md#aux-bus-bring-up-phase-5c-and-7).
 
+**Phase 5c independent review update (PR #165).** Bounded reply windows
+follow I2C aborts and open-drain bus clears. An absent address cannot hold
+the window open, and any valid reply cancels re-creation. The overload
+condition is sampled while armed and clears after a second of in-budget
+ticks. The bench smoke isolates each transport and saves a recovery record.
+The seven-check gate passed at `f71b205`. Phase 7 verifies the clear pulses,
+held lines and recovery evidence on the board. Review of IDF 5.5.2 found
+that the S3 fallback resets peripheral registers on transfer errors, so the
+cause of the zero reads observed in Phase 2 remains unproven.
+
 ## Notes for later phases
 
 - Nothing in the repo may be named `aux` (with or without an extension):
