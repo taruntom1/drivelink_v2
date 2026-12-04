@@ -186,17 +186,20 @@ def record_tick_runtime(capture, timestamp):
     return capture['rows'][index + 1]['typed_values'][0]
 
 
-def compare_baseline(args, transition):
+def compare_baseline(args, current, aux):
     directory = args.baseline
     if directory is None or not (directory / 'report.json').is_file():
         raise Pending('provide --baseline with the passing HELLO capture directory for this transport')
     report = read_json(directory / 'report.json')
     require((report['case'], report['verdict'], report['transport'], report['node']) ==
             ('hello', 'pass', args.transport, args.node), 'baseline case, transport or node mismatch')
+    require(all(report['firmware'][key] == current['firmware'][key] for key in ('device_id', 'build_id')) and
+            report['aux']['build_id'] == aux['build_id'], 'baseline must use the same boards and builds')
     require((directory / 'ticks.json').is_file(), 'baseline is missing its tick capture')
     return dict(report=str((directory / 'report.json').resolve()),
                 worst_setup_tick_us=report['transition']['max_run_us'],
-                record_minus_worst_setup_us=transition['record_tick_us'] - report['transition']['max_run_us'])
+                record_minus_worst_setup_us=current['transition']['record_tick_us'] -
+                report['transition']['max_run_us'])
 
 
 @contextmanager
@@ -393,7 +396,7 @@ class Bench:
             self.report['transition']['records_dropped'] = dropped
             require(len(chosen) + dropped >= 2, 'record rate check needs at least two observed transitions')
             self.report['transition']['record_tick_us'] = record_tick_runtime(capture, chosen[0]['timestamp_us'])
-            self.report['transition']['baseline'] = compare_baseline(self.args, self.report['transition'])
+            self.report['transition']['baseline'] = compare_baseline(self.args, self.report, self.link())
             if case == 'reset':
                 require(all(r['arg0'] and r['arg1'] and r['arg0'] != r['arg1'] for r in chosen),
                         f'expected distinct old and new session ids: {chosen}')
@@ -508,6 +511,8 @@ class Bench:
             records = [r for r in read_events(path) if r.get('kind') == 1 and
                        (r.get('source'), r.get('instance'), r.get('code')) ==
                        (I2C, self.instances['hil_bus'][1], 4)]
+            if not records:
+                raise Pending('missing BusRecovered events for the I2C clear')
             low_mask = 2 if self.args.case == 'scl-held' else 1
             require(any(row['arg0'] & low_mask for row in records) and
                     any(row['arg1'] == 0 and row['error'] == 0 for row in records),
@@ -522,16 +527,20 @@ class Bench:
     def peer(self):
         before = self.cycle()
         first = self.i2c_counts()
+        start_loop = self.loop_stats()
         time.sleep(2)  # Several reply-decision windows and at least one reopen interval.
         after = self.cycle()
         last = self.i2c_counts()
+        end_loop = self.loop_stats()
         require(last['aborted'] > first['aborted'] and last['reopened'] == first['reopened'],
                 f'absent-peer deadline or healthy reply handling failed: {first} -> {last}')
         require(after['good_cycles'] > before['good_cycles'] and after['lost_cycles'] == before['lost_cycles'],
                 'absent peer disturbed the healthy node')
         require(self.active('hil_absent', LINK_DOWN) and not self.active('hil_bus', 3),
                 'expected only the absent node to be down')
-        self.report['peer'] = dict(before=before, after=after, counters_before=first, counters_after=last)
+        self.report['peer'] = dict(before=before, after=after, counters_before=first, counters_after=last,
+                                   start_loop=start_loop, end_loop=end_loop)
+        require(start_loop[1] == end_loop[1], 'absent peer caused a loop overrun during the reply window')
 
     def remote(self):
         if self.args.case == 'ros':
@@ -557,6 +566,8 @@ def validate_remote(data, case, device_id):
         require(data.get('info', {}).get('device_id') == device_id, 'agent reported the wrong device')
         labels = {row['label'] for row in data.get('instances', [])}
         require({'hil_bus', 'hil_node', 'hil_servo'} <= labels, 'aux instances missing through the agent')
+        require(data.get('ready_state', {}).get('typed_values') == [CYCLIC] and 'ready_diagnostics' in data,
+                'agent did not observe the recovered cyclic state')
         require(any(row['source'] == LINK and row['code'] == LINK_DOWN and row['state'] & 2
                     for row in data.get('cut_diagnostics', [])), 'agent did not observe LinkDown under cut')
         require(not any(row['source'] == LINK and row['code'] == LINK_DOWN and row['state'] & 2
