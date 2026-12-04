@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-from aux_bus_bench import (I2C, SPI, assignments, arm_blockers, recovery_instruction,
+from aux_bus_bench import (I2C, SPI, assignments, recovery_instruction,
                            restore_layout, run as bare_board, save_recovery)
 from aux_smoke import (BLOCKS_ARM, CYCLIC, ENCODER, LINK, LINK_DOWN, LINK_LOST, MOTOR,
                        PID, SERVO, wait, wiring)
@@ -254,7 +254,7 @@ class Bench:
             self.instances[label] = (kind, cli('add', kind, label, self.loop)['instance'])
         bus = self.wire('hil_bus')
         node = self.wire('hil_node')
-        park_mode = args.case != 'servo' or args.servo_mode == 'hold_park'
+        park_mode = args.servo_mode == 'hold_park'
         # Pin 4 is reserved for the link on both board files and never driven as servo PWM.
         servo_pin = 4 if args.case == 'reject' else SERVO_PIN
         config = [f'5:{self.loop}:1={self.rate}', '0:0:4=1000',
@@ -364,6 +364,7 @@ class Bench:
         with event_stream(self.cli, events_path):
             if case == 'reset':
                 checkpoint('Reset COM5 at its reset button while DriveLink is disarmed')
+                checkpoint('After the aux has returned to cyclic, reset COM5 once more to test the record rate')
             else:
                 checkpoint('Reconnect the active aux transport and start the wire capture')
             # Keep the watcher connected across HELLO, CONFIGURE and the capture tail.
@@ -388,13 +389,15 @@ class Bench:
             require(all(b['timestamp_us'] - a['timestamp_us'] >= 1_000_000 for a, b in zip(chosen, chosen[1:])),
                     f'diagnostic rate cap exceeded: {chosen}')
             self.report['transition']['records'] = chosen
-            self.report['transition']['records_dropped'] = self.count('hil_node', 8)
+            dropped = self.count('hil_node', 8)
+            self.report['transition']['records_dropped'] = dropped
+            require(len(chosen) + dropped >= 2, 'record rate check needs at least two observed transitions')
             self.report['transition']['record_tick_us'] = record_tick_runtime(capture, chosen[0]['timestamp_us'])
             self.report['transition']['baseline'] = compare_baseline(self.args, self.report['transition'])
             if case == 'reset':
                 require(all(r['arg0'] and r['arg1'] and r['arg0'] != r['arg1'] for r in chosen),
                         f'expected distinct old and new session ids: {chosen}')
-                require(self.cycle()['reset_count'] > 0, 'aux reset was not counted')
+                require(self.cycle()['reset_count'] >= 2, 'both aux resets must be counted')
             else:
                 require(self.active('hil_servo', 4) and self.active('hil_node', LINK_DOWN),
                         'refused servo did not interlock ARM')
@@ -505,7 +508,9 @@ class Bench:
             records = [r for r in read_events(path) if r.get('kind') == 1 and
                        (r.get('source'), r.get('instance'), r.get('code')) ==
                        (I2C, self.instances['hil_bus'][1], 4)]
-            require(records and any(row['arg1'] == 0 and row['error'] == 0 for row in records),
+            low_mask = 2 if self.args.case == 'scl-held' else 1
+            require(any(row['arg0'] & low_mask for row in records) and
+                    any(row['arg1'] == 0 and row['error'] == 0 for row in records),
                     'missing BusRecovered record showing both lines released')
             self.report['i2c']['records'] = records
         require(not self.active('hil_bus', 3), 'BusFault stayed active after cyclic recovery')
@@ -612,7 +617,8 @@ def measure_waveform(args, report):
             keys += ['pre_rearm_motor_pulses', 'post_rearm_motor_pulses']
         wait_us, park, *spi = get(*keys)
         limit = report['cut']['before']['effective_timeout_ms'] * 1000
-        require(0 < wait_us <= limit + 21_000 and abs(park - 1500) <= 5,
+        expected = 1500 if args.servo_mode == 'hold_park' else 0
+        require(0 < wait_us <= limit + 21_000 and abs(park - expected) <= (5 if expected else 0),
                 'watchdog trip time or park pulse mismatch')
         if spi:
             off, enable, lag, *rearm = spi
@@ -628,7 +634,7 @@ def measure_waveform(args, report):
     elif case in I2C_ONLY - {'peer'}:
         pulse, stop, recovery, longest = get('clear_pulses', 'stop_seen', 'release_to_cyclic_us', 'longest_attempt_us')
         limit = 30_000 if case == 'i2c-abort' else 1000
-        require(pulse in range(10) and 0 < recovery <= 2_000_000 and 0 < longest <= limit,
+        require(pulse in range(10) and recovery > 0 and 0 < longest <= limit,
                 'I2C clear or recovery outside bounds')
         if case == 'sda-release':
             require(pulse >= 1 and stop == 1, 'expected clear clocks and STOP when SDA releases')

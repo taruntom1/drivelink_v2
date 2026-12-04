@@ -234,9 +234,10 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 
 ### SPI and I2C bare-board smoke (Phase 5c)
 
-- **Status.** Deferred to Phase 7 before the aux is wired. On 2026-12-04
-  Windows enumerated COM3. Confirmation of the bare wiring and permission
-  to flash and drive the pins were pending.
+- **Status.** Pending in Phase 7. On 2026-12-05 Windows enumerated COM3 and
+  COM5 and the operator authorized flashing and output tests. The devkits
+  are connected together. Isolate the DriveLink bus pins and connect its
+  native USB console before this case.
 - **Run.** On normal Phase 5c firmware, after approval for SPI GPIO10–13,
   I2C GPIO4–5 and BOOT0 GPIO14–15, use
   `python host/test/aux_bus_bench.py --cli <cli> --endpoint serial://COM3 --confirm-bare-board --report <path>`.
