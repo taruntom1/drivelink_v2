@@ -1189,7 +1189,7 @@ and need nothing from each other.
 
 #### Phase 5a — Bus API, node and `bus.sim`
 
-Next: Phase 5a is in review (PR #160), with the independent review's fixes (below). 5b and 5c start after the merge.
+Next: Phase 5a is done and merged (PR #160).
 
 - **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
   transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
@@ -1359,6 +1359,87 @@ two consecutive ids always differ, which is all the restart rule compares.
   type never calls its node from its destructor.
 - **Gate:** `gen native fw fw-nolog host-win aux-native agent ros` (`ros`
   left to CI if the PC can't run it).
+
+Next: step 2, the definitions.
+
+**Decisions (user, 2026-12-04):**
+
+- `ConfigRejected` (latched, `blocks_arm`) is raised and cleared by the aux
+  backends in a new seam hook, `poll()` on `PwmDirOutput`,
+  `QuadratureCounter` and `ServoOutput` (a no-op by default), which the
+  shared logic calls once per tick from the loop.
+- Tests: the aux backends against the engine rig, then a Core with `bus.sim`
+  re-runs the cases that matter end to end; the shared logic itself stays
+  covered by the Phase 3 trait tests (no templating of the old suites).
+- Host: a new `host/test/aux_smoke.py`, CTest `host-aux`, built like
+  `servo_smoke.py`; `motor_smoke.py` is unchanged.
+- Agent and ROS: one small aux scenario each (the agent integration test; a
+  ROS harness variant whose wheel joints are the aux types).
+- vdev's plant: on each simulated aux the k-th encoder channel follows the
+  k-th motor channel (a first-order lag, a plant thread at 1 kHz);
+  `SimChannelState` gains the channel class.
+- Encoder continuity (design §4.6): `QuadratureSample::restart` tells the
+  shared logic to rebase the estimator on that sample; the aux backend keeps
+  the count offset.
+- No bare-board check: on the device only GetTypes and the descriptor hash
+  change (no `link.aux` until 5c); 5c's bare-board checks include the aux
+  types.
+
+**Files:** `protocol/defs/actuator.aux_pwm_dir.yaml`,
+`feedback.aux_quadrature.yaml`, `actuator.aux_servo_pwm.yaml`,
+`diag_codes.yaml` and the generated outputs; `mod_motor` and `mod_servo`
+(the `poll()` hook, `QuadratureSample::restart`, READMEs);
+`mod_aux_link` (the engine's separate servo output and fallback setters, the
+three aux backends and types, README); `mod_bus/src/sim/` (the channel
+class); `firmware/main/` (`kModuleTypes`); `firmware/test/native/`
+(`test_aux_types.cpp`, `test_aux_types_module.cpp`); `host/vdev/` (types,
+plant, CMake, README); `tools/validate.py` (`aux_controller` in
+`host-win`'s inputs); `host/test/aux_smoke.py` and its CTest;
+`host/gui/tests/test_tune.cpp`; `host/agent/test/agent_integration.py`;
+`host/ros/drivelink_hardware/test/`; docs (design §4.2/§4.6, the 5c scope).
+
+**Steps:**
+
+- [x] 1. Record this plan; status rows 5a `merged`, 5b `in progress`.
+- [ ] 2. Definitions: the three types (0x24, 0x25, 0x26) with their twins'
+  item ids and names, aux pin params as plain u8 (0xFF unset), a required
+  `node` ref (`ref: link`); diag codes `InitFailed`, `DriverFault` or
+  `ReadFailed`, `ConfigInvalid` (servo) and `ConfigRejected`; run
+  `python tools/gen/gen.py`. Tests: `gen` clean.
+- [ ] 3. Seams: `poll()` on the three backends, called by the shared logic
+  each tick; `QuadratureSample::restart` rebases the estimator; the engine's
+  servo slot set by separate output and fallback setters (a monitor `stop()`
+  and a loop `setFallback()` must not undo each other); `bus.sim`'s
+  `SimChannelState::cls`. Tests: the shared-logic suites (poll each tick,
+  restart), the engine tests.
+- [ ] 4. The aux backends and types in `mod_aux_link`: `open` binds the
+  node ref and the pins and adds the channel; motor (duty slot, force bit,
+  fault as a write error), encoder (measured timing, `fresh` false on a lost
+  cycle, the count continued across an aux reset), servo (ticks to µs,
+  output and fallback), `ConfigRejected` in `poll()`. Tests
+  (`test_aux_types.cpp`): each backend against the engine rig.
+- [ ] 5. Core tests with `bus.sim` (`test_aux_types_module.cpp`): force
+  follows arm, disarm and the monitor stop (a stalled loop too); duty cap and
+  reversal on the wire; servo output and `hold_park` fallback reach the sim
+  aux; measured dt, `fresh` false on a lost cycle; count continuity across an
+  aux reset; `ConfigRejected`; `cascade_pid` closing a loop through the aux
+  types. Register the types in the firmware's `kModuleTypes`.
+- [ ] 6. vdev: register `bus.sim`, `link.aux` and the aux types; the plant;
+  `aux_controller` in `host-win`'s inputs; vdev README.
+- [ ] 7. Host: `aux_smoke.py` (CTest `host-aux`: add the layout, reach
+  cyclic, arm, the encoder follows the motor, the servo pulse, `present_mask`
+  cleared gives `LinkLost` then `LinkDown` blocks ARM, restore); a
+  `test_tune` case with the aux type names; the agent scenario; the ROS
+  harness variant.
+- [ ] 8. Docs: READMEs, design §4.2/§4.6, the 5c scope.
+- [ ] 9. Gate: `python tools/validate.py --only gen native aux-native fw
+  fw-nolog host-win agent ros`, zero warnings (`agent` and `ros` left to CI
+  if the PC can't run them).
+- [ ] 10. Status, handoff, PR into `aux_controller`.
+
+**Exit criteria:** the aux types run end to end on `bus.sim` in the native
+tests and in vdev, `host-aux` passes, the gate is green with zero warnings.
+Size estimate: 3300–3700 changed lines.
 
 #### Phase 5c — SPI and I2C buses on the device
 
