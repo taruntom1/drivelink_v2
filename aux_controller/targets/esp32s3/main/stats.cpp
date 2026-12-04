@@ -11,7 +11,8 @@ namespace aux_s3 {
 namespace {
 
 const char *const TAG = "aux_stats";
-constexpr uint32_t kStackBytes = 3072;
+// printf with many arguments: 3 KiB left 940 bytes free on the bench.
+constexpr uint32_t kStackBytes = 4096;
 constexpr UBaseType_t kPriority = 2;
 
 } // namespace

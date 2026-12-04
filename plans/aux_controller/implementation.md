@@ -1612,7 +1612,7 @@ Phase 7 has the GPIO waveform and two-node recovery pass criteria.
 - **Gate:** `python tools/validate.py full` (a new check), which includes
   `aux-s3` and `aux-native`.
 
-Next: step 8, the gate (`python tools/validate.py full`).
+Next: step 10, the handoff and the PR into `aux_controller`.
 
 **Approved decisions (2026-12-04).**
 
@@ -1669,8 +1669,8 @@ Next: step 8, the gate (`python tools/validate.py full`).
 - [x] The stats task, the target README, the `aux-s3` check, its CI job,
   `tools/version.py` and the validate tests, and the docs.
 - [x] Delete the spike; edit the Phase 7 scope.
-- [ ] Gate: `python tools/validate.py full`, zero warnings.
-- [ ] Bench: both builds boot on the spare devkit, the board check passes,
+- [x] Gate: `python tools/validate.py full`, zero warnings.
+- [x] Bench: both builds boot on the spare devkit, the board check passes,
   the node id matches the straps, the session id changes per boot, no
   channel output is driven. Logged in the hardware log.
 - [ ] Handoff and the PR into `aux_controller`.
