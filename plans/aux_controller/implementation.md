@@ -1539,7 +1539,8 @@ excluding generated outputs.
   combines NACK, timeout and arbitration loss in the aborted counter.
 - [x] Add the CLI bare-board smoke and update the affected READMEs. Dry-run
   restoration with an injected failure after save and reboot.
-- [ ] Run `gen native fw fw-nolog host-win aux-native` with zero warnings.
+- [ ] Run `gen native fw fw-nolog host-win aux-native` with zero warnings,
+  plus `guide` for its generated module and diagnostics reference.
   On the approved bench verify both buses and a dependent aux type,
   `LinkDown` ARM refusal, overload rise/clear, save and reboot, and layout
   restoration. Ask before driving GPIOs. Record available bench evidence
