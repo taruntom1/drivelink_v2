@@ -543,6 +543,21 @@ class Bench:
         self.report['peer'] = dict(before=before, after=after, counters_before=first, counters_after=last,
                                    start_loop=start_loop, end_loop=end_loop)
         require(start_loop[1] == end_loop[1], 'absent peer caused a loop overrun during the reply window')
+        malformed_before = self.count('hil_node', 10) + self.count('hil_node', 11)
+        path = self.args.out / 'events.ndjson'
+        with event_stream(self.cli, path):
+            checkpoint('Capture one corrupted reply from the responding address during the absent-peer trial. '
+                       'Keep the I2C transfer itself complete and allow the next healthy replies through')
+            time.sleep(1)
+        stable = self.cycle()
+        malformed_after = self.count('hil_node', 10) + self.count('hil_node', 11)
+        final = self.i2c_counts()
+        self.report['peer'].update(after_corruption=stable, malformed_before=malformed_before,
+                                   malformed_after=malformed_after, final_counters=final, events=path.name)
+        require(malformed_after > malformed_before and stable['lost_cycles'] > after['lost_cycles'],
+                'no malformed reply reached the reply-decision window')
+        require(stable['good_cycles'] > after['good_cycles'] and final['reopened'] == last['reopened'],
+                'healthy reply did not suppress controller re-creation')
 
     def remote(self):
         if self.args.case == 'ros':
@@ -644,6 +659,9 @@ def measure_waveform(args, report):
     elif case == 'reversal':
         zero, lost = get('zero_before_dir_us', 'lost_zero_commands')
         require(zero >= 1_000_000 / PWM_HZ and lost >= 1, 'reversal interval or lost zero command failed')
+    elif case == 'peer':
+        corrupted, healthy = get('corrupted_complete_replies', 'healthy_replies_before_deadline')
+        require(corrupted >= 1 and healthy >= 1, 'no waveform evidence of malformed and then healthy replies')
     elif case in I2C_ONLY - {'peer'}:
         pulse, stop, recovery, longest = get('clear_pulses', 'stop_seen', 'release_to_cyclic_us', 'longest_attempt_us')
         limit = 30_000 if case == 'i2c-abort' else 1000
