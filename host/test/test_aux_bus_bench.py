@@ -121,7 +121,7 @@ class RecoveryTest(unittest.TestCase):
 
                 self.assertTrue(record.exists())
                 self.assertIn('--restore', errors.getvalue())
-                self.assertIn(str(record), errors.getvalue())
+                self.assertIn(str(record.resolve()), errors.getvalue())
                 self.assertTrue(any('Cleanup also failed' in note for note in exc.exception.__notes__))
                 self.assertEqual(len(cli.saved), 5)
                 cli.offline = False
