@@ -45,6 +45,12 @@ public:
     /// reads it safely (an atomic). Nothing local has such a watchdog: a
     /// no-op by default.
     virtual void setFallback(uint32_t duty_ticks) { (void)duty_ticks; }
+
+    /// Called by the logic once per tick from the owning loop, before the
+    /// tick's output, for a backend that has loop-side work of its own (the
+    /// aux backend's ConfigRejected). Bounded, no lock wait. A no-op by
+    /// default.
+    virtual void poll() {}
 };
 
 /// Setup time only (allocates). Created forced low (stopped). On failure:

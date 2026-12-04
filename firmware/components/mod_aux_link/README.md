@@ -1,14 +1,20 @@
-# Aux link node
+# Aux link node and aux types
 
 The `link.aux` module type: DriveLink's side of one auxiliary controller
-("aux") on a bus. It runs the aux link session and its exchanges
+("aux") on a bus; and the aux raw-I/O types that run on its channels. It runs the aux link session and its exchanges
 ([wire contract](../../../docs/protocol/aux-link.md),
 [design](../../../plans/aux_controller/design.md) §4, §5, §6). Runtime settings
 come from the type YAML; there is no Kconfig.
 
 | Type | Generated reference | Definition | Registered by |
 |---|---|---|---|
-| `link.aux` | [link.aux.md](../../../docs/protocol/types/link.aux.md) | [YAML](../../../protocol/defs/link.aux.yaml) | native tests; `main` and vdev from aux controller Phases 5c and 5b |
+| `link.aux` | [link.aux.md](../../../docs/protocol/types/link.aux.md) | [YAML](../../../protocol/defs/link.aux.yaml) | native tests and vdev; `main` from aux controller Phase 5c |
+| `actuator.aux_pwm_dir` | [actuator.aux_pwm_dir.md](../../../docs/protocol/types/actuator.aux_pwm_dir.md) | [YAML](../../../protocol/defs/actuator.aux_pwm_dir.yaml) | native tests, vdev, `main` |
+| `feedback.aux_quadrature` | [feedback.aux_quadrature.md](../../../docs/protocol/types/feedback.aux_quadrature.md) | [YAML](../../../protocol/defs/feedback.aux_quadrature.yaml) | native tests, vdev, `main` |
+| `actuator.aux_servo_pwm` | [actuator.aux_servo_pwm.md](../../../docs/protocol/types/actuator.aux_servo_pwm.md) | [YAML](../../../protocol/defs/actuator.aux_servo_pwm.yaml) | native tests, vdev, `main` |
+
+On the device the aux types fail start (stage 2, no node) until Phase 5c
+registers `link.aux` and its buses.
 
 Diagnostic codes, stages and arguments are in [diag codes](../../../docs/protocol/diag-codes.md).
 
@@ -23,6 +29,9 @@ Diagnostic codes, stages and arguments are in [diag codes](../../../docs/protoco
   engine in its loop and turns the engine's state and events into diag codes.
 - The NRST seam ([`reset_line.hpp`](include/mod_aux_link/reset_line.hpp)): an
   open-drain GPIO on the device (`src/idf/`), a fake natively (`src/native/`).
+- The aux backends ([`backends.hpp`](include/mod_aux_link/backends.hpp),
+  `src/backends.cpp`) and the aux types ([`types.hpp`](include/mod_aux_link/types.hpp),
+  `src/aux_types.cpp`): see [The aux types](#the-aux-types) below.
 
 ## The tick
 
@@ -83,12 +92,70 @@ stack.
   force bits), written from any context; every motor starts forced. The arm
   generation steps at every arm.
 
-The channel attach API for the aux types (Phase 5b): an aux instance gets the
+The channel attach API the aux types use: an aux instance gets the
 node through its `node` ref and `queryInterface(kNodeInterface)`
 ([`module.hpp`](include/mod_aux_link/module.hpp)), then calls
 `engine().addChannel(config, owner)` in its `start()` (before the loops run),
-writes its slots with `setDuty`, `setServo` and `setForced`, and reads
-`reading(channel)` and `channelResult(channel)` in the loop.
+writes its slots with `setDuty`, `setServoOutput`, `setServoFallback` (or
+`setServo` for both) and `setForced` from any context, reads
+`reading(channel)` and `channelResult(channel)` in the loop and
+`channelFault(channel)` from any context, and keeps `lifetime()` to know
+when the node is gone.
+
+## The aux types
+
+`actuator.aux_pwm_dir`, `feedback.aux_quadrature` and `actuator.aux_servo_pwm`
+are the shared logic of `actuator.pwm_dir`, `feedback.quadrature` and
+`actuator.servo_pwm` ([mod_motor](../mod_motor/README.md),
+[mod_servo](../mod_servo/README.md); design §4.2) with their own traits and an
+aux backend on one channel of the node their `node` ref names. They have their
+twins' items with the same ids and names (so `controller.cascade_pid`, ROS
+joints and the Tune page find them alike), plus `node`; their pin params are
+plain u8 in the aux's own numbering (its HELLO), 255 unset, checked by the aux
+at CONFIGURE, not by DriveLink's pin policy. The motor and encoder are
+`realtime: required`, so their node's bus must be real-time; the servo runs on
+any.
+
+- **Start.** `open` binds the pins and the `node` ref, adds the channel
+  (`addChannel`, its CONFIGURE record: pins, `pwm_freq_hz`, `pullup`,
+  `glitch_ns`), then opens the backend. `InitFailed` stages: 1 a pin unset, 2
+  the node unwired or not a `link.aux`, 3 the node refused the channel (16
+  already). Channels are numbered in start order, which is layout order. A
+  missing, silent or refusing aux never fails start.
+- **Motor.** `write` stores the duty (`round(duty × 32767)`, ±32767) in the
+  slot; `forceLow` and `releaseForce` set and clear the force bit. Every motor
+  starts forced. The cap, invert, the reversal's zero tick and the force gate
+  stay in the shared logic on DriveLink.
+- **Encoder.** `SampleTiming::Measured`: the count from the latest good reply
+  with its sample time on DriveLink's clock, not fresh on a lost cycle. After
+  an aux reset or a new configuration (the node's reset count or epoch
+  changed) the first sample continues the last count (an offset the backend
+  keeps) and is a `restart`, so the estimator re-primes on it: the sample is
+  its new base and the velocity starts again from 0 (design §4.6). Motion
+  during the gap is lost.
+- **Servo.** The output and the watchdog fallback (design §4.4) are the
+  shared logic's 14-bit duty ticks converted to µs at `pwm_freq_hz`, each set
+  apart (`setServoOutput`, `setServoFallback`: one CAS on the slot), so the
+  monitor stopping the output and the loop moving the fallback never undo
+  each other.
+- **Faults.** A channel's fault bit in the reply is a write or read error
+  (`channelFault`, atomic, safe from the monitor), so the shared logic raises
+  its own `DriverFault` or `ReadFailed`. The bits clear when the session
+  restarts or holds: while the link is down only `LinkDown` stands.
+- **`ConfigRejected`** (latched, `blocks_arm`): raised in the backend's
+  `poll()` (the loop, each tick) while the node's last CONFIGURE refused the
+  channel; cleared once one accepts it, or when the instance goes. The node's
+  `ConfigRejectReason` record and `last_refusal` give the reason, and its
+  `LinkDown` stays raised.
+- **Lifetime.** The core destroys instances in layout order, so the node goes
+  before the aux instances that use it, and the servo logic stops its output
+  from its destructor. Each backend holds the node's lifetime flag
+  (`Node::lifetime()`) and touches the engine only while it is set.
+
+Tests: the backends against the engine and aux_common over `FakeBus`
+(`test_aux_types.cpp`), and the types end to end in a Core on `bus.sim`
+(`test_aux_types_module.cpp`); vdev runs them with a plant
+([vdev README](../../../host/vdev/README.md#aux-controllers)).
 
 ## Timeout
 

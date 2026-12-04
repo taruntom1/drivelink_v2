@@ -237,6 +237,12 @@ transfers, as `imu.bno055` already does; see `mod_imu_bno055/README.md`).
   the latest reply. Channel fault bits in the reply surface as backend `write`
   or `read` errors, so the shared logic raises its own `DriverFault` or
   `ReadFailed` as it does locally.
+- The servo's output and fallback are set apart, each one CAS on the slot, so
+  the monitor stopping the output and the loop moving the fallback never undo
+  each other (Phase 5b). The core destroys instances in layout order, so the
+  node goes before its aux instances: a backend checks the node's lifetime
+  flag before touching it (the servo logic stops its output from its
+  destructor).
 - So almost **no params cross the link**: the duty cap, invert, the zero tick
   on reversal, servo angle-to-pulse mapping, `trim` and slew limiting all stay
   in the shared logic on DriveLink. Only the hardware setup crosses at
@@ -250,6 +256,8 @@ transfers, as `imu.bno055` already does; see `mod_imu_bno055/README.md`).
 | `QuadratureCounter::read` | returns the count, the sample time, and whether it is a new sample | always new, sampled at tick start; behaves exactly as today |
 | Velocity estimator | on "no new sample" it keeps its estimate and adds the tick's dt to the next interval; it takes dt from its caller (the aux backend passes the measured time between samples) | passes the nominal period × elapsed ticks, as today: unchanged results |
 | `ServoOutput` | gains `setFallback(ticks)`, called by the shared logic from the owning loop whenever its park snapshot changes (Phase 3: loop only, so a monitor fault reaches it at the next tick, before the next frame) | no-op |
+| All three | gain `poll()`, called by the shared logic once per tick from the loop before its write or read (Phase 5b): the aux backends raise and clear `ConfigRejected` there | no-op |
+| `QuadratureSample` | gains `restart`: the counter restarted (an aux reset or a new configuration, §4.6), so the logic re-primes on the sample: its new base, velocity 0 (Phase 5b) | never set |
 
 The servo seam keeps its 14-bit ticks; the aux backend converts them to
 microseconds for the wire, and the aux converts microseconds to its own timer.
@@ -370,7 +378,10 @@ Instead:
 An aux reset restarts its counts at 0. While armed it disarms anyway
 (`LinkLost`). While disarmed, `feedback.aux_quadrature` keeps a per-channel
 offset: it takes the first count after the reset as continuing from the last
-known count and re-primes the estimator. Motion during the reset itself is
+known count and re-primes the estimator. The aux does not promise a count
+survives a reopened channel either, so a new configuration (a new epoch) is
+treated the same way (Phase 5b: the backend's offset and
+`QuadratureSample::restart`). Motion during the reset itself is
 lost; the `AuxReset` record and the node's reset count make that visible.
 
 ### 4.7 Pin budget

@@ -264,7 +264,7 @@ CI runs every check on every pull request (a PR into `aux_controller` only those
 | ROS packages, or what they use of the host library | `ros` |
 | Installer, `.deb`, apt, ROS or firmware packages | the check of that package |
 | Guide, or text the guide includes | `guide` |
-| `aux_controller/common/`, the aux link in `protocol/` | `aux-native` and `native` (DriveLink's aux link node runs against the aux common code there; plus the `protocol/` row for `protocol/`) |
+| `aux_controller/common/`, the aux link in `protocol/` | `aux-native` and `native` (DriveLink's aux link node runs against the aux common code there), and `host-win` (vdev's `bus.sim` builds it; `host-aux`); plus the `protocol/` row for `protocol/` |
 
 - On Linux, `host-linux` takes the place of `host-win`. A check that cannot run on the PC is left to CI and named in the PR.
 - **Keep `native` local.** CI runs it only on Linux, the PC with UCRT64 GCC.

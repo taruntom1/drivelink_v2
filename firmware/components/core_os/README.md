@@ -19,7 +19,7 @@ A loop tick can read the clock, signal an event, attempt a [mutex](include/core_
 
 Use the [atomic capability check](include/core_os/atomics.hpp) for shared words. It accounts for IDF's out-of-line word atomics on PSRAM builds. Keep shared atomic storage in internal RAM. See the [firmware real-time rules](../../CLAUDE.md) for allocation and blocking constraints.
 
-[RealtimeScope](include/core_os/realtime.hpp) instruments native execution. It counts C++ allocation, project C allocator calls routed through GNU linker wrappers, blocking mutex acquisition, event waits and KV operations. Native tests can install a [violation sink](backend/native/include/core_os/native_realtime.hpp). IDF implements the guard as a no-op. Vdev installs [bounded diagnostic sinks](backend/native/include/core_os/native_diag.hpp) before starting tasks and detaches them after joining. Native counters use fixed atomic storage.
+[RealtimeScope](include/core_os/realtime.hpp) instruments native execution. It counts C++ allocation, project C allocator calls routed through GNU linker wrappers, blocking mutex acquisition, event waits and KV operations. Native tests can install a [violation sink](backend/native/include/core_os/native_realtime.hpp). IDF implements the guard as a no-op. Vdev installs [bounded diagnostic sinks](backend/native/include/core_os/native_diag.hpp) before starting tasks and detaches them after joining. Native counters use fixed atomic storage, and the recording sink the native tests use preallocates 4096 reports (kept across `resetRecordedDiag()`), so a record from a real-time tick does not allocate.
 
 ## Storage, reset and image state
 

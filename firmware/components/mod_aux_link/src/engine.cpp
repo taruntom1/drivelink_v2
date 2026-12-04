@@ -1,9 +1,15 @@
 #include "mod_aux_link/engine.hpp"
 
+#include "core_os/atomics.hpp"
+
 #include <cstring>
 #include <limits>
 
 namespace mod_aux_link {
+
+// The command slots, force bits and fault mask are read and written from the
+// monitor and other modules' contexts.
+static_assert(core_os::lockFreeAtomic<uint16_t>() && core_os::lockFreeAtomic<uint32_t>());
 
 namespace {
 
@@ -52,8 +58,26 @@ void AuxLinkEngine::setDuty(size_t channel, int16_t duty)
 void AuxLinkEngine::setServo(size_t channel, uint16_t output_us, uint16_t fallback_us)
 {
     if (channel < m_configure.count) {
-        m_commands[channel].store(packServo(output_us, fallback_us), std::memory_order_relaxed);
+        m_commands[channel].store(packServo(output_us, fallback_us), std::memory_order_seq_cst);
     }
+}
+
+void AuxLinkEngine::setServoHalf(size_t channel, uint16_t value, bool fallback)
+{
+    if (channel >= m_configure.count) {
+        return;
+    }
+    // One CAS on the slot, so a write of one half never puts back a stale
+    // other half (the monitor stops the output while the loop sets the
+    // fallback). Sequentially consistent: the servo logic's stop epochs
+    // order their writes against these.
+    auto &slot = m_commands[channel];
+    uint32_t old = slot.load(std::memory_order_seq_cst);
+    uint32_t next = 0;
+    do {
+        next = fallback ? packServo(static_cast<uint16_t>(old & 0xFFFFU), value)
+                        : packServo(value, static_cast<uint16_t>(old >> 16U));
+    } while (!slot.compare_exchange_weak(old, next, std::memory_order_seq_cst, std::memory_order_seq_cst));
 }
 
 void AuxLinkEngine::setForced(size_t channel, bool forced)
@@ -62,10 +86,12 @@ void AuxLinkEngine::setForced(size_t channel, bool forced)
         return;
     }
     const auto bit = static_cast<uint16_t>(1U << channel);
+    // Sequentially consistent: the actuator logic's stop epochs order a
+    // monitor force against a racing release.
     if (forced) {
-        m_forced.fetch_or(bit, std::memory_order_relaxed);
+        m_forced.fetch_or(bit, std::memory_order_seq_cst);
     } else {
-        m_forced.fetch_and(static_cast<uint16_t>(~bit), std::memory_order_relaxed);
+        m_forced.fetch_and(static_cast<uint16_t>(~bit), std::memory_order_seq_cst);
     }
 }
 
@@ -408,6 +434,8 @@ void AuxLinkEngine::handleState(const link::CyclicState &state, link::Image imag
     good();
     m_good_since_switch = true;
     const int64_t base_us = m_prev.have_start ? m_prev.start_us : now_us;
+    m_fault_mask.store(static_cast<uint16_t>(state.fault_mask & ((1U << m_configure.count) - 1U)),
+                       std::memory_order_relaxed);
     for (size_t i = 0; i < m_configure.count; ++i) {
         ChannelReading &reading = m_readings[i];
         reading.fault = (state.fault_mask & (1U << i)) != 0U;
@@ -636,6 +664,7 @@ void AuxLinkEngine::hold(int64_t now_us)
     m_last_peer_ack = 0;
     m_awaiting = 0;
     m_good_since_switch = false;
+    clearFaults();
 }
 
 void AuxLinkEngine::restartSession()
@@ -652,6 +681,17 @@ void AuxLinkEngine::restartSession()
     m_progress = false;
     m_good_since_switch = false;
     m_peer_pending = false;
+    clearFaults();
+}
+
+void AuxLinkEngine::clearFaults()
+{
+    // A fault the aux reported belongs to its session: with the link down
+    // there is no channel to be faulty, only LinkDown.
+    m_fault_mask.store(0, std::memory_order_relaxed);
+    for (ChannelReading &reading : m_readings) {
+        reading.fault = false;
+    }
 }
 
 uint16_t AuxLinkEngine::nextEpoch()

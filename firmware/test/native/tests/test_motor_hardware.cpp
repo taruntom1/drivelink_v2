@@ -536,6 +536,37 @@ TEST_CASE("A measured sample not after the previous one becomes the new base, ke
     CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(rate(50, .001F)));
 }
 
+TEST_CASE("A restarted counter's sample re-primes the estimator: the new base, velocity 0") {
+    Hw f(Options{.controller = false, .quadrature_extra = {{quad::kVelocityCutoff, defs::f32Bits(0.F)}},
+                 .measured_counter = true});
+    const auto rate = [](float counts, float seconds) { return counts / 1440.F * kTwoPi / seconds; };
+    counters[0].time_us = 1000; counters[0].count = 0; f.c.loop(0).runTick(1); // primes
+    counters[0].time_us = 3000; counters[0].count = 144; f.c.loop(0).runTick(1);
+    const float v = rate(144, .002F);
+    REQUIRE(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    // An aux reset 50 ms later: the backend continues the count; the logic
+    // must not read 6 counts over 50 ms as a speed, nor keep the old one.
+    counters[0].restart = true; counters[0].time_us = 53000; counters[0].count = 150; f.c.loop(0).runTick(1);
+    CHECK(f.count() == 150);
+    CHECK(f.get(kQuad, quad::kPosition) == doctest::Approx(150.F / 1440.F * kTwoPi));
+    CHECK(f.get(kQuad, quad::kVelocity) == 0.F);
+    // The next interval starts at the restart sample.
+    counters[0].time_us = 55000; counters[0].count = 222; f.c.loop(0).runTick(1);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(rate(72, .002F)));
+}
+
+TEST_CASE("The logic polls each backend once per tick, before its write or read") {
+    Hw f(Options{.controller = false});
+    f.tick(3);
+    CHECK(outputs[0].polls == 3);
+    CHECK(counters[0].polls == 3);
+    CHECK(outputs[0].writes_at_poll + 1 == outputs[0].writes); // the tick's write came after
+    CHECK(counters[0].reads_at_poll + 1 == counters[0].reads);
+    // A failed read still polled first.
+    counters[0].fail_read = true; f.tick();
+    CHECK(counters[0].polls == 4);
+}
+
 TEST_CASE("A counter with nominal timing: a stale tick keeps the measurement and its dt joins the next interval") {
     Hw f(Options{.controller = false, .quadrature_extra = {{quad::kVelocityCutoff, defs::f32Bits(0.F)}}});
     REQUIRE_FALSE(counters[0].measured);

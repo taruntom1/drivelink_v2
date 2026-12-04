@@ -77,6 +77,10 @@ Linux integration restarts the vdev on a serial PTY (with `--allow-crash`) for t
 
 On a physical ESP32-S3 over serial, pass `--modules real --endpoint serial://COM3 --pwm-pin P` with `--no-servo` (and optional `--pool-check`) on a bare bench board, or `--confirm-first-run` (with `--min-us`/`--max-us` and `--pwm-freq`) when a servo is attached.
 
+## Aux smoke
+
+`python host/test/aux_smoke.py --cli <cli> --vdev <vdev>` exercises the aux raw-I/O types end to end on vdev (`host-aux` in CTest), on its `bus.sim` and plant ([vdev README](vdev/README.md#aux-controllers)): discovery (the aux types, their `node` ref and plain aux pins, `ConfigRejected`), a `link.aux` node reaching cyclic after save and reboot, open loop and a `controller.cascade_pid` velocity loop through `actuator.aux_pwm_dir` and `feedback.aux_quadrature`, the `actuator.aux_servo_pwm` pulse, and the aux vanishing while armed (`present_mask` 0: `LinkLost` disarms, `LinkDown` blocks ARM) and coming back. It requires and restores a clean loops-only layout with idle groups.
+
 ## Capture smoke (F7a)
 
 `python host/test/capture_smoke.py --cli <cli> --endpoint <endpoint> [--loop-rate 1000] [--expect-psram]` adds three `actuator.mock` instances to the control loop and checks a step response captured around a threshold trigger on the commanded duty, a manual capture forced with `capture-trigger` at a divider (with the CaptureDone event), ABORT and the WrongState refusals, and the longest control tick with a 1-ref and a 16-ref capture. Sample spacing is proven from the captured loop tick counter. Integration runs it on vdev at 200 Hz; on the bare board use `--endpoint serial://COM3 --expect-psram`. It requires and restores a clean loops-only layout with idle groups.

@@ -23,6 +23,9 @@ enum class Source : uint8_t {
     ActuatorPwmDir = 0x21,
     FeedbackQuadrature = 0x22,
     ActuatorServoPwm = 0x23,
+    ActuatorAuxPwmDir = 0x24,
+    FeedbackAuxQuadrature = 0x25,
+    ActuatorAuxServoPwm = 0x26,
     ImuBno055 = 0x30,
     BusSim = 0x42,
     LinkAux = 0x48,
@@ -162,6 +165,38 @@ inline constexpr Code kDriverFault{42, Source::ActuatorServoPwm, 0x0002, Severit
 inline constexpr Code kConfigInvalid{43, Source::ActuatorServoPwm, 0x0003, Severity::Warning, CodeKind::Latched, true, "ConfigInvalid", true, false};
 } // namespace actuator_servo_pwm
 
+namespace actuator_aux_pwm_dir {
+/// The instance failed to start. Reported in place of core.InstanceStartFailed. A missing or refusing aux never fails start (ConfigRejected, and the node's LinkDown).
+/// arg0: stage (1 a pin left unset, 2 node unwired or not a link.aux node, 3 the node refused the channel - 16 already; core 0x100..0x103 retain their meaning). arg1: unused.
+inline constexpr Code kInitFailed{60, Source::ActuatorAuxPwmDir, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
+/// The aux reports a fault on the motor channel; the output is forced low. Active until a tick without the fault bit; ACK_FAULT is still required.
+inline constexpr Code kDriverFault{61, Source::ActuatorAuxPwmDir, 0x0002, Severity::Error, CodeKind::Latched, true, "DriverFault", false, true};
+/// The aux refused the channel at CONFIGURE (a pin it lacks, one without the needed peripheral, a pin conflict, a frequency its timer can't share). The node's ConfigRejectReason record and last_refusal signal give the reason. Clears when a CONFIGURE accepts it.
+inline constexpr Code kConfigRejected{62, Source::ActuatorAuxPwmDir, 0x0003, Severity::Error, CodeKind::Latched, true, "ConfigRejected", true, false};
+} // namespace actuator_aux_pwm_dir
+
+namespace feedback_aux_quadrature {
+/// The instance failed to start. Reported in place of core.InstanceStartFailed. A missing or refusing aux never fails start (ConfigRejected, and the node's LinkDown).
+/// arg0: stage (1 a pin left unset, 2 node unwired or not a link.aux node, 3 the node refused the channel - 16 already; core 0x100..0x103 retain their meaning). arg1: unused.
+inline constexpr Code kInitFailed{63, Source::FeedbackAuxQuadrature, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
+/// The aux reports a fault on the encoder channel; position and velocity are NaN until a reply without it. Recovery clears active; ACK_FAULT is still required.
+inline constexpr Code kReadFailed{64, Source::FeedbackAuxQuadrature, 0x0002, Severity::Error, CodeKind::Latched, true, "ReadFailed", false, true};
+/// The aux refused the channel at CONFIGURE (a pin it lacks, one without a counter, a pin conflict). The node's ConfigRejectReason record and last_refusal signal give the reason. Clears when a CONFIGURE accepts it.
+inline constexpr Code kConfigRejected{65, Source::FeedbackAuxQuadrature, 0x0003, Severity::Error, CodeKind::Latched, true, "ConfigRejected", true, false};
+} // namespace feedback_aux_quadrature
+
+namespace actuator_aux_servo_pwm {
+/// The instance failed to start. Reported in place of core.InstanceStartFailed. A missing or refusing aux never fails start (ConfigRejected, and the node's LinkDown).
+/// arg0: stage (1 pwm_pin unset, 2 node unwired or not a link.aux node, 3 the node refused the channel - 16 already; core 0x100..0x103 retain their meaning). arg1: unused.
+inline constexpr Code kInitFailed{66, Source::ActuatorAuxServoPwm, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
+/// The aux reports a fault on the servo channel; output is stopped. Clears on the next tick without the fault bit whose stop succeeded; ACK_FAULT is still required.
+inline constexpr Code kDriverFault{67, Source::ActuatorAuxServoPwm, 0x0002, Severity::Error, CodeKind::Latched, true, "DriverFault", false, true};
+/// Cross-parameter calibration/limit check failed; output is stopped (even in hold_park) and ARM is blocked until parameters are corrected. Clears automatically when valid.
+inline constexpr Code kConfigInvalid{68, Source::ActuatorAuxServoPwm, 0x0003, Severity::Warning, CodeKind::Latched, true, "ConfigInvalid", true, false};
+/// The aux refused the channel at CONFIGURE (a pin it lacks, one without a pulse output, a pin conflict, a frequency its timers can't share). The node's ConfigRejectReason record and last_refusal signal give the reason. Clears when a CONFIGURE accepts it.
+inline constexpr Code kConfigRejected{69, Source::ActuatorAuxServoPwm, 0x0004, Severity::Error, CodeKind::Latched, true, "ConfigRejected", true, false};
+} // namespace actuator_aux_servo_pwm
+
 namespace imu_bno055 {
 /// Instance failed to start; esp_err carries the underlying bus or driver error.
 /// arg0: stage: 1 pins, 2 bus, 3 identity/config, 4 calibration restore; core stages 0x100 through 0x103 retain their meaning. arg1: unused.
@@ -239,7 +274,7 @@ inline constexpr Code kInitFailed{25, Source::ImuMock, 0x0001, Severity::Error, 
 
 } // namespace codes
 
-inline constexpr size_t kSlotCount = 60;
+inline constexpr size_t kSlotCount = 70;
 
 /// Every live code, indexed by slot.
 inline constexpr std::array<Code, kSlotCount> kCodeTable = {{
@@ -303,6 +338,16 @@ inline constexpr std::array<Code, kSlotCount> kCodeTable = {{
     codes::link_aux::kBusError,
     codes::link_aux::kRequestRetried,
     codes::bus_sim::kInitFailed,
+    codes::actuator_aux_pwm_dir::kInitFailed,
+    codes::actuator_aux_pwm_dir::kDriverFault,
+    codes::actuator_aux_pwm_dir::kConfigRejected,
+    codes::feedback_aux_quadrature::kInitFailed,
+    codes::feedback_aux_quadrature::kReadFailed,
+    codes::feedback_aux_quadrature::kConfigRejected,
+    codes::actuator_aux_servo_pwm::kInitFailed,
+    codes::actuator_aux_servo_pwm::kDriverFault,
+    codes::actuator_aux_servo_pwm::kConfigInvalid,
+    codes::actuator_aux_servo_pwm::kConfigRejected,
 }};
 
 } // namespace drivelink::protocol::defs::diag

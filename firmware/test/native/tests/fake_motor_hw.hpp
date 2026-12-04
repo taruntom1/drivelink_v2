@@ -20,6 +20,8 @@ struct Output {
     std::atomic<bool> forced{false};
     std::atomic<float> duty{0};          // last successful write
     std::atomic<uint32_t> writes{0}, forces{0}, releases{0};
+    std::atomic<uint32_t> polls{0};      // poll() calls
+    std::atomic<uint32_t> writes_at_poll{0}; // `writes` when poll() last ran
     std::atomic<bool> fail_write{false}, fail_force{false}, fail_release{false};
     /// One-shot: called inside releaseForce() before the release lands, to
     /// place a concurrent monitor stop exactly in the race window.
@@ -42,6 +44,10 @@ struct Counter {
     bool measured = false;
     std::atomic<int64_t> time_us{0};
     std::atomic<bool> stale{false};
+    /// One-shot: the next fresh read reports `restart`.
+    std::atomic<bool> restart{false};
+    std::atomic<uint32_t> polls{0}, reads{0};
+    std::atomic<uint32_t> reads_at_poll{0}; // `reads` when poll() last ran
 };
 
 inline constexpr size_t kMax = 8;

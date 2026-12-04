@@ -152,10 +152,24 @@ public:
     /// motor is ignored.
     void setDuty(size_t channel, int16_t duty);
     void setServo(size_t channel, uint16_t output_us, uint16_t fallback_us);
+    /// One half of a servo slot, leaving the other: the output (0 = stop
+    /// pulses) and the watchdog fallback (design §4.4). Each is atomic
+    /// against the other, so a monitor stop and a loop fallback update never
+    /// undo each other.
+    void setServoOutput(size_t channel, uint16_t output_us) { setServoHalf(channel, output_us, false); }
+    void setServoFallback(size_t channel, uint16_t fallback_us) { setServoHalf(channel, fallback_us, true); }
     void setForced(size_t channel, bool forced);
 
-    /// The channel's state from the latest good reply (the loop only).
+    /// The channel's state from the latest good reply (the loop only). Its
+    /// fault bit clears when the session restarts or holds.
     const ChannelReading &reading(size_t channel) const { return m_readings[channel]; }
+    /// The channel's fault bit from the latest good reply, from any context
+    /// (the monitor's emergency stop writes the servo slot and checks it).
+    /// Clear while the link is down: a fault belongs to its session.
+    bool channelFault(size_t channel) const
+    {
+        return channel < link::kMaxChannels && (m_fault_mask.load(std::memory_order_relaxed) & (1U << channel)) != 0U;
+    }
     /// The channel's answer to the last CONFIGURE (Ok before one).
     link::ConfigResult channelResult(size_t channel) const { return m_results[channel]; }
 
@@ -235,6 +249,7 @@ private:
         bool have_start = false;
     };
 
+    void setServoHalf(size_t channel, uint16_t value, bool fallback);
     void processReply(const mod_bus::Exchange &result, int64_t now_us);
     void handleMailboxFrame(const uint8_t *data, size_t len);
     bool auxRestarted(const link::CyclicState &state, link::Image image, int64_t now_us);
@@ -250,6 +265,7 @@ private:
     void enterRunning(int64_t now_us);
     void restartSession();
     void hold(int64_t now_us);
+    void clearFaults();
     void lostWhileArmed() { m_link_lost |= m_armed; }
     void countFrameError(link::FrameError error);
     void lostCycle() { ++m_counters.lost_cycles; }
@@ -324,6 +340,7 @@ private:
     std::atomic<uint16_t> m_forced{0xFFFF}; ///< every motor forced until its owner releases it
     uint16_t m_motor_mask = 0;
     std::array<ChannelReading, link::kMaxChannels> m_readings{};
+    std::atomic<uint16_t> m_fault_mask{0}; ///< the readings' fault bits, for any context
 
     // Events and status.
     bool m_link_lost = false;

@@ -47,6 +47,7 @@ public:
     {
         // Never touches the bus: the core destroys instances in layout order,
         // so the bus may be gone already.
+        m_alive->store(false, std::memory_order_seq_cst);
         clearLatched(m_down, codes::kLinkDown);
         clearLatched(m_lost, codes::kLinkLost);
         clearLatched(m_mismatch, codes::kVersionMismatch);
@@ -128,6 +129,7 @@ public:
     void *queryInterface(uint32_t id) override { return id == kNodeInterface ? static_cast<Node *>(this) : nullptr; }
 
     AuxLinkEngine &engine() override { return *m_engine; }
+    std::shared_ptr<const std::atomic<bool>> lifetime() override { return m_alive; }
 
 private:
     void setLatched(bool &active, bool want, const core_os::DiagCode &code)
@@ -236,6 +238,8 @@ private:
     uint8_t m_instance = 255;
     std::unique_ptr<hw::ResetLine> m_reset;
     std::unique_ptr<AuxLinkEngine> m_engine;
+    /// False once destroyed: the aux backends check it (Node::lifetime()).
+    std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
     bool m_armed = false;
     bool m_down = false;
     bool m_lost = false;

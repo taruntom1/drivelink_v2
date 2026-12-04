@@ -13,6 +13,10 @@
 #include "drivelink/protocol/framing.hpp"
 #include "drivelink/protocol/time_codec.hpp"
 #include "drivelink/protocol/scanner.hpp"
+#include "aux_plant.hpp"
+#include "bus_sim.hpp"
+#include "mod_aux_link/module.hpp"
+#include "mod_aux_link/types.hpp"
 #include "mod_mock/modules.hpp"
 #include "mod_motor/modules.hpp"
 #include "mod_servo/modules.hpp"
@@ -285,9 +289,11 @@ struct Server
         core::CoreConfig config;
         if (link_trial_ms) { config.link_trial = {link_trial_ms, link_trial_ms}; }
         if (test_setting) { config.system_type = &testSystemType(); }
-        static const std::array<const core::ModuleType *, 6> types{
+        static const std::array<const core::ModuleType *, 11> types{
             mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2], mod_mock::kTypes[3],
-            mod_motor::kTypes[0], &mod_servo::kServoPwmType};
+            mod_motor::kTypes[0], &mod_servo::kServoPwmType, &mod_bus::sim::kBusSimType,
+            &mod_aux_link::kAuxLinkType, mod_aux_link::kAuxTypes[0], mod_aux_link::kAuxTypes[1],
+            mod_aux_link::kAuxTypes[2]};
         core = core::bringUp(store, config, types).core;
         if (!core || !core->start().ok())
         {
@@ -1215,6 +1221,8 @@ int main(int argc, char **argv)
             s.accept();
             std::cout << "READY tcp://127.0.0.1:" << s.acceptor.local_endpoint().port() << std::endl;
         }
+        // Moves the simulated auxes' encoders with their motors (bus.sim).
+        vdev::AuxPlant aux_plant;
         s.signals.async_wait(
             [&](auto ec, int)
             {

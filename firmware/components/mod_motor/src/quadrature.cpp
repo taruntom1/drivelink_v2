@@ -52,6 +52,7 @@ public:
     }
 
     void tick(const core::TickContext &t) override {
+        m_counter->poll();
         hw::QuadratureSample sample{.count = 0, .time_us = t.now_us, .fresh = true};
         if (m_counter->read(sample) != core_os::kOk) {
             if (!m_fault) {
@@ -80,6 +81,19 @@ public:
         const int32_t count = m_invert ? static_cast<int32_t>(0U - static_cast<uint32_t>(raw)) : raw;
         m_measurement.count = count;
         m_measurement.position = velocity_estimator::countsToRadians(count, m_cpr, m_ratio);
+        if (sample.restart) {
+            // The counter restarted (an aux reset or a new configuration):
+            // the count continues, but the time since the previous sample is
+            // no interval and the speed across the gap is unknown. Re-prime:
+            // this sample is the new base and the velocity starts from 0
+            // (design §4.6).
+            m_estimator.reset();
+            m_estimator.rebase(count);
+            m_measurement.velocity = 0.F;
+            m_sample_us = sample.time_us;
+            m_have_sample = true;
+            return;
+        }
         if (!measured) {
             // The tick's dt, as the local counter always had.
             m_measurement.velocity = m_estimator.update(count, t.dt_s, m_cpr, m_ratio, m_cutoff);

@@ -5,8 +5,10 @@
 #include "doctest.h"
 
 #include <cstring>
+#include <atomic>
 #include <functional>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include "aux_bus_adapter.hpp"
@@ -310,6 +312,47 @@ TEST_CASE("aux link engine: force bits and the arm generation in every command")
     CHECK(command.arm_gen == static_cast<uint16_t>(gen + 2U));
     CHECK(rig.engine.state() == LinkState::Cyclic);
     CHECK_FALSE(rig.engine.takeLinkLost());
+}
+
+TEST_CASE("aux link engine: the servo output and fallback halves are set apart")
+{
+    Rig rig(link::Transport::Spi);
+    REQUIRE(rig.toCyclic());
+    const link::Layout layout = layoutFor(link::Transport::Spi);
+    link::CyclicCommand command;
+    rig.engine.setServo(2, 1500, 1400);
+    rig.engine.setServoOutput(2, 0);
+    rig.tick();
+    REQUIRE(rig.adapter.lastCommand(command, layout, rig.node));
+    CHECK(command.channels[2].output_us == 0);
+    CHECK(command.channels[2].fallback_us == 1400);
+    rig.engine.setServoFallback(2, 1600);
+    rig.engine.setServoOutput(2, 1700);
+    rig.tick();
+    REQUIRE(rig.adapter.lastCommand(command, layout, rig.node));
+    CHECK(command.channels[2].output_us == 1700);
+    CHECK(command.channels[2].fallback_us == 1600);
+
+    // A monitor stopping the output while the loop moves the fallback: the
+    // last stop always wins, whatever the interleaving.
+    std::atomic<bool> go{false};
+    std::thread monitor([&] {
+        while (!go.load()) {
+        }
+        for (int i = 0; i < 20000; ++i) {
+            rig.engine.setServoOutput(2, static_cast<uint16_t>(i % 2 == 0 ? 1500 : 0));
+        }
+        rig.engine.setServoOutput(2, 0);
+    });
+    go.store(true);
+    for (int i = 0; i < 20000; ++i) {
+        rig.engine.setServoFallback(2, static_cast<uint16_t>(1000 + i % 1000));
+    }
+    monitor.join();
+    rig.tick();
+    REQUIRE(rig.adapter.lastCommand(command, layout, rig.node));
+    CHECK(command.channels[2].output_us == 0);
+    CHECK(command.channels[2].fallback_us == 1999);
 }
 
 TEST_CASE("aux link engine: encoder sample times on DriveLink's clock")

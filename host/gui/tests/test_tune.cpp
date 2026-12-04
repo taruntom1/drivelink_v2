@@ -167,6 +167,28 @@ private slots:
         // Open loop selects neither: both are collapsed (both match a mode).
         layout=gainLayout(sample(0),{32,0});
         QVERIFY(!layout.groups[0].open && !layout.groups[1].open);
+        {
+            // Tune picks by flags, never by type name: a servo and a motor on
+            // an aux controller (aux controller Phase 5b) list exactly as
+            // their local twins do.
+            const auto withServo=[](uint8_t type,const char *name,const char *motor) {
+                auto d=sample(1);
+                auto &servo=d.types[type];servo.descriptor={type,1,name};
+                servo.items[0x200]=ranged(item(0x200,"position_sp",ItemKind::Input,ValueType::F32,"rad",kTestgen),-6.3f,6.3f);
+                auto &m=d.types[uint8_t(type-2)];m.descriptor={uint8_t(type-2),1,motor};
+                d.configured[{type,0}]={{type,0,0,0,"gripper"},{}};
+                d.configured[{uint8_t(type-2),0}]={{uint8_t(type-2),0,0,0,"left_pwm"},{}};
+                d.pending=d.configured;
+                return d;
+            };
+            const auto local=tuneControllers(withServo(0x23,"actuator.servo_pwm","actuator.pwm_dir"));
+            const auto aux=tuneControllers(withServo(0x26,"actuator.aux_servo_pwm","actuator.aux_pwm_dir"));
+            QCOMPARE(aux.size(),local.size());
+            for(size_t i=0;i<aux.size();++i) {
+                QCOMPARE(aux[i].label,local[i].label);QCOMPARE(aux[i].targets.size(),local[i].targets.size());
+            }
+            QVERIFY(std::any_of(aux.begin(),aux.end(),[](const TuneController &c){return c.label==QString("gripper");}));
+        }
         // A group no enum value names is always open.
         auto other=sample(1);other.types[32].items[34]=ranged(item(34,"ff.gain",ItemKind::Param,ValueType::F32,"",kTune),0,10);
         layout=gainLayout(other,{32,0});

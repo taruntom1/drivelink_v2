@@ -257,6 +257,10 @@ uint32_t PeriodicTask::stackHighWaterMark() const
 namespace {
 
 struct DiagRecord {
+    // Preallocated, so a report from a real-time tick (a module's record on
+    // a session transition) does not allocate; resetRecordedDiag() keeps the
+    // capacity. A test that records more between resets grows it.
+    DiagRecord() { reports.reserve(4096); }
     std::mutex mutex;
     std::vector<native::RecordedReport> reports;
     struct Counter { std::atomic<uint32_t> identity{0}; std::atomic<uint64_t> value{0}; };

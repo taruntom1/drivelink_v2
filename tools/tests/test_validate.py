@@ -253,7 +253,7 @@ class AffectedTest(unittest.TestCase):
              'protocol/defs/core.yaml', 'host/gui/main.cpp', 'host/ros/node.cpp', 'docs/development.md',
              'guide/index.md', 'plans/status.md', '.claude/skill.md', '.github/workflows/ci.yml',
              'tools/validate.py', 'README.md', 'host/test/installed_packages_smoke.py',
-             'aux_controller/common/src/channel_bank.cpp')
+             'aux_controller/common/src/channel_bank.cpp', 'aux_controller/test/native/test_x.cpp')
     EVERYTHING = [check.name for check in validate.CHECKS]
 
     def setUp(self):
@@ -310,9 +310,18 @@ class AffectedTest(unittest.TestCase):
     def test_aux_controller_selects_the_native_checks(self):
         # DriveLink's aux link node is tested against the aux common code in
         # native, so an aux_controller change runs both native checks.
-        checks, jobs, _ = self.change('aux_controller/common/src/channel_bank.cpp')
+        checks, jobs, _ = self.change('aux_controller/test/native/test_x.cpp')
         self.assertEqual(checks, ['gen', 'native', 'aux-native'])
         self.assertEqual(self.running(jobs), {'native-tests'})
+
+    def test_aux_common_also_selects_the_checks_that_build_vdev(self):
+        # vdev's bus.sim builds the aux common code (aux controller Phase 5b).
+        checks, jobs, _ = self.change('aux_controller/common/src/channel_bank.cpp')
+        self.assertEqual(checks, ['gen', 'native', 'aux-native', 'host-win', 'installer', 'host-linux', 'agent',
+                                  'deb', 'apt-repo', 'ros', 'ros-jazzy', 'ros-deb-install'])
+        self.assertNotIn('fw', checks)
+        self.assertIn('native-tests', self.running(jobs))
+        self.assertIn('host-windows-tests', self.running(jobs))
 
     def test_protocol_selects_everything_but_the_guide(self):
         checks, _, _ = self.change('protocol/frame.h')

@@ -25,6 +25,7 @@ struct PwmDirHw {
     uint8_t pwm_pin = drivelink::protocol::defs::kNoGpio;
     uint8_t dir_pin = drivelink::protocol::defs::kNoGpio;
     uint32_t pwm_freq_hz = 0;
+    uint32_t node = 0; ///< the aux type's `node` ref (wiringRef), unused locally
 };
 
 struct PwmDirTraits {
@@ -57,6 +58,7 @@ struct QuadratureHw {
     uint8_t pin_b = drivelink::protocol::defs::kNoGpio;
     bool pullup = true;
     uint16_t glitch_ns = 0;
+    uint32_t node = 0; ///< the aux type's `node` ref (wiringRef), unused locally
 };
 
 struct QuadratureTraits {
