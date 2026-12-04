@@ -1189,7 +1189,7 @@ and need nothing from each other.
 
 #### Phase 5a — Bus API, node and `bus.sim`
 
-Next: Phase 5a is in review (PR #160). An independent review was started on 2026-12-04, at the user's request; its findings are decided with the user and fixed in this PR. 5b and 5c start after the merge.
+Next: Phase 5a is in review (PR #160), with the independent review's fixes (below). 5b and 5c start after the merge.
 
 - **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
   transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
@@ -1296,6 +1296,37 @@ estimate: 4300–4600 changed lines.
   loop: the native diag sink allocates when it records a report (on the
   device `reportDiag` queues with zero timeout). A real-time-loop case covers
   the steady state.
+
+**Independent review (PR #160, user decisions 2026-12-04):** a fresh
+reviewer checked the PR against the wire contract, the design and the plan.
+No wire change; fixed in this PR:
+- **Armed implies cyclic (safety rule, the user's decision):** an ARM could
+  race a session restart (the core checks `LinkDown` before the node raises
+  it), and the engine then ran HELLO, CONFIGURE and START armed. Now armed
+  while not cyclic reports `LinkLost` at every poll, and CONFIGURE, START and
+  the switch run only disarmed: a HELLO answered armed waits for the disarm,
+  a CONFIGURE or START answered (or a switch due) armed holds the link down
+  and starts over. Design §6.3 records it.
+- A `Pending` exchange is polled again each tick and no new one starts until
+  it ends (its late reply is discarded), so a bus that retires transactions
+  in `poll` (5c's `bus.spi`) cannot jam the node.
+- Mailbox frames in replies before one echoes a new-session command are
+  ignored (the aux prepared them before its mailbox reset); the peer-ack
+  progress marker resets with the mailbox.
+- `bus.sim`: `simChannel`/`setSimEncoder` are thread-safe for vdev's plant (a
+  lock that only start, attach, detach and the destructor take, never the
+  tick; a `present` atomic), and follow the next running bus.sim once the
+  first is destroyed.
+- Tests: a pending exchange, the ARM race, arming at every tick of a
+  reconfiguration, an epoch-mismatch reply, `simChannel` from another thread
+  while `present_mask` changes, and the conformance case for a stalled
+  DriveLink loop (the watchdog flag). The "cut request direction" case is
+  renamed: its lost link comes from the timeout (the SEQ rule rejects every
+  reply), and design §6.3's rationale is corrected to match.
+- Docs: `aux-link.md` ("DriveLink's side"), both READMEs and design §4.3
+  (a pause keeps the session; nothing counts the gap).
+Left as is: `bus.sim`'s session id repeats after 256 boots of one aux, but
+two consecutive ids always differ, which is all the restart rule compares.
 
 #### Phase 5b — Aux raw-I/O types and vdev
 

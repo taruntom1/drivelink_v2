@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <mutex>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -180,7 +181,8 @@ struct SimNode {
 
     ac::Board board;
     SimHal hal;
-    std::optional<ac::LinkSlave> slave; ///< empty while the aux is absent
+    std::optional<ac::LinkSlave> slave; ///< empty while the aux is absent (the loop's)
+    std::atomic<bool> present{false};   ///< `slave` is there, for simChannel()
     uint16_t boots = 0;
     ExchangeStatus status = ExchangeStatus::Idle;
     std::array<uint8_t, kMaxExchangeBytes> rx{};
@@ -191,7 +193,15 @@ struct SimNode {
 ac::TimeUs auxTime(int64_t now_us) { return static_cast<ac::TimeUs>(static_cast<uint64_t>(now_us)); }
 
 class BusSim;
-std::atomic<BusSim *> s_first{nullptr};
+
+/// The running bus.sim instances in start order, for simChannel() and
+/// setSimEncoder(), which other threads call (vdev's plant). The lock also
+/// covers each instance's node table while attach, detach or the destructor
+/// changes it; none of those runs in a loop tick, so the loop never takes it.
+std::mutex s_sims_mutex;
+constexpr size_t kMaxSims = 8;
+std::array<BusSim *, kMaxSims> s_sims{};
+size_t s_sim_count = 0;
 
 class BusSim final : public core::Instance, public Bus {
 public:
@@ -201,8 +211,17 @@ public:
 
     ~BusSim() override
     {
-        BusSim *self = this;
-        (void)s_first.compare_exchange_strong(self, nullptr);
+        const std::lock_guard<std::mutex> lock(s_sims_mutex);
+        for (size_t i = 0; i < s_sim_count; ++i) {
+            if (s_sims[i] == this) {
+                std::copy(s_sims.begin() + static_cast<std::ptrdiff_t>(i + 1U),
+                          s_sims.begin() + static_cast<std::ptrdiff_t>(s_sim_count),
+                          s_sims.begin() + static_cast<std::ptrdiff_t>(i));
+                s_sims[--s_sim_count] = nullptr;
+                break;
+            }
+        }
+        // Unlisted under the lock: no other thread reaches the nodes now.
     }
 
     bool start(core::InstanceContext &ctx) override
@@ -214,8 +233,10 @@ public:
         if (!bound) {
             return false;
         }
-        BusSim *none = nullptr;
-        (void)s_first.compare_exchange_strong(none, this);
+        const std::lock_guard<std::mutex> lock(s_sims_mutex);
+        if (s_sim_count < kMaxSims) {
+            s_sims[s_sim_count++] = this;
+        }
         return true;
     }
 
@@ -232,6 +253,7 @@ public:
             if (want && !node->slave) {
                 boot(*node, t.now_us);
             } else if (!want && node->slave) {
+                node->present.store(false);
                 node->slave.reset();
             }
             if (node->slave) {
@@ -259,6 +281,7 @@ public:
         if ((m_present_mask & (1U << index)) != 0U) {
             boot(*node, core_os::nowUs());
         }
+        const std::lock_guard<std::mutex> lock(s_sims_mutex);
         m_nodes[static_cast<size_t>(index)] = std::move(node);
         return true;
     }
@@ -267,6 +290,7 @@ public:
     {
         const int index = indexOf(node_id);
         if (index >= 0) {
+            const std::lock_guard<std::mutex> lock(s_sims_mutex);
             m_nodes[static_cast<size_t>(index)].reset();
         }
     }
@@ -347,7 +371,7 @@ public:
         return static_cast<uint32_t>(33U + (bits * 5U + 1U) / 2U);
     }
 
-    // ---- For tests and vdev ----
+    // ---- For tests and vdev (under s_sims_mutex) ----
 
     SimNode *node(uint8_t node_id)
     {
@@ -379,10 +403,12 @@ private:
         id.unique_id_len = 2;
         id.unique_id = {0x51, node.board.node_id_base};
         id.session_id = static_cast<uint16_t>((node.board.node_id_base << 8U) | (node.boots & 0xFFU));
+        node.present.store(false);
         node.hal.reset();
         node.slave.reset();
         node.slave.emplace(node.board, id, node.hal);
         (void)node.slave->init(auxTime(now_us));
+        node.present.store(true);
     }
 
     SimTransport m_transport = SimTransport::Spi;
@@ -400,24 +426,31 @@ core::Instance *make(const core::InstanceConfig &) { return new BusSim(); }
 
 const core::ModuleType kBusSimType{d::kDesc, make};
 
+namespace {
+
+/// The aux at `node_id` on the first running bus.sim, if present. The
+/// caller holds s_sims_mutex; the loop may still boot or remove the aux, but
+/// its HAL (all atomics) stays.
+SimNode *presentNode(uint8_t node_id)
+{
+    SimNode *node = s_sim_count > 0U ? s_sims[0]->node(node_id) : nullptr;
+    return node != nullptr && node->present.load() ? node : nullptr;
+}
+
+} // namespace
+
 bool simChannel(uint8_t node_id, uint8_t channel, SimChannelState &state)
 {
-    BusSim *bus = s_first.load();
-    SimNode *node = bus != nullptr ? bus->node(node_id) : nullptr;
-    if (node == nullptr || !node->slave) {
-        return false;
-    }
-    return node->hal.state(channel, state);
+    const std::lock_guard<std::mutex> lock(s_sims_mutex);
+    SimNode *node = presentNode(node_id);
+    return node != nullptr && node->hal.state(channel, state);
 }
 
 bool setSimEncoder(uint8_t node_id, uint8_t channel, int32_t count)
 {
-    BusSim *bus = s_first.load();
-    SimNode *node = bus != nullptr ? bus->node(node_id) : nullptr;
-    if (node == nullptr || !node->slave) {
-        return false;
-    }
-    return node->hal.setCount(channel, count);
+    const std::lock_guard<std::mutex> lock(s_sims_mutex);
+    SimNode *node = presentNode(node_id);
+    return node != nullptr && node->hal.setCount(channel, count);
 }
 
 } // namespace mod_bus::sim

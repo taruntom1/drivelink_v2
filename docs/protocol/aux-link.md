@@ -378,14 +378,24 @@ master. Where the rules above leave a choice, it does this:
 - **Each tick** it polls the reply of the exchange it started the tick
   before, then starts the next one at the end of the tick, with that tick's
   commands. A reply that did not finish, fails a check or does not echo the
-  previous request's `SEQ` is a lost cycle.
+  previous request's `SEQ` is a lost cycle. An exchange the bus still has
+  pending is polled again each tick and no new one starts until it ends;
+  its late reply is discarded.
+- **Mailbox frames** in replies before one echoes a new-session command are
+  ignored: the aux prepared them before it reset its mailbox streams.
 - **Restarts.** Besides the transitions in "Empty images", a new
   `SESSION_ID` restarts the session in any phase after the new-session
-  handshake. A REJECTED or UNSUPPORTED answer, a refused channel or START,
-  and a HELLO that does not decode or reports another link version or
-  firmware `VERSION` hold the link down for 1 s on the empty image, then
-  start a new session. While running, no good reply for the effective
-  watchdog timeout restarts the session too.
+  handshake, except during a hold, which runs out first. A REJECTED or
+  UNSUPPORTED answer, a refused channel or START, a HELLO, CONFIGURE or
+  START response that does not decode or carries another epoch or channel
+  count, and a HELLO that reports another link version or firmware
+  `VERSION` hold the link down for 1 s on the empty image, then start a new
+  session. While running, no good reply for the effective watchdog timeout
+  restarts the session too.
+- **Armed.** CONFIGURE, START and the switch run only while disarmed: a
+  HELLO answered while armed waits for the disarm, and a CONFIGURE or START
+  answered (or a switch due) while armed holds the link down as above.
+  Armed while the link is not cyclic is a lost link (design §6.3).
 - **Retries.** After a stall it sends the request again as a new message
   once its previous send was acked in full; a send still in flight keeps
   going back on its own, and the stall still counts as an attempt.

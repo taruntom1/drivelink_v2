@@ -87,7 +87,9 @@ public:
     virtual bool start(uint8_t node_id, std::span<const uint8_t> tx, size_t rx_len) = 0;
 
     /// The node's last exchange. It does not consume the result: it stays
-    /// until the next start().
+    /// until the next start(). A node polls a `Pending` exchange again at
+    /// its next tick and starts no new one until it ends, so a bus may
+    /// retire a finished transaction in poll() as well as in start().
     virtual Exchange poll(uint8_t node_id) = 0;
 
     /// The estimated time of one exchange of `tx_bytes` written and

@@ -32,7 +32,10 @@ one loop.
   `Done` with the bytes read, or `Failed` (no acknowledge, a timeout, a
   driver error), and when the bus started it on the wire (`start_us` on the
   `core_os::nowUs()` clock). One exchange per node at a time; `start` copies
-  `tx`, and `rx` stays valid until the node's next `start`. At most
+  `tx`, and `rx` stays valid until the node's next `start`. A node polls a
+  `Pending` exchange again each tick and starts no new one until it ends, so
+  a bus may retire a finished transaction in `poll` (SPI's zero-timeout
+  fetch). At most
   `kMaxExchangeBytes` (176) either way.
 - `exchangeTimeUs(tx_bytes, rx_bytes)` estimates one exchange, for the
   node's automatic timeout (and the bus budget, Phase 5c).
@@ -73,6 +76,9 @@ with `NoFactory`.
   use the 100–130 µs fixed cost Phase 2 measured.)
 - `simChannel()` and `setSimEncoder()` ([`bus_sim.hpp`](src/sim/bus_sim.hpp))
   read what a simulated aux drives and set what its encoders count, for tests
-  and vdev's plant.
+  and vdev's plant, on the first running bus.sim (the next one once it is
+  destroyed). Any thread but a loop's tick may call them: they take a lock
+  that only bus.sim's start, `attach`, `detach` and destructor take, never
+  its tick, and the simulated HAL is atomics.
 - Real-time safe: each simulated aux is built in place at attach, so neither
   `present_mask` changes nor exchanges allocate in the loop.

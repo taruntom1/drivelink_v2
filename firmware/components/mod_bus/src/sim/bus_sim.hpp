@@ -19,9 +19,11 @@ inline constexpr uint8_t kFirstPin = 1;
 inline constexpr uint8_t kLastPin = 18;
 inline constexpr uint8_t kUnsafePin = 18;
 
-/// What the simulated aux at `node_id` on the first bus.sim instance drives
-/// and reads, for tests and vdev's plant. False if there is no such aux
-/// (absent, or no bus.sim running).
+/// What the simulated aux at `node_id` on the first running bus.sim instance
+/// (in start order; the next one once it is destroyed) drives and reads, for
+/// tests and vdev's plant. False if there is no such aux (absent, or no
+/// bus.sim running). Both calls are safe from any thread except a loop's
+/// tick: they take a lock that bus.sim's start, attach and destructor take.
 struct SimChannelState {
     bool open = false;
     uint16_t motor_magnitude = 0; ///< 0..32767

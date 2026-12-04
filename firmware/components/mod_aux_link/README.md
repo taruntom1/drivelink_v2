@@ -32,7 +32,9 @@ It opts in to the core's end-of-tick hook, so in each tick of that loop:
 1. `tick()`: `poll` the reply of the exchange started last tick. A reply that
    did not finish, fails a check (length, version, kind, CRC, node id,
    payload) or does not echo the previous request's SEQ is a **lost cycle**:
-   aux readings are not fresh this tick.
+   aux readings are not fresh this tick. An exchange the bus still has
+   pending is a lost cycle (and `ReplyLate` once); it is polled again each
+   tick, no new one starts until it ends, and its late reply is discarded.
 2. The other instances of the loop tick (the aux types, Phase 5b).
 3. `endTick()`: `start` the next cyclic exchange with this tick's commands.
    A mailbox frame goes in the same transfer when the previous command
@@ -47,7 +49,8 @@ stack.
 
 - **New session.** From start, and after every restart, commands carry the
   new-session flag on the empty image until a reply echoes one; then the
-  mailbox starts.
+  mailbox starts. Mailbox frames in replies before that are ignored: the aux
+  prepared them before it reset its mailbox.
 - **HELLO, CONFIGURE, START** over the mailbox, one request at a time. A
   request stalled for `kRequestStallExchanges` (16) mailbox exchanges is sent
   again (counted in `RequestRetried`); after `kRequestAttempts` (3) sends the
@@ -59,13 +62,20 @@ stack.
 - **No channels.** A node that no aux instance uses (5a, or a layout without
   aux types) skips CONFIGURE and START: it runs cyclic on the empty image
   after HELLO.
-- **Restarts.** A new aux session id (an aux reboot, the `AuxReset` record),
-  and, while running, an empty or unconfigured reply after a good one in the
-  new epoch or no good reply for the effective timeout, restart the session.
-  A REJECTED or UNSUPPORTED answer, a refused channel or START, a malformed
-  HELLO, or another link version or firmware VERSION hold the link down for
-  `kRetryHoldUs` (1 s) on the empty image (an aux that ran a configuration
-  drops it), then restart it.
+- **Restarts.** A new aux session id (an aux reboot, the `AuxReset` record;
+  during a hold the hold runs out first), and, while running, an empty or
+  unconfigured reply after a good one in the new epoch or no good reply for
+  the effective timeout, restart the session. A REJECTED or UNSUPPORTED
+  answer, a refused channel or START, a HELLO, CONFIGURE or START response
+  that does not decode (or carries another epoch or channel count), another
+  link version or firmware VERSION, and a CONFIGURE, START or switch that
+  finds the node armed hold the link down for `kRetryHoldUs` (1 s) on the
+  empty image (an aux that ran a configuration drops it), then restart it.
+- **Armed implies cyclic** (design §6.1, §6.3). Armed while the link is not
+  cyclic (an ARM can race a session restart: the core checks `LinkDown`
+  before the node raises it) reports `LinkLost` at every poll, so the device
+  disarms. CONFIGURE, START and the switch happen only while disarmed: a
+  HELLO answered while armed waits for the disarm before CONFIGURE.
 - **Readings.** Encoder counts from the latest good running reply, with the
   sample time on DriveLink's clock: the start of the exchange whose request
   the aux answered, plus `sample_offset_us`. Fault bits per channel.
@@ -97,7 +107,7 @@ DriveLink's: no good reply for that long drops a running link.
 |---|---|
 | `InitFailed` (record) | start: stage 1 the bus ref unwired or not a bus, 2 the bus refused the node id, 3 the NRST pin. A missing or silent aux never fails start. |
 | `LinkDown` (latched, `blocks_arm`) | the link is not cyclic. Raised at start. |
-| `LinkLost` (latched, `disarms`) | only while armed: the timeout, an aux reset, a dropped configuration, a reply in another epoch, or the watchdog flag in a reply to a command with the current arm generation. Cleared at the disarm (`onArmTransition(false)`), so ACK_FAULT can clear the Fault while `LinkDown` keeps ARM blocked. |
+| `LinkLost` (latched, `disarms`) | only while armed: the link not cyclic, the timeout, an aux reset, a dropped configuration, a reply in another epoch, or the watchdog flag in a reply to a command with the current arm generation (a stalled DriveLink loop; a cut request direction fails the SEQ rule and ends in the timeout). Cleared at the disarm (`onArmTransition(false)`), so ACK_FAULT can clear the Fault while `LinkDown` keeps ARM blocked. |
 | `VersionMismatch` (latched, `blocks_arm`) | HELLO had another link version or firmware VERSION (`core_os::firmwareVersion()`); clears when one matches. |
 | `TimeoutTooShort` (latched, `blocks_arm`) | as above. |
 | `AuxReset`, `ConfigRejectReason` (records) | an aux reboot (the old and new session ids); a refusal (the channel's owner and `kind << 8 \| reason`, also the `last_refusal` signal). From the loop, which may be real-time: they come only on session transitions, and each code is capped at one per second; the rest count in `RecordsDropped`. |
@@ -113,7 +123,9 @@ and program from HELLO, its reset count and the last refusal.
   at start: while armed, the core refuses paused actions on its loop, since a
   pause stops the frames and every aux on the loop would trip
   ([core README](../core/README.md#parameter-staging-and-paused-actions)).
-  Disarmed, a pause runs; the node counts the gap and keeps its session.
+  Disarmed, a pause runs and the node keeps its session: the reply waiting
+  from before the pause is accepted, and the aux's tripped watchdog clears at
+  the next arm (a new arm generation).
 - **NRST** is driven open-drain and held released (high-Z). Holding an aux
   in reset is for recovery (Phase 11).
 - **Destruction** never touches the bus (see the bus API). The node clears

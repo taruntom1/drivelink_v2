@@ -9,7 +9,9 @@
 /// Each tick of the node's loop:
 ///   1. `poll(now)` at tick start: the reply of the exchange started last
 ///      tick. A reply that did not finish, fails a check or does not echo the
-///      previous request's SEQ is a **lost cycle**.
+///      previous request's SEQ is a **lost cycle**. An exchange the bus still
+///      has pending is polled again each tick, and no new one starts until it
+///      ends; its late reply is discarded.
 ///   2. the module ticks (aux types read `reading()` and write their slots);
 ///   3. `startExchange(now)` at the end of the tick: the next cyclic exchange
 ///      with this tick's commands, and the mailbox frame after it in the same
@@ -30,6 +32,12 @@
 /// malformed or mismatched HELLO hold the link down for `kRetryHoldUs`, then
 /// restart it. Armed, the timeout, an aux reset and the reply flags
 /// (watchdog tripped, unconfigured, another epoch) also report a lost link.
+///
+/// Armed implies cyclic (design §6.1, §6.3): armed while the link is not
+/// cyclic reports a lost link at every poll, and CONFIGURE and START go out
+/// only while disarmed. A HELLO answered while armed waits for the disarm; a
+/// CONFIGURE or START answered, or a START switch due, while armed holds the
+/// link down (the empty image drops what the aux holds) and starts over.
 ///
 /// Threads: everything runs in the node's loop, except the command slots
 /// (`setDuty`, `setServo`, `setForced`), which are atomic and may be written
@@ -201,6 +209,7 @@ private:
     enum class Phase : uint8_t {
         NewSession, ///< commands carry the new-session flag until a reply echoes one
         Hello,      ///< HELLO request under way
+        AwaitDisarm, ///< HELLO done while armed: CONFIGURE waits for the disarm
         Configure,  ///< CONFIGURE request under way
         Start,      ///< START request under way
         SwitchOld,  ///< START Ok: one more command in the old layout, no mailbox flag
@@ -213,6 +222,7 @@ private:
     struct Request {
         bool valid = false;  ///< started on the bus
         bool polled = false; ///< its result was taken
+        bool late = false;   ///< polled while the bus still had it pending
         uint8_t seq = 0;
         uint8_t flags = 0;
         uint16_t arm_gen = 0;

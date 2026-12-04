@@ -221,7 +221,7 @@ TEST_CASE("aux conformance (DriveLink): an aux reset, disarmed and armed")
     }
 }
 
-TEST_CASE("aux conformance (DriveLink): a cut request direction while armed")
+TEST_CASE("aux conformance (DriveLink): a cut request direction while armed (the timeout)")
 {
     for (const link::Transport transport : kTransports) {
         CAPTURE(static_cast<int>(transport));
@@ -233,8 +233,9 @@ TEST_CASE("aux conformance (DriveLink): a cut request direction while armed")
         }
         CHECK_FALSE(rig.engine.takeLinkLost());
         // MOSI or SDA cut: the aux gets nothing, its replies still come but
-        // echo no request; its watchdog trips and DriveLink loses the link
-        // within the same timeout.
+        // echo no request, so none is good (the SEQ rule) and DriveLink's own
+        // timeout reports the lost link; the aux's watchdog trips on the same
+        // timeout. The watchdog flag is never seen here: the next case.
         rig.bus.setPersistentFault({aux_test::BusFault::Kind::DropRequest});
         bool lost = false;
         for (int i = 0; i < rig.engine.effectiveTimeoutMs() + 3 && !lost; ++i) {
@@ -247,6 +248,29 @@ TEST_CASE("aux conformance (DriveLink): a cut request direction while armed")
         rig.bus.clearPersistentFault();
         rig.engine.setArmed(false);
         REQUIRE(rig.toCyclic());
+    }
+}
+
+TEST_CASE("aux conformance (DriveLink): a stalled DriveLink loop while armed (the watchdog flag)")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        Rig rig(transport);
+        REQUIRE(rig.toCyclic());
+        rig.engine.setArmed(true);
+        for (int i = 0; i < 3; ++i) {
+            rig.tick();
+        }
+        CHECK_FALSE(rig.engine.takeLinkLost());
+        // No exchange for longer than the timeout: the aux trips. Its
+        // replies stay good, so DriveLink's own timeout never fires (that
+        // would restart the session); the tripped flag after a command of
+        // this arm generation reports the lost link.
+        rig.bus.advanceAndPoll(static_cast<uint32_t>(rig.engine.effectiveTimeoutMs()) * 1000U + 2000U, 1000);
+        CHECK(rig.slave->counters().watchdog_trips == 1U);
+        REQUIRE(rig.tickUntil([&] { return rig.engine.takeLinkLost(); }, 3));
+        CHECK(rig.engine.state() == LinkState::Cyclic);
+        rig.engine.setArmed(false);
     }
 }
 

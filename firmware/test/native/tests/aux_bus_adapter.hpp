@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -38,6 +39,10 @@ public:
     bool start(uint8_t node_id, std::span<const uint8_t> tx, size_t rx_len) override
     {
         Node &node = m_nodes[node_id];
+        if (node.pending_polls > 0) {
+            ++starts_while_pending; // the bus API refuses: one exchange at a time
+            return false;
+        }
         if (!node.attached || tx.empty() || tx.size() > mod_bus::kMaxExchangeBytes ||
             rx_len > mod_bus::kMaxExchangeBytes || refuse_next) {
             refuse_next = false;
@@ -52,10 +57,11 @@ public:
         starts.push_back(node.start_us);
         node.status = result.status == aux_test::BusStatus::Ok ? mod_bus::ExchangeStatus::Done
                                                                : mod_bus::ExchangeStatus::Failed;
-        if (late_next) {
-            late_next = false;
-            node.late = true;
+        if (node.status == mod_bus::ExchangeStatus::Done && rewrite_reply) {
+            rewrite_reply(node.rx);
         }
+        node.pending_polls = late_polls;
+        late_polls = 0;
         return true;
     }
 
@@ -63,8 +69,8 @@ public:
     {
         Node &node = m_nodes[node_id];
         mod_bus::Exchange e;
-        if (node.late) {
-            node.late = false;
+        if (node.pending_polls > 0) {
+            --node.pending_polls;
             e.status = mod_bus::ExchangeStatus::Pending;
             return e;
         }
@@ -106,7 +112,10 @@ public:
     /// Test knobs.
     uint32_t exchange_us = 100;
     bool refuse_next = false; ///< the next start() fails
-    bool late_next = false;   ///< the next exchange is still pending at its poll
+    int late_polls = 0;       ///< the next exchange stays pending for this many polls
+    int starts_while_pending = 0; ///< start() calls refused because one was pending
+    /// Rewrites each reply as it arrives (a reply a correct aux never sends).
+    std::function<void(std::vector<uint8_t> &rx)> rewrite_reply;
     int route_to = -1;        ///< send every exchange to this node id instead (a miswired id)
     std::vector<std::vector<uint8_t>> txs;
     std::vector<int64_t> starts;
@@ -114,7 +123,7 @@ public:
 private:
     struct Node {
         bool attached = false;
-        bool late = false;
+        int pending_polls = 0;
         mod_bus::ExchangeStatus status = mod_bus::ExchangeStatus::Idle;
         std::vector<uint8_t> tx;
         std::vector<uint8_t> rx;

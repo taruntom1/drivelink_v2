@@ -333,6 +333,49 @@ TEST_CASE("link.aux: an aux vanishing while armed disarms; LinkLost clears after
     REQUIRE(f.armNow().ok());
 }
 
+TEST_CASE("bus.sim: simChannel and setSimEncoder follow present_mask, from another thread too")
+{
+    CHECK_FALSE(mod_bus::sim::setSimEncoder(0, 0, 1)); // no bus.sim running
+    {
+        Fixture f;
+        REQUIRE(f.tickUntil(LinkState::Cyclic));
+        mod_bus::sim::SimChannelState state;
+        REQUIRE(mod_bus::sim::simChannel(0, 0, state));
+        CHECK_FALSE(state.open); // no channels yet (Phase 5b)
+        REQUIRE(mod_bus::sim::setSimEncoder(0, 1, 1234));
+        REQUIRE(mod_bus::sim::simChannel(0, 1, state));
+        CHECK(state.encoder_count == 1234);
+        CHECK_FALSE(mod_bus::sim::simChannel(0, drivelink::protocol::aux_link::kMaxChannels, state));
+        CHECK_FALSE(mod_bus::sim::simChannel(1, 0, state)); // no node attached there
+
+        // A plant thread reads and writes while the loop removes and boots
+        // the aux.
+        std::atomic<bool> stop{false};
+        std::atomic<int> calls{0};
+        std::thread plant([&] {
+            mod_bus::sim::SimChannelState s;
+            while (!stop.load()) {
+                (void)mod_bus::sim::simChannel(0, 0, s);
+                (void)mod_bus::sim::setSimEncoder(0, 1, 7);
+                calls.fetch_add(1);
+            }
+        });
+        for (int i = 0; i < 20; ++i) {
+            REQUIRE(f.set(kBus, bs::kPresentMask, (i % 2) != 0 ? 0xFFFFU : 0U).ok());
+            f.tick(3);
+        }
+        stop.store(true);
+        plant.join();
+        CHECK(calls.load() > 0);
+        REQUIRE(f.set(kBus, bs::kPresentMask, 0).ok());
+        f.tick();
+        CHECK_FALSE(mod_bus::sim::simChannel(0, 0, state));
+    }
+    // Destroyed: no bus.sim is listed any more.
+    mod_bus::sim::SimChannelState state;
+    CHECK_FALSE(mod_bus::sim::simChannel(0, 0, state));
+}
+
 TEST_CASE("link.aux: records are capped at one per second per code")
 {
     Fixture f;

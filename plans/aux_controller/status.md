@@ -215,7 +215,7 @@ phases can use:
   `LinkSlave` per attached node on a built-in S3-like board (GPIO 1..18);
   node ids 0..15 (SPI) or 0x08..0x17 (I2C); live `present_mask` and
   deterministic `loss_permille`; `simChannel()` / `setSimEncoder()` for a
-  plant. Allocation-free in the loop.
+  plant, safe from its thread. Allocation-free in the loop.
 - `link.aux` (0x48, [mod_aux_link README](../../firmware/components/mod_aux_link/README.md)):
   the pure `AuxLinkEngine` and the instance; signals of design §4.1; diag
   codes `InitFailed`, `LinkDown`, `LinkLost`, `VersionMismatch`,
@@ -224,6 +224,9 @@ phases can use:
   channel attach API for 5b: `Node` (`kNodeInterface`) → `engine()`:
   `addChannel(config, owner)` at start, atomic `setDuty`/`setServo`/
   `setForced` (motors start forced), `reading()` and `channelResult()`.
+  Armed implies cyclic: armed while not cyclic is `LinkLost`, and
+  CONFIGURE, START and the switch run only disarmed. A `Pending` exchange is
+  polled again each tick; no new one starts until it ends.
 - The pause rule (core): `InstanceContext::refusePauseWhileArmed()`; the
   node calls it.
 - `core_os::firmwareVersion()` (the app description's version on the
@@ -387,6 +390,10 @@ COUNTERS is not requested.
   run in an interrupt. Set `SlaveIdentity::max_command_bytes` /
   `max_state_bytes` to what the transport's buffers hold, and a
   `session_id` that changes every boot.
+- Phase 5c: `bus.spi` may retire a finished transaction in `poll` (the node
+  polls a `Pending` exchange again and starts no new one until it ends);
+  `start` still refuses while one is pending. Phase 5a's review (2026-12-04)
+  added the armed-implies-cyclic rule to design §6.3.
 - Phase 5a (2026-12-04) edited the 5b scope (the attach API, vdev's
   `bus.sim`, `host-win`'s inputs) and the 5c scope (the NRST seam is built,
   the node's RAM above `kModuleRamBytes`, the I2C estimate, the records'

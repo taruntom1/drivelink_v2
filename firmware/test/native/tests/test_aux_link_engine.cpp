@@ -373,7 +373,7 @@ TEST_CASE("aux link engine: a late or refused exchange is a lost cycle")
     Rig rig(link::Transport::I2c);
     REQUIRE(rig.toCyclic());
     EngineCounters before = rig.engine.counters();
-    rig.adapter.late_next = true;
+    rig.adapter.late_polls = 1;
     rig.tick();
     rig.tick();
     CHECK(rig.engine.counters().reply_late == before.reply_late + 1U);
@@ -387,6 +387,98 @@ TEST_CASE("aux link engine: a late or refused exchange is a lost cycle")
         rig.tick();
     }
     CHECK(rig.engine.state() == LinkState::Cyclic);
+}
+
+TEST_CASE("aux link engine: a pending exchange is polled again; nothing starts until it ends")
+{
+    Rig rig(link::Transport::I2c);
+    REQUIRE(rig.toCyclic());
+    rig.adapter.late_polls = 3;
+    rig.tick(); // starts the exchange that stays pending for three polls
+    const EngineCounters before = rig.engine.counters();
+    const size_t sent = rig.adapter.txs.size();
+    for (int i = 0; i < 3; ++i) {
+        rig.tick();
+    }
+    CHECK(rig.adapter.txs.size() == sent);
+    CHECK(rig.adapter.starts_while_pending == 0);
+    CHECK(rig.engine.counters().reply_late == before.reply_late + 1U);
+    CHECK(rig.engine.counters().lost_cycles == before.lost_cycles + 3U);
+    CHECK(rig.engine.counters().bus_errors == before.bus_errors);
+    // It ends: its late reply is discarded and the next exchange starts.
+    rig.tick();
+    CHECK(rig.adapter.txs.size() == sent + 1U);
+    CHECK(rig.engine.counters().good_cycles == before.good_cycles);
+    for (int i = 0; i < 5; ++i) {
+        rig.tick();
+    }
+    CHECK(rig.engine.state() == LinkState::Cyclic);
+    CHECK(rig.engine.counters().good_cycles > before.good_cycles);
+    CHECK(rig.adapter.starts_while_pending == 0);
+}
+
+TEST_CASE("aux link engine: armed while not cyclic is a lost link, and nothing is configured armed")
+{
+    Rig rig(link::Transport::Spi);
+    REQUIRE(rig.toCyclic());
+    // The aux reboots while disarmed, and an ARM races the restart (the core
+    // checks LinkDown before the node raises it).
+    rig.bootAux(identity(0x2222));
+    REQUIRE(rig.tickUntil([&] { return rig.engine.state() != LinkState::Cyclic; }, 5));
+    CHECK_FALSE(rig.engine.takeLinkLost());
+    rig.engine.setArmed(true);
+    rig.tick();
+    CHECK(rig.engine.takeLinkLost());
+    // Armed, the session gets through HELLO and waits: no CONFIGURE, START
+    // or switch, and the lost link stays reported at every poll.
+    for (int i = 0; i < 200; ++i) {
+        rig.tick();
+        REQUIRE(rig.engine.state() != LinkState::Cyclic);
+        REQUIRE(rig.engine.takeLinkLost());
+    }
+    CHECK(rig.engine.state() == LinkState::Configuring);
+    CHECK(rig.engine.helloValid());
+    CHECK(rig.engine.epoch() == 0U);
+    CHECK(rig.slave->activeEpoch() == 0U);
+    CHECK_FALSE(rig.slave->pendingLayoutSwitch());
+    // Disarmed, it configures.
+    rig.engine.setArmed(false);
+    REQUIRE(rig.toCyclic());
+    CHECK(rig.slave->activeEpoch() == rig.engine.epoch());
+    CHECK_FALSE(rig.engine.takeLinkLost());
+}
+
+TEST_CASE("aux link engine: arming during a reconfiguration never switches while armed")
+{
+    // Arm at every tick of a reconfiguration: whatever is in flight, the
+    // epoch on the wire never changes while armed, and every poll that
+    // leaves the link not cyclic reports the lost link.
+    int lost_runs = 0;
+    for (int at = 0; at < 60; ++at) {
+        CAPTURE(at);
+        Rig rig(link::Transport::I2c);
+        REQUIRE(rig.toCyclic());
+        rig.engine.setTiming(kPeriodUs, static_cast<uint16_t>(rig.engine.effectiveTimeoutMs() + 20U));
+        for (int i = 0; i < at; ++i) {
+            rig.tick();
+        }
+        const uint16_t armed_epoch = rig.engine.epoch();
+        rig.engine.setArmed(true);
+        bool lost = false;
+        for (int i = 0; i < 60; ++i) {
+            rig.tick();
+            const bool lost_now = rig.engine.takeLinkLost();
+            lost = lost || lost_now;
+            if (rig.engine.state() != LinkState::Cyclic) {
+                REQUIRE(lost_now);
+            }
+            const uint16_t epoch = rig.engine.epoch();
+            REQUIRE((epoch == armed_epoch || epoch == 0U));
+        }
+        lost_runs += lost ? 1 : 0;
+    }
+    CHECK(lost_runs > 0);
+    CHECK(lost_runs < 60);
 }
 
 TEST_CASE("aux link engine: an aux reset restarts the session and is reported")
@@ -452,6 +544,36 @@ TEST_CASE("aux link engine: armed, the reply flags and the timeout report a lost
     rig.bus.setPersistentFault({aux_test::BusFault::Kind::DropBoth});
     REQUIRE(rig.tickUntil([&] { return rig.engine.state() == LinkState::Down; }, rig.engine.effectiveTimeoutMs() + 5));
     CHECK(rig.engine.takeLinkLost());
+}
+
+TEST_CASE("aux link engine: armed, a reply in another epoch reports a lost link")
+{
+    Rig rig(link::Transport::Spi);
+    REQUIRE(rig.toCyclic());
+    rig.engine.setForced(0, true);
+    rig.engine.setArmed(true);
+    rig.tick();
+    rig.tick();
+    CHECK_FALSE(rig.engine.takeLinkLost());
+    const link::Layout layout = layoutFor(link::Transport::Spi);
+    rig.adapter.rewrite_reply = [&](std::vector<uint8_t> &rx) {
+        link::FrameHeader header;
+        link::CyclicState state;
+        link::Image image = link::Image::Configured;
+        if (link::decodeReply(layout, rig.node, rx.data(), rx.size(), header, state, image) ==
+            link::FrameError::None) {
+            state.epoch = static_cast<uint16_t>(state.epoch + 1U);
+            (void)link::encodeState(layout, rig.node, header.seq, state, rx.data(), rx.size());
+        }
+    };
+    rig.tick(); // polls the last reply as it was; the next one is rewritten
+    const uint32_t good = rig.engine.counters().good_cycles;
+    rig.tick();
+    CHECK(rig.engine.takeLinkLost());
+    CHECK(rig.engine.counters().good_cycles == good);
+    rig.adapter.rewrite_reply = nullptr;
+    rig.engine.setArmed(false);
+    REQUIRE(rig.toCyclic());
 }
 
 TEST_CASE("aux link engine: request stalls are retried, then the session restarts")

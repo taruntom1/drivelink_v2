@@ -121,32 +121,37 @@ void AuxLinkEngine::poll(int64_t now_us)
 
     if (m_cur.valid && !m_cur.polled) {
         const mod_bus::Exchange result = m_bus.poll(m_config.node_id);
-        m_cur.polled = true;
-        m_cur.start_us = result.start_us;
-        m_cur.have_start = result.have_start;
         const uint32_t session = m_cur.session;
-        switch (result.status) {
-        case mod_bus::ExchangeStatus::Done:
-            processReply(result, now_us);
-            break;
-        case mod_bus::ExchangeStatus::Pending:
-            ++m_counters.reply_late;
+        if (result.status == mod_bus::ExchangeStatus::Pending) {
+            // Still on the bus: no reply this cycle. Poll it again next tick;
+            // no new exchange starts until it ends (the bus allows one).
+            if (!m_cur.late) {
+                m_cur.late = true;
+                ++m_counters.reply_late;
+            }
             if (!m_cur.ignore_reply) {
                 lostCycle();
             }
-            break;
-        case mod_bus::ExchangeStatus::Failed:
-        case mod_bus::ExchangeStatus::Idle:
-            ++m_counters.bus_errors;
-            if (!m_cur.ignore_reply) {
-                lostCycle();
+        } else {
+            m_cur.polled = true;
+            m_cur.start_us = result.start_us;
+            m_cur.have_start = result.have_start;
+            if (m_cur.late) {
+                // Ended after its cycle, which already counted as lost: the
+                // reply (and its mailbox frame) is discarded.
+            } else if (result.status == mod_bus::ExchangeStatus::Done) {
+                processReply(result, now_us);
+            } else {
+                ++m_counters.bus_errors;
+                if (!m_cur.ignore_reply) {
+                    lostCycle();
+                }
             }
-            break;
-        }
-        // Every mailbox exchange counts towards a stalled request, whether
-        // its reply came or not.
-        if (m_cur.packed && session == m_session) {
-            serviceSession(now_us);
+            // Every mailbox exchange counts towards a stalled request, whether
+            // its reply came or not.
+            if (m_cur.packed && session == m_session) {
+                serviceSession(now_us);
+            }
         }
     }
 
@@ -169,14 +174,34 @@ void AuxLinkEngine::poll(int64_t now_us)
             sendConfigure();
         }
         break;
+    case Phase::AwaitDisarm:
+        if (!m_armed) {
+            sendConfigure();
+        }
+        break;
+    case Phase::SwitchOld:
+    case Phase::SwitchNew:
+        if (m_armed) {
+            hold(now_us); // armed since START Ok: no switch while armed
+        }
+        break;
     default:
         break;
+    }
+
+    if (m_armed && state() != LinkState::Cyclic) {
+        // Armed implies cyclic: an ARM that raced a session restart (LinkDown
+        // is raised after this poll) still disarms the device.
+        lostWhileArmed();
     }
 }
 
 void AuxLinkEngine::startExchange(int64_t now_us)
 {
     m_exchanges_started = true;
+    if (m_cur.valid && !m_cur.polled) {
+        return; // the last exchange is still pending on the bus
+    }
 
     Request request;
     request.seq = ++m_cyc_seq;
@@ -295,7 +320,9 @@ void AuxLinkEngine::processReply(const mod_bus::Exchange &result, int64_t now_us
         handleState(state, image, now_us);
     }
 
-    if (request.packed && session == m_session) {
+    // The aux prepares each reply before it gets the request, so a reply
+    // that does not echo a new-session command predates its mailbox reset.
+    if (request.packed && session == m_session && m_phase != Phase::NewSession) {
         const link::TransferGeometry geometry = link::transferGeometry(m_transport, request.layout);
         if (result.rx.size() >= geometry.txBytes(true)) {
             handleMailboxFrame(result.rx.data() + geometry.tx_mailbox_offset, link::kMailboxFrameBytes);
@@ -513,6 +540,10 @@ void AuxLinkEngine::handleHello(const uint8_t *body, size_t len, int64_t now_us)
         enterRunning(now_us);
         return;
     }
+    if (m_armed) {
+        m_phase = Phase::AwaitDisarm; // CONFIGURE only while disarmed
+        return;
+    }
     sendConfigure();
 }
 
@@ -520,7 +551,9 @@ void AuxLinkEngine::handleConfigure(const uint8_t *body, size_t len, int64_t now
 {
     link::ConfigureResponse response;
     if (!link::decodeConfigureResponse(body, len, response) || response.epoch != m_pending_epoch ||
-        response.count != m_configure.count) {
+        response.count != m_configure.count || m_armed) {
+        // A malformed answer, or armed since the CONFIGURE went out (START
+        // only while disarmed): the empty image drops what the aux holds.
         hold(now_us);
         return;
     }
@@ -544,7 +577,8 @@ void AuxLinkEngine::handleConfigure(const uint8_t *body, size_t len, int64_t now
 void AuxLinkEngine::handleStart(const uint8_t *body, size_t len, int64_t now_us)
 {
     link::StartResponse response;
-    if (!link::decodeStartResponse(body, len, response) || response.epoch != m_pending_epoch) {
+    if (!link::decodeStartResponse(body, len, response) || response.epoch != m_pending_epoch || m_armed) {
+        // A malformed answer, or armed since the START went out: no switch.
         hold(now_us);
         return;
     }
@@ -599,6 +633,7 @@ void AuxLinkEngine::hold(int64_t now_us)
     m_wire_layout.clear();
     m_wire_epoch = 0;
     m_mailbox.reset();
+    m_last_peer_ack = 0;
     m_awaiting = 0;
     m_good_since_switch = false;
 }
@@ -610,6 +645,7 @@ void AuxLinkEngine::restartSession()
     m_wire_layout.clear();
     m_wire_epoch = 0;
     m_mailbox.reset();
+    m_last_peer_ack = 0;
     m_awaiting = 0;
     m_attempts = 0;
     m_stall = 0;
