@@ -1703,6 +1703,34 @@ bytes free, so it has 4 KiB (1960 free).
   `common/` and `test/support/`, so the S3 target and the aux tests don't
   select it; `aux-native` reads `core/gpio_policy.hpp`.
 
+**Independent review (after the merge of PR #167, user decisions
+2026-12-05: fix all nine in a follow-up PR).** A fresh reviewer found no
+blocker; the IRAM placement, the HAL's safety order, both drivers' state
+machines and the CI wiring held. Fixed:
+
+- [x] **A hung link task (safety, user's choice of fix):** the link's
+  watchdog is polled only by the link task, and the task watchdog's default
+  5 s let a motor keep its duty that long. It is 1 s now (the minimum, the
+  longest CONFIGURE timeout); no separate stop path.
+- [x] **START stalls:** the firmware HALs' INFO line per channel open/close
+  cost ~10 ms each of the link task on the UART console, past the ~9 ms
+  automatic timeout at 1 kHz, so the aux watchdog would trip and latch at
+  every START. `app_main` sets every log tag to WARN after its boot lines.
+- [x] **Reversal rule across a long idle (aux common, user's choice of
+  fix):** a first drive or reversal 36–71 min after the output's last zero
+  read as "not yet" (spans of 2^31 µs or more) until the clock wrapped, up
+  to ~35 more minutes off. `ChannelBank::poll` latches a motor's zero as
+  settled once its period has passed; every new zero clears it. The rule is
+  unchanged. Native tests idle 40 min and fail without the latch.
+- [x] I2C `leftover` counted nearly every reload (filler stays in the FIFO);
+  it now counts a reply the master didn't read whole.
+- [x] The I2C task read the request count outside the lock, so a request
+  could be handed over twice; it reads both under the lock.
+- [x] Comments on the interrupts' cores (SPI's NSS edges run on core 0); the
+  driver enable floats until the HAL drives it, so a board needs a
+  pull-down (README, board file); the devkit pool test now checks each
+  pool's edge; CI's `release` needs `aux-s3`.
+
 ### Phase 7 — Two-devkit HIL (first bring-up)
 
 - Before attaching the aux, run the deferred [Phase 5c bare-board smoke](../hardware-checklist.md#spi-and-i2c-bare-board-smoke-phase-5c) and record

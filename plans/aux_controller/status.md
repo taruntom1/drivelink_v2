@@ -337,6 +337,15 @@ queued one can't be recalled; the I2C sample offsets assume the board's
 period. Bench: both builds booted on the COM5 devkit (hardware log
 2026-12-05), left on the SPI build.
 
+**Phase 6 review follow-up.** After the merge, an independent review led
+to a follow-up PR (user decisions 2026-12-05, record in the Phase 6 section
+of the plan): a 1 s task watchdog bounds a hung link task; the aux logs only
+warnings after boot, so channel opens at START don't stall the link past its
+watchdog; `ChannelBank::poll` latches a settled zero, so a motor idle at zero
+for over ~36 min still drives at once ([common README](../../aux_controller/common/README.md));
+the I2C `leftover` count and a request race are fixed; the driver enable
+needs a board pull-down until the HAL drives it.
+
 ## Notes for later phases
 
 - Nothing in the repo may be named `aux` (with or without an extension):
