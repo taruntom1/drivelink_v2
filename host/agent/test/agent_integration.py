@@ -1526,7 +1526,7 @@ def scenario_S_aux_layout(ctx):
     bus_sim, link, servo = 0x42, 0x48, 0x26
 
     def run(*command):
-        return data(cli(url, *command, device='aux', token=TOKEN))
+        return data(cli(url, *map(str, command), device='aux', token=TOKEN))
 
     def wait_for(predicate, what, timeout=20):
         deadline = time.monotonic() + timeout
@@ -1553,10 +1553,15 @@ def scenario_S_aux_layout(ctx):
             f'{servo}:{arm}:1=5')
         run('save')
         run('reboot')
-        # The link state is a signal: a subscription group reads it.
-        run('sub-config', 1, 0, 1, f'{link}:{node}:256')
-        wait_for(lambda: run('sub-stream', 1)['typed_values'] == [3], 'a cyclic link')
-        run('sub-clear', 1)
+        # The node raises LinkDown at start and clears it once the link is
+        # cyclic. (Its state is a signal: a group would end with each CLI
+        # client.)
+        def cyclic():
+            for entry in run('diag-entries'):
+                if entry['source'] == link and entry['code'] == 2 and entry['instance'] == node:
+                    return not entry['state'] & 2
+            return False
+        wait_for(cyclic, 'a cyclic link (LinkDown cleared)')
         states = {(r['type'], r['instance']): r['state'] for r in run('instances')}
         expect(states.get((servo, arm)) == 0 and states.get((link, node)) == 0, 'the aux instances run',
                states=states)
