@@ -17,4 +17,6 @@ At the firmware’s 100 Hz FreeRTOS tick rate, the backend rounds a requested 10
 
 A tick reads one 54-byte burst into temporary storage. Only a complete, healthy read publishes new measurements, timestamped at the midpoint of the read interval. On failure, the previous measurements remain, validity clears, age advances and the instance raises its read-failure diagnostic. The next successful publication clears that diagnostic. CONFIG mode skips sampling and clears validity and availability.
 
+Before publishing, the module applies each instance's live measurement divisors to the decoded gyro, accelerometer, linear acceleration, gravity, magnetometer and temperature. Fused orientation comes directly from the sensor. SAVE persists the divisors with the instance configuration. See [measurement scaling](../../../docs/protocol/imu.md#measurement-scaling) for the parameter contract.
+
 See the [IMU contract](../../../docs/protocol/imu.md) for signal conventions and calibration persistence, the [native module tests](../../test/native/tests/test_imu_modules.cpp) for register sequencing and fault injection, and the [host smoke procedure](../../../host/README.md#imu-smoke-f6) for hardware checks.

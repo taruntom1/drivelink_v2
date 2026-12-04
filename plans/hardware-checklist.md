@@ -95,6 +95,12 @@ Use the same physical BNO055 setup. The last logged run used SDA 41, SCL 42 and 
 - **Verify.** Check the signal groups with the sensor stationary. Reach 3/3/3/3, apply the profile and test boot restore in CONFIG. Verify recovery to NDOF and restoration of the layout and settings.
 - **Pass.** Fresh samples have plausible quaternion, gravity and temperature values. All four levels reach 3 before capture. The CONFIG profile reads back exactly and all staged parameters survive SAVE and reboot. Mode changes and cleanup pass, and every task retains more than 1 KB of stack space. Check physical orientation and calibration quality on the sensor.
 
+### BNO055 measurement scaling (#136)
+
+- **Status.** Pending a physical BNO055. The 2026-12-04 read-only check found the documented loops-only board on COM3, on the prior firmware.
+- **Run.** Use normal firmware with the measurement scale parameters and a real BNO055 in NDOF. With the device disarmed and the sensor stationary, record a fresh `gravity.z` sample with the Z axis vertical and set `calibration.gravity_scale_z` to 2. Check fresh samples, SAVE, reboot, and check again. Change the divisor in RAM and REVERT. Restore the original divisors, subscription group and layout afterward.
+- **Pass.** `gravity.z` is half the baseline within stationary sensor variation, including after SAVE/reboot and again after REVERT. X/Y gravity and the fused orientation still track the same stationary pose. On riggu, compare repeated marked turns with gyro Z at unity and with the measured divisor. The scaled integral should agree with the physical turn within repeatability before switching the EKF back to `/imu`.
+
 ### GUI calibration and orientation (H2f)
 
 - **Run.** In PowerShell, substitute the binary path and hardware-specific values. Use normal firmware and the real `imu.bno055` on the sensor loop in NDOF with no unsaved changes. Substitute its ref if different from `48:0`. The dry run passed on vdev with a calibrated `imu.mock` (`_IMU=114:0`, `_CAL_WAIT=30`).

@@ -3,6 +3,8 @@
 #include "core_os/clock.hpp"
 #include "core_os/diag_sink.hpp"
 #include "drivelink/protocol/gen/type_imu_bno055.hpp"
+#include <array>
+#include <cmath>
 
 namespace mod_imu_bno055 {
 namespace {
@@ -18,7 +20,7 @@ public:
         if (!m_state.bind(ctx) || !ctx.bindParam(d::kSdaPin, &m_config.sda) ||
             !ctx.bindParam(d::kSclPin, &m_config.scl) || !ctx.bindParam(d::kPort, &m_config.port) ||
             !ctx.bindParam(d::kAddress, &m_config.address) || !ctx.bindParam(d::kBusHz, &m_config.hz) ||
-            !ctx.bindParam(d::kTimeoutMs, &m_config.timeout_ms)) { return false; }
+            !ctx.bindParam(d::kTimeoutMs, &m_config.timeout_ms) || !bindScales(ctx)) { return false; }
         if (m_config.sda == 255 || m_config.scl == 255) { ctx.fail(kPins, -1); return false; }
         core_os::Err err = 0;
         m_bus = openBus(m_config, err);
@@ -46,7 +48,17 @@ public:
             m_state.valid = false; m_state.age(core_os::nowUs());
             core_os::raiseDiag(codes::kReadFailed, m_instance);
         } else {
-            m_state.publish(sample, before + (core_os::nowUs()-before)/2);
+            const auto sample_us = before + (core_os::nowUs()-before)/2;
+            for (size_t i = 0; i < 3; ++i) {
+                sample.gyro[i] /= m_gyro_scale[i];
+                sample.accel[i] /= m_accel_scale[i];
+                sample.linear_accel[i] /= m_linear_accel_scale[i];
+                sample.gravity[i] /= m_gravity_scale[i];
+                sample.mag[i] /= m_mag_scale[i];
+            }
+            sample.temperature = static_cast<int32_t>(std::lround(
+                static_cast<float>(sample.temperature) / m_temperature_scale));
+            m_state.publish(sample, sample_us);
             core_os::clearDiag(codes::kReadFailed, m_instance);
         }
     }
@@ -81,8 +93,23 @@ public:
         return {};
     }
 private:
+    bool bindScales(core::InstanceContext &ctx) {
+        const auto bindAxes = [&ctx](std::array<float,3> &scale, uint16_t x, uint16_t y, uint16_t z) {
+            return ctx.bindParam(x, &scale[0]) && ctx.bindParam(y, &scale[1]) && ctx.bindParam(z, &scale[2]);
+        };
+        return bindAxes(m_gyro_scale, d::kCalibrationGyroScaleX, d::kCalibrationGyroScaleY, d::kCalibrationGyroScaleZ) &&
+               bindAxes(m_accel_scale, d::kCalibrationAccelScaleX, d::kCalibrationAccelScaleY, d::kCalibrationAccelScaleZ) &&
+               bindAxes(m_linear_accel_scale, d::kCalibrationLinearAccelScaleX, d::kCalibrationLinearAccelScaleY,
+                        d::kCalibrationLinearAccelScaleZ) &&
+               bindAxes(m_gravity_scale, d::kCalibrationGravityScaleX, d::kCalibrationGravityScaleY, d::kCalibrationGravityScaleZ) &&
+               bindAxes(m_mag_scale, d::kCalibrationMagScaleX, d::kCalibrationMagScaleY, d::kCalibrationMagScaleZ) &&
+               ctx.bindParam(d::kCalibrationTemperatureScale, &m_temperature_scale);
+    }
+
     BusConfig m_config;
     State m_state;
+    std::array<float,3> m_gyro_scale{}, m_accel_scale{}, m_linear_accel_scale{}, m_gravity_scale{}, m_mag_scale{};
+    float m_temperature_scale{};
     uint8_t m_instance = 255;
     std::unique_ptr<Bus> m_bus;
     std::unique_ptr<Driver> m_driver;

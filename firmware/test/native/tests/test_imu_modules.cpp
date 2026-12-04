@@ -10,7 +10,10 @@
 #include "core_os/native_task.hpp"
 #include "core_os/native_diag.hpp"
 #include "core_os/native_kv.hpp"
+#include "drivelink/protocol/gen/type_imu_bno055.hpp"
 #include <atomic>
+#include <bit>
+#include <limits>
 #include <thread>
 #include <chrono>
 
@@ -161,6 +164,80 @@ TEST_CASE("IMU real module stale values recovery and restore failure") {
     f.reboot(); CHECK(f.c->instancesFailed()==0); CHECK(f.get(66)==123); CHECK(device.regs[0x55]==123);
     device.fail_write_reg=0x55; f.reboot(); CHECK(f.c->instancesFailed()==1); CHECK_FALSE(device.open);
     CHECK(f.c->arm().detail==core::Detail::StartFailed);
+}
+
+TEST_CASE("BNO055 measurement divisors apply per axis and persist through SAVE and REVERT") {
+    namespace d = defs::imu_bno055;
+    Fixture f(true);
+    REQUIRE(f.c->instancesFailed() == 0);
+    auto &device = fake_imu_bus::devices[0];
+    struct Axis { uint16_t param, signal; uint8_t reg; int16_t counts; };
+    constexpr Axis axes[]{
+        {d::kCalibrationGyroScaleX, d::kGyroX, 0x14, 900},
+        {d::kCalibrationGyroScaleY, d::kGyroY, 0x16, 900},
+        {d::kCalibrationGyroScaleZ, d::kGyroZ, 0x18, 900},
+        {d::kCalibrationAccelScaleX, d::kAccelX, 0x08, 100},
+        {d::kCalibrationAccelScaleY, d::kAccelY, 0x0A, 100},
+        {d::kCalibrationAccelScaleZ, d::kAccelZ, 0x0C, 100},
+        {d::kCalibrationLinearAccelScaleX, d::kLinearAccelX, 0x28, 100},
+        {d::kCalibrationLinearAccelScaleY, d::kLinearAccelY, 0x2A, 100},
+        {d::kCalibrationLinearAccelScaleZ, d::kLinearAccelZ, 0x2C, 100},
+        {d::kCalibrationGravityScaleX, d::kGravityX, 0x2E, 100},
+        {d::kCalibrationGravityScaleY, d::kGravityY, 0x30, 100},
+        {d::kCalibrationGravityScaleZ, d::kGravityZ, 0x32, 100},
+        {d::kCalibrationMagScaleX, d::kMagX, 0x0E, 16},
+        {d::kCalibrationMagScaleY, d::kMagY, 0x10, 16},
+        {d::kCalibrationMagScaleZ, d::kMagZ, 0x12, 16},
+    };
+    std::array<core::SetEntry, std::size(axes) + 1> updates{};
+    std::array<uint32_t, updates.size()> applied{};
+    for (size_t i = 0; i < std::size(axes); ++i) {
+        const auto &axis = axes[i];
+        fake_imu_bus::put16(device, axis.reg, -axis.counts);
+        CHECK(defs::f32FromBits(f.get(axis.param)) == 1.F);
+        const float divisor = 1.F + static_cast<float>(i + 1) / 4.F;
+        updates[i] = {{f.type, 0, axis.param}, std::bit_cast<uint32_t>(divisor)};
+    }
+    device.regs[0x34] = 251; // -5 °C
+    fake_imu_bus::put16(device, 0x1A, 900);
+    fake_imu_bus::put16(device, 0x20, 16384);
+    updates.back() = {{f.type, 0, d::kCalibrationTemperatureScale}, std::bit_cast<uint32_t>(2.F)};
+    f.tick();
+    for (const auto &axis : axes) { CHECK(defs::f32FromBits(f.signal(axis.signal)) == -1.F); }
+    CHECK(std::bit_cast<int32_t>(f.signal(d::kTemperature)) == -5);
+
+    core::PendingSet pending;
+    REQUIRE(f.c->params().stage(updates, applied, pending).ok());
+    f.tick();
+    REQUIRE(f.c->params().complete(pending, 0).ok());
+    CHECK(f.c->params().nvsDirty());
+    for (size_t i = 0; i < std::size(axes); ++i) {
+        CHECK(defs::f32FromBits(f.signal(axes[i].signal)) ==
+              doctest::Approx(-1.F / defs::f32FromBits(applied[i])));
+    }
+    CHECK(std::bit_cast<int32_t>(f.signal(d::kTemperature)) == -3);
+    CHECK(defs::f32FromBits(f.signal(d::kYaw)) == 1.F);
+    CHECK(defs::f32FromBits(f.signal(d::kQuaternionW)) == 1.F);
+    REQUIRE(f.c->save().ok());
+    f.reboot();
+    f.tick();
+    CHECK(f.get(d::kCalibrationGyroScaleZ) == updates[2].bits);
+    CHECK(defs::f32FromBits(f.signal(d::kGyroZ)) == doctest::Approx(-1.F / 1.75F));
+    CHECK(std::bit_cast<int32_t>(f.signal(d::kTemperature)) == -3);
+
+    auto gyro_z = updates[2];
+    gyro_z.bits = std::bit_cast<uint32_t>(std::numeric_limits<float>::infinity());
+    CHECK(f.c->params().stage({&gyro_z, 1}, applied, pending).detail == core::Detail::NonFiniteFloat);
+    CHECK(f.get(d::kCalibrationGyroScaleZ) == updates[2].bits);
+    gyro_z.bits = 0;
+    REQUIRE(f.c->params().stage({&gyro_z, 1}, applied, pending).ok());
+    f.tick();
+    REQUIRE(f.c->params().complete(pending, 0).ok());
+    CHECK(defs::f32FromBits(f.get(d::kCalibrationGyroScaleZ)) == 0.1F);
+    CHECK(defs::f32FromBits(f.signal(d::kGyroZ)) == -10.F);
+    REQUIRE(f.configure([&] { return f.c->revert(); }).ok());
+    f.tick();
+    CHECK(defs::f32FromBits(f.signal(d::kGyroZ)) == doctest::Approx(-1.F / 1.75F));
 }
 
 TEST_CASE("IMU paused parameter updates validate all entries before mutation") {
