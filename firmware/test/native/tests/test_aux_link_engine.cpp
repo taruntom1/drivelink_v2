@@ -20,8 +20,6 @@
 
 using namespace mod_aux_link;
 using namespace aux_link_test;
-namespace link = drivelink::protocol::aux_link;
-namespace ac = drivelink::aux_common;
 
 namespace {
 

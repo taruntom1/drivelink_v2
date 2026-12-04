@@ -1189,7 +1189,7 @@ and need nothing from each other.
 
 #### Phase 5a — Bus API, node and `bus.sim`
 
-Next: Phase 5a is done (in review). 5b and 5c start after its merge.
+Next: Phase 5a is in review (PR #160). An independent review was started on 2026-12-04, at the user's request; its findings are decided with the user and fixed in this PR. 5b and 5c start after the merge.
 
 - **Scope:** the `link.aux` and `bus.sim` definitions and diag codes; the
   transfer geometry in `protocol/`; the bus API; the `AuxLinkEngine` and the
