@@ -26,6 +26,10 @@ public:
     /// allocation-free; may run on the monitor concurrently with write().
     virtual core_os::Err forceLow() = 0;
     virtual core_os::Err releaseForce() = 0;
+    /// Called by the logic once per tick from the loop, before the tick's
+    /// write, for a backend that has loop-side work of its own (the aux
+    /// backend's ConfigRejected). Bounded, no lock wait. A no-op by default.
+    virtual void poll() {}
 };
 
 /// One read of a quadrature counter.
@@ -33,6 +37,10 @@ struct QuadratureSample {
     int32_t count = 0;   ///< the accumulated count
     int64_t time_us = 0; ///< when it was sampled (core_os::nowUs() time base)
     bool fresh = true;   ///< false: no new sample since the previous read
+    /// The counter restarted (an aux reset): `count` continues the previous
+    /// one but the time between them is not an interval, so the logic takes
+    /// this sample as its new base and keeps the velocity. Only with `fresh`.
+    bool restart = false;
 };
 
 /// Where a counter's dt comes from.
@@ -57,6 +65,8 @@ public:
     virtual core_os::Err read(QuadratureSample &sample) = 0;
     /// Fixed for the counter's life.
     virtual SampleTiming timing() const { return SampleTiming::Nominal; }
+    /// As PwmDirOutput::poll(): once per tick from the loop, before read().
+    virtual void poll() {}
 };
 
 /// Setup time only (they allocate). On failure: nullptr, and `err` is the

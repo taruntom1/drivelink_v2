@@ -26,6 +26,10 @@ inline constexpr uint8_t kUnsafePin = 18;
 /// tick: they take a lock that bus.sim's start, attach and destructor take.
 struct SimChannelState {
     bool open = false;
+    /// The channel's class as its last open gave it (the aux link's
+    /// ChannelClass wire value: 1 motor, 2 encoder, 3 servo), 0 for none
+    /// since the aux booted. A closed channel keeps it.
+    uint8_t cls = 0;
     uint16_t motor_magnitude = 0; ///< 0..32767
     bool motor_reverse = false;
     uint16_t servo_pulse_us = 0;

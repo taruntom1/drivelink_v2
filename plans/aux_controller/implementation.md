@@ -1360,7 +1360,7 @@ two consecutive ids always differ, which is all the restart rule compares.
 - **Gate:** `gen native fw fw-nolog host-win aux-native agent ros` (`ros`
   left to CI if the PC can't run it).
 
-Next: step 3, the seams (the CLI golden is re-recorded in step 6, once vdev builds).
+Next: step 4, the aux backends and types (the CLI golden is re-recorded in step 6, once vdev builds).
 
 **Decisions (user, 2026-12-04):**
 
@@ -1406,7 +1406,7 @@ plant, CMake, README); `tools/validate.py` (`aux_controller` in
   `node` ref (`ref: link`); diag codes `InitFailed`, `DriverFault` or
   `ReadFailed`, `ConfigInvalid` (servo) and `ConfigRejected`; run
   `python tools/gen/gen.py`. Tests: `gen` clean.
-- [ ] 3. Seams: `poll()` on the three backends, called by the shared logic
+- [x] 3. Seams: `poll()` on the three backends, called by the shared logic
   each tick; `QuadratureSample::restart` rebases the estimator; the engine's
   servo slot set by separate output and fallback setters (a monitor `stop()`
   and a loop `setFallback()` must not undo each other); `bus.sim`'s

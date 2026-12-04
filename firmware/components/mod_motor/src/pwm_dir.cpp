@@ -58,6 +58,7 @@ public:
     }
 
     void tick(const core::TickContext &) override {
+        m_out->poll();
         float duty = (!m_stopped.load(std::memory_order_acquire) && m_port->claimed) ? m_port->duty : 0.F;
         if (!std::isfinite(duty)) { duty = 0; }
         duty = std::clamp(duty, -m_limit, m_limit);

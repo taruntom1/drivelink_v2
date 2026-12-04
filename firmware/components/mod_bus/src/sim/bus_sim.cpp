@@ -97,17 +97,17 @@ class SimHal final : public ac::Hal {
 public:
     SimHal() = default;
 
-    bool motorOpen(uint8_t channel, const ac::ResolvedChannel &) override { return open(channel); }
+    bool motorOpen(uint8_t channel, const ac::ResolvedChannel &) override { return open(channel, link::ChannelClass::Motor); }
     void motorWrite(uint8_t channel, uint16_t magnitude, bool reverse) override
     {
         m_channels[channel].magnitude.store(magnitude);
         m_channels[channel].reverse.store(reverse);
     }
     void motorClose(uint8_t channel) override { close(channel); }
-    bool encoderOpen(uint8_t channel, const ac::ResolvedChannel &) override { return open(channel); }
+    bool encoderOpen(uint8_t channel, const ac::ResolvedChannel &) override { return open(channel, link::ChannelClass::Encoder); }
     int32_t encoderRead(uint8_t channel) override { return m_channels[channel].count.load(); }
     void encoderClose(uint8_t channel) override { close(channel); }
-    bool servoOpen(uint8_t channel, const ac::ResolvedChannel &) override { return open(channel); }
+    bool servoOpen(uint8_t channel, const ac::ResolvedChannel &) override { return open(channel, link::ChannelClass::Servo); }
     void servoWrite(uint8_t channel, uint16_t pulse_us) override { m_channels[channel].pulse.store(pulse_us); }
     void servoClose(uint8_t channel) override { close(channel); }
     void setDriverEnable(bool on) override { m_enable.store(on); }
@@ -120,6 +120,7 @@ public:
         }
         const Channel &c = m_channels[channel];
         out.open = c.open.load();
+        out.cls = c.cls.load();
         out.motor_magnitude = c.magnitude.load();
         out.motor_reverse = c.reverse.load();
         out.servo_pulse_us = c.pulse.load();
@@ -132,6 +133,7 @@ public:
     {
         for (Channel &c : m_channels) {
             c.open.store(false);
+            c.cls.store(0);
             c.magnitude.store(0);
             c.reverse.store(false);
             c.pulse.store(0);
@@ -152,15 +154,17 @@ public:
 private:
     struct Channel {
         std::atomic<bool> open{false};
+        std::atomic<uint8_t> cls{0}; ///< link::ChannelClass of the last open, 0 for none
         std::atomic<uint16_t> magnitude{0};
         std::atomic<bool> reverse{false};
         std::atomic<uint16_t> pulse{0};
         std::atomic<int32_t> count{0};
     };
 
-    bool open(uint8_t channel)
+    bool open(uint8_t channel, link::ChannelClass cls)
     {
         Channel &c = m_channels[channel];
+        c.cls.store(static_cast<uint8_t>(cls));
         c.open.store(true);
         c.magnitude.store(0);
         c.pulse.store(0);

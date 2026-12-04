@@ -152,6 +152,12 @@ public:
     /// motor is ignored.
     void setDuty(size_t channel, int16_t duty);
     void setServo(size_t channel, uint16_t output_us, uint16_t fallback_us);
+    /// One half of a servo slot, leaving the other: the output (0 = stop
+    /// pulses) and the watchdog fallback (design §4.4). Each is atomic
+    /// against the other, so a monitor stop and a loop fallback update never
+    /// undo each other.
+    void setServoOutput(size_t channel, uint16_t output_us) { setServoHalf(channel, output_us, false); }
+    void setServoFallback(size_t channel, uint16_t fallback_us) { setServoHalf(channel, fallback_us, true); }
     void setForced(size_t channel, bool forced);
 
     /// The channel's state from the latest good reply (the loop only).
@@ -235,6 +241,7 @@ private:
         bool have_start = false;
     };
 
+    void setServoHalf(size_t channel, uint16_t value, bool fallback);
     void processReply(const mod_bus::Exchange &result, int64_t now_us);
     void handleMailboxFrame(const uint8_t *data, size_t len);
     bool auxRestarted(const link::CyclicState &state, link::Image image, int64_t now_us);

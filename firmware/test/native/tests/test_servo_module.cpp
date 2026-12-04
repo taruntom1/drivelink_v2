@@ -1330,6 +1330,15 @@ TEST_CASE("A second instantiation of the servo logic uses its own backend factor
         CHECK_FALSE(f.getBool(srv::kOutputActive));
         CHECK(f.runServoAction(srv::kPark).ok());
     }
+    SUBCASE("the backend is polled once per tick from the loop")
+    {
+        const uint32_t before = ch.polls.load();
+        f.tick(5);
+        CHECK(ch.polls.load() == before + 5U);
+        f.c.disarm();
+        f.tick(2); // disarmed ticks poll too
+        CHECK(ch.polls.load() == before + 7U);
+    }
 }
 
 TEST_CASE("Servo real-time guard: zero heap allocations or blocking across tick, arm, stop, actions, and hooks")

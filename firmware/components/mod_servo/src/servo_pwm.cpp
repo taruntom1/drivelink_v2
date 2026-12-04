@@ -142,6 +142,7 @@ public:
 
     void tick(const core::TickContext &t) override
     {
+        m_out->poll();
         tickOutput(t);
         publishFallback();
     }
