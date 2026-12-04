@@ -1733,8 +1733,11 @@ machines and the CI wiring held. Fixed:
 
 ### Phase 7 — Two-devkit HIL (first bring-up)
 
-Next: Run the local gate for the runner, then verify the isolated bare-board
-setup and COM4 console for the first bench check.
+Next: Reconnect the main devkit's UART and native USB with its aux bus pins
+disconnected. Run the Phase 5c bare-board case on normal firmware before
+connecting the two-devkit harness. On 2026-12-05 the runner confirmed
+COM3's original disarmed loops-only layout and stopped before changes
+because COM4 was absent. Only COM5 remained enumerated at handoff.
 
 **Agreed plan (2026-12-05).** One PR into `aux_controller`, estimated at
 1,000–1,500 changed lines before bring-up fixes. Use a scripted runner with
@@ -1744,7 +1747,7 @@ unexpected losses over 10,000 exchanges at 1 kHz SPI and 100 Hz I2C.
 
 - [x] Add the runner, report and recovery handling, and exercise them with
   fixtures. Reuse Phase 5c layout recovery and the aux smoke's device helpers.
-- [ ] Run the local gate (`gen`, `native`, `host-win`), build normal DriveLink
+- [x] Run the local gate (`gen`, `native`, `host-win`), build normal DriveLink
   firmware and both S3 aux variants, and validate any bring-up fixes by area.
 - [ ] Confirm wiring, approved outputs and equipment. Run the Phase 5c
   bare-board smoke first, including COM4 stack evidence.
@@ -1753,6 +1756,11 @@ unexpected losses over 10,000 exchanges at 1 kHz SPI and 100 Hz I2C.
   checks. Restore the original layout, rates and SPI aux build.
 - [ ] Log the actual runs, record the handoff, and open the Phase 7 PR
   once every required hardware check passes.
+
+The offline bench fixtures and `gen`, `native`, `host-win`, `fw` and
+`aux-s3` passed at `83365a6`. The Windows host suite includes the Phase 7
+fixtures. See the [hardware log](../hardware-log.md) for both read-only
+board observations.
 
 - Before attaching the aux, run the deferred [Phase 5c bare-board smoke](../hardware-checklist.md#spi-and-i2c-bare-board-smoke-phase-5c) and record
   loop timing and stack marks on normal firmware.
