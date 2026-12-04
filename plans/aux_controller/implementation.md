@@ -1360,7 +1360,7 @@ two consecutive ids always differ, which is all the restart rule compares.
 - **Gate:** `gen native fw fw-nolog host-win aux-native agent ros` (`ros`
   left to CI if the PC can't run it).
 
-Next: Phase 5b is in review (its PR into `aux_controller`). 5c starts from `aux_controller` and needs nothing from it.
+Next: Phase 5b is in review (PR #163). 5c starts from `aux_controller` and needs nothing from it.
 
 **Decisions (user, 2026-12-04):**
 
