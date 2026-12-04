@@ -112,21 +112,41 @@ TEST_CASE("s3 boards: node ids for every strap setting")
 TEST_CASE("s3 boards: a full devkit configuration fits the pools")
 {
     const S3Board s = aux_s3::devkit::devkitSpi();
-    // 4 encoder motors, 2 open-loop motors and 4 servos at two frequencies:
-    // 6 MCPWM, 4 PCNT, 4 LEDC on 2 timers.
-    const auto req = request({
-        motor(1, 2, 25000), encoder(6, 7, 1000), motor(8, 9, 25000), encoder(17, 18, 1000),
-        motor(21, 39, 20000), encoder(40, 41, 1000), motor(42, 47, 20000), servo(45, 50),
-        motor(0, 3, 25000), // unsafe pins: refused for outputs
+    // Every MCPWM operator at two frequencies, two encoders on the unsafe
+    // (strapping) pins, which take inputs, and two servos: 10 channels.
+    const auto full = request({
+        motor(1, 2, 25000), motor(6, 7, 25000), motor(8, 9, 20000), motor(17, 18, 20000), motor(21, 39, 25000),
+        motor(40, 41, 25000), encoder(0, 3, 1000), encoder(45, 46, 1000), servo(42, 50), servo(47, 50),
     });
     Plan plan;
-    const link::ConfigureResponse r = checkConfigure(s.board, req, plan);
-    CHECK(r.results[0] == link::ConfigResult::Ok);
-    CHECK(r.results[1] == link::ConfigResult::Ok);
-    CHECK(r.results[3] == link::ConfigResult::Ok);
-    CHECK(r.results[5] == link::ConfigResult::Ok);
-    CHECK(r.results[7] == link::ConfigResult::UnsafePin);
-    CHECK(r.results[8] == link::ConfigResult::UnsafePin);
+    const link::ConfigureResponse r = checkConfigure(s.board, full, plan);
+    CHECK(r.accepted());
+
+    // Outputs on the unsafe pins are refused.
+    const auto unsafe = request({motor(0, 3, 25000), servo(45, 50), motor(1, 46, 25000)});
+    const link::ConfigureResponse u = checkConfigure(s.board, unsafe, plan);
+    CHECK(u.results[0] == link::ConfigResult::UnsafePin);
+    CHECK(u.results[1] == link::ConfigResult::UnsafePin);
+    CHECK(u.results[2] == link::ConfigResult::UnsafePin); // DIR is an output too
+
+    // The seventh motor finds no MCPWM operator.
+    const auto motors = request({motor(1, 2), motor(6, 7), motor(8, 9), motor(17, 18), motor(21, 39),
+                                 motor(40, 41), motor(42, 47)});
+    const link::ConfigureResponse m = checkConfigure(s.board, motors, plan);
+    CHECK(m.results[5] == link::ConfigResult::Ok);
+    CHECK(m.results[6] == link::ConfigResult::PeripheralBusy);
+
+    // Eight servos on four frequencies fit; a ninth finds no LEDC channel.
+    const auto servos = request({servo(1, 50), servo(2, 50), servo(6, 100), servo(7, 100), servo(8, 200),
+                                 servo(9, 200), servo(17, 300), servo(18, 300), servo(21, 50)});
+    const link::ConfigureResponse sv = checkConfigure(s.board, servos, plan);
+    CHECK(sv.results[7] == link::ConfigResult::Ok);
+    CHECK(sv.results[8] == link::ConfigResult::PeripheralBusy);
+    // A fifth frequency finds no LEDC timer.
+    const auto freqs = request({servo(1, 50), servo(2, 100), servo(6, 200), servo(7, 300), servo(8, 333)});
+    const link::ConfigureResponse fq = checkConfigure(s.board, freqs, plan);
+    CHECK(fq.results[3] == link::ConfigResult::Ok);
+    CHECK(fq.results[4] == link::ConfigResult::FrequencyConflict);
 
     const auto too_fast = request({motor(1, 2, 200000)});
     CHECK(checkConfigure(s.board, too_fast, plan).results[0] == link::ConfigResult::OutOfRange);
