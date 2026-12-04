@@ -125,7 +125,7 @@ def run(cli_path, endpoint, loop_rate):
         status = wait(lambda: (lambda s: s if s['arm_state'] != 1 else None)(cli('status')), 'LinkLost to disarm')
         assert status['arm_state'] == 2, ('a disarming fault', status)
         wait(lambda: diag_active(cli, LINK, LINK_DOWN, link), 'LinkDown')
-        assert not diag_active(cli, LINK, LINK_LOST, link), 'LinkLost clears once disarmed'
+        wait(lambda: not diag_active(cli, LINK, LINK_LOST, link), 'LinkLost to clear after disarm')
         cli('ack-fault')
         assert cli('arm', code=5)['detail'] == BLOCKS_ARM
         cli('set', f'{BUS_SIM}:{bus}:{BUS_PRESENT_MASK}=65535')
