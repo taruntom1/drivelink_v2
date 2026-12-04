@@ -176,6 +176,57 @@ TEST_CASE("channels: a reversal wait across the u32 time wrap")
     CHECK(f.hal.take() == Log{"motorWrite 0 16384 r"});
 }
 
+namespace {
+
+/// Commands every 16 ms (inside the 20 ms timeout) from `from` for `span` µs.
+void idle(Fixture &f, const link::CyclicCommand &c, TimeUs from, uint32_t span)
+{
+    for (uint32_t t = 0; t < span; t += 16000U) {
+        f.send(c, from + t);
+    }
+}
+
+// Past 2^31 µs (~36 min) a raw span reads as "not yet" (time.hpp); a zero
+// older than that must still count as settled.
+constexpr uint32_t kLongIdleUs = 0x9000'0000U; // ~40 min
+
+} // namespace
+
+TEST_CASE("channels: the first drive after a long forced idle is immediate")
+{
+    Fixture f;
+    f.start(1000);
+    idle(f, command(1, kAllForced), 1000, kLongIdleUs);
+    const TimeUs t = 1000 + kLongIdleUs;
+    CHECK(f.send(command(1, 0b1000, 16384), t) == Log{"enable 1", "motorWrite 0 16384 f"});
+}
+
+TEST_CASE("channels: a reversal after a long zero is immediate")
+{
+    Fixture f;
+    f.start();
+    f.send(command(1, 0b1000, 16384), 1000);
+    f.send(command(1, 0b1000, 0), 2000);
+    idle(f, command(1, 0b1000, 0), 2016, kLongIdleUs);
+    const TimeUs t = 2016 + kLongIdleUs;
+    CHECK(f.send(command(1, 0b1000, -16384), t) == Log{"motorWrite 0 16384 r"});
+}
+
+TEST_CASE("channels: a zero that settled starts over when the output drives again")
+{
+    Fixture f;
+    f.start();
+    f.send(command(1, 0b1000, 16384), 1000); // the first drive waits a period
+    f.bank.poll(1050);
+    f.hal.take();
+    // Driving, then a reversal: the new zero holds a whole period again.
+    CHECK(f.send(command(1, 0b1000, -16384), 5000) == Log{"motorWrite 0 0 f"});
+    f.bank.poll(5049);
+    CHECK(f.hal.take().empty());
+    f.bank.poll(5050);
+    CHECK(f.hal.take() == Log{"motorWrite 0 16384 r"});
+}
+
 TEST_CASE("channels: back to the old sign during the wait needs no DIR change")
 {
     Fixture f;
