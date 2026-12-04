@@ -10,7 +10,9 @@
 /// - `devkitI2c()`: I2C0 slave on SDA 4 / SCL 5 at 400 kHz, address 0x28
 ///   plus two straps (GPIO 15 adds 1, GPIO 16 adds 2): 0x28..0x2B.
 ///
-/// Both: the motor drivers' enable on GPIO 14 (high enables). The pin table
+/// Both: the motor drivers' enable on GPIO 14 (high enables). It floats
+/// until the HAL drives it low at boot, so the motor driver board needs a
+/// pull-down on it (design §6.2). The pin table
 /// is the module pins DriveLink's own policy allows (core/gpio_policy.hpp)
 /// less the transport, strap and enable pins, the RGB LED pins 38 and 48,
 /// and GPIO 15/16 (kept for the straps on both boards). Strapping pins 0, 3,

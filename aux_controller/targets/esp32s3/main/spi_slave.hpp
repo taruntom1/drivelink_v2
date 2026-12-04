@@ -69,7 +69,8 @@ private:
     bool m_reply_queued = false;
     bool m_edge_attached = false;
 
-    // NSS edges, written by the GPIO ISR under m_edge_lock.
+    // NSS edges, written by the GPIO ISR (on core 0, where app_main installed
+    // the GPIO interrupt service) under m_edge_lock.
     portMUX_TYPE m_edge_lock = portMUX_INITIALIZER_UNLOCKED;
     std::array<int64_t, kEdgeRing> m_edges{};
     uint32_t m_edge_count = 0;

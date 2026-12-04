@@ -30,9 +30,12 @@
 //   blocking the link task; if it stays busy 20 ms (a line held low), or a
 //   request sees no STOP for 20 ms, the controller is reset anyway, which
 //   lets go of SDA and SCL, and the next STOP reloads again.
-// - **Concurrency:** the interrupt runs on the link task's core (start() is
-//   called there); their shared state is under one spinlock. No logging and
+// - **Concurrency:** the interrupt is allocated on the link task's core
+//   (start() runs there); their shared state is under one spinlock, and the
+//   task reads the request count with the request under it. No logging and
 //   no flash code in the interrupt.
+// - `leftover` counts reloads whose reply the master didn't read whole (a
+//   partial read, or none: an aborted exchange).
 
 #include <array>
 #include <atomic>
@@ -90,6 +93,7 @@ private:
     std::array<uint8_t, kBuf> m_tx{};
     uint32_t m_tx_n = 0;
     uint32_t m_tx_pos = 0;
+    uint32_t m_reply_n = 0; // the preloaded reply's own length (m_tx_n adds filler)
 
     // Interrupt to task: the request taken at the read-address match.
     std::array<uint8_t, kBuf> m_req{};
