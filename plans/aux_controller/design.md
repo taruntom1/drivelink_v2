@@ -411,10 +411,11 @@ they block inside the tick next to the IMU's blocking reads, so a sum that
 fits the bare period can still lose every cycle or overrun the loop. The run
 time is the loop's measured module run time, without the bus's own
 exchanges; on I2C the exchange time also counts as the loop's run time for
-its overrun and stall checks. The bus re-checks after each node's CONFIGURE,
-when the loop's rate changes, which can happen only while disarmed
-(`rate_hz` is `locked_while_armed`), and as the measured run time changes
-while disarmed. The code clears by itself. The 50 % is a `constexpr`.
+its overrun and stall checks. The bus rechecks on every tick, including
+while armed, and reflects changes to the configured geometry and loop rate.
+The rate is `locked_while_armed`. An over-budget tick raises the condition
+immediately. One second of consecutive in-budget ticks clears it. The
+threshold remains 50 % and the diagnostic blocks ARM.
 
 ## 5. Aux link protocol
 
@@ -671,19 +672,27 @@ so identical boards can share one bus without separate builds. DriveLink's
   anywhere from 0 to 10 ms early: Phase 2 saw failed transfers and 2–4 ms
   stalls that changed from boot to boot. `bus.i2c` passes at least two ticks
   (`msToTicksCeil(timeout) + 1`, as `imu.bno055` does).
-- **Stuck bus:** DriveLink's transfers are bounded by the bus timeout. When SDA
-  or SCL stays low, `bus.i2c` clocks out 9 SCL pulses and a STOP, re-inits,
-  records `BusRecovered`, and raises `BusFault` while the bus stays unusable.
+- **Stuck bus:** DriveLink's transfers are bounded by the bus timeout. When
+  SDA or SCL stays low, `bus.i2c` closes the driver, retains the port claim and
+  uses open-drain GPIO to clock up to nine SCL pulses and issue STOP if the
+  lines release. It bounds each wait for SCL to go high, records
+  `BusRecovered`, and holds `BusFault` until the bus has reopened with both
+  lines released. This sequence gives SCL time to pulse on S3, where the
+  IDF 5.5.2 task-side clear proceeds to a register reset without a
+  pulse-completion check. Verify the waveform in Phase 7.
   The aux slave releases the bus itself when SCL stays low past a timeout
   (a timer on the F411, whose I2C has no hardware timeout) and resets its I2C
   peripheral. Phase 2: a line held low 100 ms cost three master resets and
   the bus was back 90–99 ms after the fault began; a master dying mid-read
   (SCL low 50 ms) one reset and 51–61 ms. In 4 of about 60 stuck-SDA runs
   the S3 master then read only zeros until the run ended, though the slave
-  got every request: its bus reset resets only the FSM, not the
-  peripheral. `bus.i2c` therefore treats bad replies from every node on the
-  bus after a recovery as its own fault and deletes and re-creates its bus
-  (a full peripheral reset), and counts it.
+  got every request. In IDF 5.5.2 the S3 fallback resets the controller's
+  registers on the synchronous transfer error path. The cause of the
+  zero reads remains unproven. After an abort or recovery, `bus.i2c` checks
+  replies for 250 ms or three loop periods, whichever is longer. A valid
+  reply from any node cancels the window. If only malformed replies arrived,
+  it re-creates the driver and device handles at most once per second. An
+  absent node contributes no evidence and can't hold the decision open.
 - **Every I2C slave starts each reply at its first byte**, whatever the
   last transfer did: a master that read only part of a reply (a timeout,
   an abort, a bus clear) would otherwise shift every later reply.

@@ -223,13 +223,13 @@ public:
         }
 
         const int64_t now_us = core_os::nowUs();
-        const uint32_t edges = slot->edge_count.load(std::memory_order_acquire) - slot->before_edge;
+        const uint32_t after = slot->edge_count.load(std::memory_order_acquire);
         const uint32_t edge_us = slot->edge_time.load(std::memory_order_relaxed);
-        const uint32_t age_us = static_cast<uint32_t>(now_us) - edge_us;
-        const int64_t start_us = now_us - age_us;
-        const bool have_start = edges == 1U && start_us >= slot->queued_at;
+        const auto start_us = after == slot->edge_count.load(std::memory_order_acquire)
+            ? spiEdgeTime(slot->before_edge, after, edge_us, slot->queued_at, now_us)
+            : std::nullopt;
         slot->result = {ExchangeStatus::Done, {slot->rx.get(), slot->rx_len},
-                        have_start ? start_us : 0, have_start};
+                        start_us.value_or(0), start_us.has_value()};
         setFault(false);
         return slot->result;
     }
@@ -334,20 +334,16 @@ private:
         if (!slot.device) {
             return true;
         }
-        if (slot.result.status == ExchangeStatus::Pending) {
+        const auto drain = [&slot] {
             // The owning loop is stopped. Give the outstanding DMA time to
             // finish before its descriptor and buffers can be destroyed.
             spi_transaction_t *done = nullptr;
             const auto ticks = rtos_util::msToTicksCeil(20) + 1U;
-            if (spi_device_get_trans_result(slot.device, &done, ticks) != ESP_OK || done != &slot.trans) {
-                driverError();
-                (void)m_slots[index].release(); // IDF may still own this memory.
-                return false;
-            }
-        }
-        if (spi_bus_remove_device(slot.device) != ESP_OK) {
+            return spi_device_get_trans_result(slot.device, &done, ticks) == ESP_OK && done == &slot.trans;
+        };
+        const auto remove = [&slot] { return spi_bus_remove_device(slot.device) == ESP_OK; };
+        if (!retireSpiDevice(m_slots[index], slot.result.status == ExchangeStatus::Pending, drain, remove)) {
             driverError();
-            (void)m_slots[index].release();
             return false;
         }
         return true;

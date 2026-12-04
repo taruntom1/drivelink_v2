@@ -23,13 +23,11 @@ public:
         return id == kBusInterface ? static_cast<Bus *>(this) : nullptr;
     }
 
-    void onArmTransition(bool armed) final { m_armed = armed; }
-
     void endTick(const core::TickContext &t) final
     {
-        if (!m_armed) {
-            setLatched(m_over, m_budget.overloaded(t.period_us, t.before_end_us), m_over_code);
-        }
+        const bool over = m_budget.overloaded(t.period_us, t.before_end_us);
+        setLatched(m_over, m_overload.update(over, t.period_us, t.elapsed), m_over_code);
+        afterModuleTicks(t);
     }
 
     void setBudget(uint8_t node, size_t tx, size_t rx) final
@@ -38,6 +36,8 @@ public:
     }
 
 protected:
+    virtual void afterModuleTicks(const core::TickContext &) {}
+
     void bindContext(core::InstanceContext &ctx)
     {
         m_instance = ctx.instanceId();
@@ -62,8 +62,8 @@ private:
     const core_os::DiagCode &m_over_code;
     const core_os::DiagCode &m_fault_code;
     BusBudget m_budget;
+    OverloadLatch m_overload;
     uint8_t m_instance = 0;
-    bool m_armed = false;
     bool m_over = false;
     bool m_fault = false;
 };
@@ -71,14 +71,17 @@ private:
 class Boot0 {
 public:
     Boot0() = default;
-    ~Boot0()
+    ~Boot0() { reset(); }
+    Boot0(const Boot0 &) = delete;
+    Boot0 &operator=(const Boot0 &) = delete;
+
+    void reset()
     {
         if (m_pin != GPIO_NUM_NC) {
             (void)gpio_reset_pin(m_pin);
+            m_pin = GPIO_NUM_NC;
         }
     }
-    Boot0(const Boot0 &) = delete;
-    Boot0 &operator=(const Boot0 &) = delete;
 
     esp_err_t holdLow(uint8_t pin)
     {

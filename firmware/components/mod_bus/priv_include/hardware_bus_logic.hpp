@@ -2,9 +2,10 @@
 
 #include <algorithm>
 #include <array>
-#include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 
 #include "mod_bus/bus.hpp"
 
@@ -58,46 +59,48 @@ private:
     uint64_t m_total_us = 0;
 };
 
-/// Watch one round of decoded replies after a successful I2C bus clear.
-/// An absent node supplies no evidence. One valid frame ends the round.
-class RecoveryReplies {
+class OverloadLatch {
 public:
-    using Addresses = std::bitset<kI2cAddresses>;
-
-    void begin(const Addresses &attached)
+    bool update(bool overloaded, uint32_t period_us, uint32_t elapsed)
     {
-        ++m_round;
-        m_remaining = attached;
-        m_ready = false;
-    }
-
-    uint32_t round() const { return m_round; }
-
-    void observed(uint32_t round, uint8_t address, bool valid)
-    {
-        if (round != m_round) {
-            return; // an exchange completed before the bus clear
+        constexpr uint32_t kClearUs = 1'000'000;
+        if (overloaded || elapsed != 1U) {
+            m_in_budget_us = 0;
+            m_active |= overloaded;
+        } else if (m_active) {
+            m_in_budget_us += std::min(period_us, kClearUs);
+            m_active = m_in_budget_us < kClearUs;
         }
-        if (valid) {
-            m_remaining.reset();
-            m_ready = false;
-        } else if (address < m_remaining.size() && m_remaining.test(address)) {
-            m_remaining.reset(address);
-            m_ready = m_remaining.none();
-        }
-    }
-
-    bool takeRebuild()
-    {
-        const bool ready = m_ready;
-        m_ready = false;
-        return ready;
+        return m_active;
     }
 
 private:
-    Addresses m_remaining;
-    uint32_t m_round = 0;
-    bool m_ready = false;
+    uint32_t m_in_budget_us = 0;
+    bool m_active = false;
 };
+
+inline std::optional<int64_t> spiEdgeTime(uint32_t before, uint32_t after, uint32_t edge_us,
+                                          int64_t queued_at, int64_t now_us)
+{
+    // A transfer pending for a full timestamp wrap cannot be matched.
+    if (after - before != 1U || now_us < queued_at || now_us - queued_at > UINT32_MAX) {
+        return std::nullopt;
+    }
+    const uint32_t age_us = static_cast<uint32_t>(now_us) - edge_us;
+    const int64_t start_us = now_us - age_us;
+    return start_us >= queued_at ? std::optional{start_us} : std::nullopt;
+}
+
+/// A driver can still own the descriptor and DMA buffers after a failed
+/// drain or removal. Abandon the slot in that case, until device reset.
+template <typename Slot, typename Drain, typename Remove>
+bool retireSpiDevice(std::unique_ptr<Slot> &slot, bool pending, Drain drain, Remove remove)
+{
+    if ((!pending || drain()) && remove()) {
+        return true;
+    }
+    (void)slot.release();
+    return false;
+}
 
 } // namespace mod_bus

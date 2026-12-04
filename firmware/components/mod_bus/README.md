@@ -54,8 +54,9 @@ result is ready at the next `poll`.
 Both drivers hold their optional BOOT0 low during operation. At the end of
 module ticks the core measures elapsed runtime. The bus adds the packed
 estimates for every attached node and raises `BusOverloaded` when the sum
-exceeds half the remaining period. It rechecks and clears while disarmed.
-Full loop runtime still includes exchanges for the overrun diagnostics.
+exceeds half the remaining period. Sampling continues while armed and the
+condition clears after one second of consecutive in-budget ticks. It blocks
+ARM. Full loop runtime includes exchanges for the overrun diagnostics.
 
 - **SPI** uses SPI2 or SPI3 as available, one hardware CS per configured
   slot, with mode 0 at 10 MHz by default. SPI3 provides up to three CS
@@ -73,13 +74,17 @@ Full loop runtime still includes exchanges for the overrun diagnostics.
   time plus 33 µs. Estimates count the address and framing bits plus
   130 µs. Aux addresses are 0x08–0x77, excluding the STM32F411 ROM address
   0x39. Use board pull-ups for an attached aux.
-- **I2C recovery** runs on the owning loop. A low SDA or SCL requests a bus
-  clear and marks the bus faulted until recovery succeeds. After a successful
-  bus clear the driver watches for valid frames. If every attached node
-  returns a malformed frame it re-creates the controller and device
-  handles, retaining the port claim. A missing target stays a transfer
-  failure. The ESP-IDF synchronous driver reports NACK, timeout and
-  arbitration loss through a shared aborted-transfer status.
+- **I2C recovery** runs on the owning loop. A stuck line raises `BusFault`.
+  The bus retains the port claim, releases IDF, and uses open-drain GPIO to
+  clock up to nine pulses and send STOP when the lines permit. It reopens
+  and clears `BusFault` once both lines are released and the driver is ready.
+  A reply window starts after a transfer abort or recovery and lasts at
+  least 250 ms and three loop periods. A valid current-window reply from
+  any node cancels it. Malformed-only replies trigger controller and handle
+  re-creation when the window expires. An absent target contributes no
+  reply evidence. Re-creation attempts are spaced at least one second
+  apart. The synchronous driver reports NACK, timeout and arbitration loss
+  through a shared aborted-transfer status.
 
 ## bus.sim ([`src/sim/`](src/sim/bus_sim.cpp))
 

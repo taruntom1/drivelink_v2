@@ -32,12 +32,7 @@ inline I2cPortPool &sharedI2cPorts()
 class I2cPortClaim {
 public:
     I2cPortClaim() = default;
-    ~I2cPortClaim()
-    {
-        if (m_slot) {
-            m_slot->store(0U);
-        }
-    }
+    ~I2cPortClaim() { release(); }
     I2cPortClaim(const I2cPortClaim &) = delete;
     I2cPortClaim &operator=(const I2cPortClaim &) = delete;
 
@@ -57,7 +52,29 @@ public:
         return true;
     }
 
+    /// Setup must roll back its partial hardware before returning false.
+    template <typename Initialize>
+    bool initialize(I2cPortPool &pool, uint8_t port, uint16_t owner, uint16_t &conflict, Initialize setup)
+    {
+        if (!acquire(pool, port, owner, conflict)) {
+            return false;
+        }
+        if (setup()) {
+            return true;
+        }
+        release();
+        return false;
+    }
+
 private:
+    void release()
+    {
+        if (m_slot) {
+            m_slot->store(0U);
+            m_slot = nullptr;
+        }
+    }
+
     std::atomic<uint32_t> *m_slot = nullptr;
 };
 

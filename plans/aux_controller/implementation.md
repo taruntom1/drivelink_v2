@@ -1563,19 +1563,19 @@ pass criteria. No aux link frame format or arming policy changed.
 
 **Independent review follow-up (PR #165, approved 2026-12-04).**
 
-Next: Apply the approved recovery and budget changes, then harden the smoke.
+Next: Verify the reviewed changes with the seven-check local gate.
 
-- [ ] Bound the I2C reply window after abort or clear (250 ms or three
+- [x] Bound the I2C reply window after abort or clear (250 ms or three
   periods, whichever is longer). Ignore stale replies and empty evidence;
   malformed-only replies can trigger a rate-limited re-creation.
-- [ ] Keep the port claim while releasing IDF and clearing stuck lines with
+- [x] Keep the port claim while releasing IDF and clearing stuck lines with
   bounded open-drain clocks and STOP. Reopen only on a released bus and
   carry pulse/held-line verification into Phase 7.
-- [ ] Keep the 50% threshold and ARM-blocking semantics. Raise immediately,
+- [x] Keep the 50% threshold and ARM-blocking semantics. Raise immediately,
   clear after one second of in-budget ticks, and keep sampling while armed.
-- [ ] Cover recovery, failed setup, SPI edge matching and pending teardown,
+- [x] Cover recovery, failed setup, SPI edge matching and pending teardown,
   and end-of-tick timing with native checks.
-- [ ] Run the bare-board smoke per transport, persist original settings,
+- [x] Make the bare-board smoke run per transport, persist original settings,
   verify the sole ARM blocker, and test partial failure and cleanup offline.
 - [ ] Run the seven local checks and update the existing PR.
 

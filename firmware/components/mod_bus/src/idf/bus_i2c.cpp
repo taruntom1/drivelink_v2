@@ -1,11 +1,14 @@
 #include <array>
+#include <bitset>
 #include <memory>
 
 #include "core_os/clock.hpp"
 #include "driver/i2c_master.h"
 #include "drivelink/protocol/gen/diag_codes.hpp"
 #include "drivelink/protocol/gen/type_bus_i2c.hpp"
+#include "esp_rom_sys.h"
 #include "hardware_bus.hpp"
+#include "i2c_recovery.hpp"
 #include "mod_bus/i2c_ports.hpp"
 #include "mod_bus/modules.hpp"
 #include "tick_util.hpp"
@@ -21,7 +24,6 @@ constexpr uint32_t kStagePort = 2;
 constexpr uint32_t kStageController = 3;
 constexpr uint32_t kStageBoot0 = 4;
 constexpr int64_t kCallToRequestUs = 33;
-constexpr int64_t kRecoveryRetryUs = 20'000;
 constexpr int64_t kRecordIntervalUs = 1'000'000;
 
 struct Peer {
@@ -31,11 +33,38 @@ struct Peer {
     uint32_t reply_round = 0;
 };
 
+struct GpioLines {
+    gpio_num_t sda;
+    gpio_num_t scl;
+    esp_err_t error = ESP_OK;
+
+    void setSda(bool released) { set(sda, released); }
+    void setScl(bool released) { set(scl, released); }
+    bool sdaHigh() const { return gpio_get_level(sda) != 0; }
+    bool sclHigh() const { return gpio_get_level(scl) != 0; }
+    void delayUs(uint32_t us) const { esp_rom_delay_us(us); }
+
+    void set(gpio_num_t pin, bool released)
+    {
+        const esp_err_t err = gpio_set_level(pin, released ? 1U : 0U);
+        if (error == ESP_OK) {
+            error = err;
+        }
+    }
+};
+
 class I2cBus final : public HardwareBus {
 public:
     I2cBus() : HardwareBus(codes::kBusOverloaded, codes::kBusFault) {}
 
-    ~I2cBus() override { (void)closeDriver(); }
+    ~I2cBus() override
+    {
+        (void)close();
+        if (m_gpio_clear_mode) {
+            (void)gpio_reset_pin(static_cast<gpio_num_t>(m_sda));
+            (void)gpio_reset_pin(static_cast<gpio_num_t>(m_scl));
+        }
+    }
 
     bool start(core::InstanceContext &ctx) override
     {
@@ -50,21 +79,12 @@ public:
             return false;
         }
         uint16_t conflict = 0;
-        if (!m_claim.acquire(sharedI2cPorts(), m_port, i2cOwner(ctx.typeId(), ctx.instanceId()), conflict)) {
+        const bool ready = m_claim.initialize(sharedI2cPorts(), m_port, i2cOwner(ctx.typeId(), ctx.instanceId()),
+                                              conflict, [&] { return initializeDriver(ctx); });
+        if (!ready && !ctx.failed()) {
             ctx.fail(kStagePort, ESP_ERR_NOT_FOUND, i2cConflict(m_port, conflict));
-            return false;
         }
-        esp_err_t err = m_boot0.holdLow(m_boot0_pin);
-        if (err != ESP_OK) {
-            ctx.fail(kStageBoot0, err);
-            return false;
-        }
-        err = openDriver();
-        if (err != ESP_OK) {
-            ctx.fail(kStageController, err);
-            return false;
-        }
-        return true;
+        return ready;
     }
 
     Framing framing() const override { return Framing::I2c; }
@@ -105,7 +125,7 @@ public:
         }
         Peer &peer = *m_peers[node];
         peer.result = {.status = ExchangeStatus::Failed, .rx = {}};
-        if (!peer.device || m_rebuild || m_clear) {
+        if (!peer.device || m_recovery.blocked()) {
             return false;
         }
         const uint8_t low = lowLines();
@@ -119,7 +139,7 @@ public:
                                                            peer.rx.data(), rx_len, timeout_ms);
         if (err == ESP_OK) {
             peer.result = {ExchangeStatus::Done, {peer.rx.data(), rx_len}, call_us + kCallToRequestUs, true};
-            peer.reply_round = m_replies.round();
+            peer.reply_round = m_recovery.round();
         } else {
             failedTransfer(err);
         }
@@ -139,27 +159,57 @@ public:
     void checkedReply(uint8_t node, bool valid) override
     {
         if (node < m_peers.size() && m_attached.test(node)) {
-            m_replies.observed(m_peers[node]->reply_round, node, valid);
+            m_recovery.observed(m_peers[node]->reply_round, valid);
         }
     }
 
     void tick(const core::TickContext &t) override
     {
-        if (m_replies.takeRebuild()) {
-            m_rebuild = true;
-            setFault(true);
+        m_period_us = t.period_us;
+        const I2cRecoveryAttempt attempt = m_recovery.service(t.now_us, m_period_us, *this);
+        if (attempt.clocked) {
+            core_os::countDiag(codes::kRecoveries, 1, instanceId());
+            if (t.now_us >= m_next_record_us || attempt.clear.error == ESP_OK) {
+                m_next_record_us = t.now_us + kRecordIntervalUs;
+                core_os::reportDiag(codes::kBusRecovered, attempt.clear.error, attempt.before, attempt.clear.low,
+                                    instanceId());
+            }
         }
-        if (t.now_us < m_next_recovery_us) {
-            return;
+        if (attempt.reopened) {
+            core_os::countDiag(codes::kBusRecreated, 1, instanceId());
         }
-        if (m_clear) {
-            clearBus(t.now_us);
-        } else if (m_rebuild) {
-            rebuildBus(t.now_us);
+        if (attempt.driver_error != ESP_OK) {
+            core_os::countDiag(codes::kDriverErrors, 1, instanceId());
         }
+        setFault(m_recovery.blocked());
     }
 
 private:
+    friend class mod_bus::I2cRecovery;
+
+    void afterModuleTicks(const core::TickContext &t) override
+    {
+        m_recovery.finishTick(t.now_us + t.before_end_us);
+        setFault(m_recovery.blocked());
+    }
+
+    bool initializeDriver(core::InstanceContext &ctx)
+    {
+        const esp_err_t boot0_err = m_boot0.holdLow(m_boot0_pin);
+        if (boot0_err != ESP_OK) {
+            ctx.fail(kStageBoot0, boot0_err);
+            m_boot0.reset();
+            return false;
+        }
+        const esp_err_t err = openDriver();
+        if (err != ESP_OK) {
+            ctx.fail(kStageController, err);
+            m_boot0.reset();
+            return false;
+        }
+        return true;
+    }
+
     esp_err_t openDriver()
     {
         i2c_master_bus_config_t config{};
@@ -194,7 +244,7 @@ private:
         return err;
     }
 
-    esp_err_t closeDriver()
+    esp_err_t close()
     {
         if (!m_bus) {
             return ESP_OK;
@@ -218,7 +268,7 @@ private:
     {
         const bool sda = gpio_get_level(static_cast<gpio_num_t>(m_sda)) == 0;
         const bool scl = gpio_get_level(static_cast<gpio_num_t>(m_scl)) == 0;
-        return static_cast<uint8_t>((sda ? 1U : 0U) | (scl ? 2U : 0U));
+        return static_cast<uint8_t>((sda ? kSdaLow : 0U) | (scl ? kSclLow : 0U));
     }
 
     void failedTransfer(esp_err_t err)
@@ -231,83 +281,78 @@ private:
             core_os::countDiag(codes::kTimeouts, 1, instanceId());
         } else {
             core_os::countDiag(codes::kDriverErrors, 1, instanceId());
-            m_rebuild = true;
-            setFault(true);
+            m_recovery.requestReopen();
         }
         const uint8_t low = lowLines();
         if (low != 0U) {
             requestClear(low);
+        } else {
+            m_recovery.aborted(core_os::nowUs(), m_period_us);
         }
+        setFault(m_recovery.blocked());
     }
 
     void requestClear(uint8_t low)
     {
-        m_clear = true;
-        m_stuck_lines = low;
-        m_replies.begin({});
+        m_recovery.requestClear(low);
         setFault(true);
     }
 
-    void clearBus(int64_t now_us)
+    I2cClearResult clearLines()
     {
-        m_next_recovery_us = now_us + kRecoveryRetryUs;
-        const esp_err_t err = i2c_master_bus_reset(m_bus);
-        const uint8_t after = lowLines();
-        core_os::countDiag(codes::kRecoveries, 1, instanceId());
-        if (now_us >= m_next_record_us || (err == ESP_OK && after == 0U)) {
-            m_next_record_us = now_us + kRecordIntervalUs;
-            core_os::reportDiag(codes::kBusRecovered, err, m_stuck_lines, after, instanceId());
+        GpioLines pins{static_cast<gpio_num_t>(m_sda), static_cast<gpio_num_t>(m_scl)};
+        // IDF is closed. Prime both output latches to released before
+        // enabling open-drain output, and leave external pull-ups in control.
+        pins.setSda(true);
+        pins.setScl(true);
+        if (pins.error != ESP_OK) {
+            return {pins.error, lowLines()};
         }
-        m_clear = err != ESP_OK || after != 0U;
-        if (!m_clear && !m_rebuild) {
-            m_replies.begin(m_attached);
-            setFault(false);
+        const gpio_config_t config{
+            .pin_bit_mask = (uint64_t{1} << m_sda) | (uint64_t{1} << m_scl),
+            .mode = GPIO_MODE_INPUT_OUTPUT_OD,
+            .pull_up_en = GPIO_PULLUP_ENABLE,
+            .pull_down_en = GPIO_PULLDOWN_DISABLE,
+            .intr_type = GPIO_INTR_DISABLE,
+        };
+        m_gpio_clear_mode = true;
+        const esp_err_t err = gpio_config(&config);
+        if (err != ESP_OK) {
+            return {err, lowLines()};
         }
+        const bool clear = clockI2cClear(pins);
+        return {pins.error != ESP_OK ? pins.error : (clear ? ESP_OK : ESP_ERR_TIMEOUT), lowLines()};
     }
 
-    void rebuildBus(int64_t now_us)
+    esp_err_t reopen()
     {
-        m_next_recovery_us = now_us + kRecoveryRetryUs;
-        esp_err_t err = closeDriver();
+        esp_err_t err = openDriver();
         if (err == ESP_OK) {
-            err = openDriver();
+            m_gpio_clear_mode = false;
         }
         for (size_t i = 0; err == ESP_OK && i < m_peers.size(); ++i) {
             if (m_attached.test(i)) {
                 err = addDevice(*m_peers[i], static_cast<uint8_t>(i));
             }
         }
-        if (err != ESP_OK) {
-            core_os::countDiag(codes::kDriverErrors, 1, instanceId());
-            return;
-        }
-        m_rebuild = false;
-        core_os::countDiag(codes::kBusRecreated, 1, instanceId());
-        const uint8_t low = lowLines();
-        if (low != 0U) {
-            requestClear(low);
-        } else {
-            setFault(false);
-        }
+        return err;
     }
 
     I2cPortClaim m_claim;
     Boot0 m_boot0;
     i2c_master_bus_handle_t m_bus = nullptr;
     std::array<std::unique_ptr<Peer>, kI2cAddresses> m_peers{};
-    RecoveryReplies::Addresses m_attached;
-    RecoveryReplies m_replies;
-    int64_t m_next_recovery_us = 0;
+    std::bitset<kI2cAddresses> m_attached;
+    I2cRecovery m_recovery;
     int64_t m_next_record_us = 0;
+    uint32_t m_period_us = 0;
     uint32_t m_clock_hz = 400'000;
     uint16_t m_timeout_ms = 10;
     uint8_t m_port = 0;
     uint8_t m_sda = core::defs::kNoGpio;
     uint8_t m_scl = core::defs::kNoGpio;
     uint8_t m_boot0_pin = core::defs::kNoGpio;
-    uint8_t m_stuck_lines = 0;
-    bool m_clear = false;
-    bool m_rebuild = false;
+    bool m_gpio_clear_mode = false;
 };
 
 core::Instance *make(const core::InstanceConfig &) { return new I2cBus(); }

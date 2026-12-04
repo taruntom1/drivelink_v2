@@ -242,10 +242,14 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
   `python host/test/aux_bus_bench.py --cli <cli> --endpoint serial://COM3 --confirm-bare-board --report <path>`.
   Use a bare board with a clean saved loops-only layout and idle groups.
   Collect stack high-water marks for main and both loops via the native USB
-  console when available.
-- **Pass.** Both bus instances, both nodes and their aux servo instances start
-  after SAVE/reboot. On each bus `LinkDown` blocks ARM with the aux absent,
-  `BusOverloaded` raises at 2 kHz and clears at the baseline rate, and
+  console when available. Each transport starts from the original layout.
+  If a failure leaves a recovery record, keep the pins disconnected,
+  recover protocol access with NVS preserved, and run the printed
+  `--restore <record>` command on that board.
+- **Pass.** On each bus, the master, node and its aux servo start
+  after SAVE/reboot. `LinkDown` is the sole active ARM blocker with the
+  aux absent. `BusOverloaded` raises at 2 kHz and clears after a second
+  of consecutive in-budget ticks at the baseline rate, and
   `BusFault` stays clear with the bus idle. The original saved layout and
   rates are restored, disarmed. Record loop timings and stack marks above
   1 KiB free.
@@ -255,8 +259,12 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 - **Verify.** On both transports measure loop timing with a responding aux
   using cyclic and packed mailbox exchanges. Trigger `AuxReset` and
   `ConfigRejectReason` and compare tick runtimes with a matching baseline.
-  On I2C exercise a stuck line and verify that valid frames return after
-  bus clear, including whether re-creation is needed.
+  Scope I2C with SDA held low while SCL is high, with a target that releases
+  SDA during the clear pulses, and with SCL held low throughout an attempt.
+  Check bounded waits, the STOP waveform, and re-opening after release.
+  Repeat with a transfer abort that leaves both lines high. Use an absent
+  second address to exercise the reply deadline, and verify that healthy
+  frames on either address suppress re-creation.
 - **Pass.** The records arrive within the planned loop budget and rate cap.
   I2C reports the stuck condition and recovery, valid frames resume, and
   the bus can return to cyclic. Record observed recovery times and counts.
