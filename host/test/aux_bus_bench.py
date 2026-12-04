@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from aux_smoke import BLOCKS_ARM, ENCODER, LINK, LINK_DOWN, diag_active, wait, wiring
+from aux_smoke import BLOCKS_ARM, LINK, LINK_DOWN, SERVO, diag_active, wait, wiring
 from motor_smoke import Device, preflight
 
 
@@ -24,14 +24,14 @@ def assignments(cli, type_id, instance, **params):
 def configure(cli, layout, loop, created):
     type_id, name, _, rate, node_id, params = layout
     devices = []
-    for module_type, label in ((type_id, 'bus'), (LINK, 'node'), (ENCODER, 'encoder')):
+    for module_type, label in ((type_id, 'bus'), (LINK, 'node'), (SERVO, 'servo')):
         instance = cli('add', module_type, f'ab_{name}_{label}', loop)['instance']
         created.append((module_type, instance))
         devices.append(instance)
-    bus, node, encoder = devices
+    bus, node, servo = devices
     config = [*assignments(cli, type_id, bus, **params),
               *assignments(cli, LINK, node, bus=wiring(type_id, bus), node_id=node_id),
-              *assignments(cli, ENCODER, encoder, node=wiring(LINK, node), pin_a=1, pin_b=2),
+              *assignments(cli, SERVO, servo, node=wiring(LINK, node), pwm_pin=1),
               f'5:{loop}:1={rate}']
     cli('set', *config)
     return bus, node, config
@@ -70,7 +70,7 @@ def run(cli, report):
     assert cli('status')['arm_state'] == 0, 'requires an initially disarmed board'
     types = {item['type']: item['name'] for item in cli('types')}
     assert all(types.get(type_id) == name for type_id, name in
-               ((SPI, 'bus.spi'), (I2C, 'bus.i2c'), (LINK, 'link.aux'), (ENCODER, 'feedback.aux_quadrature')))
+               ((SPI, 'bus.spi'), (I2C, 'bus.i2c'), (LINK, 'link.aux'), (SERVO, 'actuator.aux_servo_pwm')))
     loops = {realtime: next((loop['id'] for loop in info['loops'] if loop['realtime'] == realtime), None)
              for realtime in (True, False)}
     assert None not in loops.values(), 'requires a real-time loop and a non-real-time loop'

@@ -240,7 +240,7 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
   Use a bare board with a clean saved loops-only layout and idle groups.
   Collect stack high-water marks for main and both loops via the native USB
   console when available.
-- **Pass.** Both bus instances, both nodes and their aux feedback types start
+- **Pass.** Both bus instances, both nodes and their aux servo instances start
   after SAVE/reboot. On each bus `LinkDown` blocks ARM with the aux absent,
   `BusOverloaded` raises at 2 kHz and clears at the baseline rate, and
   `BusFault` stays clear with the bus idle. The original saved layout and
