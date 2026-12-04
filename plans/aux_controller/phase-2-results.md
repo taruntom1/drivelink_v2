@@ -1,7 +1,7 @@
 # Phase 2 results: the SPI and I2C transport spike
 
 Measured 2026-12-03 on two ESP32-S3 devkits with the spike app
-[`firmware/test/aux_link_spike/`](../../firmware/test/aux_link_spike/README.md)
+[`firmware/test/aux_link_spike/`](https://github.com/taruntom1/drivelink_v2/tree/edd374eefc2ac45ae1171ba26bca6c54be4be4a7/firmware/test/aux_link_spike)
 and its runner. The plan and the decisions taken from these results are in
 [implementation.md, Phase 2](implementation.md#phase-2--transport-spike-spi-and-i2c);
 the design changes are in [design.md](design.md) §5.4, §5.6, §5.7 and §13.

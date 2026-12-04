@@ -1612,6 +1612,97 @@ Phase 7 has the GPIO waveform and two-node recovery pass criteria.
 - **Gate:** `python tools/validate.py full` (a new check), which includes
   `aux-s3` and `aux-native`.
 
+Next: Phase 6 is complete and in review. Phase 7 picks up the bench bring-up.
+
+**Approved decisions (2026-12-04).**
+
+- **HAL:** the aux `Hal` is a thin layer over the firmware's `motor_hal`
+  (MCPWM, 6 motors), `rotary_encoder_hal` (PCNT, 4 units, glitch filter) and
+  `servo_hal` (LEDC, 8 channels on 4 shared-frequency timers), pulled in as
+  IDF components; their pools match the S3 board's. `hal.hpp` and the common
+  README change their rule: opens and closes run in the link task and may
+  allocate; writes and reads never allocate or block.
+- **Boards:** a Kconfig choice picks the board file (SPI by default, I2C
+  through an sdkconfig fragment). `aux-s3` runs two zero-warning
+  `idf.py build`s, the I2C one in its own build directory (like `fw-nolog`).
+  Both board files get a native test in `aux-native` (`checkBoard`, node ids
+  per strap combination, pins inside the S3 module pins).
+- **Pins:** as DriveLink's Phase 5c bench wiring: the SPI slave on the FSPI
+  IOMUX pins GPIO10–13, the I2C slave on GPIO4/5 (I2C0). Both board files
+  keep both buses' pins out of the pin table, so Phase 7 can wire both buses
+  at once and reflash to switch. The I2C board has two address straps; both
+  boards one driver-enable GPIO. The pin table is `core/gpio_policy.hpp`'s
+  module pins less the reserved ones and the RGB LED pin; strapping pins 0,
+  3, 45 and 46 are flagged unsafe at reset.
+- **Tasks:** one link task (core 1) makes every `LinkSlave` and `Hal` call.
+  The ISRs only capture timestamps and FIFO bytes and notify it; a 1 kHz
+  `esp_timer` notifies it for `poll()`. Each driver keeps its ISR-task state
+  under one spinlock.
+- **Console:** a boot log (board check, node id, session id, version) and a
+  low-priority task printing the link and driver counters every 5 s
+  (Kconfig switch). Nothing is logged on the link path.
+- **Spike:** deleted whole. The Phase 7 scope names the last commit with
+  `run_spike.py` (its serial helper and wire check) for the bench scripts.
+- **Bench:** a flash-and-boot smoke of both builds on the spare devkit
+  (asked before flashing), logged in the hardware log.
+- One PR, about 2,900–3,400 changed lines without the ~3,900 deleted spike
+  lines.
+
+**Steps and acceptance:**
+
+- [x] Record the plan; Phase 6 in progress.
+- [x] IDF component registration for `aux_controller/common`, the amended
+  `Hal` rule, the project skeleton (CMake, sdkconfig defaults and the I2C
+  fragment, Kconfig board choice, identity and boot log) and both board
+  files. Native tests: both boards pass `checkBoard`, node ids for every
+  strap combination, every pin inside `kEsp32s3ModulePins`.
+- [x] The S3 `Hal` over the firmware HALs, the driver enable and the strap
+  reads.
+- [x] The SPI slave (DMA sized from `rx_capacity`, TX zero-filled, NSS edge
+  start, packed mailbox reply), the link task and the 1 kHz poll timer.
+  Native tests for the pure NSS edge matching.
+- [x] The register-level I2C slave from the spike (own IRAM ISR, preloaded
+  reply, reset after every STOP of a transfer that touched it, other STOPs
+  ignored, SCL-low release). Native tests for the pure exchange-start
+  estimate (first byte minus two byte times, checked against the request's
+  bit time ±25 %, else request end minus bit time).
+- [x] The stats task, the target README, the `aux-s3` check, its CI job,
+  `tools/version.py` and the validate tests, and the docs.
+- [x] Delete the spike; edit the Phase 7 scope.
+- [x] Gate: `python tools/validate.py full`, zero warnings.
+- [x] Bench: both builds boot on the spare devkit, the board check passes,
+  the node id matches the straps, the session id changes per boot, no
+  channel output is driven. Logged in the hardware log.
+- [x] Handoff and the PR into `aux_controller`.
+
+**Results (2026-12-05).** The gate (`full`) passed 16 of 19 checks with zero
+warnings; `ros-jazzy`, `ros-deb` and `ros-deb-install` were unavailable
+(Docker not running) and are left to CI. `guide` first failed for want of
+the worktree's `build/guide-venv`, then passed. The ISRs and their helpers
+link into IRAM and no `i2c_ll_*` function is emitted out of line. Both
+builds booted on the COM5 devkit; the stats task's 3 KiB stack left 940
+bytes free, so it has 4 KiB (1960 free).
+
+**Deviations from the plan.**
+
+- Steps 2 to 5 landed as two commits: the pure parts (with every native
+  test, including the SPI and I2C helpers) and then the whole IDF project
+  with the `aux-s3` check, as the app needs every driver to link.
+- The link task is on the task watchdog with `CONFIG_ESP_TASK_WDT_PANIC`:
+  a hung task resets the aux, which puts every output back to its reset
+  state. It adds a protection and changes no safety rule.
+- The console is UART0 on the devkit's CH343 (COM5), which also flashes it;
+  the partition table is IDF's single app (the S3 aux has no bootloader of
+  ours, design §13).
+- The I2C reload no longer busy-waits for an idle bus as the spike did: the
+  link task retries on its next wake and forces the reset after 20 ms, so
+  `poll()` keeps running.
+- On SPI a reply `poll()` rebuilds between exchanges can't replace the
+  queued one (`stale_reply`); the next exchange carries it.
+- `native` no longer lists all of `aux_controller` as an input, only
+  `common/` and `test/support/`, so the S3 target and the aux tests don't
+  select it; `aux-native` reads `core/gpio_policy.hpp`.
+
 ### Phase 7 — Two-devkit HIL (first bring-up)
 
 - Before attaching the aux, run the deferred [Phase 5c bare-board smoke](../hardware-checklist.md#spi-and-i2c-bare-board-smoke-phase-5c) and record
@@ -1635,6 +1726,21 @@ Phase 7 has the GPIO waveform and two-node recovery pass criteria.
   - host and ROS-facing behaviour through the agent.
   Bench checks and pass criteria in the hardware checklist; runs in the
   hardware log.
+- **From Phase 6:** the aux is `aux_controller/targets/esp32s3`
+  ([README](../../aux_controller/targets/esp32s3/README.md)) on the COM5
+  devkit, flashed per board file (SPI: node id 0 on GPIO 10-13; I2C: 0x28
+  plus straps on GPIO 15/16, SDA 4 / SCL 5; driver enable GPIO 14). Its
+  console prints the link and driver counters every 5 s (UART0, 115200): use
+  them for the aux side of every check. DriveLink's `bus.i2c` `clock_hz` must
+  match the I2C board's assumed 400 kHz, or the aux's sample offsets shift.
+  The Phase 2 runner's serial helper (CH343 DTR/RTS handling, JSON-lines
+  reads) and wire check are at
+  [`run_spike.py`](https://github.com/taruntom1/drivelink_v2/blob/edd374eefc2ac45ae1171ba26bca6c54be4be4a7/firmware/test/aux_link_spike/run_spike.py)
+  (the spike was deleted in Phase 6): lift them into the bench scripts.
+  Check on the bench: the SPI reply lag after a watchdog latch (the queued
+  reply can't be recalled, `stale_reply`), the I2C `start_fallback` and
+  `busy_timeouts` counts, the link task's longest service, and the free
+  stack of both aux tasks (above 1 KiB).
 - **Gate:** a bench phase: it merges only with every bench check run and
   recorded (a check can't be deferred here). Plus the checks-before-a-PR rows
   for whatever fixes the bring-up needs.

@@ -408,6 +408,25 @@ jobs:
           . "$IDF_PATH/export.sh"
           python3 tools/validate.py --only ${{ matrix.check }}
 
+  aux-s3:
+    name: idf.py build (ESP32-S3 aux, SPI and I2C boards)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['aux-s3']
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.2
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (zero warnings)
+        shell: bash
+        run: |
+          set -eo pipefail
+          # The checkout is owned by another user than the container's;
+          # IDF runs git to stamp the app version.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          python3 tools/validate.py --only aux-s3
+
   firmware-package:
     name: Firmware package (ESP32-S3)
     needs: changes

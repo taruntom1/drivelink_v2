@@ -42,6 +42,14 @@ The no-log variant (`CONFIG_DIAG_CONSOLE_LOG=n`) is the one build run from insid
 idf.py -B build_variant -D SDKCONFIG=build_variant/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.ci.nolog" build
 ```
 
+**ESP32-S3 aux target** (`aux_controller/targets/esp32s3`, [README](../aux_controller/targets/esp32s3/README.md)): one build per board file, each in its own directory, from inside the target as `aux-s3` builds them:
+
+```bash
+idf.py -B build/spi -D SDKCONFIG=build/spi/sdkconfig -D SDKCONFIG_DEFAULTS=sdkconfig.defaults build
+idf.py -B build/i2c -D SDKCONFIG=build/i2c/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.board_i2c" build
+idf.py -B build/spi -D SDKCONFIG=build/spi/sdkconfig -p COM5 flash monitor
+```
+
 **Native unit tests** (no IDF export needed; CMake 3.20+, a C++23 compiler,
 Ninja and Python 3 with PyYAML). On Windows, run:
 
@@ -70,7 +78,8 @@ firmware/test/native/build/native_tests -tc="*SetTiming*"    # one test (doctest
 ```
 
 **Aux native tests** (the aux firmware common code in `aux_controller/common/`,
-[README](../aux_controller/common/README.md)): their own CMake project,
+[README](../aux_controller/common/README.md), and the S3 target's board files
+and pure helpers): their own CMake project,
 C++20 without extensions as the aux targets build it, with the same
 compilers and tools as the native tests (`build/ucrt64/` on Windows).
 
@@ -212,7 +221,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 | `guide` | Guide builder tests, warning-free build, Pagefind index, navigation, links, anchors and local assets | The guide virtual environment in `build/guide-venv`, or the calling Python with `guide/requirements.txt` installed |
 | `gen` | `gen.py --check`, `version.py --check` (every consumer names the root `VERSION`), the generator's tests, the script's own tests (`tools/tests`), `protocol.py`, the GUI `Theme` (`gen_theme.py --check` and its tests), the third-party notices (`gen_notices.py --check` for the GUI, the firmware and the CLI and agent packages' `host/notices/`, and its tests) | The Python that runs the script |
 | `native` | Configure, build and ctest of `firmware/test/native` (C++23) | Windows: explicitly named MSYS2 UCRT64 GCC 16.2 and Qt CMake/CTest/Ninja, isolated `build/ucrt64/` and runtime PATH. Linux: GCC, CMake/CTest and Ninja from `PATH` |
-| `aux-native` | Configure, build and ctest of `aux_controller/test/native` (C++20, no extensions) | The same tools as `native` |
+| `aux-native` | Configure, build and ctest of `aux_controller/test/native` (C++20, no extensions): the aux common code, and the S3 target's board files and pure helpers | The same tools as `native` |
 | `host-win` | The `windows-mingw` preset: build, ctest (including the offscreen GUI tests), `install_smoke.py`. Windows only | Qt's MinGW GCC 13.1.0 (version checked), CMake and Ninja, first on `PATH`; Qt 6.12.0 from `C:/Qt/6.12.0/mingw_64` |
 | `installer` | `tools/package_win.py`: the `windows-mingw-release` preset, the `windeployqt` staging directory, its notices coverage and a self-contained smoke (Qt and MinGW off `PATH`), then the Inno Setup installer in `build/installer/`. Windows only | As `host-win`, plus Inno Setup 6 (`ISCC`): `winget install --id JRSoftware.InnoSetup -e` |
 | `host-linux` | The `linux` preset (with the GUI against Ubuntu's Qt 6.10): build, ctest (not label `agent`), `install_smoke.py` | On Windows it runs inside WSL (the default distro, or `DRIVELINK_WSL_DISTRO`). It first runs `tools/setup_linux.sh --check host` and names the fix when a package is missing |
@@ -224,6 +233,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 | `ros-deb` | `tools/package_ros.py` stages the four ROS packages, runs Bloom and builds the Debian binaries. It checks the resulting names, versions and exact dependencies between the DriveLink ROS packages. Local packages go in `build/ros-debs/<distro>/` | Docker with the Lyrical and Jazzy images and the `ros-deb` profile. CI runs on the native amd64 and arm64 runners |
 | `ros-deb-install` | Builds the Ubuntu 24.04 CLI and agent packages, combines them with the Ubuntu 26.04 `deb` output and the two `ros-deb` outputs, and signs the repository with a test key. It then installs from the signed repo and runs the bringup launch against the installed agent and vdev in both distros | Docker with clean ROS images. Locally run `--only deb ros-deb ros-deb-install` from Ubuntu 26.04 or Windows with WSL set up for the `deb` check. CI tests from the signed `apt-repo` artifact on each architecture |
 | `fw`, `fw-nolog`, `fw-hil-app` | `idf.py build` of the firmware, its no-log variant and the HIL test app, each from inside its app, failing on any `warning:` | ESP-IDF: the caller's export if there is one. Otherwise, on Windows, `export.ps1` with the two fixes of this guide |
+| `aux-s3` | `idf.py build` of the ESP32-S3 aux target twice, its SPI and its I2C board file (`build/spi`, `build/i2c` inside the target), failing on any `warning:` | As `fw` |
 | `fw-package` | `idf.py reconfigure build` of the firmware (the version is read at configure time), then `tools/package_fw.py`: checks the app image's embedded version and project name, and writes `build/firmware/drivelink-firmware-<version>/` (a merged image for 0x0, the parts at their offsets, the OTA app, the ELF, `flash_args.json`, `README.txt`, licence, `firmware/notices/THIRD_PARTY_NOTICES.txt`, `SHA256SUMS`) | As `fw` (esptool comes with ESP-IDF) |
 
 - **Modes.** `quick` is `gen`, `native`, `aux-native` and the host check of this OS (on Linux also `agent`). `full` is every check. `--only` and `--skip` pick by name. The summary names the checks a run left out. A `full` run with nothing left out is the full gate; a PR needs less ([Checks before a PR](#checks-before-a-pr)).
@@ -264,7 +274,8 @@ CI runs every check on every pull request (a PR into `aux_controller` only those
 | ROS packages, or what they use of the host library | `ros` |
 | Installer, `.deb`, apt, ROS or firmware packages | the check of that package |
 | Guide, or text the guide includes | `guide` |
-| `aux_controller/common/`, the aux link in `protocol/` | `aux-native` and `native` (DriveLink's aux link node runs against the aux common code there), and `host-win` (vdev's `bus.sim` builds it; `host-aux`); plus the `protocol/` row for `protocol/` |
+| `aux_controller/common/`, the aux link in `protocol/` | `aux-native` and `native` (DriveLink's aux link node runs against the aux common code there), `host-win` (vdev's `bus.sim` builds it; `host-aux`) and `aux-s3`; plus the `protocol/` row for `protocol/` |
+| `aux_controller/targets/esp32s3/`, or the firmware HALs it uses (`motor_hal`, `rotary_encoder_hal`, `servo_hal`, `rtos_util`) | `aux-s3` and `aux-native` (the board files and pure helpers) |
 
 - On Linux, `host-linux` takes the place of `host-win`. A check that cannot run on the PC is left to CI and named in the PR.
 - **Keep `native` local.** CI runs it only on Linux, the PC with UCRT64 GCC.
@@ -354,6 +365,7 @@ CI runs on every pull request, on pushes to `main` (and, until the aux controlle
 **Path filter for `aux_controller` PRs (temporary).** The first job, `changes`, decides which jobs run. On a pull request whose base is `aux_controller` it runs `tools/validate.py --affected <base sha>`: the files changed since the merge base select the checks whose scoped inputs (the fingerprint's pathspecs) they touch, and the checks select the jobs of the `CI_JOBS` table in `validate.py`. A job whose own steps run files outside its checks lists them as its `inputs` there (the installed-package smoke scripts of `linux-install`), so a change to them selects the job too. Every job a selected job needs runs as well. A change under `.github/` or to `tools/validate.py` selects everything, and so does a git error (with a warning). A plans-only PR runs only `changes`, and a docs-only one adds `native-tests` (for `gen`). A skipped job reports as skipped, which GitHub treats as passing. Every other event (PRs into `main`, pushes to `main` or `aux_controller`, tags) selects every job, so each merge into `aux_controller` gets a full run. Locally, `python tools/validate.py --affected origin/aux_controller` prints the same selection for the branch's commits. The aux controller's promote PR into `main` removes the `changes` job, `--affected`, `CI_JOBS` and these notes ([plan](../plans/aux_controller/implementation.md#validation-and-ci)).
 
 - `fw`, `fw-nolog` and `fw-hil-app`, one job each, in the `espressif/idf:v5.5.2` container.
+- `aux-s3` (both S3 aux boards) in its own job in the same container.
 - `firmware-package` runs `fw-package` in the same container (git marked safe,
   so the version has its `+g<sha7>`) and uploads `drivelink-firmware`.
 - `release` runs only on a pushed `v*` tag, after every other job passed; it

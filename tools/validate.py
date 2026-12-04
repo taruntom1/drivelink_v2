@@ -592,6 +592,17 @@ def plan_guide(jobs):
 NOLOG = ['-B', 'build_variant', '-D', 'SDKCONFIG=build_variant/sdkconfig',
          '-D', 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.ci.nolog']
 
+# The S3 aux target's two board files, each in its own build directory under
+# aux_controller/targets/esp32s3/build/.
+AUX_S3_SPI = ['-B', 'build/spi', '-D', 'SDKCONFIG=build/spi/sdkconfig', '-D', 'SDKCONFIG_DEFAULTS=sdkconfig.defaults']
+AUX_S3_I2C = ['-B', 'build/i2c', '-D', 'SDKCONFIG=build/i2c/sdkconfig',
+              '-D', 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.board_i2c']
+
+
+def plan_aux_s3(jobs):
+    app = 'aux_controller/targets/esp32s3'
+    return idf_build(app, *AUX_S3_SPI)(jobs) + idf_build(app, *AUX_S3_I2C)(jobs)
+
 # Per-check input pathspecs so unchanged subsystems reuse their last pass.
 HOST_COMMON_INPUTS = (
     'host/superbuild', 'host/cmake', 'host/libdrivelink', 'host/vdev', 'host/cli', 'host/test',
@@ -609,10 +620,11 @@ CHECKS = [
           inputs=('guide', 'protocol/defs', 'tools/gen', 'tools/guide.py', 'tools/version.py',
                   'tools/validate.py', 'host/gui/theme', 'packaging/apt', 'VERSION', 'LICENSE')),
     Check('native', 'native unit tests (firmware/test/native)', plan_native,
-          inputs=('firmware/test/native', 'firmware/components', 'protocol', 'aux_controller', 'tools/gen',
-                  'tools/validate.py')),
-    Check('aux-native', 'aux firmware common native tests (aux_controller/test/native)', plan_aux_native,
+          inputs=('firmware/test/native', 'firmware/components', 'protocol', 'aux_controller/common',
+                  'aux_controller/test/support', 'tools/gen', 'tools/validate.py')),
+    Check('aux-native', 'aux firmware native tests (aux_controller/test/native)', plan_aux_native,
           inputs=('aux_controller', 'protocol', 'firmware/test/native/third_party/doctest',
+                  'firmware/components/core/include/core/gpio_policy.hpp',
                   'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
     Check('host-win', 'host build and tests, Qt MinGW', plan_host_win, windows_only=True,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/agent', 'protocol', 'firmware/components',
@@ -671,6 +683,12 @@ CHECKS = [
           build_dir=ROOT / 'firmware/test/uart_comm/build',
           inputs=('firmware/test/uart_comm', 'firmware/components', 'protocol',
                   'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
+    Check('aux-s3', 'ESP32-S3 aux target builds (SPI and I2C board), zero warnings', plan_aux_s3,
+          build_dir=ROOT / 'aux_controller/targets/esp32s3/build',
+          inputs=('aux_controller/targets/esp32s3', 'aux_controller/common', 'protocol',
+                  'firmware/components/motor_hal', 'firmware/components/rotary_encoder_hal',
+                  'firmware/components/servo_hal', 'firmware/components/rtos_util',
+                  'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
     Check('fw-package', 'firmware release package (merged image, parts, OTA app, notices)',
           plan_fw_package,
           inputs=('firmware', ':(exclude)firmware/test', 'protocol', 'cmake/DriveLinkVersion.cmake',
@@ -704,6 +722,7 @@ CI_JOBS = {
     'apt-repo': CiJob(('apt-repo',), needs=('linux-package', 'ros-deb')),
     'apt-install': CiJob(('ros-deb-install',), needs=('apt-repo',)),
     'firmware': CiJob(('fw', 'fw-nolog', 'fw-hil-app')),
+    'aux-s3': CiJob(('aux-s3',)),
     'firmware-package': CiJob(('fw-package',)),
     'guide-preview': CiJob(('guide',), needs=('host-linux-tests', 'firmware-package', 'apt-repo')),
     'native-tests': CiJob(('gen', 'native', 'aux-native')),
