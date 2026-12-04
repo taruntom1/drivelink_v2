@@ -1612,6 +1612,70 @@ Phase 7 has the GPIO waveform and two-node recovery pass criteria.
 - **Gate:** `python tools/validate.py full` (a new check), which includes
   `aux-s3` and `aux-native`.
 
+Next: step 2, the common IDF component, the project skeleton and the board
+files.
+
+**Approved decisions (2026-12-04).**
+
+- **HAL:** the aux `Hal` is a thin layer over the firmware's `motor_hal`
+  (MCPWM, 6 motors), `rotary_encoder_hal` (PCNT, 4 units, glitch filter) and
+  `servo_hal` (LEDC, 8 channels on 4 shared-frequency timers), pulled in as
+  IDF components; their pools match the S3 board's. `hal.hpp` and the common
+  README change their rule: opens and closes run in the link task and may
+  allocate; writes and reads never allocate or block.
+- **Boards:** a Kconfig choice picks the board file (SPI by default, I2C
+  through an sdkconfig fragment). `aux-s3` runs two zero-warning
+  `idf.py build`s, the I2C one in its own build directory (like `fw-nolog`).
+  Both board files get a native test in `aux-native` (`checkBoard`, node ids
+  per strap combination, pins inside the S3 module pins).
+- **Pins:** as DriveLink's Phase 5c bench wiring: the SPI slave on the FSPI
+  IOMUX pins GPIO10–13, the I2C slave on GPIO4/5 (I2C0). Both board files
+  keep both buses' pins out of the pin table, so Phase 7 can wire both buses
+  at once and reflash to switch. The I2C board has two address straps; both
+  boards one driver-enable GPIO. The pin table is `core/gpio_policy.hpp`'s
+  module pins less the reserved ones and the RGB LED pin; strapping pins 0,
+  3, 45 and 46 are flagged unsafe at reset.
+- **Tasks:** one link task (core 1) makes every `LinkSlave` and `Hal` call.
+  The ISRs only capture timestamps and FIFO bytes and notify it; a 1 kHz
+  `esp_timer` notifies it for `poll()`. Each driver keeps its ISR-task state
+  under one spinlock.
+- **Console:** a boot log (board check, node id, session id, version) and a
+  low-priority task printing the link and driver counters every 5 s
+  (Kconfig switch). Nothing is logged on the link path.
+- **Spike:** deleted whole. The Phase 7 scope names the last commit with
+  `run_spike.py` (its serial helper and wire check) for the bench scripts.
+- **Bench:** a flash-and-boot smoke of both builds on the spare devkit
+  (asked before flashing), logged in the hardware log.
+- One PR, about 2,900–3,400 changed lines without the ~3,900 deleted spike
+  lines.
+
+**Steps and acceptance:**
+
+- [x] Record the plan; Phase 6 in progress.
+- [ ] IDF component registration for `aux_controller/common`, the amended
+  `Hal` rule, the project skeleton (CMake, sdkconfig defaults and the I2C
+  fragment, Kconfig board choice, identity and boot log) and both board
+  files. Native tests: both boards pass `checkBoard`, node ids for every
+  strap combination, every pin inside `kEsp32s3ModulePins`.
+- [ ] The S3 `Hal` over the firmware HALs, the driver enable and the strap
+  reads.
+- [ ] The SPI slave (DMA sized from `rx_capacity`, TX zero-filled, NSS edge
+  start, packed mailbox reply), the link task and the 1 kHz poll timer.
+  Native tests for the pure NSS edge matching.
+- [ ] The register-level I2C slave from the spike (own IRAM ISR, preloaded
+  reply, reset after every STOP of a transfer that touched it, other STOPs
+  ignored, SCL-low release). Native tests for the pure exchange-start
+  estimate (first byte minus two byte times, checked against the request's
+  bit time ±25 %, else request end minus bit time).
+- [ ] The stats task, the target README, the `aux-s3` check, its CI job,
+  `tools/version.py` and the validate tests, and the docs.
+- [ ] Delete the spike; edit the Phase 7 scope.
+- [ ] Gate: `python tools/validate.py full`, zero warnings.
+- [ ] Bench: both builds boot on the spare devkit, the board check passes,
+  the node id matches the straps, the session id changes per boot, no
+  channel output is driven. Logged in the hardware log.
+- [ ] Handoff and the PR into `aux_controller`.
+
 ### Phase 7 — Two-devkit HIL (first bring-up)
 
 - Before attaching the aux, run the deferred [Phase 5c bare-board smoke](../hardware-checklist.md#spi-and-i2c-bare-board-smoke-phase-5c) and record
