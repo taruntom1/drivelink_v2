@@ -1733,6 +1733,26 @@ machines and the CI wiring held. Fixed:
 
 ### Phase 7 — Two-devkit HIL (first bring-up)
 
+Next: Build the HIL runner and fixture tests while the bench equipment is staged.
+
+**Agreed plan (2026-12-05).** One PR into `aux_controller`, estimated at
+1,000–1,500 changed lines before bring-up fixes. Use a scripted runner with
+operator checkpoints and machine-readable evidence. Stage the missing bench
+hardware and waveform equipment before running the complete gate. Require zero
+unexpected losses over 10,000 exchanges at 1 kHz SPI and 100 Hz I2C.
+
+- [ ] Add the runner, report and recovery handling, and exercise them with
+  fixtures. Reuse Phase 5c layout recovery and the aux smoke's device helpers.
+- [ ] Run the local gate (`gen`, `native`, `host-win`), build normal DriveLink
+  firmware and both S3 aux variants, and validate any bring-up fixes by area.
+- [ ] Confirm wiring, approved outputs and equipment. Run the Phase 5c
+  bare-board smoke first, including COM4 stack evidence.
+- [ ] Run the SPI and I2C matrix in the hardware checklist. Capture timing,
+  diagnostics, wire faults and physical outputs, then run agent and ROS
+  checks. Restore the original layout, rates and SPI aux build.
+- [ ] Log the actual runs, record the handoff, and open the Phase 7 PR
+  once every required hardware check passes.
+
 - Before attaching the aux, run the deferred [Phase 5c bare-board smoke](../hardware-checklist.md#spi-and-i2c-bare-board-smoke-phase-5c) and record
   loop timing and stack marks on normal firmware.
 
