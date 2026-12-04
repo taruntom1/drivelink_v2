@@ -15,6 +15,12 @@ Build, flash and bench-build commands are in the [development guide](development
 - **COM3** is the CH343 adapter on UART0 (GPIO43/44). It carries the protocol and
   also flashes the board through DTR/RTS.
 - **COM4** is the native USB port, the console. The same cable carries [JTAG](#jtag).
+- **COM5** is the CH343 adapter of the second devkit (`1cdbd446eba8`), the
+  aux for the aux controller's bring-up. It runs the
+  [S3 aux target](../aux_controller/targets/esp32s3/README.md): flash it and
+  read its console (boot log and stats lines, 115200) through COM5. Its board
+  files use GPIO 10-13 (SPI) and 4/5 (I2C), DriveLink's bench pins for its
+  aux buses.
 
 ## The board through the agent (WSL)
 

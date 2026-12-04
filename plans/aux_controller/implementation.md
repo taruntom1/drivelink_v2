@@ -1612,8 +1612,7 @@ Phase 7 has the GPIO waveform and two-node recovery pass criteria.
 - **Gate:** `python tools/validate.py full` (a new check), which includes
   `aux-s3` and `aux-native`.
 
-Next: step 6, the target README and the docs (the stats task, the `aux-s3`
-check, its CI job and `tools/version.py` are in).
+Next: step 7, delete the spike and edit the Phase 7 scope.
 
 **Approved decisions (2026-12-04).**
 
@@ -1667,7 +1666,7 @@ check, its CI job and `tools/version.py` are in).
   ignored, SCL-low release). Native tests for the pure exchange-start
   estimate (first byte minus two byte times, checked against the request's
   bit time ±25 %, else request end minus bit time).
-- [ ] The stats task, the target README, the `aux-s3` check, its CI job,
+- [x] The stats task, the target README, the `aux-s3` check, its CI job,
   `tools/version.py` and the validate tests, and the docs.
 - [ ] Delete the spike; edit the Phase 7 scope.
 - [ ] Gate: `python tools/validate.py full`, zero warnings.
