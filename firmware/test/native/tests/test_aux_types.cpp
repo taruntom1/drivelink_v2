@@ -2,7 +2,7 @@
 // AuxLinkEngine and aux_common's LinkSlave on a FakeBus (aux_link_rig.hpp).
 // The shared logic above them is covered by the Phase 3 suites
 // (test_motor_hardware.cpp, test_servo_module.cpp); the aux types end to end
-// on bus.sim are in test_aux_link_module.cpp.
+// on bus.sim are in test_aux_types_module.cpp.
 
 #include "doctest.h"
 

@@ -1360,7 +1360,7 @@ two consecutive ids always differ, which is all the restart rule compares.
 - **Gate:** `gen native fw fw-nolog host-win aux-native agent ros` (`ros`
   left to CI if the PC can't run it).
 
-Next: step 5, Core tests on bus.sim and the firmware registration (the CLI golden is re-recorded in step 6, once vdev builds).
+Next: step 6, vdev (the CLI golden is re-recorded once vdev builds).
 
 **Decisions (user, 2026-12-04):**
 
@@ -1418,7 +1418,7 @@ plant, CMake, README); `tools/validate.py` (`aux_controller` in
   cycle, the count continued across an aux reset), servo (ticks to µs,
   output and fallback), `ConfigRejected` in `poll()`. Tests
   (`test_aux_types.cpp`): each backend against the engine rig.
-- [ ] 5. Core tests with `bus.sim` (`test_aux_types_module.cpp`): force
+- [x] 5. Core tests with `bus.sim` (`test_aux_types_module.cpp`): force
   follows arm, disarm and the monitor stop (a stalled loop too); duty cap and
   reversal on the wire; servo output and `hold_park` fallback reach the sim
   aux; measured dt, `fresh` false on a lost cycle; count continuity across an
