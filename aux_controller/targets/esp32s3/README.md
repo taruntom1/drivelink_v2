@@ -39,7 +39,7 @@ The devkit boards (`boards/devkit.hpp`), wired like DriveLink's bench buses:
 |---|---|---|
 | Transport | SPI2 slave, CS 10, MOSI 11, SCLK 12, MISO 13 (its IOMUX pins), mode 0 | I2C0 slave, SDA 4, SCL 5, 400 kHz assumed |
 | Node id | 0 (DriveLink's first CS slot) | 0x28, plus GPIO 15 (adds 1) and GPIO 16 (adds 2) read high at boot: 0x28..0x2B |
-| Driver enable | GPIO 14, high enables | GPIO 14 |
+| Driver enable | GPIO 14, high enables (needs a board pull-down) | GPIO 14 |
 
 Both offer the same 18 pins: 0, 1, 2, 3, 6, 7, 8, 9, 17, 18, 21, 39, 40, 41,
 42, 45, 46, 47, each for MCPWM motor PWM, LEDC servo PWM, PCNT encoder A/B or
@@ -59,12 +59,26 @@ frequency), 8 LEDC channels on 4 frequencies, 4 PCNT units. Limits: motor PWM
   timestamps and wake it; a 1 kHz `esp_timer` wakes it for
   `LinkSlave::poll()` (the watchdog and due reversals; a reversal's zero may
   last up to one poll period longer than its PWM period). Each driver keeps
-  its interrupt-task state under one spinlock.
+  its interrupt-task state under one spinlock: the I2C interrupt runs on the
+  link task's core, the GPIO interrupts (SPI's NSS edges) on core 0, where
+  `app_main` installs their service.
 - **Outputs off until commanded.** At boot every channel pin is as at reset
-  and the driver enable low; a board check error, a failed transport start
-  or a failed HAL init leaves the link stopped. Closing a channel puts its
-  pins back to input with a weak pull-down. The link task is on the task
-  watchdog (`CONFIG_ESP_TASK_WDT_PANIC`): a hang resets the aux.
+  and `S3Hal::init` drives the driver enable low; until then (the ROM, the
+  bootloader, early `app_main`) the enable pin floats, so the board needs a
+  pull-down on it, as on every aux output (design §6.2). A board check
+  error, a failed transport start or a failed HAL init leaves the link
+  stopped. Closing a channel puts its pins back to input with a weak
+  pull-down.
+- **A hung link task.** The link's own watchdog is polled by the link task,
+  so it can't trip while that task hangs. The task is on the task watchdog
+  with a 1 s timeout (`CONFIG_ESP_TASK_WDT_TIMEOUT_S`, the minimum) and
+  `CONFIG_ESP_TASK_WDT_PANIC`: a hang resets the aux within about 1 s, the
+  longest timeout CONFIGURE allows, and every output goes back to its reset
+  state.
+- **Logging.** After the boot lines `app_main` sets every log tag to WARN:
+  the firmware HALs log each channel open and close at INFO, and on the
+  UART console a line costs ~10 ms of the link task at START, past the
+  watchdog's timeout. Only a refused open (a warning) still logs there.
 - **Allocation.** Setup allocates (the slave, the DMA buffers). Channel opens
   and closes create and free the drivers' handles, at START and when a
   configuration is dropped only (the `Hal` rule). Nothing allocates, blocks
@@ -105,7 +119,8 @@ controller and preloads the next reply.
   a byte gone from the preloaded TX FIFO, or a reload that met a busy bus);
   other STOPs on a shared bus are counted and ignored.
 - Past the reply the master reads zeros (up to 192 bytes), never a stretched
-  SCL.
+  SCL. `leftover` counts reloads whose reply the master didn't read whole
+  (a partial read, or an exchange aborted before the read).
 - The exchange start is the first request byte (the RX FIFO watermark at one
   byte) minus two byte times when the read-address match follows it by the
   request's byte times ±25 %; otherwise the match minus the whole request's

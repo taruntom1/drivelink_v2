@@ -117,6 +117,12 @@ extern "C" void app_main(void)
                  b.i2c.sda, b.i2c.scl, slave.nodeId(), b.i2c.clock_hz);
     }
 
+    // From here on only warnings and errors log. Channel opens and closes run
+    // on the link task, and the firmware HALs log a line at INFO for each:
+    // on the UART console that would stall the link ~10 ms a line and trip
+    // the aux watchdog at START. The stats lines use printf.
+    esp_log_level_set("*", ESP_LOG_WARN);
+
     static aux_s3::LinkRunner runner(slave, transport);
     if (runner.start() != ESP_OK) {
         return;

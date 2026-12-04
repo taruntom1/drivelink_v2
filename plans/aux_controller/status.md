@@ -17,7 +17,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 5a | DriveLink bus API, link.aux node and bus.sim | merged | [#160](https://github.com/taruntom1/drivelink_v2/pull/160) |
 | 5b | Aux raw-I/O types and vdev | merged | [#163](https://github.com/taruntom1/drivelink_v2/pull/163) |
 | 5c | SPI and I2C buses on the device | merged | [#165](https://github.com/taruntom1/drivelink_v2/pull/165) |
-| 6 | ESP32-S3 aux target | in review | [#167](https://github.com/taruntom1/drivelink_v2/pull/167) |
+| 6 | ESP32-S3 aux target | merged | [#167](https://github.com/taruntom1/drivelink_v2/pull/167), review follow-up [#168](https://github.com/taruntom1/drivelink_v2/pull/168) |
 | 7 | Two-devkit HIL (first bring-up) | planned | |
 | 8 | Closed-loop motor | planned | |
 | 9 | STM32F411 target | planned | |
@@ -336,6 +336,15 @@ queued one can't be recalled; the I2C sample offsets assume the board's
 400 kHz; a reversal's zero may last up to one 1 ms poll longer than its PWM
 period. Bench: both builds booted on the COM5 devkit (hardware log
 2026-12-05), left on the SPI build.
+
+**Phase 6 review follow-up.** After the merge, an independent review led
+to a follow-up PR (user decisions 2026-12-05, record in the Phase 6 section
+of the plan): a 1 s task watchdog bounds a hung link task; the aux logs only
+warnings after boot, so channel opens at START don't stall the link past its
+watchdog; `ChannelBank::poll` latches a settled zero, so a motor idle at zero
+for over ~36 min still drives at once ([common README](../../aux_controller/common/README.md));
+the I2C `leftover` count and a request race are fixed; the driver enable
+needs a board pull-down until the HAL drives it.
 
 ## Notes for later phases
 

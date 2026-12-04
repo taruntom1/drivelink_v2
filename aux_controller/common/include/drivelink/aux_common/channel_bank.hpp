@@ -83,6 +83,9 @@ private:
         bool reverse = false;     ///< the DIR level last written with a nonzero magnitude
         bool dir_known = false;   ///< false after start(): the first drive waits a period
         TimeUs zero_since = 0;    ///< when the output last went to zero
+        /// A whole PWM period has passed at zero since zero_since: poll()
+        /// latches it, so a zero older than 2^31 µs never reads as "not yet".
+        bool zero_settled = false;
         bool released = false;    ///< force bit clear, latch clear
         bool pending = false;     ///< a reversal waits for its zero period
         int16_t target = 0;       ///< the duty the reversal applies
@@ -98,6 +101,10 @@ private:
 
     void closeAll();
     void driveMotor(uint8_t index, int16_t duty, TimeUs now);
+    /// The output went to zero at `now`: the reversal rule's period starts.
+    static void startZero(Motor &m, TimeUs now);
+    /// The output has been zero for at least one PWM period.
+    static bool zeroDone(Motor &m, TimeUs now);
     void writeMotor(uint8_t index, uint16_t magnitude, bool reverse);
     void forceMotors();
     void updateEnable(bool turn_on);

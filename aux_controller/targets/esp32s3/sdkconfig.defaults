@@ -11,8 +11,11 @@ CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 # A hung link task resets the aux: every output then goes back to its reset
-# state (off or high-Z).
+# state (off or high-Z). 1 s, the minimum: the link's own watchdog (polled by
+# that task) can't trip while it hangs, and CONFIGURE's timeout is at most
+# 1000 ms.
 CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=1
 # The slave interrupts stay in IRAM.
 CONFIG_SPI_SLAVE_ISR_IN_IRAM=y
 CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y

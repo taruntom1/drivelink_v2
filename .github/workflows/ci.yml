@@ -503,7 +503,7 @@ jobs:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [host-windows-tests, host-windows-package, host-linux-tests, agent, linux-package,
-            linux-install, apt-install, firmware, firmware-package, native-tests, guide-preview]
+            linux-install, apt-install, firmware, firmware-package, native-tests, guide-preview, aux-s3]
     runs-on: ubuntu-latest
     permissions:
       contents: write

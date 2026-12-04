@@ -142,6 +142,7 @@ void I2cSlave::configure()
     i2c_dev_t *hw = m_hw;
     std::memcpy(m_tx.data(), m_staging.data(), kBuf);
     m_tx_n = static_cast<uint32_t>(kBuf); // zeros past the reply: filler, never a stretch
+    m_reply_n = m_staging_n;
     i2c_ll_enable_controller_clock(hw, true);
     i2c_ll_set_source_clk(hw, I2C_CLK_SRC_DEFAULT);
     i2c_ll_set_mode(hw, I2C_BUS_MODE_SLAVE);
@@ -268,8 +269,12 @@ void I2cSlave::reload(int64_t now_us)
     }
     stageReply();
     portENTER_CRITICAL(&m_lock);
-    if (m_hw->sr.txfifo_cnt != 0) {
-        m_leftover.fetch_add(1, std::memory_order_relaxed); // the last read was partial
+    // The master read less than the whole reply (a partial read, or none):
+    // what left the TX FIFO is what was written to it less what is still in it.
+    const uint32_t in_fifo = m_hw->sr.txfifo_cnt;
+    const uint32_t sent = m_tx_pos > in_fifo ? m_tx_pos - in_fifo : 0U;
+    if (sent < m_reply_n) {
+        m_leftover.fetch_add(1, std::memory_order_relaxed);
     }
     i2c_ll_disable_intr_mask(m_hw, I2C_LL_INTR_MASK);
     PERIPH_RCC_ATOMIC()
@@ -286,17 +291,23 @@ void I2cSlave::reload(int64_t now_us)
 
 void I2cSlave::service(int64_t now_us)
 {
-    const uint32_t rc = m_req_count.load(std::memory_order_acquire);
-    if (rc != m_req_done) {
+    // The count is read with the request under the lock, so a request the
+    // interrupt takes meanwhile is never handed over twice.
+    portENTER_CRITICAL(&m_lock);
+    const uint32_t rc = m_req_count.load(std::memory_order_relaxed);
+    const bool fresh = rc != m_req_done;
+    uint32_t len = 0;
+    I2cStartInput in;
+    if (fresh) {
         m_req_done = rc;
-        portENTER_CRITICAL(&m_lock);
-        const uint32_t len = m_req_n;
+        len = m_req_n;
         std::memcpy(m_treq.data(), m_req.data(), len);
-        I2cStartInput in;
         in.first_byte_us = m_req_t_first;
         in.have_first_byte = m_req_first_ok;
         in.match_us = m_req_t_match;
-        portEXIT_CRITICAL(&m_lock);
+    }
+    portEXIT_CRITICAL(&m_lock);
+    if (fresh) {
         m_awaiting_stop = true;
         m_request_at = now_us;
         if (len == 0) {

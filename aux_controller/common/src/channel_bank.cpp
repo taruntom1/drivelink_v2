@@ -34,7 +34,7 @@ void ChannelBank::start(const Plan &plan, TimeUs now)
         case ChannelClass::Motor:
             ch.open = m_hal.motorOpen(i, resolved);
             ch.motor.period_us = periodUs(resolved.config.motor.pwm_freq_hz);
-            ch.motor.zero_since = now;
+            startZero(ch.motor, now);
             break;
         case ChannelClass::Encoder:
             ch.open = m_hal.encoderOpen(i, resolved);
@@ -143,7 +143,7 @@ void ChannelBank::poll(TimeUs now)
             ch.motor.pending = false;
             if (ch.motor.magnitude != 0U) {
                 writeMotor(i, 0, ch.motor.reverse);
-                ch.motor.zero_since = now;
+                startZero(ch.motor, now);
             }
         }
         updateEnable(false);
@@ -158,12 +158,31 @@ void ChannelBank::poll(TimeUs now)
     }
     for (uint8_t i = 0; i < m_count; ++i) {
         Motor &m = m_channels[i].motor;
-        if (m_channels[i].cls == ChannelClass::Motor && m.pending && m.released &&
-            hasElapsed(now, m.zero_since, m.period_us)) {
+        if (m_channels[i].cls != ChannelClass::Motor || m.magnitude != 0U) {
+            continue;
+        }
+        // Checked on every poll, so an idle motor's zero settles long before
+        // its age could wrap the clock and read as "not yet".
+        const bool zero_done = zeroDone(m, now);
+        if (m.pending && m.released && zero_done) {
             m.pending = false;
             writeMotor(i, magnitudeOf(m.target), m.target < 0);
         }
     }
+}
+
+void ChannelBank::startZero(Motor &m, TimeUs now)
+{
+    m.zero_since = now;
+    m.zero_settled = false;
+}
+
+bool ChannelBank::zeroDone(Motor &m, TimeUs now)
+{
+    if (!m.zero_settled && hasElapsed(now, m.zero_since, m.period_us)) {
+        m.zero_settled = true;
+    }
+    return m.zero_settled;
 }
 
 void ChannelBank::driveMotor(uint8_t index, int16_t duty, TimeUs now)
@@ -173,7 +192,7 @@ void ChannelBank::driveMotor(uint8_t index, int16_t duty, TimeUs now)
         m.pending = false;
         if (m.magnitude != 0U) {
             writeMotor(index, 0, m.reverse);
-            m.zero_since = now;
+            startZero(m, now);
         }
         return;
     }
@@ -189,9 +208,9 @@ void ChannelBank::driveMotor(uint8_t index, int16_t duty, TimeUs now)
     // A sign change: zero, at least one PWM period, then DIR and the duty.
     if (m.magnitude != 0U) {
         writeMotor(index, 0, m.reverse);
-        m.zero_since = now;
+        startZero(m, now);
     }
-    if (hasElapsed(now, m.zero_since, m.period_us)) {
+    if (zeroDone(m, now)) {
         m.pending = false;
         writeMotor(index, magnitude, reverse);
     } else {

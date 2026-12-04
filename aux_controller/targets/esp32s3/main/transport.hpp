@@ -61,8 +61,11 @@ public:
     virtual ~Transport() = default;
 
     /// Set the peripheral up with the slave's prepared reply loaded. Called
-    /// once, from the link task (so the driver's interrupt runs on its core),
-    /// after LinkSlave::init().
+    /// once, from the link task, after LinkSlave::init(). An interrupt the
+    /// driver allocates here runs on the link task's core; GPIO interrupts
+    /// (SPI's NSS edges) run on the core that installed the GPIO interrupt
+    /// service (app_main's, core 0). Either way the driver shares state with
+    /// them under its spinlock.
     virtual esp_err_t start(drivelink::aux_common::LinkSlave &slave, Wake &wake) = 0;
 
     /// From the link task on every wake: hand finished transfers to the

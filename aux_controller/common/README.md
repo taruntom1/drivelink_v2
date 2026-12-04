@@ -125,7 +125,10 @@ the state's counts. Safety rules (ask before changing one):
   the wait applies at once (no DIR change). After `start()` DIR counts as
   unknown, so the first nonzero output also waits one period from START. `poll()` completes a due
   reversal between commands, so call it at least once per PWM period of
-  the slowest motor.
+  the slowest motor. It also marks each zero output settled once its period
+  has passed, so a motor idle at zero for longer than the clock's 2^31 µs
+  half range (~36 min) still drives at once, rather than waiting for the
+  span to wrap.
 - **Driver enable.** On only while configured, the latch clear and at
   least one motor released; switched on before a motor's PWM rises and off
   after every PWM is low.
