@@ -34,13 +34,31 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   # Match firmware/test/native's warning policy for the shared firmware code.
   target_compile_options(drivelink_native_core PUBLIC -Wno-unused-parameter -Wno-sign-compare)
 endif()
+# The aux controller's common code: bus.sim hosts it for each simulated aux.
+if(NOT TARGET drivelink_aux_common)
+  add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../../aux_controller/common aux_common)
+endif()
 add_executable(drivelink-vdev
   src/main.cpp
   src/servo_hw_sim.cpp
-  ${COMPONENTS}/mod_servo/src/servo_pwm.cpp)
-target_include_directories(drivelink-vdev PRIVATE ${COMPONENTS}/mod_servo/include)
+  src/motor_hw_sim.cpp
+  src/aux_plant.cpp
+  ${COMPONENTS}/mod_servo/src/servo_pwm.cpp
+  # The aux raw-I/O types: the shared motor and servo logic, the link.aux
+  # node and its aux backends, and bus.sim.
+  ${COMPONENTS}/mod_motor/src/pwm_dir.cpp
+  ${COMPONENTS}/mod_motor/src/quadrature.cpp
+  ${COMPONENTS}/mod_aux_link/src/engine.cpp
+  ${COMPONENTS}/mod_aux_link/src/module.cpp
+  ${COMPONENTS}/mod_aux_link/src/backends.cpp
+  ${COMPONENTS}/mod_aux_link/src/aux_types.cpp
+  ${COMPONENTS}/mod_aux_link/src/native/reset_line_native.cpp
+  ${COMPONENTS}/mod_bus/src/sim/bus_sim.cpp)
+target_include_directories(drivelink-vdev PRIVATE ${COMPONENTS}/mod_servo/include
+  ${COMPONENTS}/mod_aux_link/include ${COMPONENTS}/mod_aux_link/src/native
+  ${COMPONENTS}/mod_bus/include ${COMPONENTS}/mod_bus/src/sim)
 target_link_options(drivelink_native_core INTERFACE -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc)
-target_link_libraries(drivelink-vdev PRIVATE drivelink_native_core drivelink_asio drivelink)
+target_link_libraries(drivelink-vdev PRIVATE drivelink_native_core drivelink_aux_common drivelink_asio drivelink)
 if(WIN32)
   target_link_libraries(drivelink-vdev PRIVATE winmm)
 endif()

@@ -1360,7 +1360,7 @@ two consecutive ids always differ, which is all the restart rule compares.
 - **Gate:** `gen native fw fw-nolog host-win aux-native agent ros` (`ros`
   left to CI if the PC can't run it).
 
-Next: step 6, vdev (the CLI golden is re-recorded once vdev builds).
+Next: step 8, the docs (steps 6 and 7 done; `agent` and `ros` still to run locally through WSL).
 
 **Decisions (user, 2026-12-04):**
 
@@ -1424,9 +1424,9 @@ plant, CMake, README); `tools/validate.py` (`aux_controller` in
   aux; measured dt, `fresh` false on a lost cycle; count continuity across an
   aux reset; `ConfigRejected`; `cascade_pid` closing a loop through the aux
   types. Register the types in the firmware's `kModuleTypes`.
-- [ ] 6. vdev: register `bus.sim`, `link.aux` and the aux types; the plant;
+- [x] 6. vdev: register `bus.sim`, `link.aux` and the aux types; the plant;
   `aux_controller` in `host-win`'s inputs; vdev README.
-- [ ] 7. Host: `aux_smoke.py` (CTest `host-aux`: add the layout, reach
+- [x] 7. Host: `aux_smoke.py` (CTest `host-aux`: add the layout, reach
   cyclic, arm, the encoder follows the motor, the servo pulse, `present_mask`
   cleared gives `LinkLost` then `LinkDown` blocks ARM, restore); a
   `test_tune` case with the aux type names; the agent scenario; the ROS
@@ -1462,9 +1462,16 @@ Size estimate: 3300–3700 changed lines.
   at 100–130 µs over the bit estimate, so `bus.i2c` uses that. The node sends its two records from the loop with `reportDiag`
   (an ESP_LOG line, capped at one per second per code): check the tick cost
   of one on the bench.
+- **From 5b:** the aux types are registered in `kModuleTypes` and fail start
+  on the device (stage 2) until `link.aux` is; with it they run on a node.
+  Their objects are small (well under `kModuleRamBytes`). The native
+  recording diag sink preallocates its reports, so a Core test may run the
+  node on a real-time loop and still expect its records.
 - **Gate:** `gen native fw fw-nolog host-win aux-native` and the bare-board
   checks with no aux attached (instances run, `LinkDown` blocks ARM, the bus
-  budget check, add/save/reload).
+  budget check, add/save/reload), with an aux type on the node among the
+  instances (5b had no bare-board check: on the device only GetTypes and the
+  descriptor hash changed).
 
 ### Phase 6 — ESP32-S3 aux target
 

@@ -52,7 +52,12 @@ class Harness
     // reboot, so a reboot reaches the device's clients as a Boot event, not as
     // device loss. The CLI, the library and the agent (--device
     // robot=serial:///dev/pts/N) take the serial:// endpoint the same way.
-    static std::unique_ptr<Harness> start(bool pty = false);
+    //
+    // aux = true (aux controller Phase 5b): the wheels' actuators and feedbacks
+    // are actuator.aux_pwm_dir and feedback.aux_quadrature on a link.aux node
+    // ("aux0", timeout 200 ms) on vdev's bus.sim ("aux_bus"), same labels; the
+    // controllers find them by the same item names.
+    static std::unique_ptr<Harness> start(bool pty = false, bool aux = false);
     ~Harness(); // SIGTERM to the agent, then the vdev; SIGKILL after 5 s; removes the temp dir
 
     Harness(const Harness &) = delete;

@@ -398,11 +398,14 @@ class Integration : public ::testing::Test
   protected:
     // TCP vdev by default; IntegrationPty serves it on a PTY, which survives a reboot.
     virtual bool pty() const { return false; }
+    // IntegrationAux: the wheels on aux types (actuator.aux_pwm_dir,
+    // feedback.aux_quadrature) on vdev's bus.sim.
+    virtual bool aux() const { return false; }
     void SetUp() override
     {
         try
         {
-            h = Harness::start(pty());
+            h = Harness::start(pty(), aux());
         }
         catch (const HarnessError &e)
         {
@@ -517,6 +520,12 @@ class IntegrationPty : public Integration
 {
   protected:
     bool pty() const override { return true; }
+};
+
+class IntegrationAux : public Integration
+{
+  protected:
+    bool aux() const override { return true; }
 };
 
 std::chrono::milliseconds since(Clock::time_point start)
@@ -1040,6 +1049,31 @@ TEST_F(Integration, DutyClaimSetsOpenLoop)
     EXPECT_GT(mean, 2.4);
     EXPECT_LT(mean, 3.2);
     EXPECT_FALSE(r.failed()) << r.failure();
+}
+
+// Aux controller Phase 5b: the same joints on aux types. The plugin maps by
+// instance label and item name, so nothing in it knows the types changed;
+// vdev's plant moves the aux encoders with the aux motors.
+TEST_F(IntegrationAux, ClaimArmsAndVelocityMovesTheAuxPlant)
+{
+    ASSERT_NO_FATAL_FAILURE(upCommanded());
+    Rm &r = *rm;
+    ASSERT_TRUE(r.switchTo({kLeftVel, kRightVel}, {})) << "the claim was refused; state " << r.stateLabel();
+    EXPECT_TRUE(h->waitArm(true).arm_state == 1);
+
+    const double p0 = state(r, "left_wheel/position");
+    ASSERT_TRUE(r.command(kLeftVel, 3.0));
+    ASSERT_TRUE(r.command(kRightVel, 3.0));
+    ASSERT_TRUE(waitFor([&] { return state(r, "left_wheel/position") > p0 + 1.0; }, 4s))
+        << "the left wheel's position did not increase: " << state(r, "left_wheel/position") << " from " << p0;
+    EXPECT_NEAR(meanOver(r, "left_wheel/velocity", 500ms), 3.0, 0.45) << "left velocity";
+    EXPECT_NEAR(meanOver(r, "right_wheel/velocity", 500ms), 3.0, 0.45) << "right velocity";
+    EXPECT_FALSE(r.failed()) << r.failure();
+
+    ASSERT_TRUE(r.release({kLeftVel, kRightVel}));
+    EXPECT_NO_THROW(h->waitArm(false));
+    EXPECT_TRUE(r.waitCycles(30));
+    EXPECT_FALSE(r.failed()) << "releasing the claims failed the component: " << r.failure();
 }
 
 TEST_F(Integration, NaNIsSentAsHold)
