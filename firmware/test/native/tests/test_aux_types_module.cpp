@@ -152,6 +152,22 @@ struct Fixture {
         return done();
     }
 
+    /// Tick about every millisecond until `done`, for at most `ms` of real
+    /// time: for what the aux times on the real clock (a reversal's zero
+    /// period), which back-to-back ticks can outrun.
+    bool tickUntilFor(const std::function<bool()> &done, int ms)
+    {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        while (std::chrono::steady_clock::now() < until) {
+            if (done()) {
+                return true;
+            }
+            tick();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return done();
+    }
+
     LinkState linkState() const { return static_cast<LinkState>(bits(kLink, la::kState)); }
     bool toCyclic() { return tickUntil([&] { return linkState() == LinkState::Cyclic; }); }
 
@@ -299,7 +315,8 @@ TEST_CASE("aux types: the motor's duty cap and its reversal tick reach the aux")
     REQUIRE(f.send(-.8F));
     f.tick();
     CHECK(f.f32(kPwm, pwm::kAppliedDuty) == doctest::Approx(-.4F));
-    REQUIRE(f.tickUntil([&] { return f.simDuty() < -.39F; }, 10));
+    // The aux holds the zero for one PWM period on its own clock first.
+    REQUIRE(f.tickUntilFor([&] { return f.simDuty() < -.39F; }, 100));
     CHECK(f.sim(kMotorCh).motor_reverse);
     f.c.disarm();
     f.tick();
