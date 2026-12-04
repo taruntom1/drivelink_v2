@@ -694,3 +694,42 @@ codes:
     arg0: "stage (core 0x100..0x103 only: the bus itself has no failing stage)"
     arg1: unused
     description: The simulated bus failed to start. Reported in place of core.InstanceStartFailed.
+
+  # The aux raw-I/O types (aux controller Phase 5b): the twins' codes, plus
+  # ConfigRejected when the aux refuses the channel. InitFailed stages are
+  # shared: 1 a pin left unset, 2 the node ref unwired or not a link.aux
+  # node, 3 the node refused the channel (more than 16, or added too late).
+  - source: actuator_aux_pwm_dir
+    code: 1
+    name: InitFailed
+    severity: error
+    kind: record
+    clears: false
+    arg0: "stage (1 a pin left unset, 2 node unwired or not a link.aux node, 3 the node refused the channel - 16 already; core 0x100..0x103 retain their meaning)"
+    arg1: unused
+    description: The instance failed to start. Reported in place of core.InstanceStartFailed. A missing or refusing aux never fails start (ConfigRejected, and the node's LinkDown).
+  - {source: actuator_aux_pwm_dir, code: 2, name: DriverFault, severity: error, kind: latched, disarms: true, description: "The aux reports a fault on the motor channel; the output is forced low. Active until a tick without the fault bit; ACK_FAULT is still required."}
+  - {source: actuator_aux_pwm_dir, code: 3, name: ConfigRejected, severity: error, kind: latched, blocks_arm: true, description: "The aux refused the channel at CONFIGURE (a pin it lacks, one without the needed peripheral, a pin conflict, a frequency its timer can't share). The node's ConfigRejectReason record and last_refusal signal give the reason. Clears when a CONFIGURE accepts it."}
+  - source: feedback_aux_quadrature
+    code: 1
+    name: InitFailed
+    severity: error
+    kind: record
+    clears: false
+    arg0: "stage (1 a pin left unset, 2 node unwired or not a link.aux node, 3 the node refused the channel - 16 already; core 0x100..0x103 retain their meaning)"
+    arg1: unused
+    description: The instance failed to start. Reported in place of core.InstanceStartFailed. A missing or refusing aux never fails start (ConfigRejected, and the node's LinkDown).
+  - {source: feedback_aux_quadrature, code: 2, name: ReadFailed, severity: error, kind: latched, disarms: true, description: "The aux reports a fault on the encoder channel; position and velocity are NaN until a reply without it. Recovery clears active; ACK_FAULT is still required."}
+  - {source: feedback_aux_quadrature, code: 3, name: ConfigRejected, severity: error, kind: latched, blocks_arm: true, description: "The aux refused the channel at CONFIGURE (a pin it lacks, one without a counter, a pin conflict). The node's ConfigRejectReason record and last_refusal signal give the reason. Clears when a CONFIGURE accepts it."}
+  - source: actuator_aux_servo_pwm
+    code: 1
+    name: InitFailed
+    severity: error
+    kind: record
+    clears: false
+    arg0: "stage (1 pwm_pin unset, 2 node unwired or not a link.aux node, 3 the node refused the channel - 16 already; core 0x100..0x103 retain their meaning)"
+    arg1: unused
+    description: The instance failed to start. Reported in place of core.InstanceStartFailed. A missing or refusing aux never fails start (ConfigRejected, and the node's LinkDown).
+  - {source: actuator_aux_servo_pwm, code: 2, name: DriverFault, severity: error, kind: latched, disarms: true, description: "The aux reports a fault on the servo channel; output is stopped. Clears on the next tick without the fault bit whose stop succeeded; ACK_FAULT is still required."}
+  - {source: actuator_aux_servo_pwm, code: 3, name: ConfigInvalid, severity: warning, kind: latched, blocks_arm: true, description: "Cross-parameter calibration/limit check failed; output is stopped (even in hold_park) and ARM is blocked until parameters are corrected. Clears automatically when valid."}
+  - {source: actuator_aux_servo_pwm, code: 4, name: ConfigRejected, severity: error, kind: latched, blocks_arm: true, description: "The aux refused the channel at CONFIGURE (a pin it lacks, one without a pulse output, a pin conflict, a frequency its timers can't share). The node's ConfigRejectReason record and last_refusal signal give the reason. Clears when a CONFIGURE accepts it."}

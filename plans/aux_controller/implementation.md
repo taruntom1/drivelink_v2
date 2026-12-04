@@ -1360,7 +1360,7 @@ two consecutive ids always differ, which is all the restart rule compares.
 - **Gate:** `gen native fw fw-nolog host-win aux-native agent ros` (`ros`
   left to CI if the PC can't run it).
 
-Next: step 2, the definitions.
+Next: step 3, the seams (the CLI golden is re-recorded in step 6, once vdev builds).
 
 **Decisions (user, 2026-12-04):**
 
@@ -1401,7 +1401,7 @@ plant, CMake, README); `tools/validate.py` (`aux_controller` in
 **Steps:**
 
 - [x] 1. Record this plan; status rows 5a `merged`, 5b `in progress`.
-- [ ] 2. Definitions: the three types (0x24, 0x25, 0x26) with their twins'
+- [x] 2. Definitions: the three types (0x24, 0x25, 0x26) with their twins'
   item ids and names, aux pin params as plain u8 (0xFF unset), a required
   `node` ref (`ref: link`); diag codes `InitFailed`, `DriverFault` or
   `ReadFailed`, `ConfigInvalid` (servo) and `ConfigRejected`; run
