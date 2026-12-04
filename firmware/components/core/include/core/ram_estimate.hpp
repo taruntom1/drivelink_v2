@@ -8,12 +8,16 @@
 
 namespace core {
 
+class Registry;
+
 /// The internal heap a device running `entries` with these limits takes after
 /// boot, in bytes: everything the limits and the layout size, plus
 /// `RamBudget::after_core_bytes` and the config copies of a pending session.
-/// Conservative: a flat `kModuleRamBytes` per module, and every wired source
+/// Conservative: the registered allowance (or `kModuleRamBytes`) per module,
+/// and every wired source
 /// counts as its own loop link. Pure, configure time.
-size_t estimateRam(const CoreConfig &config, std::span<const LayoutEntry> entries);
+size_t estimateRam(const CoreConfig &config, std::span<const LayoutEntry> entries,
+                   const Registry *registry = nullptr);
 
 /// What `estimateRam` may reach: the heap that was free before Core was built,
 /// minus the reserve.

@@ -573,7 +573,7 @@ codes:
     clears: false
     arg0: 'stage: 1 pins, 2 bus, 3 identity/config, 4 calibration restore; core stages
       0x100 through 0x103 retain their meaning'
-    arg1: unused
+    arg1: "for a port conflict in stage 2, port << 16 | owner type << 8 | owner instance; otherwise unused"
     description: Instance failed to start; esp_err carries the underlying bus or driver
       error.
   - source: imu_bno055
@@ -683,6 +683,37 @@ codes:
   - {source: link_aux, code: 13, name: ReplySeqError, severity: warning, kind: counter, description: "A cyclic reply did not echo the previous request's SEQ (a lost request)."}
   - {source: link_aux, code: 14, name: BusError, severity: warning, kind: counter, description: "The bus failed an exchange (NACK, timeout or driver error)."}
   - {source: link_aux, code: 15, name: RequestRetried, severity: warning, kind: counter, description: "A session request stalled for 16 mailbox exchanges and was sent again."}
+
+  # Hardware aux bus diagnostics
+  - source: bus_spi
+    code: 1
+    name: InitFailed
+    severity: error
+    kind: record
+    clears: false
+    arg0: "stage (1 pins, 2 SPI controller, 3 CS slot, 4 BOOT0; core 0x100..0x103 retain their meaning)"
+    arg1: "CS slot for stage 3, otherwise unused"
+    description: The SPI master failed to start. esp_err gives the driver error.
+  - {source: bus_spi, code: 2, name: BusOverloaded, severity: error, kind: latched, blocks_arm: true, description: "Estimated exchanges exceed half the loop time remaining after module ticks."}
+  - {source: bus_spi, code: 3, name: BusFault, severity: error, kind: latched, blocks_arm: true, description: "The SPI driver returned an unexpected error. Clears after a completed transfer."}
+  - {source: bus_spi, code: 4, name: DriverErrors, severity: warning, kind: counter, description: "An SPI queue or fetch returned an unexpected error."}
+  - source: bus_i2c
+    code: 1
+    name: InitFailed
+    severity: error
+    kind: record
+    clears: false
+    arg0: "stage (1 pins, 2 port claimed, 3 I2C controller, 4 BOOT0; core 0x100..0x103 retain their meaning)"
+    arg1: "port << 16 | owner type << 8 | owner instance for stage 2, otherwise unused"
+    description: The I2C master failed to start. esp_err gives the driver error.
+  - {source: bus_i2c, code: 2, name: BusOverloaded, severity: error, kind: latched, blocks_arm: true, description: "Estimated exchanges exceed half the loop time remaining after module ticks."}
+  - {source: bus_i2c, code: 3, name: BusFault, severity: error, kind: latched, blocks_arm: true, description: "The I2C lines remain stuck or the controller could not be recovered."}
+  - {source: bus_i2c, code: 4, name: BusRecovered, severity: warning, kind: record, clears: false, arg0: "low lines before bus clear (bit 0 SDA, bit 1 SCL)", arg1: "low lines after bus clear, same mask", description: "A bus-clear attempt ran. esp_err gives the result."}
+  - {source: bus_i2c, code: 5, name: TransferAborted, severity: warning, kind: counter, description: "A non-DONE transfer. The synchronous IDF driver groups NACK, timeout and arbitration loss in this status."}
+  - {source: bus_i2c, code: 6, name: Timeouts, severity: warning, kind: counter, description: "IDF returned an explicit timeout."}
+  - {source: bus_i2c, code: 7, name: Recoveries, severity: warning, kind: counter, description: "I2C bus-clear attempts."}
+  - {source: bus_i2c, code: 8, name: BusRecreated, severity: warning, kind: counter, description: "The I2C controller and its attached device handles were recreated successfully."}
+  - {source: bus_i2c, code: 9, name: DriverErrors, severity: warning, kind: counter, description: "Unexpected I2C driver errors."}
 
   # bus.sim diagnostics (the simulated aux bus, native builds only)
   - source: bus_sim

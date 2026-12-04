@@ -188,10 +188,10 @@ transfers, as `imu.bno055` already does; see `mod_imu_bno055/README.md`).
 | Code | Kind | Flags | Meaning |
 |---|---|---|---|
 | `InitFailed` (1) | record | | the bus driver or its pins failed to start |
-| `BusOverloaded` | latched | `blocks_arm` | the estimated exchange time of all its nodes is over 50 % of the loop period (§4.8) |
+| `BusOverloaded` | latched | `blocks_arm` | the estimated exchange time of all its nodes is over 50 % of the period remaining after module ticks (§4.8) |
 | `BusFault` | latched | `blocks_arm` | the bus is unusable (I2C: SDA or SCL held low after recovery; SPI: driver error) |
 | `BusRecovered` | record | | an I2C bus recovery ran; args: the line that was stuck |
-| timeouts, NACKs, arbitration losses, recoveries | counters | | |
+| aborted transfers, explicit timeouts, recoveries, driver errors | counters | | ESP-IDF's synchronous I2C API groups NACK, timeout and arbitration loss in its aborted status. |
 
 ### 4.2 Aux module types and the refactor
 

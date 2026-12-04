@@ -6,8 +6,9 @@ Runtime settings come from the type YAML; there is no Kconfig.
 
 | Type | Generated reference | Definition | Registered by |
 |---|---|---|---|
-| `bus.sim` | [bus.sim.md](../../../docs/protocol/types/bus.sim.md) | [YAML](../../../protocol/defs/bus.sim.yaml) | native builds only (tests; vdev in aux controller Phase 5b) |
-| `bus.spi`, `bus.i2c` | | | aux controller Phase 5c |
+| `bus.sim` | [bus.sim.md](../../../docs/protocol/types/bus.sim.md) | [YAML](../../../protocol/defs/bus.sim.yaml) | native tests and vdev |
+| `bus.spi` | [bus.spi.md](../../../docs/protocol/types/bus.spi.md) | [YAML](../../../protocol/defs/bus.spi.yaml) | ESP32-S3 |
+| `bus.i2c` | [bus.i2c.md](../../../docs/protocol/types/bus.i2c.md) | [YAML](../../../protocol/defs/bus.i2c.yaml) | ESP32-S3 |
 
 Diagnostic codes are in [diag codes](../../../docs/protocol/diag-codes.md).
 
@@ -31,24 +32,59 @@ one loop.
   tick); `poll(node_id)` returns its result at the next tick: `Pending`,
   `Done` with the bytes read, or `Failed` (no acknowledge, a timeout, a
   driver error), and when the bus started it on the wire (`start_us` on the
-  `core_os::nowUs()` clock). One exchange per node at a time; `start` copies
-  `tx`, and `rx` stays valid until the node's next `start`. A node polls a
+  `core_os::nowUs()` clock). One exchange per node at a time. A queued bus
+  copies `tx` before returning, and `rx` stays valid until the node's next
+  `start`. A node polls a
   `Pending` exchange again each tick and starts no new one until it ends, so
   a bus may retire a finished transaction in `poll` (SPI's zero-timeout
   fetch). At most
   `kMaxExchangeBytes` (176) either way.
-- `exchangeTimeUs(tx_bytes, rx_bytes)` estimates one exchange, for the
-  node's automatic timeout (and the bus budget, Phase 5c).
+- `exchangeTimeUs(tx_bytes, rx_bytes)` estimates one exchange for the
+  node's automatic timeout. `setBudget()` supplies the node's worst packed
+  lengths to the hardware bus. `checkedReply()` reports whether the cyclic
+  frame decoded, independently of whether the link accepts its sequence.
 
 Rules: `start` and `poll` follow the loop's rules. On a real-time loop
 neither blocks nor allocates (SPI queues and fetches with zero timeout); a bus
 on a non-real-time loop may block in `start` for a bounded time (I2C), so the
 result is ready at the next `poll`.
 
+## ESP32-S3 hardware buses
+
+Both drivers hold their optional BOOT0 low during operation. At the end of
+module ticks the core measures elapsed runtime. The bus adds the packed
+estimates for every attached node and raises `BusOverloaded` when the sum
+exceeds half the remaining period. It rechecks and clears while disarmed.
+Full loop runtime still includes exchanges for the overrun diagnostics.
+
+- **SPI** uses SPI2 or SPI3 as available, one hardware CS per configured
+  slot, with mode 0 at 10 MHz by default. SPI3 provides up to three CS
+  slots. The S3 driver clocks full-duplex into allocated internal DMA
+  buffers, with the existing aligned packed geometry. The loop queues and
+  fetches with zero timeout. A falling CS GPIO interrupt timestamps each
+  exchange. If the edge cannot be matched to the result, the start time is
+  unavailable. Estimates use the selected clock plus 26 µs. The SPI and CS
+  interrupt handlers run from IRAM.
+- **I2C** owns one port, shared through the same claim pool as
+  `imu.bno055`. The conflicting starter reports the port and current
+  owner's type and instance in `InitFailed`. The blocking driver uses one
+  write–repeated-start–read at the configured clock, 400 kHz by default;
+  the transfer wait is rounded up with an added tick. The timestamp is call
+  time plus 33 µs. Estimates count the address and framing bits plus
+  130 µs. Aux addresses are 0x08–0x77, excluding the STM32F411 ROM address
+  0x39. Use board pull-ups for an attached aux.
+- **I2C recovery** runs on the owning loop. A low SDA or SCL requests a bus
+  clear and marks the bus faulted until recovery succeeds. After a successful
+  bus clear the driver watches for valid frames. If every attached node
+  returns a malformed frame it re-creates the controller and device
+  handles, retaining the port claim. A missing target stays a transfer
+  failure. The ESP-IDF synchronous driver reports NACK, timeout and
+  arbitration loss through a shared aborted-transfer status.
+
 ## bus.sim ([`src/sim/`](src/sim/bus_sim.cpp))
 
-A simulated bus for native builds: the native tests build it, and vdev will
-(Phase 5b). Its definition is in `protocol/defs`, so a device lists it in
+A simulated bus for the native tests and vdev. Its definition is in
+`protocol/defs`, so a device lists it in
 GetTypes, but the firmware does not register it: adding one on a device fails
 with `NoFactory`.
 
@@ -72,8 +108,7 @@ with `NoFactory`.
 - `loss_permille` (live) drops that share of exchanges, deterministically
   (every n-th: the same pattern every run), as an absent aux would answer.
 - The exchange-time estimate: SPI at 10 MHz plus 26 µs, I2C at 400 kHz
-  (nine bits a byte, the addresses and starts) plus 33 µs. (`bus.i2c` will
-  use the 100–130 µs fixed cost Phase 2 measured.)
+  (nine bits a byte, the addresses and starts) plus 33 µs.
 - `simChannel()` and `setSimEncoder()` ([`bus_sim.hpp`](src/sim/bus_sim.hpp))
   read what a simulated aux drives and set what its encoders count, for tests
   and vdev's plant, on the first running bus.sim (the next one once it is

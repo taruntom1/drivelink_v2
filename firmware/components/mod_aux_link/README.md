@@ -8,13 +8,15 @@ come from the type YAML; there is no Kconfig.
 
 | Type | Generated reference | Definition | Registered by |
 |---|---|---|---|
-| `link.aux` | [link.aux.md](../../../docs/protocol/types/link.aux.md) | [YAML](../../../protocol/defs/link.aux.yaml) | native tests and vdev; `main` from aux controller Phase 5c |
+| `link.aux` | [link.aux.md](../../../docs/protocol/types/link.aux.md) | [YAML](../../../protocol/defs/link.aux.yaml) | native tests, vdev, `main` |
 | `actuator.aux_pwm_dir` | [actuator.aux_pwm_dir.md](../../../docs/protocol/types/actuator.aux_pwm_dir.md) | [YAML](../../../protocol/defs/actuator.aux_pwm_dir.yaml) | native tests, vdev, `main` |
 | `feedback.aux_quadrature` | [feedback.aux_quadrature.md](../../../docs/protocol/types/feedback.aux_quadrature.md) | [YAML](../../../protocol/defs/feedback.aux_quadrature.yaml) | native tests, vdev, `main` |
 | `actuator.aux_servo_pwm` | [actuator.aux_servo_pwm.md](../../../docs/protocol/types/actuator.aux_servo_pwm.md) | [YAML](../../../protocol/defs/actuator.aux_servo_pwm.yaml) | native tests, vdev, `main` |
 
-On the device the aux types fail start (stage 2, no node) until Phase 5c
-registers `link.aux` and its buses.
+On the device, wire the node to `bus.spi` or `bus.i2c` and put the aux
+types on the same loop. The node reserves its packed wire time with the bus
+and supplies decoded-frame status for I2C recovery. Its RAM allowance
+includes the link engine and the I2C driver's per-node allocations.
 
 Diagnostic codes, stages and arguments are in [diag codes](../../../docs/protocol/diag-codes.md).
 

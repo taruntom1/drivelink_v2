@@ -2,7 +2,7 @@
 
 /// The bus API (aux controller design §4.3, §4.8): what a node such as
 /// `link.aux` needs from the bus instance its `bus` ref names. Every bus type
-/// (`bus.sim`; later `bus.spi`, `bus.i2c`) implements it its own way and hands
+/// (`bus.sim`, `bus.spi`, `bus.i2c`) implements it its own way and hands
 /// it out through `Instance::queryInterface(kBusInterface)`.
 ///
 /// An exchange writes `tx` to one node and reads `rx_len` bytes back: on SPI
@@ -17,8 +17,8 @@
 ///   They follow that loop's rules: on a real-time loop neither blocks or
 ///   allocates; a bus on a non-real-time loop may block in `start` for a
 ///   bounded time (I2C), so the result is ready at the next `poll`.
-/// - Buffers are the bus's own: `start` copies `tx`, and a result's `rx`
-///   stays valid until that node's next `start`.
+/// - A queued bus copies `tx` before returning. A result's `rx` stays valid
+///   until that node's next `start`.
 /// - Times are `core_os::nowUs()` microseconds.
 
 #include <cstddef>
@@ -96,6 +96,15 @@ public:
     /// `rx_bytes` read, in µs, from the bus's clock and fixed overheads
     /// (design §4.8).
     virtual uint32_t exchangeTimeUs(size_t tx_bytes, size_t rx_bytes) const = 0;
+
+    /// Reserve the node's worst packed exchange in the hardware bus budget.
+    /// Called during setup and by the owning loop.
+    virtual void setBudget(uint8_t, size_t, size_t) {}
+
+    /// The link checked a completed cyclic frame (independent of session
+    /// sequence). Hardware I2C can use this to diagnose a failed recovery.
+    /// No report for a transport failure or an ignored layout-switch reply.
+    virtual void checkedReply(uint8_t, bool) {}
 
 protected:
     ~Bus() = default;

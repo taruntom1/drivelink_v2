@@ -113,6 +113,7 @@ void AuxLinkEngine::recomputeTimeout()
     // The floor (design §6.1): three loop periods, the stall margin, and one
     // cyclic plus one mailbox exchange of this node's layout.
     const link::TransferGeometry geometry = link::transferGeometry(m_transport, m_target_layout);
+    m_bus.setBudget(m_config.node_id, geometry.rxBytes(true), geometry.txBytes(true));
     const uint64_t floor_us = 3ULL * m_period_us + kTimeoutMarginUs +
                               m_bus.exchangeTimeUs(geometry.rxBytes(true), geometry.txBytes(true));
     const uint64_t floor_ms = (floor_us + 999U) / 1000U;
@@ -330,6 +331,9 @@ void AuxLinkEngine::processReply(const mod_bus::Exchange &result, int64_t now_us
     link::Image image = link::Image::Configured;
     const link::FrameError error = link::decodeReply(request.layout, m_config.node_id, result.rx.data(),
                                                      result.rx.size(), header, state, image);
+    if (!request.ignore_reply) {
+        m_bus.checkedReply(m_config.node_id, error == link::FrameError::None);
+    }
     if (request.ignore_reply) {
         // The switch transfer: the aux prepared this reply in the old layout.
     } else if (error != link::FrameError::None) {

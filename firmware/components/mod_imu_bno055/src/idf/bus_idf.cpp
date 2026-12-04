@@ -1,37 +1,28 @@
 #include "mod_imu_bno055/bus.hpp"
 #include "core/core_config.hpp"
 #include "driver/i2c_master.h"
+#include "drivelink/protocol/gen/type_imu_bno055.hpp"
 #include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "mod_bus/i2c_ports.hpp"
 #include "tick_util.hpp"
 #include <array>
 #include <algorithm>
 
 namespace mod_imu_bno055 {
 namespace {
-// Protect setup/teardown only. Transfers belong to one instance/owning loop,
-// or the config caller after that loop acknowledges its paused action.
-struct Pool {
-    SemaphoreHandle_t mutex = xSemaphoreCreateMutex();
-    std::array<bool,2> claimed{};
-};
-Pool &pool() { static Pool value; return value; }
-
 class IdfBus final : public Bus {
 public:
     explicit IdfBus(const BusConfig &config) : m_config(config) {}
-    core_os::Err init() {
+    core_os::Err init(uint8_t instance, uint16_t &conflict) {
         if (!validBusConfig(m_config)) { return ESP_ERR_INVALID_ARG; }
         const auto allowed = core::coreConfigFromKconfig().gpio_allowed_mask;
         if (!(allowed & core::gpio_policy::gpioBit(m_config.sda)) ||
             !(allowed & core::gpio_policy::gpioBit(m_config.scl))) { return ESP_ERR_INVALID_ARG; }
-        auto &p = pool();
-        if (!p.mutex) { return ESP_ERR_NO_MEM; }
-        if (xSemaphoreTake(p.mutex, rtos_util::msToTicksCeil(100)) != pdTRUE) { return ESP_ERR_TIMEOUT; }
-        if (p.claimed[m_config.port]) { xSemaphoreGive(p.mutex); return ESP_ERR_NOT_FOUND; }
-        p.claimed[m_config.port] = true; m_claimed = true;
-        xSemaphoreGive(p.mutex);
+        const uint16_t owner = mod_bus::i2cOwner(core::defs::imu_bno055::kDesc.type_id, instance);
+        if (!m_claim.acquire(mod_bus::sharedI2cPorts(), m_config.port, owner, conflict)) {
+            return ESP_ERR_NOT_FOUND;
+        }
         i2c_master_bus_config_t bus{};
         bus.i2c_port = m_config.port;
         bus.sda_io_num = static_cast<gpio_num_t>(m_config.sda);
@@ -50,13 +41,6 @@ public:
     ~IdfBus() override {
         if (m_device) { (void)i2c_master_bus_rm_device(m_device); }
         if (m_bus) { (void)i2c_del_master_bus(m_bus); }
-        if (m_claimed) {
-            auto &p = pool();
-            // Configure-time ownership release must complete before reuse.
-            if (xSemaphoreTake(p.mutex, rtos_util::msToTicksCeil(100)) == pdTRUE) {
-                p.claimed[m_config.port] = false; xSemaphoreGive(p.mutex);
-            }
-        }
     }
     core_os::Err read(uint8_t reg, std::span<uint8_t> out) override {
         if (out.empty() || out.size() > 54) { return ESP_ERR_INVALID_ARG; }
@@ -79,14 +63,16 @@ private:
         return static_cast<int>((rtos_util::msToTicksCeil(m_config.timeout_ms)+1)*portTICK_PERIOD_MS);
     }
     BusConfig m_config;
-    bool m_claimed = false;
+    mod_bus::I2cPortClaim m_claim;
     i2c_master_bus_handle_t m_bus = nullptr;
     i2c_master_dev_handle_t m_device = nullptr;
 };
 }
-std::unique_ptr<Bus> openBus(const BusConfig &config, core_os::Err &err) {
+std::unique_ptr<Bus> openBus(const BusConfig &config, core_os::Err &err, uint8_t instance, uint16_t *conflict) {
     auto bus = std::make_unique<IdfBus>(config);
-    err = bus->init();
+    uint16_t owner = 0;
+    err = bus->init(instance, owner);
+    if (conflict) { *conflict = owner; }
     if (err) { return nullptr; }
     return bus;
 }

@@ -52,10 +52,10 @@ private:
     uint16_t m_diag_stack_log_s = 0;
 };
 
-void reportStartFailed(uint8_t type,uint8_t instance,core_os::Err err,uint32_t stage) {
+void reportStartFailed(uint8_t type,uint8_t instance,core_os::Err err,uint32_t stage,uint32_t detail = 0) {
     for(const auto &code:defs::diag::kCodeTable) {
         if(static_cast<uint8_t>(code.source)==type && code.code==1 && type>=0x20) {
-            core_os::reportDiag(code,err,stage,0,instance);return;
+            core_os::reportDiag(code,err,stage,detail,instance);return;
         }
     }
     core_os::reportDiag(diag_codes::core::kInstanceStartFailed,err,(static_cast<uint32_t>(type)<<8U)|instance,stage,instance);
@@ -239,7 +239,7 @@ Status Core::startInstance(detail::InstanceRecord &record)
     }
     if (stage != 0U) {
         reportStartFailed(record.type_id,record.instance,err,
-                            stage);
+                            stage, ctx.failDetail());
         return Status::fail(Result::Fault, Detail::StartFailed);
     }
     return Status::success();

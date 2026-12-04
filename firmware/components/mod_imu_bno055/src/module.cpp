@@ -1,5 +1,6 @@
 #include "mod_imu_bno055/modules.hpp"
 #include "mod_imu_bno055/driver.hpp"
+#include "mod_bus/i2c_ports.hpp"
 #include "core_os/clock.hpp"
 #include "core_os/diag_sink.hpp"
 #include "drivelink/protocol/gen/type_imu_bno055.hpp"
@@ -23,8 +24,12 @@ public:
             !ctx.bindParam(d::kTimeoutMs, &m_config.timeout_ms) || !bindScales(ctx)) { return false; }
         if (m_config.sda == 255 || m_config.scl == 255) { ctx.fail(kPins, -1); return false; }
         core_os::Err err = 0;
-        m_bus = openBus(m_config, err);
-        if (!m_bus) { ctx.fail(kBus, err ? err : -1); return false; }
+        uint16_t conflict = 0;
+        m_bus = openBus(m_config, err, m_instance, &conflict);
+        if (!m_bus) {
+            ctx.fail(kBus, err ? err : -1, conflict ? mod_bus::i2cConflict(m_config.port, conflict) : 0U);
+            return false;
+        }
         m_driver = std::make_unique<Driver>(*m_bus);
         err = m_driver->init();
         if (err) { ctx.fail(kInit, err); return false; }

@@ -111,17 +111,21 @@ void Loop::runTick(uint32_t elapsed)
 
     // 7. Instances, in the wiring's tick order (the list order, set at boot).
     const uint32_t period_us = m_period_us.load(std::memory_order_relaxed);
-    const TickContext t{
+    TickContext t{
         .now_us = start_us,
         .dt_s = static_cast<float>(elapsed) * static_cast<float>(period_us) * 1e-6F,
         .elapsed = elapsed,
+        .period_us = period_us,
     };
     for (size_t i = 0; i < m_count; ++i) {
         if (m_sources) { m_sources->beforeInstance(m_instances[i].source_index); }
         m_instances[i].instance->tick(t);
     }
     // 7b. End-of-tick hooks (for the aux node, which will start its exchanges here).
-    for (size_t i = 0; i < m_end_tick_count; ++i) { m_end_tick[i]->endTick(t); }
+    if (m_end_tick_count != 0U) {
+        t.before_end_us = static_cast<uint32_t>(core_os::nowUs() - start_us);
+        for (size_t i = 0; i < m_end_tick_count; ++i) { m_end_tick[i]->endTick(t); }
+    }
 
     // 8. Tick-owned plain storage, including loop statistics from the previous
     // tick, is sampled on its owning loop before publishing this tick stats.

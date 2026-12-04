@@ -1488,7 +1488,7 @@ missing `LinkDown` entry as not cyclic, the 4096-report reserve.
 
 #### Phase 5c — SPI and I2C buses on the device
 
-Next: Implement the bus definitions, common timing, and core integration.
+Next: Document the bare-board smoke and run the local validation gate.
 
 - **Scope:** the definitions of `bus.spi` (0x40) and `bus.i2c` (0x41) and
   their diag codes; their IDF implementations in `mod_bus/src/idf/` as in the
@@ -1529,14 +1529,14 @@ excluding generated outputs.
 
 **Steps and acceptance:**
 
-- [ ] Add the two bus definitions, regenerate, and implement shared timing,
+- [x] Add the two bus definitions, regenerate, and implement shared timing,
   loop budget and RAM admission. Cover the 50% boundary, budget recovery,
   timing estimates and the new RAM allowances in native tests.
-- [ ] Implement SPI and I2C in `mod_bus/src/idf/` and register both and
+- [x] Implement SPI and I2C in `mod_bus/src/idf/` and register both and
   `link.aux` in main. Test port ownership, failed-start cleanup and
   multi-node recovery natively. Use the existing transport conformance
-  suites. The I2C estimate uses 130 µs fixed overhead, and arbitration
-  shares the timeout counter when the driver conflates them.
+  suites. The I2C estimate uses 130 µs fixed overhead, and the synchronous driver
+  combines NACK, timeout and arbitration loss in the aborted counter.
 - [ ] Add the CLI bare-board smoke and update the affected READMEs. Verify
   both buses and a dependent aux type, `LinkDown` ARM refusal, overload
   rise/clear, save and reboot, and layout restoration. Ask before driving
@@ -1588,6 +1588,9 @@ excluding generated outputs.
   - I2C: stuck-bus recovery, and the address straps (two strap settings in
     turn, one aux on the bus at a time); two aux on one bus moves to Phase 9,
     as only one devkit is free to be an aux;
+  - measure the DriveLink tick cost of `AuxReset` and `ConfigRejectReason`
+    on both buses and record it alongside cyclic and packed exchange timing;
+    observe whether I2C needs to recreate its controller after bus clear;
   - host and ROS-facing behaviour through the agent.
   Bench checks and pass criteria in the hardware checklist; runs in the
   hardware log.

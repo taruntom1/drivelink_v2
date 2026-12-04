@@ -9,7 +9,7 @@
 
 ## Bus ownership and timing
 
-Each instance binds its storage before claiming its configured port and pins. It initializes the device, applies valid saved calibration, then selects the startup mode. The pool mutex protects port acquisition and release. During operation, the non-real-time owning loop accesses the driver on ticks. The configuration caller may access it after the loop acknowledges a paused action.
+Each instance binds its storage before claiming its configured port and pins. It initializes the device, applies valid saved calibration, then selects the startup mode. The port pool is shared with [bus.i2c](../mod_bus/README.md). A conflict reports the port and current owner in `InitFailed`. During operation, the non-real-time owning loop accesses the driver on ticks. The configuration caller may access it after the loop acknowledges a paused action.
 
 At the firmware’s 100 Hz FreeRTOS tick rate, the backend rounds a requested 10–20 ms timeout to 20–30 ms per driver wait. A transfer can span several waits, so that value cannot serve as a deadline for the whole tick.
 
