@@ -17,7 +17,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 5a | DriveLink bus API, link.aux node and bus.sim | merged | [#160](https://github.com/taruntom1/drivelink_v2/pull/160) |
 | 5b | Aux raw-I/O types and vdev | merged | [#163](https://github.com/taruntom1/drivelink_v2/pull/163) |
 | 5c | SPI and I2C buses on the device | merged | [#165](https://github.com/taruntom1/drivelink_v2/pull/165) |
-| 6 | ESP32-S3 aux target | in review | |
+| 6 | ESP32-S3 aux target | in review | [#167](https://github.com/taruntom1/drivelink_v2/pull/167) |
 | 7 | Two-devkit HIL (first bring-up) | planned | |
 | 8 | Closed-loop motor | planned | |
 | 9 | STM32F411 target | planned | |
