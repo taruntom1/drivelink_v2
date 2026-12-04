@@ -44,7 +44,7 @@ PWM_HZ = 25_000
 FAULT_REASON = 3
 STATUS_FAULT = 2
 SERVO_PIN = 8
-SETTINGS = {'counts_per_rev', 'gear_ratio', 'vel_kp', 'vel_ki'}
+SETTINGS = {'counts_per_rev', 'gear_ratio', 'vel_kp', 'vel_ki', 'pos_kp'}
 
 
 class Pending(RuntimeError):
@@ -154,11 +154,11 @@ def parse_console(raw):
 
 def motor_settings(path):
     if path is None:
-        return dict(counts_per_rev=1440, gear_ratio=1, vel_kp=0, vel_ki=0)
+        return dict(counts_per_rev=1440, gear_ratio=1, vel_kp=0, vel_ki=0, pos_kp=0)
     data = read_json(path)
-    require(isinstance(data, dict) and data.keys() == SETTINGS, 'supply CPR, gear ratio and both velocity gains')
+    require(isinstance(data, dict) and data.keys() == SETTINGS, 'supply CPR, gear ratio and commissioned gains')
     for name, low, high in (('counts_per_rev', 1, 1_000_000), ('gear_ratio', .001, 10000),
-                            ('vel_kp', 0, 1000), ('vel_ki', 0, 1000)):
+                            ('vel_kp', 0, 1000), ('vel_ki', 0, 1000), ('pos_kp', 0, 1000)):
         value = data[name]
         require(type(value) in (int, float) and math.isfinite(value) and low <= value <= high,
                 f'invalid motor setting {name}')
@@ -270,13 +270,15 @@ class Bench:
             config += self.assign('hil_absent', bus=bus, node_id=alternate, timeout_ms=0)
         if args.transport == 'spi':
             m = motor_settings(args.motor_settings)
+            if args.case == 'ros':
+                require(m['pos_kp'] > 0, 'the ROS position tracking check needs a commissioned pos_kp')
             config += self.assign('hil_motor', node=node, pwm_pin=1, dir_pin=2, pwm_freq_hz=PWM_HZ,
                                   duty_limit=DUTY_LIMIT)
             config += self.assign('hil_encoder', node=node, pin_a=6, pin_b=7,
                                   counts_per_rev=m['counts_per_rev'], gear_ratio=m['gear_ratio'])
             config += self.assign('hil_pid', actuator=self.wire('hil_motor'), feedback=self.wire('hil_encoder'),
                                   duty_limit=DUTY_LIMIT, velocity_limit=2,
-                                  **{'vel.kp': m['vel_kp'], 'vel.ki': m['vel_ki']})
+                                  **{'vel.kp': m['vel_kp'], 'vel.ki': m['vel_ki'], 'pos.kp': m['pos_kp']})
         cli('set', *config)
         refs = [item.split('=', 1)[0] for item in config]
         stored = cli('get-pending', *refs)['typed_values']
