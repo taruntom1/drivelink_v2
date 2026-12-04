@@ -1488,7 +1488,8 @@ missing `LinkDown` entry as not cyclic, the 4096-report reserve.
 
 #### Phase 5c — SPI and I2C buses on the device
 
-Next: Run the local validation gate and collect available bench evidence.
+Next: Phase 5c is complete and in review. The deferred bare-board smoke is
+picked up at the start of Phase 7.
 
 - **Scope:** the definitions of `bus.spi` (0x40) and `bus.i2c` (0x41) and
   their diag codes; their IDF implementations in `mod_bus/src/idf/` as in the
@@ -1539,15 +1540,26 @@ excluding generated outputs.
   combines NACK, timeout and arbitration loss in the aborted counter.
 - [x] Add the CLI bare-board smoke and update the affected READMEs. Dry-run
   restoration with an injected failure after save and reboot.
-- [ ] Run `gen native fw fw-nolog host-win aux-native` with zero warnings,
+- [x] Run `gen native fw fw-nolog host-win aux-native` with zero warnings,
   plus `guide` for its generated module and diagnostics reference.
   On the approved bench verify both buses and a dependent aux type,
   `LinkDown` ARM refusal, overload rise/clear, save and reboot, and layout
   restoration. Ask before driving GPIOs. Record available bench evidence
   and defer blocked hardware checks to Phase 7 with their criteria. Link
   diagnostic record timing with a responding aux goes to Phase 7.
-- [ ] Record the handoff and open the PR into `aux_controller`.
+- [x] Record the handoff and open the PR into `aux_controller`.
 
+
+**Results (2026-12-04).** All seven local checks passed at `6665155`.
+The firmware and no-log builds emitted no warnings. The Windows host passed
+with the Qt configure warning about the existing QML output directory for
+`drivelink_gui_style`. Both firmware builds enable the SPI master ISR in
+IRAM; the normal ELF also places the CS callback and its clock in IRAM.
+The CLI script's layout selection and failure cleanup were checked offline.
+COM3 was present, and confirmation of the bare wiring and permission to
+flash and drive the GPIOs were pending. The bare-board run and stack marks
+move to Phase 7 before wiring the aux. The hardware checklist gives the
+pass criteria. No aux link frame format or arming policy changed.
 
 ### Phase 6 — ESP32-S3 aux target
 
@@ -1576,6 +1588,9 @@ excluding generated outputs.
   `aux-s3` and `aux-native`.
 
 ### Phase 7 — Two-devkit HIL (first bring-up)
+
+- Before attaching the aux, run the deferred [Phase 5c bare-board smoke](../hardware-checklist.md#spi-and-i2c-bare-board-smoke-phase-5c) and record
+  loop timing and stack marks on normal firmware.
 
 - **Scope:** DriveLink and the S3 aux on the bench, **wired for SPI and I2C at
   once**, each board file picking the transport. Every check runs on both
