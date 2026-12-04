@@ -1561,6 +1561,24 @@ flash and drive the GPIOs were pending. The bare-board run and stack marks
 move to Phase 7 before wiring the aux. The hardware checklist gives the
 pass criteria. No aux link frame format or arming policy changed.
 
+**Independent review follow-up (PR #165, approved 2026-12-04).**
+
+Next: Apply the approved recovery and budget changes, then harden the smoke.
+
+- [ ] Bound the I2C reply window after abort or clear (250 ms or three
+  periods, whichever is longer). Ignore stale replies and empty evidence;
+  malformed-only replies can trigger a rate-limited re-creation.
+- [ ] Keep the port claim while releasing IDF and clearing stuck lines with
+  bounded open-drain clocks and STOP. Reopen only on a released bus and
+  carry pulse/held-line verification into Phase 7.
+- [ ] Keep the 50% threshold and ARM-blocking semantics. Raise immediately,
+  clear after one second of in-budget ticks, and keep sampling while armed.
+- [ ] Cover recovery, failed setup, SPI edge matching and pending teardown,
+  and end-of-tick timing with native checks.
+- [ ] Run the bare-board smoke per transport, persist original settings,
+  verify the sole ARM blocker, and test partial failure and cleanup offline.
+- [ ] Run the seven local checks and update the existing PR.
+
 ### Phase 6 — ESP32-S3 aux target
 
 - **Scope:** `aux_controller/targets/esp32s3/`, an ESP-IDF project on the
