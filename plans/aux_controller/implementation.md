@@ -1360,7 +1360,7 @@ two consecutive ids always differ, which is all the restart rule compares.
 - **Gate:** `gen native fw fw-nolog host-win aux-native agent ros` (`ros`
   left to CI if the PC can't run it).
 
-Next: step 9, the gate (`agent` and `ros` run through WSL).
+Next: Phase 5b is in review (its PR into `aux_controller`). 5c starts from `aux_controller` and needs nothing from it.
 
 **Decisions (user, 2026-12-04):**
 
@@ -1432,10 +1432,10 @@ plant, CMake, README); `tools/validate.py` (`aux_controller` in
   `test_tune` case with the aux type names; the agent scenario; the ROS
   harness variant.
 - [x] 8. Docs: READMEs, design §4.2/§4.6, the 5c scope.
-- [ ] 9. Gate: `python tools/validate.py --only gen native aux-native fw
-  fw-nolog host-win agent ros`, zero warnings (`agent` and `ros` left to CI
-  if the PC can't run them).
-- [ ] 10. Status, handoff, PR into `aux_controller`.
+- [x] 9. Gate: `python tools/validate.py --only gen native aux-native fw
+  fw-nolog host-win agent ros`, zero warnings (`agent` and `ros` ran
+  through WSL).
+- [x] 10. Status, handoff, PR into `aux_controller`.
 
 **Exit criteria:** the aux types run end to end on `bus.sim` in the native
 tests and in vdev, `host-aux` passes, the gate is green with zero warnings.
