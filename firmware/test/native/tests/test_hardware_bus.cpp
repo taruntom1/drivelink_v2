@@ -48,18 +48,21 @@ TEST_CASE("I2C recovery evaluates each attached node and rebuilds only once")
     nodes.set(0x08);
     nodes.set(0x77);
     recovery.begin(nodes);
-    recovery.observed(0x08, false);
-    recovery.observed(0x08, false);
-    recovery.observed(0x09, false);
+    const uint32_t first = recovery.round();
+    recovery.observed(first, 0x08, false);
+    recovery.observed(first, 0x08, false);
+    recovery.observed(first, 0x09, false);
     CHECK_FALSE(recovery.takeRebuild());
-    recovery.observed(0x77, true);
-    recovery.observed(0x77, false);
+    recovery.observed(first, 0x77, true);
+    recovery.observed(first, 0x77, false);
     CHECK_FALSE(recovery.takeRebuild());
 
     recovery.begin(nodes);
-    recovery.observed(0x08, false);
+    recovery.observed(first, 0x77, true); // buffered reply predates the bus clear
+    const uint32_t second = recovery.round();
+    recovery.observed(second, 0x08, false);
     CHECK_FALSE(recovery.takeRebuild()); // 0x77 has not supplied a frame
-    recovery.observed(0x77, false);
+    recovery.observed(second, 0x77, false);
     CHECK(recovery.takeRebuild());
     CHECK_FALSE(recovery.takeRebuild());
 }

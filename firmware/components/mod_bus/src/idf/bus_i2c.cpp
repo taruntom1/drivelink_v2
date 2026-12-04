@@ -28,6 +28,7 @@ struct Peer {
     i2c_master_dev_handle_t device = nullptr;
     std::array<uint8_t, kMaxExchangeBytes> rx{};
     Exchange result{};
+    uint32_t reply_round = 0;
 };
 
 class I2cBus final : public HardwareBus {
@@ -118,6 +119,7 @@ public:
                                                            peer.rx.data(), rx_len, timeout_ms);
         if (err == ESP_OK) {
             peer.result = {ExchangeStatus::Done, {peer.rx.data(), rx_len}, call_us + kCallToRequestUs, true};
+            peer.reply_round = m_replies.round();
         } else {
             failedTransfer(err);
         }
@@ -136,7 +138,9 @@ public:
 
     void checkedReply(uint8_t node, bool valid) override
     {
-        m_replies.observed(node, valid);
+        if (node < m_peers.size() && m_attached.test(node)) {
+            m_replies.observed(m_peers[node]->reply_round, node, valid);
+        }
     }
 
     void tick(const core::TickContext &t) override

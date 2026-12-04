@@ -66,14 +66,21 @@ public:
 
     void begin(const Addresses &attached)
     {
+        ++m_round;
         m_remaining = attached;
         m_ready = false;
     }
 
-    void observed(uint8_t address, bool valid)
+    uint32_t round() const { return m_round; }
+
+    void observed(uint32_t round, uint8_t address, bool valid)
     {
+        if (round != m_round) {
+            return; // an exchange completed before the bus clear
+        }
         if (valid) {
-            begin({});
+            m_remaining.reset();
+            m_ready = false;
         } else if (address < m_remaining.size() && m_remaining.test(address)) {
             m_remaining.reset(address);
             m_ready = m_remaining.none();
@@ -89,6 +96,7 @@ public:
 
 private:
     Addresses m_remaining;
+    uint32_t m_round = 0;
     bool m_ready = false;
 };
 
