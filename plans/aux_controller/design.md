@@ -257,7 +257,7 @@ transfers, as `imu.bno055` already does; see `mod_imu_bno055/README.md`).
 | Velocity estimator | on "no new sample" it keeps its estimate and adds the tick's dt to the next interval; it takes dt from its caller (the aux backend passes the measured time between samples) | passes the nominal period × elapsed ticks, as today: unchanged results |
 | `ServoOutput` | gains `setFallback(ticks)`, called by the shared logic from the owning loop whenever its park snapshot changes (Phase 3: loop only, so a monitor fault reaches it at the next tick, before the next frame) | no-op |
 | All three | gain `poll()`, called by the shared logic once per tick from the loop before its write or read (Phase 5b): the aux backends raise and clear `ConfigRejected` there | no-op |
-| `QuadratureSample` | gains `restart`: the counter restarted (an aux reset or a new configuration, §4.6), so the logic takes the sample as its new base (Phase 5b) | never set |
+| `QuadratureSample` | gains `restart`: the counter restarted (an aux reset or a new configuration, §4.6), so the logic re-primes on the sample: its new base, velocity 0 (Phase 5b) | never set |
 
 The servo seam keeps its 14-bit ticks; the aux backend converts them to
 microseconds for the wire, and the aux converts microseconds to its own timer.

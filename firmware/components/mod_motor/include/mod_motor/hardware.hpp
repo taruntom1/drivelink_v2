@@ -37,9 +37,10 @@ struct QuadratureSample {
     int32_t count = 0;   ///< the accumulated count
     int64_t time_us = 0; ///< when it was sampled (core_os::nowUs() time base)
     bool fresh = true;   ///< false: no new sample since the previous read
-    /// The counter restarted (an aux reset): `count` continues the previous
-    /// one but the time between them is not an interval, so the logic takes
-    /// this sample as its new base and keeps the velocity. Only with `fresh`.
+    /// The counter restarted (an aux reset or a new configuration): `count`
+    /// continues the previous one but the time between them is not an
+    /// interval, so the logic re-primes on this sample: its new base, and
+    /// the velocity from 0. Only with `fresh`.
     bool restart = false;
 };
 

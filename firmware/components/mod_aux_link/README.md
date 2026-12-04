@@ -130,8 +130,9 @@ any.
   with its sample time on DriveLink's clock, not fresh on a lost cycle. After
   an aux reset or a new configuration (the node's reset count or epoch
   changed) the first sample continues the last count (an offset the backend
-  keeps) and is a `restart`, so the estimator takes it as its new base
-  (design §4.6). Motion during the gap is lost.
+  keeps) and is a `restart`, so the estimator re-primes on it: the sample is
+  its new base and the velocity starts again from 0 (design §4.6). Motion
+  during the gap is lost.
 - **Servo.** The output and the watchdog fallback (design §4.4) are the
   shared logic's 14-bit duty ticks converted to µs at `pwm_freq_hz`, each set
   apart (`setServoOutput`, `setServoFallback`: one CAS on the slot), so the
@@ -139,7 +140,8 @@ any.
   each other.
 - **Faults.** A channel's fault bit in the reply is a write or read error
   (`channelFault`, atomic, safe from the monitor), so the shared logic raises
-  its own `DriverFault` or `ReadFailed`.
+  its own `DriverFault` or `ReadFailed`. The bits clear when the session
+  restarts or holds: while the link is down only `LinkDown` stands.
 - **`ConfigRejected`** (latched, `blocks_arm`): raised in the backend's
   `poll()` (the loop, each tick) while the node's last CONFIGURE refused the
   channel; cleared once one accepts it, or when the instance goes. The node's

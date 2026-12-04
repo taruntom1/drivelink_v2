@@ -263,9 +263,10 @@ later phases can use, all in the [mod_aux_link README](../../firmware/components
   until 5c registers `link.aux`) and in vdev.
 - The aux backends (`backends.hpp`): motor duty slot and force bit; encoder
   `Measured` with its count continued across an aux reset or a new epoch
-  (`QuadratureSample::restart` rebases the estimator); servo output and
+  (`QuadratureSample::restart` re-primes the estimator: new base, velocity 0); servo output and
   fallback in µs, set apart (`setServoOutput`/`setServoFallback`, one CAS).
-  Fault bits are write/read errors (`channelFault`, atomic).
+  Fault bits are write/read errors (`channelFault`, atomic), cleared when
+  the session restarts or holds.
 - The seam hook `poll()` on `PwmDirOutput`, `QuadratureCounter` and
   `ServoOutput` ([mod_motor](../../firmware/components/mod_motor/README.md),
   [mod_servo](../../firmware/components/mod_servo/README.md)): once per tick

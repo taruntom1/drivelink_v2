@@ -160,10 +160,12 @@ public:
     void setServoFallback(size_t channel, uint16_t fallback_us) { setServoHalf(channel, fallback_us, true); }
     void setForced(size_t channel, bool forced);
 
-    /// The channel's state from the latest good reply (the loop only).
+    /// The channel's state from the latest good reply (the loop only). Its
+    /// fault bit clears when the session restarts or holds.
     const ChannelReading &reading(size_t channel) const { return m_readings[channel]; }
     /// The channel's fault bit from the latest good reply, from any context
     /// (the monitor's emergency stop writes the servo slot and checks it).
+    /// Clear while the link is down: a fault belongs to its session.
     bool channelFault(size_t channel) const
     {
         return channel < link::kMaxChannels && (m_fault_mask.load(std::memory_order_relaxed) & (1U << channel)) != 0U;
@@ -263,6 +265,7 @@ private:
     void enterRunning(int64_t now_us);
     void restartSession();
     void hold(int64_t now_us);
+    void clearFaults();
     void lostWhileArmed() { m_link_lost |= m_armed; }
     void countFrameError(link::FrameError error);
     void lostCycle() { ++m_counters.lost_cycles; }

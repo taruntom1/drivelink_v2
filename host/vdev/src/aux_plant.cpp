@@ -57,28 +57,35 @@ void AuxPlant::run()
                 for (uint8_t c = 1; c < kChannels; ++c) {
                     (void)mod_bus::sim::simChannel(node, c, ch[c]);
                 }
-                // The k-th encoder follows the k-th motor.
+                // The k-th encoder follows the k-th motor, by channel class:
+                // a closed encoder still takes its motor, so the pairing
+                // does not shift when one fails to open.
                 size_t motor = 0;
                 for (uint8_t c = 0; c < kChannels; ++c) {
-                    if (ch[c].cls != kEncoder || !ch[c].open) {
+                    if (ch[c].cls != kEncoder) {
                         continue;
                     }
                     while (motor < kChannels && ch[motor].cls != kMotor) {
                         ++motor;
                     }
-                    double duty = 0;
+                    const size_t paired = motor;
                     if (motor < kChannels) {
-                        if (ch[motor].open) {
-                            duty = static_cast<double>(ch[motor].motor_magnitude) / 32767.0;
-                            duty = ch[motor].motor_reverse ? -duty : duty;
-                        }
                         ++motor;
+                    }
+                    if (!ch[c].open) {
+                        continue;
+                    }
+                    double duty = 0;
+                    if (paired < kChannels && ch[paired].open) {
+                        duty = static_cast<double>(ch[paired].motor_magnitude) / 32767.0;
+                        duty = ch[paired].motor_reverse ? -duty : duty;
                     }
                     Wheel &w = wheels[framing][n][c];
                     if (!w.known || ch[c].encoder_count != w.written) {
                         // A fresh aux (its count restarted) or someone else
-                        // set the count: follow it.
+                        // set the count: follow it, from rest.
                         w.position = ch[c].encoder_count;
+                        w.velocity = 0;
                         w.known = true;
                     }
                     w.velocity += (duty * kFullSpeedCountsPerS - w.velocity) * std::min(dt / kTauS, 1.0);

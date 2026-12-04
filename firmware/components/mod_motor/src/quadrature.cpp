@@ -82,10 +82,14 @@ public:
         m_measurement.count = count;
         m_measurement.position = velocity_estimator::countsToRadians(count, m_cpr, m_ratio);
         if (sample.restart) {
-            // The counter restarted (an aux reset): the count continues, but
-            // the time since the previous sample is no interval. This sample
-            // is the new base and the velocity stays (design §4.6).
+            // The counter restarted (an aux reset or a new configuration):
+            // the count continues, but the time since the previous sample is
+            // no interval and the speed across the gap is unknown. Re-prime:
+            // this sample is the new base and the velocity starts from 0
+            // (design §4.6).
+            m_estimator.reset();
             m_estimator.rebase(count);
+            m_measurement.velocity = 0.F;
             m_sample_us = sample.time_us;
             m_have_sample = true;
             return;

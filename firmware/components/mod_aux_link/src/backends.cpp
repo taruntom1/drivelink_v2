@@ -45,7 +45,8 @@ core_os::Err AuxPwmDirOutput::write(float duty)
     if (!live()) {
         return core_os::kOk;
     }
-    // The slot first: a faulted channel still gets this tick's (zero) duty.
+    // The slot first, even on a faulted channel: the shared logic then
+    // forces the motor (DriverFault), and the force bit overrides the duty.
     m_engine.setDuty(m_channel, wireDuty(duty));
     return m_engine.channelFault(m_channel) ? kChannelFault : core_os::kOk;
 }

@@ -124,6 +124,14 @@ TEST_CASE("aux backends: a channel fault bit is a write or read error")
     CHECK_FALSE(b.rig.engine.channelFault(2));
     CHECK(b.servo.writeDuty(1229) == core_os::kOk);
     CHECK(b.servo.stop() == core_os::kOk);
+
+    // The aux reboots: the bits belong to the old session and clear with it.
+    b.rig.bootAux(identity(0x2002));
+    REQUIRE(b.rig.tickUntil([&] { return b.rig.engine.state() != LinkState::Cyclic; }, 2000));
+    CHECK_FALSE(b.rig.engine.channelFault(0));
+    CHECK_FALSE(b.rig.engine.channelFault(1));
+    CHECK_FALSE(b.rig.engine.reading(1).fault);
+    CHECK(b.motor.write(0.F) == core_os::kOk);
 }
 
 TEST_CASE("aux backends: the encoder's measured samples, stale on a lost cycle")
@@ -182,6 +190,35 @@ TEST_CASE("aux backends: the encoder count continues across an aux reset")
     b.rig.hal.counts[1] = 53;
     REQUIRE(b.rig.tickUntil([&] { s = b.tickRead(); return s.fresh && s.count != -1000; }, 10));
     CHECK(s.count == -950);
+    CHECK_FALSE(s.restart);
+}
+
+TEST_CASE("aux backends: the encoder count continues across a new configuration")
+{
+    // A new CONFIGURE without a reboot (a disarmed timeout_ms change) reopens
+    // the channel on the aux: only the epoch tells the backend.
+    core_os::native::resetRecordedDiag();
+    Backends b;
+    REQUIRE(b.rig.toCyclic());
+    b.rig.hal.counts[1] = 400;
+    REQUIRE(b.rig.tickUntil([&] { return b.tickRead().fresh && b.rig.engine.reading(1).count == 400; }, 10));
+    const uint16_t first = b.rig.engine.epoch();
+
+    b.rig.hal.counts[1] = 7; // the reopened channel counts from near zero
+    b.rig.engine.setTiming(kPeriodUs, static_cast<uint16_t>(b.rig.engine.effectiveTimeoutMs() + 20U));
+    mod_motor::hw::QuadratureSample s;
+    REQUIRE(b.rig.tickUntil(
+        [&] {
+            s = b.tickRead();
+            return s.fresh && s.restart;
+        },
+        2000));
+    CHECK(b.rig.engine.epoch() != first);
+    CHECK(b.rig.engine.resetCount() == 0U); // no reboot
+    CHECK(s.count == 400);
+    b.rig.hal.counts[1] = 17;
+    REQUIRE(b.rig.tickUntil([&] { s = b.tickRead(); return s.fresh && s.count != 400; }, 10));
+    CHECK(s.count == 410);
     CHECK_FALSE(s.restart);
 }
 

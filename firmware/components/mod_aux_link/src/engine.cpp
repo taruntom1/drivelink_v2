@@ -1,9 +1,15 @@
 #include "mod_aux_link/engine.hpp"
 
+#include "core_os/atomics.hpp"
+
 #include <cstring>
 #include <limits>
 
 namespace mod_aux_link {
+
+// The command slots, force bits and fault mask are read and written from the
+// monitor and other modules' contexts.
+static_assert(core_os::lockFreeAtomic<uint16_t>() && core_os::lockFreeAtomic<uint32_t>());
 
 namespace {
 
@@ -658,6 +664,7 @@ void AuxLinkEngine::hold(int64_t now_us)
     m_last_peer_ack = 0;
     m_awaiting = 0;
     m_good_since_switch = false;
+    clearFaults();
 }
 
 void AuxLinkEngine::restartSession()
@@ -674,6 +681,17 @@ void AuxLinkEngine::restartSession()
     m_progress = false;
     m_good_since_switch = false;
     m_peer_pending = false;
+    clearFaults();
+}
+
+void AuxLinkEngine::clearFaults()
+{
+    // A fault the aux reported belongs to its session: with the link down
+    // there is no channel to be faulty, only LinkDown.
+    m_fault_mask.store(0, std::memory_order_relaxed);
+    for (ChannelReading &reading : m_readings) {
+        reading.fault = false;
+    }
 }
 
 uint16_t AuxLinkEngine::nextEpoch()

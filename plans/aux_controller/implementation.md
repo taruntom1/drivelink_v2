@@ -1466,6 +1466,26 @@ Size estimate: 3300–3700 changed lines.
 - Signals are read through a subscription group in the host and agent
   tests (`get` reads params only).
 
+**Independent review (PR #163, user decision 2026-12-04: fix all):** a fresh
+reviewer found no safety hole (force bit against a racing release, the servo
+halves, destruction order, count continuity). No wire change; fixed in this
+PR:
+- The engine clears its fault bits (`channelFault`, the readings' `fault`)
+  when the session restarts or holds: a fault belongs to its session, and a
+  stale `DriverFault` or `ReadFailed` no longer outlives an outage (`LinkDown`
+  blocks ARM meanwhile either way).
+- `core_os::lockFreeAtomic` checks for the engine's atomics.
+- A `restart` sample re-primes the estimator (velocity 0), as design §4.6
+  says, instead of keeping the old velocity for a tick.
+- Tests: the encoder count continues across a new configuration without a
+  reboot (epoch only); the fault bits clear on an aux reset.
+- vdev plant: a resynced wheel starts at rest; an encoder channel the aux
+  closed keeps its motor, so later pairings don't shift.
+- Two wrong comments.
+Left as they are (low risk): the timing margins of the native velocity-loop
+test and ROS `IntegrationAux` (CI will show), the agent scenario reading a
+missing `LinkDown` entry as not cyclic, the 4096-report reserve.
+
 #### Phase 5c — SPI and I2C buses on the device
 
 - **Scope:** the definitions of `bus.spi` (0x40) and `bus.i2c` (0x41) and
