@@ -17,7 +17,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 5a | DriveLink bus API, link.aux node and bus.sim | merged | [#160](https://github.com/taruntom1/drivelink_v2/pull/160) |
 | 5b | Aux raw-I/O types and vdev | merged | [#163](https://github.com/taruntom1/drivelink_v2/pull/163) |
 | 5c | SPI and I2C buses on the device | merged | [#165](https://github.com/taruntom1/drivelink_v2/pull/165) |
-| 6 | ESP32-S3 aux target | in progress | |
+| 6 | ESP32-S3 aux target | in review | |
 | 7 | Two-devkit HIL (first bring-up) | planned | |
 | 8 | Closed-loop motor | planned | |
 | 9 | STM32F411 target | planned | |
@@ -306,6 +306,37 @@ held lines and recovery evidence on the board. Review of IDF 5.5.2 found
 that the S3 fallback resets peripheral registers on transfer errors, so the
 cause of the zero reads observed in Phase 2 remains unproven.
 
+**Phase 6 (ESP32-S3 aux target).** The aux firmware runs on an S3:
+`aux_controller/targets/esp32s3`, an ESP-IDF project, its rules and drivers
+in its [README](../../aux_controller/targets/esp32s3/README.md). What later
+phases can use:
+- `aux_controller/common` is an IDF component (as `protocol/`); the `Hal`
+  rule now lets opens and closes allocate (START and dropped
+  configurations only; [common README](../../aux_controller/common/README.md)).
+- The devkit board files (`boards/devkit.hpp`): SPI on GPIO 10-13, node id
+  0; I2C0 on 4/5, 0x28 plus straps on 15/16; driver enable 14; 18 channel
+  pins, both buses' pins kept out so one devkit sits on both buses. A Kconfig
+  choice picks one; `sdkconfig.board_i2c` the I2C one.
+- The SPI slave (IDF `spi_slave`, DMA sized to `rx_capacity`, NSS-edge
+  start), the register-level I2C slave (from the spike; non-blocking reload,
+  20 ms bus release, first-byte start with fallback), one link task with a
+  1 kHz poll on the task watchdog, and console stats every 5 s.
+- Pure parts tested in `aux-native` (`test_s3_target.cpp`): the boards
+  against `checkBoard` and DriveLink's S3 pin policy, the identity helpers,
+  the exchange-start estimates and the HAL conversions. The `aux-s3` check
+  builds both boards, in its own CI job; `tools/version.py` covers it.
+- The Phase 2 spike is deleted; its links point at `edd374e`.
+Deviations from the plan: the link task is on the task watchdog (a hang
+resets the aux, outputs back to reset state); the console is UART0 on the
+CH343 (COM5), not USB-Serial-JTAG; a single-app partition table; `native` no
+longer selects on the aux target or `test/native`. No wire or safety-rule
+change. Limits: no link exercised yet (Phase 7); on SPI a reply rebuilt
+between exchanges (the watchdog latch) goes out one exchange late, as the
+queued one can't be recalled; the I2C sample offsets assume the board's
+400 kHz; a reversal's zero may last up to one 1 ms poll longer than its PWM
+period. Bench: both builds booted on the COM5 devkit (hardware log
+2026-12-05), left on the SPI build.
+
 ## Notes for later phases
 
 - Nothing in the repo may be named `aux` (with or without an extension):
@@ -465,3 +496,14 @@ cause of the zero reads observed in Phase 2 remains unproven.
 - Phase 7: at bring-up, check `link.aux`'s automatic timeout against the
   measured I2C exchange (the estimate's fixed cost is Phase 5c's) and the
   HELLO time on I2C at 100 Hz (about 0.5 s).
+- Phase 6 (2026-12-05) edited the Phase 7 scope ("From Phase 6": the aux's
+  pins and console, the `bus.i2c` clock that must match the I2C board, the
+  spike runner at `edd374e`, the counters and stack marks to check).
+- Phase 9: the F411 target can follow the S3 layout: a board type and board
+  files as pure headers under `include/` and `boards/`, tested in
+  `aux-native`, and SDK code under its own directory. The `Hal` allows
+  allocation in opens and closes; the F411 needs none.
+- Phases 10 and 11: the S3 aux keeps USB flashing (single-app table, no
+  bootloader of ours), design §13's open point. An IDF build reads its app
+  version at configure time, so a local build dir keeps an old `+g<sha>`
+  until reconfigured; HELLO's check compares major and minor only.

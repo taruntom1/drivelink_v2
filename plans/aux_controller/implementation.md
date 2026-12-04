@@ -1612,7 +1612,7 @@ Phase 7 has the GPIO waveform and two-node recovery pass criteria.
 - **Gate:** `python tools/validate.py full` (a new check), which includes
   `aux-s3` and `aux-native`.
 
-Next: step 10, the handoff and the PR into `aux_controller`.
+Next: Phase 6 is complete and in review. Phase 7 picks up the bench bring-up.
 
 **Approved decisions (2026-12-04).**
 
@@ -1673,7 +1673,35 @@ Next: step 10, the handoff and the PR into `aux_controller`.
 - [x] Bench: both builds boot on the spare devkit, the board check passes,
   the node id matches the straps, the session id changes per boot, no
   channel output is driven. Logged in the hardware log.
-- [ ] Handoff and the PR into `aux_controller`.
+- [x] Handoff and the PR into `aux_controller`.
+
+**Results (2026-12-05).** The gate (`full`) passed 16 of 19 checks with zero
+warnings; `ros-jazzy`, `ros-deb` and `ros-deb-install` were unavailable
+(Docker not running) and are left to CI. `guide` first failed for want of
+the worktree's `build/guide-venv`, then passed. The ISRs and their helpers
+link into IRAM and no `i2c_ll_*` function is emitted out of line. Both
+builds booted on the COM5 devkit; the stats task's 3 KiB stack left 940
+bytes free, so it has 4 KiB (1960 free).
+
+**Deviations from the plan.**
+
+- Steps 2 to 5 landed as two commits: the pure parts (with every native
+  test, including the SPI and I2C helpers) and then the whole IDF project
+  with the `aux-s3` check, as the app needs every driver to link.
+- The link task is on the task watchdog with `CONFIG_ESP_TASK_WDT_PANIC`:
+  a hung task resets the aux, which puts every output back to its reset
+  state. It adds a protection and changes no safety rule.
+- The console is UART0 on the devkit's CH343 (COM5), which also flashes it;
+  the partition table is IDF's single app (the S3 aux has no bootloader of
+  ours, design §13).
+- The I2C reload no longer busy-waits for an idle bus as the spike did: the
+  link task retries on its next wake and forces the reset after 20 ms, so
+  `poll()` keeps running.
+- On SPI a reply `poll()` rebuilds between exchanges can't replace the
+  queued one (`stale_reply`); the next exchange carries it.
+- `native` no longer lists all of `aux_controller` as an input, only
+  `common/` and `test/support/`, so the S3 target and the aux tests don't
+  select it; `aux-native` reads `core/gpio_policy.hpp`.
 
 ### Phase 7 — Two-devkit HIL (first bring-up)
 
