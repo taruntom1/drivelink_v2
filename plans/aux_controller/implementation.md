@@ -1360,7 +1360,7 @@ two consecutive ids always differ, which is all the restart rule compares.
 - **Gate:** `gen native fw fw-nolog host-win aux-native agent ros` (`ros`
   left to CI if the PC can't run it).
 
-Next: step 8, the docs (steps 6 and 7 done; `agent` and `ros` still to run locally through WSL).
+Next: step 9, the gate (`agent` and `ros` run through WSL).
 
 **Decisions (user, 2026-12-04):**
 
@@ -1431,7 +1431,7 @@ plant, CMake, README); `tools/validate.py` (`aux_controller` in
   cleared gives `LinkLost` then `LinkDown` blocks ARM, restore); a
   `test_tune` case with the aux type names; the agent scenario; the ROS
   harness variant.
-- [ ] 8. Docs: READMEs, design §4.2/§4.6, the 5c scope.
+- [x] 8. Docs: READMEs, design §4.2/§4.6, the 5c scope.
 - [ ] 9. Gate: `python tools/validate.py --only gen native aux-native fw
   fw-nolog host-win agent ros`, zero warnings (`agent` and `ros` left to CI
   if the PC can't run them).
@@ -1440,6 +1440,31 @@ plant, CMake, README); `tools/validate.py` (`aux_controller` in
 **Exit criteria:** the aux types run end to end on `bus.sim` in the native
 tests and in vdev, `host-aux` passes, the gate is green with zero warnings.
 Size estimate: 3300–3700 changed lines.
+
+**Deviations and additions while building (2026-12-04):**
+
+- The engine exposes each channel's fault bit atomically (`channelFault`):
+  the servo logic's `stop()` and `writeDuty()` run on the monitor, so the
+  backends can't read the loop's readings there. Force bits and servo slots
+  are sequentially consistent, as the shared logic's stop epochs need.
+- `Node::lifetime()`: the core destroys instances in layout order, so the
+  node goes before its aux instances, and the servo logic stops its output
+  from its destructor; each backend checks the flag before touching the
+  engine.
+- The encoder backend treats a new epoch like an aux reset (aux_common does
+  not promise a count survives a reopened channel), design §4.6.
+- The native recording diag sink preallocates 4096 reports: the node's
+  `AuxReset` record from a real-time tick allocated (and failed the guard)
+  when the aux type tests ran alone.
+- vdev links the shared motor logic for the aux types, so it also has
+  stubs for the local motor factories (`src/motor_hw_sim.cpp`); it still
+  does not register the local types.
+- `aux_controller/common` joined the inputs of every host check that builds
+  vdev (`host-win`, `installer`, `host-linux`, `agent`, `deb`, `apt-repo`,
+  `ros`, `ros-jazzy`, `ros-deb-install`), and the checks table in
+  `docs/development.md`.
+- Signals are read through a subscription group in the host and agent
+  tests (`get` reads params only).
 
 #### Phase 5c — SPI and I2C buses on the device
 

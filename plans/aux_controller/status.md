@@ -252,6 +252,39 @@ side"). Limits: no
 type is registered on the device; nothing drives NRST yet (held released);
 COUNTERS is not requested.
 
+**Phase 5b (aux raw-I/O types and vdev).** `actuator.aux_pwm_dir` (0x24),
+`feedback.aux_quadrature` (0x25) and `actuator.aux_servo_pwm` (0x26): the
+Phase 3 shared logic with aux backends on a `link.aux` node's channels. What
+later phases can use, all in the [mod_aux_link README](../../firmware/components/mod_aux_link/README.md)
+("The aux types"):
+- The types: their twins' items and ids plus a `node` ref (`ref: link`), aux
+  pins as plain u8 (255 unset), `ConfigRejected` (latched, `blocks_arm`);
+  channels in layout order. Registered in the firmware (they fail start
+  until 5c registers `link.aux`) and in vdev.
+- The aux backends (`backends.hpp`): motor duty slot and force bit; encoder
+  `Measured` with its count continued across an aux reset or a new epoch
+  (`QuadratureSample::restart` rebases the estimator); servo output and
+  fallback in µs, set apart (`setServoOutput`/`setServoFallback`, one CAS).
+  Fault bits are write/read errors (`channelFault`, atomic).
+- The seam hook `poll()` on `PwmDirOutput`, `QuadratureCounter` and
+  `ServoOutput` ([mod_motor](../../firmware/components/mod_motor/README.md),
+  [mod_servo](../../firmware/components/mod_servo/README.md)): once per tick
+  from the loop.
+- `Node::lifetime()`: the core destroys the node before its aux instances;
+  a backend checks the flag before touching the engine.
+- vdev: `bus.sim`, `link.aux` and the aux types, and a plant (the k-th
+  encoder follows the k-th motor; [vdev README](../../host/vdev/README.md#aux-controllers)).
+  `host-aux` (`host/test/aux_smoke.py`), an agent scenario
+  (`scenario_S_aux_layout`) and a ROS integration variant
+  (`IntegrationAux`) run them.
+- The native recording diag sink preallocates 4096 reports: a Core test may
+  expect the node's records with the node on a real-time loop.
+Deviations from the design, now in design §4.2 and §4.6 (no wire change,
+link still v1): the `poll()` hook and `restart` flag; a new configuration is
+treated as an encoder restart like an aux reset; the servo half setters and
+the lifetime flag. Limits: no bare-board check (the device only lists the
+types; 5c runs them); servo pulses have no plant in vdev.
+
 ## Notes for later phases
 
 - Nothing in the repo may be named `aux` (with or without an extension):
@@ -398,10 +431,16 @@ COUNTERS is not requested.
   `bus.sim`, `host-win`'s inputs) and the 5c scope (the NRST seam is built,
   the node's RAM above `kModuleRamBytes`, the I2C estimate, the records'
   tick cost), and design §4.1/§4.3.
-- Phases 5b and 5c: the native diag sink allocates when it records a
-  report, so a Core test that expects `AuxReset` or `ConfigRejectReason`
-  runs the node on a non-real-time loop. The `link.aux` engine is about
-  4.7 KiB; a Core test with many nodes stays well inside the default limits.
+- Phases 5b and 5c: the `link.aux` engine is about 4.7 KiB; a Core test
+  with many nodes stays well inside the default limits. (5b made the native
+  recording diag sink preallocate, so records from a real-time loop no
+  longer allocate in tests.)
+- Phase 5b (2026-12-04) edited the 5c scope (the aux types are registered
+  and run on the node in 5c's bare-board checks) and design §4.2/§4.6.
+- Phases 7 and 8: an aux motor's ROS joint, Tune and `cascade_pid` find it
+  by item name like the local twin (checked in 5b: ROS `IntegrationAux`, the
+  Tune test, `host-aux`). Phase 8's closed-loop type still copies flags,
+  units and ranges (note above).
 - Phase 7: at bring-up, check `link.aux`'s automatic timeout against the
   measured I2C exchange (the estimate's fixed cost is Phase 5c's) and the
   HELLO time on I2C at 100 Hz (about 0.5 s).
