@@ -1733,7 +1733,8 @@ machines and the CI wiring held. Fixed:
 
 ### Phase 7 — Two-devkit HIL (first bring-up)
 
-Next: Build the HIL runner and fixture tests while the bench equipment is staged.
+Next: Run the local gate for the runner, then verify the isolated bare-board
+setup and COM4 console for the first bench check.
 
 **Agreed plan (2026-12-05).** One PR into `aux_controller`, estimated at
 1,000–1,500 changed lines before bring-up fixes. Use a scripted runner with
@@ -1741,7 +1742,7 @@ operator checkpoints and machine-readable evidence. Stage the missing bench
 hardware and waveform equipment before running the complete gate. Require zero
 unexpected losses over 10,000 exchanges at 1 kHz SPI and 100 Hz I2C.
 
-- [ ] Add the runner, report and recovery handling, and exercise them with
+- [x] Add the runner, report and recovery handling, and exercise them with
   fixtures. Reuse Phase 5c layout recovery and the aux smoke's device helpers.
 - [ ] Run the local gate (`gen`, `native`, `host-win`), build normal DriveLink
   firmware and both S3 aux variants, and validate any bring-up fixes by area.

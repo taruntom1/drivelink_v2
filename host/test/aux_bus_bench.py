@@ -174,7 +174,7 @@ def recovery_instruction(cli, path):
             'and exits safe mode only after the restored layout is saved.')
 
 
-def run(cli, report, recovery_file):
+def run(cli, report, recovery_file, *, observe_stacks=None):
     info, original, original_refs, original_values = preflight(cli)
     assert not info['firmware_version'].endswith('-vdev'), 'requires device firmware'
     assert cli('status')['arm_state'] == 0, 'requires an initially disarmed board'
@@ -191,7 +191,7 @@ def run(cli, report, recovery_file):
     except FileExistsError:
         print(recovery_instruction(cli, recovery_file), file=sys.stderr, flush=True)
         raise
-    evidence = {}
+    evidence, stacks = {}, {}
     for layout in LAYOUTS:
         loop = loops[layout[2]]
         try:
@@ -203,6 +203,8 @@ def run(cli, report, recovery_file):
             assert all(states.get(key) == 0 for key in created), states
             assert cli('get', *expected_refs)['typed_values'] == expected_values
             evidence[layout[1]] = check(cli, layout, loop, 0, bus, node)
+            if observe_stacks:
+                stacks[layout[1]] = observe_stacks(layout[1], [f'core_loop_{i}' for i in loops.values()])
         finally:
             failure = sys.exception()
             try:
@@ -219,7 +221,10 @@ def run(cli, report, recovery_file):
                     recovery_file.unlink()
     recovery_file.unlink()
     if report:
-        report.write_text(json.dumps({'firmware': info, 'loop_stats': evidence, 'pass': True}, indent=2))
+        result = {'firmware': info, 'loop_stats': evidence, 'pass': True}
+        if observe_stacks:
+            result['stacks'] = stacks
+        report.write_text(json.dumps(result, indent=2))
 
 
 if __name__ == '__main__':

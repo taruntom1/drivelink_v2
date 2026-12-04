@@ -256,6 +256,9 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 
 ### Responding aux timing and recovery (Phase 7)
 
+- **Run.** Use the directed [Phase 7 runner](../docs/bench.md#auxiliary-controller-phase-7)
+  and keep each report, COM5 console log and required raw waveform. Verify
+  the original layout and settings are restored after each case.
 - **Verify.** On both transports measure loop timing with a responding aux
   using cyclic and packed mailbox exchanges. Trigger `AuxReset` and
   `ConfigRejectReason` and compare tick runtimes with a matching baseline.
@@ -268,6 +271,18 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 - **Pass.** The records arrive within the planned loop budget and rate cap.
   I2C reports the stuck condition and recovery, valid frames resume, and
   the bus can return to cyclic. Record observed recovery times and counts.
+
+### Device, output and host matrix (Phase 7)
+
+| Check | SPI | I2C | Pass |
+|---|---|---|---|
+| Steady cyclic | Node 0 at 1 kHz | 0x28 at 100 Hz | 10,000 good exchanges with zero unexpected losses or loop overruns per bus. COM5 reports both stacks above 1 KiB. |
+| Disarmed reset, CONFIGURE refusal | Yes | Yes | Disarmed reset recovers cyclic and records distinct session IDs. Reserved pin refusal blocks ARM and records the rejected channel and reason. Device tick captures stay within the loop period alongside a matching baseline. |
+| Servo fallback | Both modes | Both modes | Physical pulses match command and park widths, or stop in stop-PWM mode. |
+| Armed cut, request cut, watchdog | Yes | Yes | Aux trips and outputs go safe. DriveLink faults and disarms, LinkLost clears after disarm, acknowledgement succeeds and LinkDown blocks ARM until recovery. SPI shows at most one stale reply after a trip and motor output stays off until explicit re-arm. |
+| Motor and reversal | Yes | | Correct encoder polarity at low duty, velocity tracking under cascade, and at least one PWM period of zero before DIR changes when the aux misses the zero command. |
+| Straps and absent peer | | 0x28 and 0x29 | The configured strap address reaches cyclic. An absent peer aborts within the reply deadline and a healthy reply suppresses re-creation. |
+| WSL agent and ROS | Agent and real joint | Agent | Discovery and link state agree with the direct session. The ROS joint publishes state, tracks commands, and disarms on teardown. COM3 returns to Windows. |
 
 ## Board state
 
