@@ -1,5 +1,7 @@
 #include "fake_imu_bus.hpp"
 #include <algorithm>
+#include "drivelink/protocol/gen/type_imu_bno055.hpp"
+#include "mod_bus/i2c_ports.hpp"
 namespace fake_imu_bus {
 std::array<Device,2> devices;
 core_os::Err open_error = 0;
@@ -15,8 +17,14 @@ namespace mod_imu_bno055 {
 namespace {
 class Fake final : public Bus {
 public:
-    explicit Fake(fake_imu_bus::Device &device) : d(device) { d.open = true; }
-    ~Fake() override { d.open = false; }
+    explicit Fake(fake_imu_bus::Device &device) : d(device) {}
+    ~Fake() override { if (m_acquired) { d.open = false; } }
+    bool acquire(uint8_t port, uint8_t instance, uint16_t &conflict) {
+        const auto owner = mod_bus::i2cOwner(drivelink::protocol::defs::imu_bno055::kDesc.type_id, instance);
+        m_acquired = m_claim.acquire(mod_bus::sharedI2cPorts(), port, owner, conflict);
+        if (m_acquired) { d.open = true; }
+        return m_acquired;
+    }
     core_os::Err read(uint8_t reg, std::span<uint8_t> out) override {
         const auto e = transfer(false, reg, out.size()); if (e) { return e; }
         std::copy_n(d.regs.begin()+reg, out.size(), out.begin()); return 0;
@@ -44,14 +52,22 @@ private:
         return 0;
     }
     fake_imu_bus::Device &d;
+    mod_bus::I2cPortClaim m_claim;
+    bool m_acquired = false;
 };
 }
-std::unique_ptr<Bus> openBus(const BusConfig &config, core_os::Err &err) {
+std::unique_ptr<Bus> openBus(const BusConfig &config, core_os::Err &err, uint8_t instance, uint16_t *conflict) {
+    if (conflict) { *conflict = 0; }
     err = fake_imu_bus::open_error;
     if (err) { return nullptr; }
     if (!validBusConfig(config)) { err = -1; return nullptr; }
-    auto &d = fake_imu_bus::devices[config.port];
-    if (d.open) { err = -106; return nullptr; }
-    return std::make_unique<Fake>(d);
+    auto bus = std::make_unique<Fake>(fake_imu_bus::devices[config.port]);
+    uint16_t owner = 0;
+    if (!bus->acquire(config.port, instance, owner)) {
+        if (conflict) { *conflict = owner; }
+        err = -106;
+        return nullptr;
+    }
+    return bus;
 }
 }

@@ -18,6 +18,8 @@
 #include "type_feedback_aux_quadrature.hpp"
 #include "type_actuator_aux_servo_pwm.hpp"
 #include "type_imu_bno055.hpp"
+#include "type_bus_spi.hpp"
+#include "type_bus_i2c.hpp"
 #include "type_bus_sim.hpp"
 #include "type_link_aux.hpp"
 #include "type_actuator_mock.hpp"
@@ -28,7 +30,7 @@
 namespace drivelink::protocol::defs {
 
 /// The system type (0x00, from system.yaml) and every module type, by type id.
-inline constexpr std::array<const TypeDesc *, 16> kTypeTable{{
+inline constexpr std::array<const TypeDesc *, 18> kTypeTable{{
     &system::kDesc,
     &loop::kDesc,
     &controller_cascade_pid::kDesc,
@@ -39,6 +41,8 @@ inline constexpr std::array<const TypeDesc *, 16> kTypeTable{{
     &feedback_aux_quadrature::kDesc,
     &actuator_aux_servo_pwm::kDesc,
     &imu_bno055::kDesc,
+    &bus_spi::kDesc,
+    &bus_i2c::kDesc,
     &bus_sim::kDesc,
     &link_aux::kDesc,
     &actuator_mock::kDesc,

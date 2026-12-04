@@ -15,8 +15,8 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 4a | Aux firmware common: config and channels | merged | [#158](https://github.com/taruntom1/drivelink_v2/pull/158) |
 | 4b | Aux firmware common: link slave | merged | [#159](https://github.com/taruntom1/drivelink_v2/pull/159) |
 | 5a | DriveLink bus API, link.aux node and bus.sim | merged | [#160](https://github.com/taruntom1/drivelink_v2/pull/160) |
-| 5b | Aux raw-I/O types and vdev | in review | [#163](https://github.com/taruntom1/drivelink_v2/pull/163) |
-| 5c | SPI and I2C buses on the device | planned | |
+| 5b | Aux raw-I/O types and vdev | merged | [#163](https://github.com/taruntom1/drivelink_v2/pull/163) |
+| 5c | SPI and I2C buses on the device | in review | [#165](https://github.com/taruntom1/drivelink_v2/pull/165) |
 | 6 | ESP32-S3 aux target | planned | |
 | 7 | Two-devkit HIL (first bring-up) | planned | |
 | 8 | Closed-loop motor | planned | |
@@ -285,6 +285,26 @@ link still v1): the `poll()` hook and `restart` flag; a new configuration is
 treated as an encoder restart like an aux reset; the servo half setters and
 the lifetime flag. Limits: no bare-board check (the device only lists the
 types; 5c runs them); servo pulses have no plant in vdev.
+
+**Phase 5c (SPI and I2C buses on the device).** `bus.spi`, `bus.i2c` and
+`link.aux` are registered. The [bus README](../../firmware/components/mod_bus/README.md)
+covers the shared I2C port pool, the packed-exchange budget, SPI CS timestamps,
+and I2C recovery. I2C estimates use 130 µs of fixed overhead; ESP-IDF groups
+NACK, timeout and arbitration loss in the synchronous aborted status. The
+core checks real module runtime before end-of-tick bus exchanges and counts
+per-module RAM allowances. All seven local software checks passed at
+`6665155`. Phase 7 picks up the approved-GPIO bare-board run and the
+responding-aux timing and recovery checks from the [hardware checklist](../hardware-checklist.md#aux-bus-bring-up-phase-5c-and-7).
+
+**Phase 5c independent review update (PR #165).** Bounded reply windows
+follow I2C aborts and open-drain bus clears. An absent address cannot hold
+the window open, and any valid reply cancels re-creation. The overload
+condition is sampled while armed and clears after a second of in-budget
+ticks. The bench smoke isolates each transport and saves a recovery record.
+The seven-check gate passed at `f71b205`. Phase 7 verifies the clear pulses,
+held lines and recovery evidence on the board. Review of IDF 5.5.2 found
+that the S3 fallback resets peripheral registers on transfer errors, so the
+cause of the zero reads observed in Phase 2 remains unproven.
 
 ## Notes for later phases
 

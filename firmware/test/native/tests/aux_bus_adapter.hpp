@@ -88,6 +88,21 @@ public:
         return exchange_us + static_cast<uint32_t>(tx_bytes + rx_bytes);
     }
 
+    void setBudget(uint8_t, size_t tx_bytes, size_t rx_bytes) override
+    {
+        packed_tx_bytes = tx_bytes;
+        packed_rx_bytes = rx_bytes;
+    }
+
+    void checkedReply(uint8_t, bool valid) override
+    {
+        if (valid) {
+            ++valid_replies;
+        } else {
+            ++invalid_replies;
+        }
+    }
+
     /// The last request decoded as a cyclic command in `layout` (or the
     /// empty image), for checks on flags, force bits and the arm generation.
     bool lastCommand(drivelink::protocol::aux_link::CyclicCommand &command,
@@ -111,6 +126,10 @@ public:
 
     /// Test knobs.
     uint32_t exchange_us = 100;
+    size_t packed_tx_bytes = 0;
+    size_t packed_rx_bytes = 0;
+    unsigned valid_replies = 0;
+    unsigned invalid_replies = 0;
     bool refuse_next = false; ///< the next start() fails
     int late_polls = 0;       ///< the next exchange stays pending for this many polls
     int starts_while_pending = 0; ///< start() calls refused because one was pending

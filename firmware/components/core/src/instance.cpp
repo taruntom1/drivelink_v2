@@ -112,12 +112,13 @@ Instance *InstanceContext::ref(uint16_t id) const
     return (target != nullptr) ? target->object.get() : nullptr;
 }
 
-void InstanceContext::fail(uint32_t stage, int32_t err)
+void InstanceContext::fail(uint32_t stage, int32_t err, uint32_t detail)
 {
     if (!m_failed) {
         m_failed = true;
         m_fail_stage = stage;
         m_fail_err = err;
+        m_fail_detail = detail;
     }
 }
 

@@ -8,6 +8,7 @@
 #include "core/loop.hpp"
 #include "core/pending_layout.hpp"
 #include "core/persistence.hpp"
+#include "core/registry.hpp"
 #include "core/testgen_service.hpp"
 #include "core_os/periodic_task.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
@@ -52,7 +53,7 @@ size_t ramLimit(const CoreConfig &config)
     return (ram.heap_bytes > ram.reserve_bytes) ? ram.heap_bytes - ram.reserve_bytes : 0U;
 }
 
-size_t estimateRam(const CoreConfig &config, std::span<const LayoutEntry> entries)
+size_t estimateRam(const CoreConfig &config, std::span<const LayoutEntry> entries, const Registry *registry)
 {
     const CoreConfig c = normalizedConfig(config);
     size_t total = sizeof(Core) + GroupService::baseBytes() + (8U * kAlloc) + c.ram.after_core_bytes;
@@ -79,7 +80,9 @@ size_t estimateRam(const CoreConfig &config, std::span<const LayoutEntry> entrie
             // Tick entries (two words) and end-of-tick pointers per instance.
             total += sizeof(Loop) + (c.max_instances * 3U * sizeof(void *)) + kLoopTask + stackBytes(e) + (5U * kAlloc);
         } else {
-            total += kModuleRamBytes + kAlloc;
+            const ModuleType *type = registry ? registry->find(e.type_id) : nullptr;
+            const size_t module_bytes = type && type->ram_bytes != 0U ? type->ram_bytes : kModuleRamBytes;
+            total += module_bytes + kAlloc;
             for (const defs::ItemDesc &item : e.desc->items) {
                 total += (item.kind == defs::ItemKind::Input) ? Loop::inputBytes() : 0U;
             }

@@ -7,6 +7,7 @@
 
 #include "core/core.hpp"
 #include "core/loop.hpp"
+#include "core_os/clock.hpp"
 #include "core_test_modules.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
@@ -32,16 +33,30 @@ public:
     {
         world().tick_log.push_back(m_id);
         last = t;
+        spendUs(tick_work_us);
     }
     void endTick(const core::TickContext &t) override
     {
         world().tick_log.push_back(-m_id);
         last_end = t;
+        end_started_us = core_os::nowUs();
+        spendUs(end_work_us);
     }
     core::TickContext last{};
     core::TickContext last_end{};
+    uint32_t tick_work_us = 0;
+    uint32_t end_work_us = 0;
+    int64_t end_started_us = 0;
 
 private:
+    static void spendUs(uint32_t us)
+    {
+        if (us != 0) {
+            const int64_t deadline = core_os::nowUs() + us;
+            while (core_os::nowUs() < deadline) {}
+        }
+    }
+
     int m_id;
 };
 
@@ -122,6 +137,27 @@ TEST_CASE("Loop: end-of-tick hooks run after every tick, on opted-in instances, 
     loop.actionSlot().state.store(core::ActionState::Empty);
     loop.runTick(1);
     CHECK(world().tick_log == std::vector<int>{3, 1, 2, -3, -2});
+}
+
+TEST_CASE("Loop: endTick sees the configured period and the time before any hook runs")
+{
+    reset();
+    core::Loop loop(core::kFactorySensorLoop, "sensor", false, 2, 10000);
+    Recorder first(1);
+    Recorder last(2);
+    first.tick_work_us = 100;
+    first.end_work_us = 200;
+    REQUIRE(loop.addInstance(&first, true));
+    REQUIRE(loop.addInstance(&last, true));
+    loop.setPeriodUs(5000);
+    loop.runTick(1);
+
+    CHECK(first.last_end.period_us == 5000);
+    CHECK(last.last_end.period_us == 5000);
+    CHECK(first.last_end.before_end_us >= first.tick_work_us);
+    CHECK(first.last_end.before_end_us == last.last_end.before_end_us);
+    CHECK(first.last_end.before_end_us <= first.end_started_us - first.last_end.now_us);
+    CHECK(loop.stats().last_run_us >= first.last_end.before_end_us + first.end_work_us);
 }
 
 TEST_CASE("Loop: the core hooks instances that call wantEndTick() at start")

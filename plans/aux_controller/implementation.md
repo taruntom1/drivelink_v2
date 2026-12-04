@@ -1488,6 +1488,9 @@ missing `LinkDown` entry as not cyclic, the 4096-report reserve.
 
 #### Phase 5c — SPI and I2C buses on the device
 
+Next: Phase 5c is complete and in review. The deferred bare-board smoke is
+picked up at the start of Phase 7.
+
 - **Scope:** the definitions of `bus.spi` (0x40) and `bus.i2c` (0x41) and
   their diag codes; their IDF implementations in `mod_bus/src/idf/` as in the
   Phase 5 scope above (zero-timeout queue/fetch and the CS-edge start on
@@ -1518,6 +1521,71 @@ missing `LinkDown` entry as not cyclic, the 4096-report reserve.
   instances (5b had no bare-board check: on the device only GetTypes and the
   descriptor hash changed).
 
+**Approved decisions (2026-12-04).** Measure the current tick immediately
+before end-of-tick exchanges while retaining total runtime for overruns.
+Allow each module type to supply its RAM allowance, keeping the existing
+default for other types. Use a CLI smoke script that restores the saved
+layout even if a check fails. One PR, estimated at 2,800–3,700 changed lines
+excluding generated outputs.
+
+**Steps and acceptance:**
+
+- [x] Add the two bus definitions, regenerate, and implement shared timing,
+  loop budget and RAM admission. Cover the 50% boundary, budget recovery,
+  timing estimates and the new RAM allowances in native tests.
+- [x] Implement SPI and I2C in `mod_bus/src/idf/` and register both and
+  `link.aux` in main. Test port ownership, failed-start cleanup and
+  multi-node recovery natively. Use the existing transport conformance
+  suites. The I2C estimate uses 130 µs fixed overhead, and the synchronous driver
+  combines NACK, timeout and arbitration loss in the aborted counter.
+- [x] Add the CLI bare-board smoke and update the affected READMEs. Dry-run
+  restoration with an injected failure after save and reboot.
+- [x] Run `gen native fw fw-nolog host-win aux-native` with zero warnings,
+  plus `guide` for its generated module and diagnostics reference.
+  On the approved bench verify both buses and a dependent aux type,
+  `LinkDown` ARM refusal, overload rise/clear, save and reboot, and layout
+  restoration. Ask before driving GPIOs. Record available bench evidence
+  and defer blocked hardware checks to Phase 7 with their criteria. Link
+  diagnostic record timing with a responding aux goes to Phase 7.
+- [x] Record the handoff and open the PR into `aux_controller`.
+
+
+**Results (2026-12-04).** All seven local checks passed at `6665155`.
+The firmware and no-log builds emitted no warnings. The Windows host passed
+with the Qt configure warning about the existing QML output directory for
+`drivelink_gui_style`. Both firmware builds enable the SPI master ISR in
+IRAM; the normal ELF also places the CS callback and its clock in IRAM.
+The CLI script's layout selection and failure cleanup were checked offline.
+COM3 was present, and confirmation of the bare wiring and permission to
+flash and drive the GPIOs were pending. The bare-board run and stack marks
+move to Phase 7 before wiring the aux. The hardware checklist gives the
+pass criteria. No aux link frame format or arming policy changed.
+
+**Independent review follow-up (PR #165, approved 2026-12-04).**
+
+Next: Review the updated PR #165. Phase 7 picks up the bench checks.
+
+- [x] Bound the I2C reply window after abort or clear (250 ms or three
+  periods, whichever is longer). Ignore stale replies and empty evidence;
+  malformed-only replies can trigger a rate-limited re-creation.
+- [x] Keep the port claim while releasing IDF and clearing stuck lines with
+  bounded open-drain clocks and STOP. Reopen only on a released bus and
+  carry pulse/held-line verification into Phase 7.
+- [x] Keep the 50% threshold and ARM-blocking semantics. Raise immediately,
+  clear after one second of in-budget ticks, and keep sampling while armed.
+- [x] Cover recovery, failed setup, SPI edge matching and pending teardown,
+  and end-of-tick timing with native checks.
+- [x] Make the bare-board smoke run per transport, persist original settings,
+  verify the sole ARM blocker, and test partial failure and cleanup offline.
+- [x] Run the seven local checks and update the existing PR.
+
+The seven-check gate passed at `f71b205`. The normal firmware, guide, and
+aux-native checks reused results for unchanged inputs. The Windows host
+check ran the four offline recovery cases, the integration suite, and the
+installed consumer smoke. Firmware builds were warning-free. Windows host
+configuration still emitted the Qt QML style output-directory warning.
+Phase 7 has the GPIO waveform and two-node recovery pass criteria.
+
 ### Phase 6 — ESP32-S3 aux target
 
 - **Scope:** `aux_controller/targets/esp32s3/`, an ESP-IDF project on the
@@ -1546,6 +1614,9 @@ missing `LinkDown` entry as not cyclic, the 4096-report reserve.
 
 ### Phase 7 — Two-devkit HIL (first bring-up)
 
+- Before attaching the aux, run the deferred [Phase 5c bare-board smoke](../hardware-checklist.md#spi-and-i2c-bare-board-smoke-phase-5c) and record
+  loop timing and stack marks on normal firmware.
+
 - **Scope:** DriveLink and the S3 aux on the bench, **wired for SPI and I2C at
   once**, each board file picking the transport. Every check runs on both
   buses where the bus can carry it:
@@ -1558,6 +1629,9 @@ missing `LinkDown` entry as not cyclic, the 4096-report reserve.
   - I2C: stuck-bus recovery, and the address straps (two strap settings in
     turn, one aux on the bus at a time); two aux on one bus moves to Phase 9,
     as only one devkit is free to be an aux;
+  - measure the DriveLink tick cost of `AuxReset` and `ConfigRejectReason`
+    on both buses and record it alongside cyclic and packed exchange timing;
+    observe whether I2C needs to recreate its controller after bus clear;
   - host and ROS-facing behaviour through the agent.
   Bench checks and pass criteria in the hardware checklist; runs in the
   hardware log.

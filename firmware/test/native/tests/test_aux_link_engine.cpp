@@ -221,6 +221,7 @@ TEST_CASE("aux link engine: the START switch")
     // its next poll. Record the commands from here on.
     const size_t from = rig.adapter.txs.size();
     const uint32_t lost = rig.engine.counters().lost_cycles;
+    const auto invalid = rig.adapter.invalid_replies;
     REQUIRE(rig.toCyclic(10));
     const link::Layout empty;
     const link::Layout layout = layoutFor(link::Transport::Spi);
@@ -240,6 +241,8 @@ TEST_CASE("aux link engine: the START switch")
     CHECK((before.flags & link::command_flag::kMailboxFollows) == 0U);
     // ... then the switch transfer, cyclic-only (L bytes).
     const link::TransferGeometry g = link::transferGeometry(link::Transport::Spi, layout);
+    CHECK(rig.adapter.packed_tx_bytes == g.rxBytes(true));
+    CHECK(rig.adapter.packed_rx_bytes == g.txBytes(true));
     CHECK(rig.adapter.txs[first_new].size() == g.rxBytes(false));
     link::CyclicCommand sw;
     REQUIRE(FakeBusAdapter::decode(rig.adapter.txs[first_new], sw, layout, rig.node));
@@ -247,6 +250,7 @@ TEST_CASE("aux link engine: the START switch")
     CHECK(sw.epoch == rig.engine.epoch());
     // Its old-layout reply was ignored: no lost cycle.
     CHECK(rig.engine.counters().lost_cycles == lost);
+    CHECK(rig.adapter.invalid_replies == invalid); // ignored switch reply is not driver evidence
     CHECK(rig.slave->wireEpoch() == rig.engine.epoch());
 }
 
@@ -383,9 +387,13 @@ TEST_CASE("aux link engine: the previous-request sequence rule")
     rig.tick(); // the request is lost
     rig.tick(); // that exchange's reply was prepared before: still good
     const EngineCounters before = rig.engine.counters();
+    const auto valid = rig.adapter.valid_replies;
+    const auto invalid = rig.adapter.invalid_replies;
     rig.tick(); // the next reply: no echo of the lost request
     CHECK(rig.engine.counters().seq_errors == before.seq_errors + 1U);
     CHECK(rig.engine.counters().lost_cycles == before.lost_cycles + 1U);
+    CHECK(rig.adapter.valid_replies == valid + 1U); // stale sequence, intact frame
+    CHECK(rig.adapter.invalid_replies == invalid);
     CHECK_FALSE(rig.engine.reading(1).fresh);
     rig.tick();
     CHECK(rig.engine.counters().lost_cycles == before.lost_cycles + 1U);

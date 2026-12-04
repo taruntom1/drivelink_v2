@@ -35,6 +35,8 @@ struct TickContext {
     int64_t now_us;   ///< core_os::nowUs() at the start of the tick
     float dt_s;       ///< elapsed × period, in seconds
     uint32_t elapsed; ///< periods since the previous tick (1 when on time)
+    uint32_t period_us = 0;         ///< the configured period
+    uint32_t before_end_us = 0;     ///< run time before endTick(); set only for endTick()
 };
 
 /// A param's change hook: `fn(instance, id)`. It runs in the loop, after the
@@ -216,10 +218,10 @@ public:
     /// takes effect only if the instance starts.
     void refusePauseWhileArmed() { m_record.refuse_pause_armed = true; }
 
-    /// Record why `start()` failed. `stage` is the instance's own (below
-    /// 0x100) and goes into `core.InstanceStartFailed` arg1; `err` is its
-    /// esp_err. The first call wins.
-    void fail(uint32_t stage, int32_t err);
+    /// Record why `start()` failed. A module's `InitFailed` receives stage
+    /// in arg0 and detail in arg1. The core fallback reports stage in arg1.
+    /// Module stages are below 0x100. The first call wins.
+    void fail(uint32_t stage, int32_t err, uint32_t detail = 0);
 
     uint8_t typeId() const { return m_record.type_id; }
     uint8_t instanceId() const { return m_record.instance; }
@@ -230,6 +232,7 @@ public:
     bool failed() const { return m_failed; }
     uint32_t failStage() const { return m_fail_stage; }
     int32_t failErr() const { return m_fail_err; }
+    uint32_t failDetail() const { return m_fail_detail; }
     /// The first rejected bind, or None.
     Detail bindError() const { return m_bind_error; }
 
@@ -242,6 +245,7 @@ private:
     bool m_failed = false;
     uint32_t m_fail_stage = 0;
     int32_t m_fail_err = 0;
+    uint32_t m_fail_detail = 0;
     Detail m_bind_error = Detail::None;
 };
 

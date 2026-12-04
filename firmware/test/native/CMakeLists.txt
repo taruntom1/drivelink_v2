@@ -179,6 +179,7 @@ set(TEST_SOURCES
     tests/test_diag_protocol.cpp
     tests/test_diag_table.cpp
     tests/test_aux_link_engine.cpp
+    tests/test_hardware_bus.cpp
     tests/test_aux_link_module.cpp
     tests/test_aux_conformance.cpp
     tests/test_aux_types.cpp
@@ -197,6 +198,7 @@ target_include_directories(native_tests PRIVATE
     ${COMPONENTS_DIR}/mod_mock/include
     ${COMPONENTS_DIR}/mod_motor/include
     ${COMPONENTS_DIR}/mod_bus/include
+    ${COMPONENTS_DIR}/mod_bus/priv_include
     ${COMPONENTS_DIR}/mod_aux_link/include
     ${COMPONENTS_DIR}/mod_aux_link/src/native
     ${COMPONENTS_DIR}/mod_bus/src/sim
