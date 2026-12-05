@@ -1,0 +1,70 @@
+---
+title: DriveLink User Guide
+description: Set up an ESP32-S3 and connect it to the DriveLink app to configure and monitor your motion hardware.
+template: splash
+hero:
+  title: DriveLink User Guide
+  tagline: Set up an ESP32-S3 and connect it to the DriveLink app to configure and monitor your motion hardware.
+  image:
+    file: ../../assets/drivelink-hero.svg
+    alt: ESP32-S3 motion controller connected to a motor, encoder, IMU, desktop app, and ROS 2
+  actions:
+    - text: Get DriveLink
+      link: /drivelink_v2/downloads/
+      icon: right-arrow
+      variant: primary
+    - text: Flash in the browser
+      link: /drivelink_v2/flash/
+      icon: rocket
+      variant: secondary
+    - text: Start here
+      link: /drivelink_v2/start/
+      icon: open-book
+      variant: minimal
+---
+
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import GuiScreenshot from '../../components/GuiScreenshot.astro';
+
+<Aside type="tip" title="Quick start on a bare board">
+  All you need to begin is an ESP32-S3 with 16 MB of flash and a USB data cable. You can install the desktop app, flash the board in your browser, and inspect the **Device** screen before wiring a motor driver, IMU, or Raspberry Pi.
+</Aside>
+
+## What do you have?
+
+Pick the setup that fits the hardware in front of you.
+
+<CardGrid>
+  <LinkCard
+    title="PC bench"
+    description="You have a Windows or Ubuntu computer and an ESP32-S3 you can plug in over USB. Start the PC bench walkthrough."
+    href="/drivelink_v2/pc/install/"
+  />
+  <LinkCard
+    title="Pi robot"
+    description="You have a Raspberry Pi and want to reach the ESP32-S3 from the desktop app over your local network."
+    href="/drivelink_v2/pi/prepare/"
+  />
+  <LinkCard
+    title="ROS 2 robot"
+    description="You want to bring up a two-wheel robot in ROS 2 using ros2_control and DriveLink diagnostics."
+    href="/drivelink_v2/ros/install/"
+  />
+</CardGrid>
+
+<GuiScreenshot scenario="connect" />
+
+## DriveLink stack overview
+
+Every setup runs the same self-describing ESP32-S3 firmware and binary wire protocol.
+
+| Subsystem | Runs on | Role | Learn more |
+| --- | --- | --- | --- |
+| **Firmware** | ESP32-S3 (16 MB) | 1 kHz real-time control loops, 100 Hz sensor loops, safety monitor, and dual-slot OTA | [Firmware and serial](/drivelink_v2/concepts/firmware/) |
+| **Desktop app** (`drivelink-gui`) | Windows 11 / Ubuntu 26.04 | Visual layout editor, live Monitor plots, PID tuning, IMU calibration, and OTA updates | [Desktop app screens](/drivelink_v2/reference/gui/) |
+| **CLI** (`drivelink-cli`) | Windows 11 / Ubuntu | Scriptable inspection, config, live telemetry, control, and OTA with JSON output | [CLI reference](/drivelink_v2/reference/cli/) |
+| **Agent** (`drivelink-agent`) | Raspberry Pi / Ubuntu | Owns UART0, shares one board over TCP `:47620` with mDNS discovery, token auth, and exclusive leases | [Agent, leases, and tokens](/drivelink_v2/concepts/agent/) |
+| **ROS 2 packages** | Ubuntu 26.04 (Lyrical) / 24.04 (Jazzy) | `ros2_control` hardware plugin, diagnostics observer, and two-wheel bringup example | [ROS 2 in five minutes](/drivelink_v2/concepts/ros/) |
+| **Virtual device** (`drivelink-vdev`) | Windows / Ubuntu | Simulated DriveLink board over TCP or PTY for testing layouts, GUI, and ROS 2 without hardware | [Virtual device reference](/drivelink_v2/reference/vdev/) |
+
+<GuiScreenshot scenario="device" />
