@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import aux_hil_bench as bench
 from test_aux_bus_bench import BenchCli
@@ -90,6 +90,17 @@ class EvidenceTest(unittest.TestCase):
 
 
 class RecoveryTest(unittest.TestCase):
+    def test_drive_sends_values_before_prefix_only_keepalives(self):
+        cli = Mock()
+        args = SimpleNamespace(transport='spi')
+        runner = bench.Bench(cli, args, {})
+        runner.loop = 0
+        runner.drive(['38:0:512'], [.5], 2)
+        self.assertEqual(cli.call_args_list, [
+            call('cmd-config', 0, 0, '38:0:512'), call('arm'),
+            call('cmd-send', 0, 0, .5), call('keepalive', 0, 20, 100),
+        ])
+
     def test_pair_setup_separates_pending_modules_and_live_settings(self):
         writes, instances = [], []
 

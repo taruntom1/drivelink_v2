@@ -423,7 +423,8 @@ class Bench:
     def drive(self, refs, values, seconds):
         self.cli('cmd-config', 0, self.loop, *refs)
         self.cli('arm')
-        return self.cli('keepalive', 0, 20, seconds * 50, *values)
+        self.cli('cmd-send', 0, 0, *values)
+        return self.cli('keepalive', 0, 20, seconds * 50)
 
     def motor(self):
         cli = self.cli
@@ -459,8 +460,9 @@ class Bench:
         before = self.cycle()
         seq_before = self.count('hil_node', 13)
         cli('arm')
+        cli('cmd-send', 0, 0, *values)
         print('GO: apply the prepared cut during the six-second command window', flush=True)
-        cli('keepalive', 0, 20, 300, *values)
+        cli('keepalive', 0, 20, 300)
         status = wait(self.fault_status, 'DriveLink fault')
         wait(lambda: not self.active('hil_node', LINK_LOST), 'LinkLost clear after disarm')
         wait(lambda: self.active('hil_node', LINK_DOWN), 'LinkDown while the cut remains')
@@ -500,7 +502,8 @@ class Bench:
         ref = self.ref('hil_pid', 514)
         checkpoint('Start capture on PWM, DIR, EN and SPI. Prepare to suppress the cyclic zero command at reversal. '
                    'Keep motor supply off')
-        self.cli('testgen-run', self.loop, ref, 'square', 0, .15, 1, 1, 8000, 1, 20, 12000)
+        self.cli('cmd-config', 0, self.loop, ref)
+        self.cli('testgen-run', 0, 20, 12000, self.loop, ref, 'square', 0, .15, 1, 1, 8000, 1)
         checkpoint('Save the waveform including the lost zero command and subsequent nonzero reversal')
 
     def recovery(self):
