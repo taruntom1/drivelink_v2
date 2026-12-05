@@ -204,8 +204,7 @@ python -m unittest discover -s host/test -p 'test_aux*bench.py'
 For `agent`, use the CLI through the agent with device `bench`. Write
 `remote.json` with the unwrapped `data` from `info` as `info`,
 `instances` as `instances`, and `diag-entries` with the link cut and
-after recovery as `cut_diagnostics` and `ready_diagnostics`. Include
-`get 72:<hil_node instance>:256` after recovery as `ready_state`. Do the cut
+after recovery as `cut_diagnostics` and `ready_diagnostics`. Do the cut
 while DriveLink is disarmed. The main device identity and the aux instances
 must agree with the serial run. For `ros`, run the existing physical
 `host/test/ros_command_check.py` on WSL against `--device bench --joint

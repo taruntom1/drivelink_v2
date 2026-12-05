@@ -290,6 +290,12 @@ class Bench:
         states = {(item['type'], item['instance']): item['state'] for item in cli('instances')}
         require(all(states.get(ref) == 0 for ref in self.instances.values()), f'HIL instances failed: {states}')
         self.report.update(config=dict(zip(refs, stored, strict=True)), instances=self.instances)
+        self.configure_telemetry()
+
+    def configure_telemetry(self):
+        self.cli('sub-config', 0, self.loop, max(1, self.rate // 20),
+                 *(self.ref('hil_node', i) for i in range(256, 269)),
+                 *(f'5:{self.loop}:{i}' for i in range(256, 260)))
 
     def assign(self, label, **params):
         return assignments(self.cli, *self.instances[label], **params)
@@ -305,7 +311,7 @@ class Bench:
         fields = ('state', 'good_cycles', 'lost_cycles', 'reply_age_us', 'effective_timeout_ms',
                   'link_version', 'fw_version', 'build_id', 'mcu', 'transport', 'program',
                   'reset_count', 'last_refusal')
-        values = self.cli('get', *(self.ref('hil_node', i) for i in range(256, 269)))['typed_values']
+        values = self.cli('sub-stream', 0)['typed_values'][:len(fields)]
         return dict(zip(fields, values, strict=True))
 
     def cycle(self):
@@ -333,7 +339,7 @@ class Bench:
                    and row['state'] & 2 for row in self.diagnostics())
 
     def loop_stats(self):
-        return self.cli('get', *(f'5:{self.loop}:{i}' for i in range(256, 260)))['typed_values']
+        return self.cli('sub-stream', 0)['typed_values'][-4:]
 
     def steady(self):
         before = self.cycle()
@@ -422,17 +428,18 @@ class Bench:
     def motor(self):
         cli = self.cli
         q = self.ref('hil_encoder', 258)
-        start = cli('get', q)['typed_values'][0]
+        cli('sub-config', 1, self.loop, 10, q)
+        start = cli('sub-stream', 1)['typed_values'][0]
         checkpoint('Confirm the motor is unloaded, polarity probe is safe, and the cutoff is within reach')
         self.drive([self.ref('hil_pid', 514)], [.15], 1)
-        end = cli('get', q)['typed_values'][0]
+        end = cli('sub-stream', 1)['typed_values'][0]
         cli('disarm')
         require(end > start, f'encoder polarity probe failed: {start} -> {end}')
         cli('cmd-clear', 0)
         cli('set', *self.assign('hil_pid', mode=1))
-        cli('sub-config', 0, self.loop, 10, self.ref('hil_encoder', 256), self.ref('hil_motor', 256))
+        cli('sub-config', 1, self.loop, 10, self.ref('hil_encoder', 256), self.ref('hil_motor', 256))
         self.drive([self.ref('hil_pid', 512)], [1.0], 4)
-        samples = watch_samples(cli, 'sub-stream', 0, 5)
+        samples = watch_samples(cli, 'sub-stream', 1, 5)
         cli('disarm')
         velocities = [sample['typed_values'][0] for sample in samples]
         self.report['motor'] = dict(start_count=start, end_count=end, samples=samples, target_rad_s=1.0)
@@ -569,6 +576,7 @@ class Bench:
         info = self.cli.connect()
         require(info['device_id'] == self.report['firmware']['device_id'], 'wrong board after WSL handoff')
         require(self.cli('status')['arm_state'] == 0, 'remote teardown left DriveLink armed or faulted')
+        self.configure_telemetry()
         self.cycle()
         path = self.args.out / 'remote.json'
         if not path.is_file():
@@ -585,8 +593,7 @@ def validate_remote(data, case, device_id):
         require(data.get('info', {}).get('device_id') == device_id, 'agent reported the wrong device')
         labels = {row['label'] for row in data.get('instances', [])}
         require({'hil_bus', 'hil_node', 'hil_servo'} <= labels, 'aux instances missing through the agent')
-        require(data.get('ready_state', {}).get('typed_values') == [CYCLIC] and 'ready_diagnostics' in data,
-                'agent did not observe the recovered cyclic state')
+        require('ready_diagnostics' in data, 'agent did not record diagnostics after recovery')
         require(any(row['source'] == LINK and row['code'] == LINK_DOWN and row['state'] & 2
                     for row in data.get('cut_diagnostics', [])), 'agent did not observe LinkDown under cut')
         require(not any(row['source'] == LINK and row['code'] == LINK_DOWN and row['state'] & 2

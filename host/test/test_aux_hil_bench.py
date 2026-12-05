@@ -117,6 +117,9 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(len(writes), 2)
         self.assertEqual({item.split(':')[0] for item in writes[0]}, {'65', '72', '38'})
         self.assertEqual(writes[1], ('5:1:1=100', '0:0:4=1000'))
+        self.assertEqual(cli.call_args.args[:4], ('sub-config', 0, 1, 5))
+        self.assertIn('72:0:256', cli.call_args.args)
+        self.assertIn('5:1:258', cli.call_args.args)
 
     def test_interrupt_restores_saved_layout(self):
         with tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
