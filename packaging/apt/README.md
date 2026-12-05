@@ -65,6 +65,13 @@ See the [ROS 2 installation guide](https://taruntom1.github.io/drivelink_v2/ros/
   `dists/`, `pool/`, the public key URL and their contents are checked before
   deployment. Branch and PR previews use a throwaway key and are downloadable
   from Actions.
+- Documentation updates pushed to `main` (`.github/workflows/docs.yml`) rebuild
+  the Astro guide without re-signing packages. Before uploading the Pages
+  artifact, `docs.yml` checks out `gh-pages` and, when `dists/`, `pool/`, and
+  `drivelink-archive-keyring.asc` are present, overlays the freshly built site
+  onto those files with `tools/guide.py combine` and checks the result with
+  `tools/apt_repo.py verify`. This preserves every byte of the signed apt
+  repository across guide-only deploys.
 
 ## The signing key
 
@@ -88,7 +95,9 @@ Before the key expires, extend it from the backup
 (`gpg --quick-set-expire <fingerprint> 5y`), export the public key again and
 replace the secret.
 
-Before publishing the first tag with the guide, open **Settings → Pages**
-and set **Source** to **GitHub Actions**. In **Settings → Environments →
-github-pages**, allow release tags matching `v*` under deployment tags. This
-lets the tag job deploy to the existing Pages URL.
+Before publishing the first tag or docs update with the guide, open
+**Settings → Pages** and set **Source** to **GitHub Actions**. In
+**Settings → Environments → github-pages**, allow both `main` (for `docs.yml`)
+and release tags matching `v*` (for `ci.yml`'s `guide-deploy`) under deployment
+branches and tags. This lets both workflows deploy safely to the shared Pages
+URL.

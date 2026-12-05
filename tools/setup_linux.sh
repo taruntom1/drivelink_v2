@@ -20,7 +20,8 @@
 #         key is checked against the published fingerprint); the ros:lyrical
 #         and ros:jazzy images already have it.
 #   ros-deb  base plus Bloom and Debian tools, in a disposable ROS build container.
-#   guide Python and a virtual environment with the pinned static guide tools.
+#   guide Python 3 and PyYAML for tools/guide.py (install Node 22 separately,
+#         then run: npm --prefix guide ci).
 #
 # Packages already installed are skipped; nothing is removed or upgraded.
 # ci.yml holds no package list.
@@ -62,7 +63,7 @@ case "$profile" in
 ros-$distro-ament-cmake-gtest ros-$distro-xacro ros-$distro-robot-state-publisher ros-dev-tools"
         ;;
     ros-deb) wanted="$base python3-bloom python3-rosdep debhelper fakeroot" ;;
-    guide) wanted="python3 python3-venv ca-certificates" ;;
+    guide) wanted="python3 python3-yaml ca-certificates" ;;
     *) echo "usage: $0 [base|agent|host|ros|ros-deb|guide]" >&2; exit 2 ;;
 esac
 
@@ -75,9 +76,10 @@ done
 
 if [ -z "$missing" ]; then
     echo "setup_linux.sh: every '$profile' package is installed"
-    if [ "$profile" != guide ] || [ "$check" -eq 1 ]; then
-        exit 0
+    if [ "$profile" = guide ] && { ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; }; then
+        echo "setup_linux.sh: note: guide builds also need Node.js 22 (node/npm) and 'npm --prefix guide ci'"
     fi
+    exit 0
 elif [ "$check" -eq 1 ] || [ "$(id -u)" -ne 0 ]; then
     echo "setup_linux.sh: missing:$missing" >&2
     echo "setup_linux.sh: run as root: sudo sh tools/setup_linux.sh $profile" >&2
@@ -122,14 +124,6 @@ if [ -n "$missing" ]; then
     echo "setup_linux.sh: installed:$missing"
 fi
 
-if [ "$profile" = guide ] && [ "$check" -eq 0 ]; then
-    root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-    # Install into the invoking developer's worktree, with their ownership.
-    if [ -n "${SUDO_USER:-}" ]; then
-        runuser -u "$SUDO_USER" -- python3 -m venv "$root/build/guide-venv"
-        runuser -u "$SUDO_USER" -- "$root/build/guide-venv/bin/python" -m pip install -r "$root/guide/requirements.txt"
-    else
-        python3 -m venv "$root/build/guide-venv"
-        "$root/build/guide-venv/bin/python" -m pip install -r "$root/guide/requirements.txt"
-    fi
+if [ "$profile" = guide ] && { ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; }; then
+    echo "setup_linux.sh: note: guide builds also need Node.js 22 (node/npm) and 'npm --prefix guide ci'"
 fi
