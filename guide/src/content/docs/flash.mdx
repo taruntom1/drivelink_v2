@@ -38,7 +38,7 @@ Use this fallback if your browser cannot access the serial port. Use the same US
 
 <Steps>
 
-1. <a href={generated.assets.firmware.url}>{generated.assets.firmware.label}</a> (`{generated.assets.firmware.filename}`). Extract it and open a terminal in the extracted folder. You should see `drivelink-merged.bin` and `flash_args.json` there.
+1. <a href={generated.assets.firmware.url}>{generated.assets.firmware.label}</a> (<code>{generated.assets.firmware.filename}</code>). Extract it and open a terminal in the extracted folder. You should see `drivelink-merged.bin` and `flash_args.json` there.
 
 2. Choose your computer below. Create a Python environment in this folder and install Espressif’s `esptool`, then write the image. The terminal should report that the install succeeded, and after flashing it should report that it verified the data and reset the board.
 
