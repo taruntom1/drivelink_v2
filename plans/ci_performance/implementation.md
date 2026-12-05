@@ -148,7 +148,7 @@ for hours.
   - [x] Add stdlib-only unit tests in `tools/tests/test_validate.py` for step timings, GitHub Step Summary formatting/writing, and `ci.yml` timeouts/`ci-performance` trigger.
   - [x] Document `steps`, `$GITHUB_STEP_SUMMARY`, job timeouts, and the temporary `ci-performance` trigger in `CLAUDE.md` and `docs/development.md`.
   - [x] Run `python tools/validate.py full` (or `--skip` Docker checks if Docker is stopped, named in the PR) and verify zero warnings. (`--skip guide`, because `node`/`npm` are not installed on this PC; left to CI.)
-  - [ ] Open PR into `ci-performance` with before/after measurements and close out `plans/ci_performance/status.md`.
+  - [x] Open PR into `ci-performance` with before/after measurements and close out `plans/ci_performance/status.md`.
 - **Tests per step:**
   - `RunTest`: verify `run_check(..., timings=...)` records executed step titles and durations in order, records up to the failing step on `Failed`, and merges compiler-crash retry duration into one entry.
   - `ReportTest`: verify `summary.json` records `steps` for executed/failed checks and `null` for `reused`/`unavailable`/`not_selected`/`skipped_after_failure`.
