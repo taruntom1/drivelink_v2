@@ -29,6 +29,9 @@ export default defineConfig({
         './src/styles/gui-tokens.css',
         './src/styles/custom.css',
       ],
+      components: {
+        Footer: './src/components/Footer.astro',
+      },
       sidebar: [
         {
           label: 'Get DriveLink',
