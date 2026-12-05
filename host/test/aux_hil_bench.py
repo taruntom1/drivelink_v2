@@ -345,19 +345,23 @@ class Bench:
         before = self.cycle()
         before_status = self.cli('status')
         start_loop = self.loop_stats()
+        noncyclic = set()
 
         def enough():
             state = self.link()
-            require(state['state'] == CYCLIC and state['lost_cycles'] == before['lost_cycles'],
-                    f'unexpected steady-state loss: {before} -> {state}')
+            if state['state'] != CYCLIC:
+                noncyclic.add(state['state'])
             return state if state['good_cycles'] - before['good_cycles'] >= CYCLE_COUNT else None
 
         after = wait(enough, '10,000 steady-state exchanges', timeout=CYCLE_COUNT / self.rate + 20)
         end_loop = self.loop_stats()
         self.report['window'] = dict(before=before, after=after, before_status=before_status,
-                                     after_status=self.cli('status'), start_loop=start_loop, end_loop=end_loop)
+                                     after_status=self.cli('status'), start_loop=start_loop, end_loop=end_loop,
+                                     noncyclic_states=sorted(noncyclic))
         self.report['window']['good_delta'] = after['good_cycles'] - before['good_cycles']
         self.report['window']['lost_delta'] = after['lost_cycles'] - before['lost_cycles']
+        require(not noncyclic and not self.report['window']['lost_delta'],
+                f'unexpected steady-state loss: {before} -> {after}')
         require(start_loop[1] == end_loop[1], 'overrun in the clean exchange window')
 
     def capture(self, item):
@@ -546,14 +550,14 @@ class Bench:
         after = self.cycle()
         last = self.i2c_counts()
         end_loop = self.loop_stats()
+        self.report['peer'] = dict(before=before, after=after, counters_before=first, counters_after=last,
+                                   start_loop=start_loop, end_loop=end_loop)
         require(last['aborted'] > first['aborted'] and last['reopened'] == first['reopened'],
                 f'absent-peer deadline or healthy reply handling failed: {first} -> {last}')
         require(after['good_cycles'] > before['good_cycles'] and after['lost_cycles'] == before['lost_cycles'],
                 'absent peer disturbed the healthy node')
         require(self.active('hil_absent', LINK_DOWN) and not self.active('hil_bus', 3),
                 'expected only the absent node to be down')
-        self.report['peer'] = dict(before=before, after=after, counters_before=first, counters_after=last,
-                                   start_loop=start_loop, end_loop=end_loop)
         require(start_loop[1] == end_loop[1], 'absent peer caused a loop overrun during the reply window')
         malformed_before = self.count('hil_node', 10) + self.count('hil_node', 11)
         path = self.args.out / 'events.ndjson'
