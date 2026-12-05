@@ -11,7 +11,7 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 
 | Phase | Scope | State | PR |
 |---|---|---|---|
-| 0 | Baseline, timings and timeouts | planned | |
+| 0 | Baseline, timings and timeouts | in progress | |
 | 1 | Builds that stay incremental | planned | |
 | 2 | ccache everywhere, locally | planned | |
 | 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | planned | |

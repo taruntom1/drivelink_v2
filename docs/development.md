@@ -279,7 +279,9 @@ CI runs every check on every pull request, so a PR needs only the local checks o
   and `checks` in validator order, for checks supported on the current OS.
 - Each check has `name`, `status` (`passed`, `reused`, `failed`, `unavailable`,
   `not_selected`, `skipped_after_failure`), `input_fingerprint`,
-  `duration_seconds`, absolute `log_path`, `failure_reason`, `diagnostic_excerpt`,
+  `duration_seconds`, `steps` (`[{title, duration_seconds}]` for steps
+  executed in this run, including up to a failing step; `null` when no steps
+  ran), absolute `log_path`, `failure_reason`, `diagnostic_excerpt`,
   `execution` and `compiler_crash_retried`. Inapplicable/unknown values are null;
   fingerprints are null in CI. Unavailable/unexecuted checks never point to stale logs.
 - `execution` records the actual attempt's `source` and UTC start/end timestamps.
@@ -291,6 +293,9 @@ CI runs every check on every pull request, so a PR needs only the local checks o
   failures/unavailable/skipped checks. A partial run can have `status: passed`
   while this field is false. Hardware and toolchain freshness are not certified;
   existing `--force` rules still apply. Reports are replaced atomically.
+- Under GitHub Actions (`GITHUB_ACTIONS` with `GITHUB_STEP_SUMMARY` set),
+  `validate.py` also appends a Markdown table of selected checks and per-step
+  timings to `$GITHUB_STEP_SUMMARY`.
 
 ## Version (`VERSION`)
 
@@ -347,7 +352,17 @@ runs it first. `.gitattributes` keeps
 
 ## CI (`.github/workflows/ci.yml` and `.github/workflows/docs.yml`)
 
-CI runs on every pull request, on pushes to `main` and on pushed release tags. Each job provides a toolchain and calls `tools/validate.py --only <checks>`; the commands are in the script. The Ubuntu jobs install only git for the checkout; their packages come from `tools/setup_linux.sh` ("Linux packages" below), so `ci.yml` holds no package list.
+CI runs on every pull request, on pushes to `main` (and, until the
+`ci-performance` promote PR, temporarily to `ci-performance`) and on pushed
+release tags. Each job provides a toolchain and calls `tools/validate.py
+--only <checks>`; the commands are in the script. Every job sets a job-level
+`timeout-minutes` of roughly 3× its measured runtime (10-minute floor;
+`host-windows-tests` and `host-windows-package` keep 45- and 30-minute step
+timeouts inside 55- and 35-minute job timeouts so diagnostic artifacts still
+upload on a step timeout), and appends per-step `validate.py` timings to the
+GitHub Actions step summary. The Ubuntu jobs install only git for the checkout;
+their packages come from `tools/setup_linux.sh` ("Linux packages" below), so
+`ci.yml` holds no package list.
 - `fw`, `fw-nolog` and `fw-hil-app`, one job each, in the `espressif/idf:v5.5.2` container.
 - `firmware-package` runs `fw-package` in the same container (git marked safe,
   so the version has its `+g<sha7>`) and uploads `drivelink-firmware`.

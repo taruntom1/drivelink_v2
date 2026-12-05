@@ -736,6 +736,52 @@ def write_report(report):
             temporary.unlink(missing_ok=True)
 
 
+def format_duration(seconds):
+    if seconds is None:
+        return '-'
+    if seconds < 60:
+        return f'{seconds:.1f} s'
+    minutes, rem = divmod(int(round(seconds)), 60)
+    return f'{seconds:.1f} s ({minutes}m {rem:02d}s)'
+
+
+def format_github_summary(report):
+    """Render selected checks and their step timings as a Markdown table."""
+    req = report.get('request') or {}
+    title = ' '.join(req['only']) if req.get('only') else req.get('mode', 'quick')
+    verdict = 'PASS' if report.get('status') == 'passed' else 'FAIL'
+    lines = [
+        f'### Validation timings (`{title}`) — {verdict}',
+        '',
+        '| Check | Step | Status | Duration |',
+        '|---|---|---|---:|',
+    ]
+    for record in report.get('checks', []):
+        if record.get('status') == 'not_selected':
+            continue
+        status = f"{record['status']} (retried)" if record.get('compiler_crash_retried') else record['status']
+        steps = record.get('steps') or []
+        lines.append(
+            f"| **{record['name']}** | {'*(total)*' if steps else '-'} | {status} "
+            f"| {format_duration(record.get('duration_seconds'))} |"
+        )
+        for i, step in enumerate(steps):
+            step_title = step['title'].replace('\n', ' ').replace('|', '\\|')
+            step_status = 'failed' if record['status'] == 'failed' and i == len(steps) - 1 else ''
+            lines.append(
+                f"| | {step_title} | {step_status} | {format_duration(step.get('duration_seconds'))} |"
+            )
+    return '\n'.join(lines) + '\n\n'
+
+
+def write_github_summary(report, path=None):
+    target = path or os.environ.get('GITHUB_STEP_SUMMARY')
+    if not target:
+        return
+    with open(target, 'a', encoding='utf-8') as stream:
+        stream.write(format_github_summary(report))
+
+
 # --- Running ---------------------------------------------------------------
 
 def warning_lines(output):
@@ -810,7 +856,7 @@ def run_step(name, step, log, verbose):
     return crashed
 
 
-def run_check(check, steps, previous, verbose):
+def run_check(check, steps, previous, verbose, timings=None):
     """Run the steps. Returns True if a step needed its compiler-crash retry."""
     with open(OUT / f'{check.name}.log', 'w', encoding='utf-8') as log:
         if previous.get('warned') and check.build_dir and check.build_dir.is_dir():
@@ -818,7 +864,19 @@ def run_check(check, steps, previous, verbose):
             # would be gone from the next log. Build it all again instead.
             log.write(f'The last run had warnings: removing {check.build_dir}\n')
             shutil.rmtree(check.build_dir)
-        return any([run_step(check.name, step, log, verbose) for step in steps])
+        retried = False
+        for step in steps:
+            step_started = time.monotonic()
+            try:
+                if run_step(check.name, step, log, verbose):
+                    retried = True
+            finally:
+                if timings is not None:
+                    timings.append({
+                        'title': step.title,
+                        'duration_seconds': round(time.monotonic() - step_started, 3),
+                    })
+        return retried
 
 
 def main(argv=None):
@@ -859,7 +917,7 @@ def main(argv=None):
             continue
         record = {'name': check.name, 'status': 'not_selected',
                   'input_fingerprint': None, 'duration_seconds': None,
-                  'log_path': None, 'failure_reason': None,
+                  'steps': None, 'log_path': None, 'failure_reason': None,
                   'diagnostic_excerpt': None, 'execution': None,
                   'compiler_crash_retried': None}
         records[check.name] = record
@@ -907,8 +965,9 @@ def main(argv=None):
             execution = {'source': report['source'], 'started_at': utc_now(),
                          'finished_at': None}
             entry = {'result': 'fail'}
+            step_timings = []
             try:
-                retried = run_check(check, steps, state.get(check.name, {}), verbose)
+                retried = run_check(check, steps, state.get(check.name, {}), verbose, step_timings)
                 result = 'pass (after one retry of a compiler crash)' if retried else 'pass'
                 entry = {'result': 'pass', 'fingerprint': covered}
                 record['status'] = 'passed'
@@ -925,6 +984,7 @@ def main(argv=None):
             seconds = f'{elapsed:.0f} s'
             execution['finished_at'] = utc_now()
             record['duration_seconds'] = round(elapsed, 3)
+            record['steps'] = step_timings
             record['execution'] = execution
             if (OUT / f'{check.name}.log').is_file():
                 record['log_path'] = str((OUT / f'{check.name}.log').resolve())
@@ -965,6 +1025,8 @@ def main(argv=None):
     report['status'] = 'failed' if bad else 'passed'
     report['full_gate_passed'] = args.mode == 'full' and not left_out and not bad
     write_report(report)
+    if GROUPS:
+        write_github_summary(report)
     return 1 if bad else 0
 
 

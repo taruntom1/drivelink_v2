@@ -15,6 +15,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import validate  # noqa: E402
 
+REAL_RUN_CHECK = validate.run_check
+
 
 class SelectTest(unittest.TestCase):
     def test_quick_is_the_fast_checks_for_this_os(self):
@@ -323,6 +325,39 @@ class RunTest(unittest.TestCase):
         self.assertIn('exit 3', str(caught.exception))
         self.assertIn('boom', caught.exception.detail)
 
+    def test_run_check_records_step_timings_in_order(self):
+        steps = [
+            validate.Step('first', [sys.executable, '-c', "print('one')"], cwd=self.out),
+            validate.Step('second', [sys.executable, '-c', "print('two')"], cwd=self.out),
+        ]
+        timings = []
+        self.assertFalse(validate.run_check(self.check, steps, {}, verbose=False, timings=timings))
+        self.assertEqual([item['title'] for item in timings], ['first', 'second'])
+        for item in timings:
+            self.assertGreaterEqual(item['duration_seconds'], 0)
+
+    def test_run_check_records_timings_up_to_failing_step(self):
+        steps = [
+            validate.Step('first', [sys.executable, '-c', "print('one')"], cwd=self.out),
+            validate.Step('boom', [sys.executable, '-c', "import sys; sys.exit(2)"], cwd=self.out),
+            validate.Step('after', [sys.executable, '-c', "print('never')"], cwd=self.out),
+        ]
+        timings = []
+        with self.assertRaises(validate.Failed):
+            validate.run_check(self.check, steps, {}, verbose=False, timings=timings)
+        self.assertEqual([item['title'] for item in timings], ['first', 'boom'])
+        for item in timings:
+            self.assertGreaterEqual(item['duration_seconds'], 0)
+
+    def test_run_check_records_single_entry_on_compiler_crash_retry(self):
+        step = validate.Step('compile', [sys.executable, '-c', self.CRASH.format(always=False)],
+                             cwd=self.out, warning_free=True)
+        timings = []
+        self.assertTrue(validate.run_check(self.check, [step], {}, verbose=False, timings=timings))
+        self.assertEqual(len(timings), 1)
+        self.assertEqual(timings[0]['title'], 'compile')
+        self.assertGreaterEqual(timings[0]['duration_seconds'], 0)
+
     def test_exit_does_not_wait_for_a_descendant_holding_stdout(self):
         code = ("import subprocess, sys; "
                 "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)']); "
@@ -377,8 +412,10 @@ class ReportTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.out = Path(folder.name)
         self.source = {'revision': 'a' * 40, 'dirty': False}
-        self.checks = [validate.Check(name, '', mock.Mock(return_value=[]))
-                       for name in ('gen', 'native')]
+        self.checks = [validate.Check(name, '', mock.Mock(return_value=[
+            validate.Step('step-a', ['x']),
+            validate.Step('step-b', ['y']),
+        ])) for name in ('gen', 'native')]
         patches = {
             'OUT': self.out, 'WINDOWS': False, 'GROUPS': False,
             'CHECKS': self.checks, 'revision': mock.Mock(return_value='aaaaaaa'),
@@ -391,8 +428,11 @@ class ReportTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def execute(self, check, steps, previous, verbose):
+    def execute(self, check, steps, previous, verbose, timings=None):
         (self.out / f'{check.name}.log').write_text('check output')
+        if timings is not None:
+            for step in steps:
+                timings.append({'title': step.title, 'duration_seconds': 0.1})
         return False
 
     def run_main(self, *args):
@@ -422,6 +462,10 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(record['execution']['source'], self.source)
             self.assertEqual(state[record['name']]['execution'], record['execution'])
             self.assertFalse(record['compiler_crash_retried'])
+            self.assertEqual(record['steps'], [
+                {'title': 'step-a', 'duration_seconds': 0.1},
+                {'title': 'step-b', 'duration_seconds': 0.1},
+            ])
         self.assertIn('Result: PASS', self.output)
         summary_output = ''.join(line for line in self.output.splitlines(keepends=True)
                                  if not line.rstrip().endswith('running...'))
@@ -439,6 +483,7 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(after['status'], 'reused')
             self.assertEqual(after['execution'], before['execution'])
             self.assertIsNone(after['duration_seconds'])
+            self.assertIsNone(after['steps'])
             self.assertEqual(after['log_path'], before['log_path'])
         self.assertIn('pass (unchanged)', self.output)
 
@@ -452,13 +497,17 @@ class ReportTest(unittest.TestCase):
         record = report['checks'][0]
         self.assertEqual(record['status'], 'reused')
         self.assertIsNone(record['execution'])
+        self.assertIsNone(record['steps'])
         self.assertIsNone(record['log_path'])
+        self.assertIsNone(report['checks'][1]['steps'])
         self.assertEqual(report['checks'][1]['status'], 'not_selected')
         validate.run_check.assert_not_called()
 
     def test_fail_fast_distinguishes_failure_from_unexecuted_checks(self):
-        def fail(check, *args):
+        def fail(check, steps, previous, verbose, timings=None):
             (self.out / f'{check.name}.log').write_text('boom')
+            if timings is not None:
+                timings.append({'title': steps[0].title, 'duration_seconds': 0.25})
             raise validate.Failed('compile failed (exit 3)', 'boom', warned=True)
         validate.run_check.side_effect = fail
         code, report = self.run_main('full', '--fail-fast')
@@ -469,9 +518,11 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(failure['status'], 'failed')
         self.assertEqual(failure['failure_reason'], 'compile failed (exit 3)')
         self.assertEqual(failure['diagnostic_excerpt'], 'boom')
+        self.assertEqual(failure['steps'], [{'title': 'step-a', 'duration_seconds': 0.25}])
         self.assertIsNotNone(failure['execution'])
         self.assertTrue(Path(failure['log_path']).is_file())
         self.assertEqual(skipped['status'], 'skipped_after_failure')
+        self.assertIsNone(skipped['steps'])
         self.assertIsNone(skipped['log_path'])
         self.assertIsNone(skipped['execution'])
         self.assertEqual(validate.run_check.call_count, 1)
@@ -489,6 +540,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(record['status'], 'unavailable')
         self.assertEqual(record['failure_reason'], 'PyYAML missing')
         self.assertIsNone(record['execution'])
+        self.assertIsNone(record['steps'])
         self.assertIsNone(record['log_path'])
         self.assertIsNone(record['duration_seconds'])
         self.assertEqual(report['checks'][1]['status'], 'passed')
@@ -530,6 +582,174 @@ class ReportTest(unittest.TestCase):
                 validate.write_report({'new': 'report'})
         self.assertEqual((self.out / 'summary.json').read_bytes(), previous)
         self.assertEqual(list(self.out.glob('summary-*.tmp')), [])
+
+    def test_real_run_check_captures_step_timings_in_summary_json(self):
+        self.checks[0].plan.return_value = [
+            validate.Step('alpha', [sys.executable, '-c', "print('a')"], cwd=self.out),
+            validate.Step('beta', [sys.executable, '-c', "print('b')"], cwd=self.out),
+        ]
+        with mock.patch.object(validate, 'run_check', REAL_RUN_CHECK):
+            code, report = self.run_main('--only', 'gen')
+        self.assertEqual(code, 0)
+        steps = report['checks'][0]['steps']
+        self.assertEqual([item['title'] for item in steps], ['alpha', 'beta'])
+        for item in steps:
+            self.assertGreaterEqual(item['duration_seconds'], 0)
+
+
+class GitHubSummaryTest(unittest.TestCase):
+    def test_format_duration_handles_none_seconds_minutes_and_rounding(self):
+        self.assertEqual(validate.format_duration(None), '-')
+        self.assertEqual(validate.format_duration(0.0), '0.0 s')
+        self.assertEqual(validate.format_duration(12.34), '12.3 s')
+        self.assertEqual(validate.format_duration(59.94), '59.9 s')
+        self.assertEqual(validate.format_duration(60.0), '60.0 s (1m 00s)')
+        self.assertEqual(validate.format_duration(119.99), '120.0 s (2m 00s)')
+
+    def test_format_github_summary_renders_checks_steps_retries_failures_and_escapes(self):
+        report = {
+            'status': 'failed',
+            'request': {'only': ['gen', 'fw']},
+            'checks': [
+                {
+                    'name': 'gen',
+                    'status': 'passed',
+                    'duration_seconds': 3.5,
+                    'compiler_crash_retried': False,
+                    'steps': [
+                        {'title': 'check | one', 'duration_seconds': 1.2},
+                        {'title': 'check two', 'duration_seconds': 2.3},
+                    ],
+                },
+                {
+                    'name': 'fw',
+                    'status': 'failed',
+                    'duration_seconds': 65.0,
+                    'compiler_crash_retried': True,
+                    'steps': [
+                        {'title': 'prepare', 'duration_seconds': 5.0},
+                        {'title': 'idf.py build', 'duration_seconds': 60.0},
+                    ],
+                },
+                {
+                    'name': 'native',
+                    'status': 'reused',
+                    'duration_seconds': None,
+                    'compiler_crash_retried': False,
+                    'steps': None,
+                },
+                {
+                    'name': 'guide',
+                    'status': 'not_selected',
+                    'duration_seconds': None,
+                    'compiler_crash_retried': False,
+                    'steps': None,
+                },
+            ],
+        }
+        markdown = validate.format_github_summary(report)
+        self.assertIn('### Validation timings (`gen fw`) — FAIL', markdown)
+        self.assertIn('| **gen** | *(total)* | passed | 3.5 s |', markdown)
+        self.assertIn('| | check \\| one |  | 1.2 s |', markdown)
+        self.assertIn('| | check two |  | 2.3 s |', markdown)
+        self.assertIn('| **fw** | *(total)* | failed (retried) | 65.0 s (1m 05s) |', markdown)
+        self.assertIn('| | prepare |  | 5.0 s |', markdown)
+        self.assertIn('| | idf.py build | failed | 60.0 s (1m 00s) |', markdown)
+        self.assertIn('| **native** | - | reused | - |', markdown)
+        self.assertNotIn('guide', markdown)
+
+    def test_write_github_summary_appends_and_respects_missing_target(self):
+        report = {
+            'status': 'passed',
+            'request': {'mode': 'quick', 'only': None},
+            'checks': [{'name': 'gen', 'status': 'passed', 'duration_seconds': 1.0,
+                        'compiler_crash_retried': False, 'steps': []}],
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            summary_file = Path(folder) / 'step-summary.md'
+            summary_file.write_text('existing\n', encoding='utf-8')
+            validate.write_github_summary(report, path=summary_file)
+            text = summary_file.read_text(encoding='utf-8')
+            self.assertTrue(text.startswith('existing\n### Validation timings (`quick`) — PASS'))
+        with mock.patch.dict(os.environ, {}, clear=True):
+            validate.write_github_summary(report)
+
+    def test_main_writes_step_summary_only_under_github_actions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / 'out'
+            summary_file = Path(folder) / 'summary.md'
+            checks = [validate.Check('gen', '', mock.Mock(return_value=[validate.Step('s1', ['x'])]))]
+
+            def fake_run_check(check, steps, previous, verbose, timings=None):
+                (out / f'{check.name}.log').write_text('ok', encoding='utf-8')
+                if timings is not None:
+                    timings.append({'title': steps[0].title, 'duration_seconds': 0.5})
+                return False
+
+            with mock.patch.object(validate, 'OUT', out), \
+                    mock.patch.object(validate, 'WINDOWS', False), \
+                    mock.patch.object(validate, 'CHECKS', checks), \
+                    mock.patch.object(validate, 'revision', return_value='aaaaaaa'), \
+                    mock.patch.object(validate, 'source_snapshot', return_value={'revision': 'a' * 40, 'dirty': False}), \
+                    mock.patch.object(validate, 'fingerprint', return_value=None), \
+                    mock.patch.object(validate, 'run_check', side_effect=fake_run_check), \
+                    mock.patch.object(sys, 'stdout', ReportTest.Output()), \
+                    mock.patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(summary_file)}):
+                with mock.patch.object(validate, 'GROUPS', False):
+                    self.assertEqual(validate.main(['--only', 'gen']), 0)
+                self.assertFalse(summary_file.exists())
+
+                with mock.patch.object(validate, 'GROUPS', True):
+                    self.assertEqual(validate.main(['--only', 'gen']), 0)
+                text = summary_file.read_text(encoding='utf-8')
+                self.assertIn('### Validation timings (`gen`) — PASS', text)
+                self.assertIn('| | s1 |  | 0.5 s |', text)
+
+
+class WorkflowTimeoutsTest(unittest.TestCase):
+    @staticmethod
+    def parse_ci_workflow():
+        text = (validate.ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        lines = text.splitlines()
+        push_branches = []
+        jobs = {}
+        section = None
+        in_push = False
+        current_job = None
+        for raw in lines:
+            stripped = raw.strip()
+            if not stripped or stripped.startswith('#'):
+                continue
+            indent = len(raw) - len(raw.lstrip(' '))
+            if indent == 0:
+                section = stripped.rstrip(':')
+                in_push = False
+                current_job = None
+                continue
+            if section == 'on':
+                if indent == 2:
+                    in_push = stripped.startswith('push:')
+                elif in_push and stripped.startswith('branches:'):
+                    inside = stripped.partition('[')[2].rpartition(']')[0]
+                    push_branches = [item.strip() for item in inside.split(',') if item.strip()]
+            elif section == 'jobs':
+                if indent == 2 and stripped.endswith(':'):
+                    current_job = stripped[:-1]
+                    jobs[current_job] = None
+                elif indent == 4 and current_job and stripped.startswith('timeout-minutes:'):
+                    value = stripped.partition(':')[2].strip()
+                    jobs[current_job] = int(value)
+        return push_branches, jobs
+
+    def test_every_ci_job_has_timeout_and_ci_performance_push_trigger(self):
+        push_branches, jobs = self.parse_ci_workflow()
+        self.assertIn('main', push_branches)
+        self.assertIn('ci-performance', push_branches)
+        self.assertGreaterEqual(len(jobs), 17)
+        for job, timeout in jobs.items():
+            with self.subTest(job=job):
+                self.assertIsNotNone(timeout, f'{job} is missing job-level timeout-minutes')
+                self.assertGreater(timeout, 0)
 
 
 if __name__ == '__main__':
