@@ -1,7 +1,9 @@
 import argparse
 import json
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -338,6 +340,37 @@ class GuideTest(unittest.TestCase):
                 self.prepare_args(release=True, from_published=published),
                 public_dir=self.root / 'public-rel', output=self.root / 'generated-rel.json',
             )
+
+    def test_lightbox_dialog_shell_passes_site_check(self):
+        self.minimal_site()
+        self.page(
+            'pc/wire',
+            '<figure class="dl-diagram not-content">'
+            '<svg viewBox="0 0 780 380"><defs><marker id="bw-arr"></marker></defs></svg>'
+            '<figcaption class="dl-diagram__caption"><strong>Wiring.</strong></figcaption>'
+            '</figure>'
+            '<dialog class="dl-lightbox not-content" aria-modal="true" aria-label="Enlarged figure">'
+            '<button type="button" class="dl-lightbox__close" aria-label="Close enlarged figure">'
+            '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"></path></svg>'
+            '</button>'
+            '<div class="dl-lightbox__stage"><div class="dl-lightbox__media"></div></div>'
+            '<div class="dl-lightbox__caption" hidden></div>'
+            '</dialog>',
+        )
+        guide.check_site(self.site)
+
+    def test_figure_lightbox_core_unit_tests(self):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('node is not installed on PATH')
+        result = subprocess.run(
+            [node, '--experimental-strip-types', '--test', str(guide.GUIDE / 'tests/figure-lightbox.test.mjs')],
+            cwd=guide.GUIDE,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == '__main__':
