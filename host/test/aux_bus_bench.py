@@ -121,8 +121,9 @@ def restore_layout(cli, snapshot, *, allow_safe_mode=False):
         attempt('disarm')
         if not safe_mode:
             attempt('sub-clear', 0)
-        if cli('status')['arm_state'] != 0:
-            raise RuntimeError('board did not confirm disarmed state')
+        # Fault is latched while the outputs are disarmed. Keep the latch
+        # for diagnosis until the restoration reboot.
+        wait(lambda: cli('status')['arm_state'] in (0, 2), 'disarmed or faulted state before restoration')
         if not attempt('discard'):
             raise RuntimeError('could not confirm pending edits were discarded')
 

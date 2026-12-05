@@ -123,6 +123,31 @@ class RecoveryTest(unittest.TestCase):
             _, _, _, config = bench.configure(cli, bench.LAYOUTS[0], 0)
         self.assertEqual(writes, [tuple(config[:-1]), ('5:0:1=500',)])
 
+    def test_restore_a_board_with_a_disarming_fault_latched(self):
+        class FaultedCli(BenchCli):
+            def __init__(self):
+                super().__init__()
+                self.faulted = True
+
+            def __call__(self, op, *args):
+                if op == 'status' and self.faulted:
+                    return {'arm_state': 2}
+                result = super().__call__(op, *args)
+                if op == 'reboot':
+                    self.faulted = False
+                return result
+
+        cli = FaultedCli()
+        info, original, refs, values = cli.preflight(cli)
+        cli.setup_layout(bench.LAYOUTS[0], 0)
+        cli.reboot()
+        cli.faulted = True
+        record = dict(device_id=info['device_id'], instances=original, refs=refs, values=values,
+                      temporary=bench.devices(bench.LAYOUTS[0]))
+        bench.restore_layout(cli, record)
+        self.assertEqual(cli.running, original)
+        self.assertFalse(cli.faulted)
+
     def test_original_failure_survives_unreachable_or_safe_mode_cleanup(self):
         for failure in ('offline', 'safe'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
