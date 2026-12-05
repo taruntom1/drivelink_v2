@@ -1,0 +1,323 @@
+# Build, validation and CI performance — Implementation plan
+
+This plan builds the [design](design.md) in eight phases, 0–7. Each phase is
+one PR into the integration branch `ci-performance`. A final promote PR then
+merges `ci-performance` into `main`. Progress, and notes for later phases,
+are kept in [status.md](status.md).
+
+This file gives each phase its **scope** only. The detailed plan of a phase is
+made when the phase starts (see Workflow below). It is recorded in that phase's
+section here, in the phase's own PR.
+
+Planned 2026-12-06.
+
+---
+
+## Workflow
+
+1. **Start.**
+   - If `main` has moved since `ci-performance` last took it, first open a
+     **sync PR** that merges `main` into `ci-performance`.
+   - Then branch `ci-performance-phase-<N>` from the latest `ci-performance`.
+     The name uses a hyphen because the `refs/heads/ci-performance` ref rules
+     out `ci-performance/…`.
+   - Read:
+     - [status.md](status.md), its handoff notes first;
+     - the [design](design.md);
+     - this phase's scope;
+     - every `CLAUDE.md` along the paths the phase touches.
+   - Each phase starts only after the one before it is merged into
+     `ci-performance`.
+2. **Plan with the user.**
+   - Before any code, make the phase's **detailed implementation plan, tests
+     included**, by talking it through with the user. Ask a few questions at a
+     time, each with options and a recommendation first.
+   - Record the agreed plan under the phase's section below:
+     - the files;
+     - the ordered steps, as a **checklist**;
+     - the tests for each step;
+     - the validation gate;
+     - the measurements;
+     - the exit criteria.
+   - A phase over about **3000 changed lines** splits into sub-phases (`4a`,
+     `4b`, …), one PR each, each with its own row in status.md.
+3. **Measure first.** Record the "before" numbers the phase will improve, from
+   `build/validate/summary.json` and the CI step summary (after Phase 0), or from
+   `gh run view` job and step timings.
+4. **Implement.**
+   - Follow the checklist and tick items off as they land.
+   - Keep to the cross-area constraints in the root `CLAUDE.md`.
+   - Update the affected READMEs and `docs/development.md` in the same PR.
+5. **Validate.**
+   - Every phase changes a check, a toolchain or CI, so run
+     `python tools/validate.py full` before the PR.
+   - Name in the PR what ran locally, at which commit, and what is left to CI.
+   - No phase changes firmware behaviour on the device, so there are no
+     bare-board checks.
+6. **PR into `ci-performance`.**
+   - Open it with `gh pr create --base ci-performance`, never into `main`.
+   - The body includes the "before" and "after" numbers.
+   - Every CI job must pass before the merge.
+   - Rerun a failure that looks unrelated, and name it in the PR.
+7. **Close out.**
+   - Set the phase to `in review` in status.md, with the PR link.
+   - Add the phase's handoff note (see Continuity), commit and push.
+   - After the merge, set the phase to `merged`.
+
+## Continuity
+
+- **Handoff notes.** Each phase adds a handoff note to [status.md](status.md):
+  - what later phases can now use, with links to the docs that define it;
+  - the measured effect;
+  - its limits;
+  - any deviation from the design.
+
+  A deviation is also written into the [design](design.md) in the same PR.
+- **The next phase** reads these notes before planning.
+- **The promote PR** links every phase PR and collects the measured effects.
+
+## Validation and CI
+
+- **`ci-performance` is a temporary CI branch.**
+  - `pull_request` has no branch filter, so PRs into `ci-performance` already
+    run CI. Pushes to it do not.
+  - Phase 0 adds `ci-performance` to `on.push.branches` in `ci.yml`, beside
+    `main` and, where it exists, `aux_controller`.
+  - Phase 0 also notes the branch as temporary in the root `CLAUDE.md` and in
+    `docs/development.md` ("CI").
+  - The promote PR removes all three.
+- **Compiler caches.** GitHub lets a run restore caches from its own branch,
+  the PR's base branch and the default branch.
+  - From Phase 4 until the promote PR, pushes to `ci-performance` save caches,
+    as pushes to `main` do. Phase PRs then restore warm caches, and the cache
+    phases can be measured before `main` has any.
+  - After the promote PR, the first push to `main` saves main's caches, and
+    the `ci-performance` caches are deleted to free the 10 GB budget.
+- **Phase PRs select every job.** Almost every phase edits `.github/` or
+  `tools/validate.py`, which the path filter treats as "select everything". So
+  phase PRs run the full CI, which is the coverage a CI change needs. Phase 3
+  tests the filter itself with `--affected` and a throwaway plans-only PR.
+- **Drift from `main`.** Other work keeps landing on `main`. The aux_controller
+  promote PR is part of that, and it touches the same `validate.py`, `ci.yml`
+  and `CI_JOBS`.
+  - Sync PRs (Workflow, step 1) keep `ci-performance` current.
+  - If aux promotes first, the sync adds its `aux-native` and `aux-s3` checks
+    and jobs to `CI_JOBS`.
+  - If `ci-performance` promotes first, the aux promote PR keeps main's filter
+    instead of deleting it. See the aux plan's "Validation and CI".
+
+## Phases
+
+### Phase 0 — Baseline, timings and timeouts
+
+**Goal:** make every later phase measurable, and stop a hung job from running
+for hours.
+
+- **The CI branch.** `ci.yml` adds `ci-performance` to `on.push.branches`,
+  marked temporary. The root `CLAUDE.md` and `docs/development.md` ("CI") say
+  so.
+- **Step timings.** In `validate.py`, each check record gets
+  `steps: [{title, duration_seconds}]`. The field is additive, so the report
+  stays at schema 1. Under `GITHUB_ACTIONS` a Markdown table of checks and steps
+  goes to `$GITHUB_STEP_SUMMARY`.
+- **Timeouts.** Every job in `ci.yml` gets `timeout-minutes` of about 3× its
+  measured time.
+- **Docs.** `docs/development.md` describes the report fields, the step summary
+  and the timeouts.
+- **Tests.** `tools/tests` covers step timings and the summary writer with
+  fake steps.
+- **Exit criteria:**
+  - a CI run on `ci-performance` shows the per-step table;
+  - the baseline numbers (design §1.1) are recorded in status.md.
+
+### Phase 1 — Builds that stay incremental
+
+**Goal:** a commit-only change recompiles one source file per target (design
+§4).
+
+- **Agent.**
+  - `host/agent/CMakeLists.txt` writes `agent_version.cpp` with
+    `file(CONFIGURE)` and drops the PUBLIC `DRIVELINK_AGENT_VERSION`.
+  - A header declares `drivelink::agent::buildVersion()`.
+  - `agent.cpp` and `main.cpp` use it.
+- **vdev.** `host/vdev/CMakeLists.txt` writes `vdev_build_info.cpp` for the
+  build id and version, and `vdev/src/main.cpp` uses it.
+- **Audit.** Run `ninja -d explain -n` after an empty commit in the
+  `windows-mingw` and `linux` builds. Remove any other per-commit cause it
+  shows.
+- **Unchanged.** The reported versions and build id stay the same, and the
+  host tests prove it. The wire does not change.
+- **Exit criteria:**
+  - a commit-only change rebuilds just the version TUs and their links;
+  - the host checks pass.
+
+### Phase 2 — ccache everywhere, locally
+
+**Goal:** every local build environment uses ccache (design §5.1, §5.2).
+
+- **`tools/setup_linux.sh`.** `ccache` is added to `base`, so every profile and
+  `--check` has it. The setup table in `docs/development.md` is updated.
+- **`tools/setup_windows.py`** (new, with tests and a section in
+  `docs/development.md`):
+  - It downloads the pinned ccache for Windows, checks its SHA256 and unpacks it
+    under `%LOCALAPPDATA%/drivelink/tools/`.
+  - The version and hash are in `validate.py`. The first download needs the
+    user's OK.
+- **`validate.py`.**
+  - `ccache_env()` sets the launcher variables, `CCACHE_DIR`, `BASEDIR`,
+    `NOHASHDIR`, `COMPILERCHECK` and `MAXSIZE`. It covers every CMake check:
+    `native`, `host-win`, `installer`, `host-linux`, `agent` and `deb`.
+  - `wsl_cache_env` adds `CCACHE_BASEDIR`.
+  - `plan_host` and `plan_agent` pass `-DFETCHCONTENT_BASE_DIR` when
+    `DRIVELINK_DEPS_CACHE` is set.
+  - The report gets a `ccache` field.
+- **`host/superbuild/CMakeLists.txt`.** It drops `NOT WIN32`, and a launcher
+  that is already defined wins.
+- **One-time steps on this PC:**
+  - `wsl -u root sh tools/setup_linux.sh host`
+  - `python tools/setup_windows.py ccache`
+- **Exit criteria:**
+  - a second fresh worktree shows a high `ccache -s` hit rate for MinGW, UCRT64
+    and WSL;
+  - `host-win` no longer builds cold there.
+
+### Phase 3 — CI job selection
+
+**Goal:** PRs run only what their changes need (design §7).
+
+- **Port from `aux_controller`:**
+  - from `validate.py`: `affected()`, `ci_jobs()`, `print_affected()`,
+    `CI_JOBS`, `SELECTS_ALL` and `check_pathspec`;
+  - from `test_validate.py`: their tests;
+  - from `ci.yml`: the `changes` job and the per-job `if:` gates.
+
+  Adapt `CI_JOBS` to main's jobs, and apply the filter to every
+  `pull_request`.
+- **Architecture cells.**
+  - `--affected` emits `matrices` for `linux-package`, `linux-install`,
+    `ros-deb` and `apt-install`: amd64 on PRs, every cell on pushes, tags and
+    the `ci:full` label.
+  - `pull_request` gets the `labeled` type.
+  - `tools/apt_repo.py --complete` takes the expected architectures (with
+    tests).
+- **No `fw` CI job.** The firmware matrix keeps `fw-nolog` and `fw-hil-app`.
+  The `release` `needs` list and `CI_JOBS` are updated.
+- **Rules.**
+  - The root `CLAUDE.md` CI rule becomes the permanent filter plus the arm64
+    rule.
+  - `docs/development.md` ("CI", "Checks before a PR") is updated to match.
+- **Exit criteria:**
+  - `--affected` gives the right selection for plans-only, docs-only, host-only
+    and firmware-only test branches;
+  - a throwaway plans-only PR into `ci-performance` runs only `changes`;
+  - `ci:full` adds arm64;
+  - a push to `ci-performance` runs every job.
+
+### Phase 4 — Compiler and FetchContent caches in CI
+
+**Goal:** CI compiles mostly from cache (design §5.3).
+
+- **`.github/actions/ccache`** (composite action):
+  - it installs the pinned ccache on Windows through `setup_windows.py`;
+  - it exports the settings;
+  - it restores with the key `ccache-<job>-<os>-<arch>-<toolchain-hash>-<run_id>`
+    and its prefix fallbacks;
+  - it prints `ccache -s`.
+- **Saving.** A last `actions/cache/save` step runs only on pushes to `main` or
+  `ci-performance`.
+- **Where it goes.** Every compiling job. The IDF jobs set
+  `IDF_CCACHE_ENABLE=1`, and the Linux containers get ccache from
+  `setup_linux.sh base` (Phase 2).
+- **FetchContent.** A `DRIVELINK_DEPS_CACHE` cache step, keyed by
+  `deps_cache_key()`, which a small `validate.py --deps-key` prints.
+- **Budget.** Measure the cache sizes on the first push run, set
+  `CCACHE_MAXSIZE` per job, and shrink or drop the arm64 caches if the total
+  passes about 9 GB.
+- **Exit criteria:**
+  - the second push run and the next phase PR show high hit rates;
+  - Host Windows tests take about 7 min or less;
+  - PR wall clock is about 7–9 min.
+
+### Phase 5 — Prebuilt CI images
+
+**Goal:** jobs start with their toolchain already installed (design §6).
+
+- **Images.** `tools/ci.Dockerfile` is `ubuntu:<release>` plus
+  `setup_linux.sh <profile>`. The ROS profiles reuse `tools/ros.Dockerfile`.
+- **Building them.**
+  - `changes` computes the image tags.
+  - An `images` job (with `packages: write`) builds and pushes only the tags
+    missing on GHCR.
+- **Switch the jobs.** The jobs listed in design §6 move to
+  `container: ${{ needs.changes.outputs.image-<profile> }}`. Their bootstrap
+  and setup steps become `setup_linux.sh --check <profile>`. `linux-install`,
+  `apt-install` and the release jobs stay on stock images.
+- **Measure.** Compare each image's pull time with the setup it replaces. Keep
+  stock image plus setup for any profile where the image is slower.
+- **Exit criteria:**
+  - setup job-minutes drop from about 18 to a few;
+  - a PR that edits `setup_linux.sh` builds and uses its own image.
+
+### Phase 6 — Passes shared across worktrees
+
+**Goal:** a new worktree reuses checks that already passed on the same inputs
+(design §8.2).
+
+- **`validate.py`.**
+  - Passes go to `<git-common-dir>/drivelink-validate/passes.json`, keyed by
+    check name and fingerprint, with atomic writes and a lock.
+  - `state.json` keeps the per-worktree data.
+  - A reused pass records where it came from.
+- **Tests.**
+  - A shared pass is reused.
+  - `--force` ignores it.
+  - A changed fingerprint misses.
+  - A corrupt file is ignored.
+- **Docs.** `docs/development.md`, "Unchanged checks are skipped".
+- **Exit criteria:** a new worktree at the same commit reports `reused` for every
+  check that passed in another worktree.
+
+### Phase 7 — Three concurrency levels
+
+**Goal:** a local `full` run overlaps independent builds (design §8.1).
+
+- **`validate.py`:**
+  - `Step.kind`, with `test` as the default;
+  - `Check.after` and `Check.locks`;
+  - `--concurrency {serial,builds,full}`, with `builds` as the local default
+    and `serial` in CI;
+  - `--max-builds`;
+  - a thread scheduler with a test lock, stable summary order, locked state
+    and report writes, and fail-fast cancellation;
+  - the report's `concurrency` and step `kind` fields.
+- **Tests.** Fake steps prove that:
+  - tests never overlap in `builds`;
+  - the `after` and `locks` rules hold;
+  - fail-fast works;
+  - the output order is stable.
+- **Docs.** `docs/development.md` ("Validation", "Build traps") and the
+  `firmware/CLAUDE.md` trap that says to build one at a time.
+- **Exit criteria:**
+  - `validate.py full --concurrency builds` passes twice in a row, faster than
+    `serial`;
+  - the report shows no overlapping test steps.
+
+### Promote — `ci-performance` into `main`
+
+- **Sync.** Merge `main` into `ci-performance` (a sync PR) and resolve
+  conflicts. If the aux_controller promote has landed, `CI_JOBS` gains
+  `aux-native` and `aux-s3`.
+- **Remove what was temporary.** One PR into `ci-performance` removes:
+  - the `ci-performance` push trigger;
+  - the cache save on `ci-performance`;
+  - the "temporary branch" lines in the root `CLAUDE.md` and
+    `docs/development.md`.
+- **Validate.** Run `python tools/validate.py full` at the final commit.
+- **The PR into `main`.** It links the PRs of Phases 0–7, gives the measured
+  effects from status.md, and names what ran locally and what is left to CI.
+- **After the merge:**
+  - the first push to `main` saves main's caches and images;
+  - delete the `ci-performance` caches (`gh cache list` and `gh cache delete`)
+    and the branch;
+  - check the next PR into `main` for the filter, the amd64-only cells, the
+    cache hit rates and the wall clock.
