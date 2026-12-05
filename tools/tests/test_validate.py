@@ -133,6 +133,27 @@ class NativeToolchainTest(unittest.TestCase):
         self.assertTrue(all(step.env is None for step in steps))
 
 
+class GuideToolchainTest(unittest.TestCase):
+    def test_guide_requires_node_npm_and_installed_modules(self):
+        with mock.patch.object(validate, 'need_yaml'), \
+                mock.patch.object(validate, 'need') as need, \
+                mock.patch.object(validate.Path, 'is_dir', return_value=True):
+            steps = validate.plan_guide('2')
+        need.assert_called_once_with('node', 'npm')
+        self.assertEqual([step.title for step in steps], [
+            'guide unit tests',
+            'build Astro guide and search',
+            'check the built guide',
+        ])
+
+    def test_guide_reports_unavailable_when_node_modules_missing(self):
+        with mock.patch.object(validate, 'need_yaml'), \
+                mock.patch.object(validate, 'need'), \
+                mock.patch.object(validate.Path, 'is_dir', return_value=False):
+            with self.assertRaisesRegex(validate.Unavailable, 'npm --prefix guide ci'):
+                validate.plan_guide('2')
+
+
 class FingerprintTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

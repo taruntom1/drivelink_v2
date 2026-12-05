@@ -13,8 +13,9 @@ The host includes a typed C++ library, CLI, virtual device, desktop GUI, Linux a
 | [firmware/](firmware/README.md) | The ESP-IDF project: `main/`, `components/`, native unit tests, hardware-in-the-loop tests |
 | [protocol/](protocol/CLAUDE.md) | The shared C++20 wire library and the definitions (`protocol/defs/`) it is generated from |
 | [host/](host/README.md) | Library, CLI, virtual device, desktop GUI, Linux agent, ROS 2 packages and host tests |
+| [guide/](guide/CLAUDE.md) | The Astro 5 + Starlight user guide, inline SVG diagrams, components and build tests |
 | [docs/](docs/protocol/) | The wire spec (`docs/protocol/`) and [adding a module type](docs/adding-a-module.md) |
-| `tools/` | The definitions generator, `validate.py` (every check) and `bench_fw.py` (bench flashing) |
+| `tools/` | The definitions generator, `guide.py` (guide build/check/combine), `validate.py` (every check) and `bench_fw.py` (bench flashing) |
 | `plans/` | The architecture plans, the step status and the GUI design records |
 
 ## Build and test

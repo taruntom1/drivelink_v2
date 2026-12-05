@@ -497,14 +497,14 @@ def plan_ros_deb_install(jobs):
 
 
 def plan_guide(jobs):
-    executable = ROOT / ('build/guide-venv/Scripts/python.exe' if WINDOWS
-                         else 'build/guide-venv/bin/python')
-    interpreter = str(executable) if executable.is_file() else python()
+    need_yaml()
+    need('node', 'npm')
+    if not (ROOT / 'guide/node_modules').is_dir():
+        raise Unavailable('guide npm dependencies missing; run: npm --prefix guide ci')
     return [
-        Step('guide build tests', [interpreter, '-m', 'unittest', 'discover',
-                                   '-s', 'guide/tests']),
-        Step('build pages and search', [interpreter, 'tools/guide.py', 'build'], warning_free=True),
-        Step('check the built guide', [interpreter, 'tools/guide.py', 'check']),
+        Step('guide unit tests', [python(), '-m', 'unittest', 'discover', '-s', 'guide/tests']),
+        Step('build Astro guide and search', [python(), 'tools/guide.py', 'build'], warning_free=True),
+        Step('check the built guide', [python(), 'tools/guide.py', 'check']),
     ]
 
 
