@@ -1,0 +1,154 @@
+---
+---
+
+<figure class="dl-diagram not-content">
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 780 360"
+    fill="none"
+    role="img"
+    aria-label="DriveLink binary wire frame layout, channel ranges, and self-description handshake: 3-byte 0xAA preamble, 1-byte MSG_TYPE, 2-byte little-endian LEN (0 to 1024), 1-byte HCRC (CRC-8/SMBUS over MSG_TYPE and LEN), variable payload (core v10, diag v3, time v1, agent v3), and 2-byte CRC16 CCITT-FALSE; channels cover 0x01-0x3F commands, 0x40-0x7F responses, 0x80 status, 0x81-0x9F sub groups, 0xA0-0xBF cmd groups, and 0xC0-0xFE events; GET_INFO returns descriptor hash 0x7FB5CC36 for GET_TYPES, GET_ITEMS, GET_ENUM, and GET_CODES"
+  >
+    <defs>
+      <pattern id="wire-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1" fill="var(--dg-grid)" />
+      </pattern>
+      <marker id="wire-arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-violet-stroke)" />
+      </marker>
+    </defs>
+
+    <!-- Dot-grid canvas -->
+    <rect x="0" y="0" width="780" height="360" rx="10" fill="var(--dg-canvas)" />
+    <rect x="0" y="0" width="780" height="360" rx="10" fill="url(#wire-dots)" />
+
+    <!-- ================================================================ -->
+    <!-- Band 1: Binary Frame Layout                                      -->
+    <!-- ================================================================ -->
+    <text x="18" y="24" fill="var(--dg-muted)" font-size="10.5" font-weight="700" letter-spacing="0.08em">BINARY LINK-LAYER FRAME (9 BYTES OVERHEAD · LITTLE-ENDIAN)</text>
+    <text x="762" y="24" text-anchor="end" class="dg-mono" fill="var(--dg-muted)" font-size="9.5">UART0 921,600 8N1 · TCP :47620</text>
+
+    <!-- Field 1: Preamble -->
+    <rect x="18" y="36" width="90" height="68" rx="8" fill="var(--dg-slate-bg)" stroke="var(--dg-slate-stroke)" stroke-width="1.4" />
+    <text x="63" y="54" text-anchor="middle" fill="var(--dg-slate-text)" font-size="9" font-weight="700" letter-spacing="0.05em">PREAMBLE</text>
+    <text x="63" y="73" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.5" font-weight="700">AA AA AA</text>
+    <text x="63" y="92" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.6">3 B unescaped</text>
+
+    <!-- Field 2: MSG_TYPE -->
+    <rect x="112" y="36" width="88" height="68" rx="8" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.4" />
+    <text x="156" y="54" text-anchor="middle" fill="var(--dg-cyan-text)" font-size="9" font-weight="700" letter-spacing="0.05em">MSG_TYPE</text>
+    <text x="156" y="73" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="11" font-weight="700">u8</text>
+    <text x="156" y="92" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.6">1 byte</text>
+
+    <!-- Field 3: LEN -->
+    <rect x="204" y="36" width="88" height="68" rx="8" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.4" />
+    <text x="248" y="54" text-anchor="middle" fill="var(--dg-cyan-text)" font-size="9" font-weight="700" letter-spacing="0.05em">LEN</text>
+    <text x="248" y="73" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="11" font-weight="700">u16 LE</text>
+    <text x="248" y="92" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.6">2 B · 0..1024</text>
+
+    <!-- Field 4: HCRC -->
+    <rect x="296" y="36" width="106" height="68" rx="8" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1.4" />
+    <text x="349" y="54" text-anchor="middle" fill="var(--dg-amber-text)" font-size="9" font-weight="700" letter-spacing="0.05em">HCRC</text>
+    <text x="349" y="73" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.8" font-weight="700">CRC-8/SMBUS</text>
+    <text x="349" y="92" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.6">1 B · poly 0x07</text>
+
+    <!-- Field 5: Payload -->
+    <rect x="406" y="36" width="236" height="68" rx="8" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.4" />
+    <text x="524" y="54" text-anchor="middle" fill="var(--dg-violet-text)" font-size="9" font-weight="700" letter-spacing="0.05em">PAYLOAD (0..1024 BYTES)</text>
+    <text x="524" y="73" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.8" font-weight="700">version u8 | header | body</text>
+    <text x="524" y="92" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.6">core v10 · diag v3 · time v1 · agent v3</text>
+
+    <!-- Field 6: CRC16 -->
+    <rect x="646" y="36" width="116" height="68" rx="8" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.4" />
+    <text x="704" y="54" text-anchor="middle" fill="var(--dg-emerald-text)" font-size="9" font-weight="700" letter-spacing="0.05em">CRC16</text>
+    <text x="704" y="73" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.8" font-weight="700">CCITT-FALSE</text>
+    <text x="704" y="92" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.6">2 B LE · 0x1021</text>
+
+    <!-- CRC Coverage Brackets -->
+    <!-- HCRC bracket over MSG_TYPE + LEN -->
+    <path d="M 114 110 L 114 116 L 290 116 L 290 110" stroke="var(--dg-amber-stroke)" stroke-width="1.3" />
+    <text x="202" y="128" text-anchor="middle" fill="var(--dg-amber-text)" font-size="8.8">HCRC checks 3 B header (rejects false preamble in 7 B)</text>
+
+    <!-- CRC16 bracket over MSG_TYPE + LEN + HCRC + Payload -->
+    <path d="M 114 134 L 114 140 L 640 140 L 640 134" stroke="var(--dg-emerald-stroke)" stroke-width="1.3" />
+    <text x="377" y="152" text-anchor="middle" fill="var(--dg-emerald-text)" font-size="8.8">CRC16 covers MSG_TYPE + LEN + HCRC + Payload · bad candidate drops 1 byte and rescans</text>
+
+    <!-- Divider -->
+    <line x1="16" y1="164" x2="764" y2="164" stroke="var(--dg-border)" stroke-width="1" />
+
+    <!-- ================================================================ -->
+    <!-- Band 2 Left: MSG_TYPE Channel Map                                -->
+    <!-- ================================================================ -->
+    <rect x="16" y="176" width="416" height="170" rx="10" fill="var(--dg-slate-bg)" fill-opacity="0.5" stroke="var(--dg-border)" stroke-width="1.2" />
+    <text x="30" y="196" fill="var(--dg-muted)" font-size="10" font-weight="700" letter-spacing="0.08em">MSG_TYPE CHANNEL MAP</text>
+
+    <!-- Row 1: Commands -->
+    <rect x="28" y="205" width="74" height="19" rx="4" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="0.9" />
+    <text x="65" y="217.5" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.5" font-weight="600">0x01–0x3F</text>
+    <text x="109" y="217.5" fill="var(--dg-text)" font-size="9.4" font-weight="600">Commands</text>
+    <text x="176" y="217.5" class="dg-mono" fill="var(--dg-muted)" font-size="8.2">0x01 core, 0x02 time, 0x03 DISARM, 0x30 agent</text>
+
+    <!-- Row 2: Responses -->
+    <rect x="28" y="228" width="74" height="19" rx="4" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="0.9" />
+    <text x="65" y="240.5" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.5" font-weight="600">0x40–0x7F</text>
+    <text x="109" y="240.5" fill="var(--dg-text)" font-size="9.4" font-weight="600">Responses</text>
+    <text x="176" y="240.5" class="dg-mono" fill="var(--dg-muted)" font-size="8.2">0x41 core, 0x42 time, 0x63 diag, 0x70 agent</text>
+
+    <!-- Row 3: Status -->
+    <rect x="28" y="251" width="74" height="19" rx="4" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="0.9" />
+    <text x="65" y="263.5" text-anchor="middle" class="dg-mono" fill="var(--dg-emerald-text)" font-size="8.5" font-weight="600">0x80</text>
+    <text x="109" y="263.5" fill="var(--dg-text)" font-size="9.4" font-weight="600">Status</text>
+    <text x="176" y="263.5" fill="var(--dg-muted)" font-size="8.8">System heartbeat, arm/fault flags &amp; CPU load</text>
+
+    <!-- Row 4: Sub Groups -->
+    <rect x="28" y="274" width="74" height="19" rx="4" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="0.9" />
+    <text x="65" y="286.5" text-anchor="middle" class="dg-mono" fill="var(--dg-emerald-text)" font-size="8.5" font-weight="600">0x81–0x9F</text>
+    <text x="109" y="286.5" fill="var(--dg-text)" font-size="9.4" font-weight="600">Sub Groups</text>
+    <text x="176" y="286.5" fill="var(--dg-muted)" font-size="8.8">31 ESP → Host telemetry streams (latest wins)</text>
+
+    <!-- Row 5: Cmd Groups -->
+    <rect x="28" y="297" width="74" height="19" rx="4" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="0.9" />
+    <text x="65" y="309.5" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="8.5" font-weight="600">0xA0–0xBF</text>
+    <text x="109" y="309.5" fill="var(--dg-text)" font-size="9.4" font-weight="600">Cmd Groups</text>
+    <text x="176" y="309.5" fill="var(--dg-muted)" font-size="8.8">32 Host → ESP setpoints &amp; watchdog keepalives</text>
+
+    <!-- Row 6: Events -->
+    <rect x="28" y="320" width="74" height="19" rx="4" fill="var(--dg-rose-bg)" stroke="var(--dg-rose-stroke)" stroke-width="0.9" />
+    <text x="65" y="332.5" text-anchor="middle" class="dg-mono" fill="var(--dg-rose-text)" font-size="8.5" font-weight="600">0xC0–0xFE</text>
+    <text x="109" y="332.5" fill="var(--dg-text)" font-size="9.4" font-weight="600">Events</text>
+    <text x="176" y="332.5" class="dg-mono" fill="var(--dg-muted)" font-size="8.2">0xC0 diag, 0xC1 core, 0xF0 agent</text>
+
+    <!-- ================================================================ -->
+    <!-- Band 2 Right: Self-Description Handshake                         -->
+    <!-- ================================================================ -->
+    <rect x="444" y="176" width="320" height="170" rx="10" fill="var(--dg-violet-bg)" fill-opacity="0.34" stroke="var(--dg-violet-stroke)" stroke-width="1.3" />
+    <text x="458" y="196" fill="var(--dg-violet-text)" font-size="10" font-weight="700" letter-spacing="0.08em">SELF-DESCRIPTION DISCOVERY</text>
+
+    <!-- Step 1 -->
+    <rect x="458" y="205" width="292" height="44" rx="8" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.2" />
+    <text x="470" y="222" class="dg-mono" fill="var(--dg-text)" font-size="9.8" font-weight="700">1. system.GET_INFO (family 1, op 1)</text>
+    <text x="470" y="239" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.8">hash 0x7FB5CC36 · core v10 · max_payload</text>
+
+    <!-- Down Arrow -->
+    <path d="M 604 249 L 604 265" stroke="var(--dg-violet-stroke)" stroke-width="1.6" marker-end="url(#wire-arr-violet)" />
+
+    <!-- Step 2 -->
+    <rect x="458" y="268" width="292" height="44" rx="8" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.2" />
+    <text x="470" y="285" fill="var(--dg-text)" font-size="9.6" font-weight="700">2. Paginated Describe Queries (family 3)</text>
+    <text x="470" y="302" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.5">GET_TYPES · GET_ITEMS · GET_ENUM · GET_CODES</text>
+
+    <!-- Summary footer -->
+    <text x="458" y="328" fill="var(--dg-muted)" font-size="8.8">Host caches full schema by CRC-32 descriptor hash.</text>
+    <text x="458" y="340" fill="var(--dg-emerald-text)" font-size="8.8" font-weight="600">Generic GUI, CLI &amp; ROS discover items at runtime.</text>
+  </svg>
+  <figcaption class="dl-diagram__caption">
+    <span><strong>Every UART and TCP message shares one compact 9-byte binary envelope.</strong> A separate header CRC rejects noise after 7 bytes, and <code class="dg-mono">GET_INFO</code> advertises descriptor hash <code class="dg-mono">0x7FB5CC36</code> so generic hosts discover all module parameters, signals, and fault codes on connect.</span>
+    <div class="dl-diagram__legend" aria-hidden="true">
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--cyan"></span>Header &amp; request/reply channels</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--amber"></span>HCRC &amp; command streams</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--violet"></span>Protocol payloads &amp; Describe</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--emerald"></span>CRC16 &amp; telemetry streams</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--rose"></span>Unsolicited events</span>
+    </div>
+  </figcaption>
+</figure>
