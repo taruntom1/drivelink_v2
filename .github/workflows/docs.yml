@@ -44,8 +44,20 @@ jobs:
         run: sudo sh tools/setup_linux.sh guide
       - name: Run guide unit tests
         run: python3 -m unittest discover -s guide/tests
+      - name: Fetch existing gh-pages snapshot (if present)
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: gh-pages
+          path: build/gh-pages
+          fetch-depth: 1
       - name: Prepare generated guide data and vendor assets
-        run: python3 tools/guide.py prepare
+        run: |
+          if [ -d build/gh-pages ]; then
+            python3 tools/guide.py prepare --from-published build/gh-pages
+          else
+            python3 tools/guide.py prepare
+          fi
       - name: Install Astro and Starlight dependencies
         working-directory: guide
         run: npm ci
@@ -56,14 +68,6 @@ jobs:
         run: npm run build
       - name: Audit built HTML, links, SVG IDs and Pagefind index
         run: python3 tools/guide.py check --site guide/dist
-      - name: Fetch existing gh-pages snapshot (if present)
-        if: github.event_name != 'pull_request'
-        uses: actions/checkout@v4
-        continue-on-error: true
-        with:
-          ref: gh-pages
-          path: build/gh-pages
-          fetch-depth: 1
       - name: Stage Pages output while preserving the signed apt repository
         if: github.event_name != 'pull_request'
         run: |

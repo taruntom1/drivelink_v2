@@ -285,6 +285,60 @@ class GuideTest(unittest.TestCase):
         with self.assertRaisesRegex(guide.GuideError, 'protected apt path'):
             guide.combine(self.site, apt, self.root / 'another')
 
+    def test_from_published_reuses_screenshots_and_flasher(self):
+        published = self.root / 'gh-pages'
+        payload = png_bytes(1920, 1080)
+        # Legacy assets/screenshots layout (partial: only two scenarios present)
+        for scenario in ('connect', 'device'):
+            guide.write(published / f'assets/screenshots/{scenario}-light.png', '')
+            (published / f'assets/screenshots/{scenario}-light.png').write_bytes(payload)
+            (published / f'assets/screenshots/{scenario}-dark.png').write_bytes(payload)
+        manifest = {
+            'name': 'DriveLink',
+            'version': '0.3.1',
+            'new_install_prompt_erase': False,
+            'builds': [{'chipFamily': 'ESP32-S3', 'parts': [{'path': guide.MERGED, 'offset': 0}]}],
+        }
+        guide.write(published / 'flash/manifest.json', json.dumps(manifest))
+        (published / 'flash' / guide.MERGED).write_bytes(b'published merged bin')
+
+        public_dir = self.root / 'public-legacy'
+        out_json = self.root / 'generated-legacy.json'
+        guide.prepare_astro(
+            self.prepare_args(from_published=published),
+            public_dir=public_dir, output=out_json,
+        )
+        data = json.loads(guide.read(out_json))
+        self.assertTrue(data['flasher']['available'])
+        self.assertEqual(data['flasher']['version'], '0.3.1')
+        self.assertEqual((public_dir / 'flash' / guide.MERGED).read_bytes(), b'published merged bin')
+        self.assertTrue(data['screenshots']['connect']['available'])
+        self.assertTrue(data['screenshots']['device']['available'])
+        self.assertFalse(data['screenshots']['device-settings']['available'])
+        self.assertTrue((public_dir / 'images/screenshots/connect-light.png').is_file())
+        self.assertTrue((public_dir / 'images/screenshots/connect-dark.png').is_file())
+
+        # Astro images/screenshots takes precedence over legacy assets/screenshots.
+        (published / 'images/screenshots').mkdir(parents=True, exist_ok=True)
+        (published / 'images/screenshots/device-settings-light.png').write_bytes(payload)
+        (published / 'images/screenshots/device-settings-dark.png').write_bytes(payload)
+        public_astro = self.root / 'public-astro'
+        out_astro = self.root / 'generated-astro.json'
+        guide.prepare_astro(
+            self.prepare_args(from_published=published),
+            public_dir=public_astro, output=out_astro,
+        )
+        data_astro = json.loads(guide.read(out_astro))
+        self.assertTrue(data_astro['screenshots']['device-settings']['available'])
+        self.assertFalse(data_astro['screenshots']['connect']['available'])
+
+        # Release builds must not reuse published assets.
+        with self.assertRaisesRegex(guide.GuideError, 'cannot reuse published assets'):
+            guide.prepare_astro(
+                self.prepare_args(release=True, from_published=published),
+                public_dir=self.root / 'public-rel', output=self.root / 'generated-rel.json',
+            )
+
 
 if __name__ == '__main__':
     unittest.main()
