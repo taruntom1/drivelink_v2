@@ -260,8 +260,8 @@ class Bench:
         park_mode = args.servo_mode == 'hold_park'
         # Pin 4 is reserved for the link on both board files and never driven as servo PWM.
         servo_pin = 4 if args.case == 'reject' else SERVO_PIN
-        config = [f'5:{self.loop}:1={self.rate}', '0:0:4=1000',
-                  *self.assign('hil_bus', **self.bus_config),
+        live_config = [f'5:{self.loop}:1={self.rate}', '0:0:4=1000']
+        config = [*self.assign('hil_bus', **self.bus_config),
                   *self.assign('hil_node', bus=bus, node_id=args.node, timeout_ms=0),
                   *self.assign('hil_servo', node=node, pwm_pin=servo_pin, pwm_freq_hz=50,
                                disarm_mode=int(park_mode), park_position=0)]
@@ -280,6 +280,8 @@ class Bench:
                                   duty_limit=DUTY_LIMIT, velocity_limit=2,
                                   **{'vel.kp': m['vel_kp'], 'vel.ki': m['vel_ki'], 'pos.kp': m['pos_kp']})
         cli('set', *config)
+        cli('set', *live_config)
+        config += live_config
         refs = [item.split('=', 1)[0] for item in config]
         stored = cli('get-pending', *refs)['typed_values']
         after = cli.reboot()

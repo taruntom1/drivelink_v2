@@ -38,10 +38,12 @@ def configure(cli, layout, loop):
     bus, node, servo = (instance for _, instance in instances)
     config = [*assignments(cli, type_id, bus, **params),
               *assignments(cli, LINK, node, bus=wiring(type_id, bus), node_id=node_id),
-              *assignments(cli, SERVO, servo, node=wiring(LINK, node), pwm_pin=1),
-              f'5:{loop}:1={rate}']
+              *assignments(cli, SERVO, servo, node=wiring(LINK, node), pwm_pin=1)]
     cli('set', *config)
-    return instances, bus, node, config
+    # SET batches cannot mix pending module parameters and live loop settings.
+    rate_config = f'5:{loop}:1={rate}'
+    cli('set', rate_config)
+    return instances, bus, node, [*config, rate_config]
 
 
 def arm_blockers(cli):

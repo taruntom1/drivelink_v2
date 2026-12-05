@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import aux_hil_bench as bench
 from test_aux_bus_bench import BenchCli
@@ -90,6 +90,34 @@ class EvidenceTest(unittest.TestCase):
 
 
 class RecoveryTest(unittest.TestCase):
+    def test_pair_setup_separates_pending_modules_and_live_settings(self):
+        writes, instances = [], []
+
+        def command(op, *args):
+            if op == 'add':
+                kind, label, loop = args
+                instances.append(dict(type=kind, instance=0, label=label, loop=loop, state=0))
+                return {'instance': 0}
+            if op == 'set':
+                writes.append(args)
+            elif op in ('get-pending', 'get'):
+                return {'typed_values': [0] * len(args)}
+            elif op == 'instances':
+                return instances
+
+        def assignments(_cli, kind, instance, **params):
+            return [f'{kind}:{instance}:{name}={value}' for name, value in params.items()]
+
+        cli = Mock(side_effect=command)
+        info = HilCli().info
+        cli.reboot.return_value = info
+        args = SimpleNamespace(transport='i2c', case='steady', node=0x28, servo_mode='hold_park')
+        with patch.object(bench, 'assignments', assignments):
+            bench.Bench(cli, args, {}).configure(info)
+        self.assertEqual(len(writes), 2)
+        self.assertEqual({item.split(':')[0] for item in writes[0]}, {'65', '72', '38'})
+        self.assertEqual(writes[1], ('5:1:1=100', '0:0:4=1000'))
+
     def test_interrupt_restores_saved_layout(self):
         with tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
             cli = HilCli()
