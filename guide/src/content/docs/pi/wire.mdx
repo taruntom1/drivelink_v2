@@ -1,0 +1,40 @@
+---
+title: Wire the Pi to the ESP
+description: Connect Raspberry Pi 5 GPIO UART0 (pins 8, 10, 6) to ESP32-S3 UART0 (GPIO 44, 43, GND) at 3.3 V logic with bridge TX isolation.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import PiUartWiringDiagram from '../../../components/diagrams/PiUartWiringDiagram.astro';
+import PhotoSlot from '../../../components/PhotoSlot.astro';
+
+You need the [prepared Pi](/drivelink_v2/pi/prepare/), the [reference build](/drivelink_v2/reference/bench/), and a board you have [flashed](/drivelink_v2/flash/) and [configured on the bench](/drivelink_v2/pc/layout/). At the end the Pi and ESP will share a 3.3 V serial link. The bench page covers the [two motor channels](/drivelink_v2/pc/wire/#motor-and-encoder-pins) and [IMU wiring](/drivelink_v2/pc/wire/#imu-pins).
+
+<Aside type="danger" title="Safety">
+  Disconnect the Pi, ESP, and motor power before changing wiring. Verify the board pin labels and use 3.3 V logic on both ends.
+</Aside>
+
+<Steps>
+
+1. Isolate the USB-to-UART bridge’s TX connection to ESP GPIO 44 before connecting the Pi’s TX. The bridge and the Pi must never drive that pin together. Check your board’s schematic for how to isolate the bridge. If your build uses USB between the Pi and the board, keep the USB-to-UART bridge connected and use its USB port for data.
+
+2. For GPIO UART, cross TX and RX and connect ground as shown. Check each wire end to end before restoring power.
+
+</Steps>
+
+<PiUartWiringDiagram />
+
+<PhotoSlot
+  title="Pi 5 to ESP32-S3 UART0 harness"
+  filename="pi5-esp32-uart-harness.jpg"
+  description="Raspberry Pi 5 40-pin header pins 8 (TX), 10 (RX), and 6 (GND) wired to ESP32-S3-DevKitC-1 GPIO 44 (RX), GPIO 43 (TX), and GND at 3.3 V logic."
+/>
+
+## UART pins
+
+| Pi 5 header | ESP32-S3 |
+| --- | --- |
+| Pin 8, GPIO 14 (TX) | GPIO 44 (RX) |
+| Pin 10, GPIO 15 (RX) | GPIO 43 (TX) |
+| Pin 6, GND | GND |
+
+Leave motor power off and [install the agent](/drivelink_v2/pi/agent/) to check the link.

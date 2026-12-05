@@ -1,0 +1,181 @@
+---
+title: CLI (drivelink-cli)
+description: Complete reference for drivelink-cli global options, subcommands, REF syntax, agent flags, JSON/NDJSON envelopes, and exit codes.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`drivelink-cli` is DriveLink’s generic command-line client built on `libdrivelink`. It talks directly to a board over serial (`serial://...`), to a [virtual device](/drivelink_v2/reference/vdev/) over TCP (`tcp://...`), or through [`drivelink-agent`](/drivelink_v2/concepts/agent/) using `--device` and `--token`. Because it discovers every module schema from the board at runtime, the same binary works with any firmware layout.
+
+```sh
+drivelink-cli --endpoint serial:///dev/ttyUSB0 info
+drivelink-cli --endpoint tcp://127.0.0.1:8765 --json types
+```
+
+## Global options
+
+All global options must appear **before** the command name (except `--timeout-ms`, which may also follow `agent-browse`).
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--endpoint URI` | Required *(except `agent-browse`)* | Target endpoint: `serial://COM3`, `serial:///dev/ttyUSB0`, or `tcp://HOST:PORT`. |
+| `--json` | Off | Emit machine-readable JSON envelopes (or one NDJSON envelope per line for streaming commands). |
+| `--baud RATE` | `921600` | Serial baud rate (up to `4000000`). Ignored for TCP endpoints. |
+| `--timeout-ms MS` | `1500` | Request or browse timeout in milliseconds (up to `60000`). |
+| `--device ALIAS\|ID12` | None | Connect through `drivelink-agent` to a configured device alias or 12-hex device ID. Requires a `tcp://` endpoint and a token. |
+| `--token TOKEN` | `DRIVELINK_AGENT_TOKEN` | Shared secret for `drivelink-agent`. If omitted, the CLI falls back to the `DRIVELINK_AGENT_TOKEN` environment variable. |
+| `--client-name NAME` | `drivelink-cli` | Client label shown in `agent-clients` and lease status. The CLI always advertises client kind `cli`. |
+| `--lease` | Off | Take the control lease on the agent before executing the command (preempting any existing holder). Requires `--device`. Not supported with `ota-upload`. |
+| `--help` | — | Print usage and command list without opening any port. |
+
+<Aside type="note" title="Writes are never retried">
+  `drivelink-cli` verifies core protocol v10 before any mutation and never retries a write command automatically. A timeout on a write command has an unknown outcome; inspect device state (`info`, `instances`, `get`) before retrying.
+</Aside>
+
+## Reference syntax (`REF`)
+
+Parameters, signals, inputs, and actions are addressed as `TYPE:INSTANCE:ITEM`. Each component accepts decimal or `0x`-prefixed hexadecimal (for example `0:0:4` for `system.watchdog_ms`, or `0x20:0:0x0100`). Values are parsed against the live device descriptors (`true`/`false`, integers, floats, or enum names).
+
+## Command groups
+
+### Discovery and device identity
+
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `info` | — | Read protocol/firmware version, build ID, descriptor hash, device ID (12 lowercase hex digits), name, flags, and running loops. |
+| `name` | `[TEXT]` | Read the device name, or set it live (0–16 UTF-8 bytes without C0/C1 control characters; `name ""` clears). `save` persists it; `revert` restores it. |
+| `types` | — | List all module types supported by the board (including built-in system `0` and loop `5`). |
+| `items` | `TYPE` | List every parameter, signal, input, and action descriptor for `TYPE`. |
+| `enums` | `TYPE ITEM` | List allowed enum names and values for an enum item. |
+| `codes` | — | List every diagnostic code, severity, kind, and safety flag advertised by the board. |
+
+### Layout and parameters
+
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `instances` | `[pending]` | List running/configured instances, or staged pending layout entries. |
+| `add` | `TYPE LABEL [LOOP]` | Stage a new module instance (or loop with `TYPE=5`). Omitting `LOOP` picks the lowest compatible loop. Pending until `save` and `reboot`. |
+| `remove` | `TYPE INSTANCE` | Stage removal of an instance or unreferenced loop. |
+| `label` | `TYPE INSTANCE LABEL` | Stage a label rename (1–16 UTF-8 bytes). |
+| `discard` | — | Discard all staged pending layout edits. |
+| `get` | `REF...` | Batch-read up to 64 configured parameter shadows (returns both raw slot bits and typed values). |
+| `get-pending` | `REF...` | Batch-read up to 64 effective pending parameter values. |
+| `set` | `REF=VALUE...` | Atomically set up to 64 parameters. Pending writes return `pending_reboot: true`. Source params (`is_source: true`) take the packed value `(type << 24) \| (instance << 16) \| item_id` (`0` disconnects). |
+| `action` | `REF [ARG...] [--blob HEX]` | Invoke a module action with descriptor-typed scalar arguments and optional hex blob (up to 512 bytes). |
+
+### System, arming, and safety
+
+<Aside type="danger" title="Safety">
+  Before running `arm`, `cmd-run`, or `testgen-run` against physical hardware, lift the wheels clear of the ground, use a current-limited supply, set a low duty cap, and keep one hand on the power switch.
+</Aside>
+
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `arm` | — | Request `ARM`. Refusals exit with code `5` and report the wire `result` and `detail`. |
+| `disarm` | — | Send fast `DISARM` (`MSG_TYPE 0x03`), handled directly in UART RX. |
+| `ack-fault` | — | Acknowledge a latched fault after its active condition has cleared while disarmed. |
+| `save` | — | Commit live parameters, device name, and pending layout to flash. |
+| `revert` | — | Revert live parameters and device name to the last saved configuration. |
+| `factory-reset` | — | Erase saved configuration and reboot to the factory layout. |
+| `reboot` | — | Reboot the board cleanly. |
+| `exit-safe-mode` | — | Clear the crash counter and reboot out of safe mode. |
+| `bench-crash` / `bench-stall` | *(none)* / `LOOP DURATION_MS` | Test hooks enabled only in `CONFIG_CORE_BENCH_CRASH` firmware or `drivelink-vdev --allow-crash`. Rejected by normal firmware. |
+
+### Status, diagnostics, and events
+
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `status` | `[COUNT]` | Stream periodic status frames (`0x80`). Omit `COUNT` to watch until `Ctrl+C`. |
+| `events` | `[COUNT]` | Watch diagnostic (`0xC0`) and core (`0xC1`) events. |
+| `diag-info` | — | Read diagnostic uptime, reset reason, instance counts, safe-mode flag, and drop counters. |
+| `diag-entries` | — | List all allocated diagnostic slots with `occurred`/`active` state and counts. |
+| `diag-clear` | — | Clear `occurred` bits and zero diagnostic counts (does not clear active faults or acknowledge `Fault`). |
+
+### Groups, streams, and manual commands
+
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `groups` | — | List all subscription and command group slots and firmware capacities. |
+| `sub-config` | `GROUP LOOP DIVIDER [REF...]` | Configure and enable a subscription group (`0..30`). |
+| `sub-enable` | `GROUP true\|false` | Enable or pause a configured subscription group. |
+| `sub-clear` | `GROUP` | Clear a subscription group slot. |
+| `sub-stream` | `GROUP [COUNT]` | Stream typed samples (filters stale epochs; NDJSON with `--json`). |
+| `sub-csv` | `GROUP COUNT` | Write `COUNT` samples as CSV (`timestamp_us`, `counter`, values) to stdout. Omit `--json`. |
+| `cmd-config` | `GROUP LOOP [REF...]` | Configure a command group (`0..31`) while disarmed. Zero refs creates a keepalive-only group. |
+| `cmd-clear` | `GROUP` | Clear a command group while disarmed. |
+| `cmd-send` | `GROUP COUNTER [VALUE...]` | Send one command frame (or prefix-only keepalive with no values) and drain with `GET_INFO`. |
+| `cmd-run` | `GROUP PERIOD_MS COUNT [VALUE...]` | Validate values, arm, stream `COUNT` frames every `PERIOD_MS` (< half `watchdog_ms`), and disarm on completion or `SIGINT`. |
+| `keepalive` | `GROUP PERIOD_MS COUNT` | Send prefix-only keepalive frames without arming or disarming. |
+
+### High-rate capture and test generator
+
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `capture-config` | `LOOP DIVIDER SAMPLES PRE_TRIGGER TRIGGER REF...` | Configure the ring buffer. `TRIGGER` is `manual`, `testgen_start`, `value_change REF`, or `threshold REF rising\|falling VALUE`. |
+| `capture-arm` / `capture-trigger` / `capture-abort` / `capture-status` | — | Control and inspect the capture state machine (`Idle`, `Armed`, `Triggered`, `Done`). |
+| `capture-wait` | `[TIMEOUT_MS]` | Wait for a capture to finish and return `CaptureDone` + `STATUS`. |
+| `capture-read` | `[--csv]` | Page out all samples of a completed capture. With `--csv`, outputs `index,time_us,REF...` relative to the trigger sample. |
+| `testgen-start` | `LOOP REF WAVE OFFSET AMPLITUDE F0 F1 DURATION_MS REPEAT` | Start an on-device waveform (`step`, `square`, `ramp`, `sine`, `chirp_linear`, `chirp_log`) on an already-armed board. Use `0` for unused frequencies; `REPEAT=0` runs until stopped. |
+| `testgen-stop` / `testgen-status` / `testgen-wait` | `LOOP` *(+ `[TIMEOUT_MS]` for wait)* | Stop, inspect, or wait for a test generator run. |
+| `testgen-run` | `GROUP PERIOD_MS TIMEOUT_MS LOOP REF WAVE OFFSET AMPLITUDE F0 F1 DURATION_MS REPEAT` | End-to-end helper: arm, feed keepalives, start generation, wait, and disarm on completion, error, or `SIGINT`. |
+
+### Time measurements and OTA updates
+
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `time-ping` | — | Perform one 4-timestamp time ping (`time v1`). |
+| `time-sync` | `[DURATION_S]` | Sample clock offset and drift (default `180` s, range `1–3600` s; 100 ms warmup for 5 s, then 1 s). |
+| `ota-status` / `ota-abort` / `ota-confirm` | — | Query OTA state, abort an in-progress upload, or confirm a booted image. |
+| `ota-upload` | `IMAGE [--upload-only \| --no-confirm] [--window 1..4]` | Upload `drivelink-app.bin`, verify SHA-256, reboot, reconnect, and confirm (unless `--upload-only` or `--no-confirm` is passed). |
+| `ota-begin` / `ota-write` / `ota-finish` | `SIZE SHA256_HEX` / `OFFSET CHUNK_HEX` / — | Low-level OTA protocol operations. |
+
+### Agent operations
+
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `agent-browse` | `[--timeout-ms N]` | Discover LAN agents over mDNS (`_drivelink._tcp`, default `1500` ms, range `100–10000` ms). Takes no `--endpoint`, `--device`, `--token`, or `--lease`. |
+| `agent-devices` | — | List all configured devices, online status, and lease holders on an agent (requires `--endpoint tcp://...` and token; omit `--device`). |
+| `agent-clients` | — | List all clients connected to `--device` and highlight the current lease holder. |
+
+<Aside type="caution" title="Agent lease lifetime for CLI processes">
+  Each `drivelink-cli` invocation is a separate agent client. When a CLI process exits, `drivelink-agent` ends its lease (disarming the board) and clears its group slots. Running `--lease arm` on its own disarms immediately when the command returns; use `cmd-run`, `testgen-run`, the desktop app, or ROS 2 for sustained armed sessions.
+</Aside>
+
+## JSON / NDJSON output and exit codes
+
+With `--json`, stdout contains only JSON envelopes:
+
+- **Success:** `{"ok":true,"data":...}`
+- **Failure:** `{"ok":false,"error":"...","exit_code":5,"result":...,"detail":...}`
+- **Streaming commands (`status`, `events`, `sub-stream`):** one JSON envelope per line (NDJSON).
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success |
+| `1` | Internal or unexpected host failure |
+| `2` | Usage error (bad flags, argument count, or invalid value) |
+| `3` | Connection error (serial port unavailable, TCP refused, disconnect) |
+| `4` | Timeout waiting for a response or event |
+| `5` | Device or agent rejection (wire `result` / `detail` included) |
+| `6` | Malformed or incompatible wire protocol |
+
+## Examples
+
+### Inspect and configure a local virtual device
+
+```sh
+drivelink-cli --endpoint tcp://127.0.0.1:8765 info
+drivelink-cli --endpoint tcp://127.0.0.1:8765 add 112 motor
+drivelink-cli --endpoint tcp://127.0.0.1:8765 set 112:0:1=0.2
+drivelink-cli --endpoint tcp://127.0.0.1:8765 save
+drivelink-cli --endpoint tcp://127.0.0.1:8765 reboot
+```
+
+### Discover and query an agent on the LAN
+
+```sh
+drivelink-cli agent-browse
+export DRIVELINK_AGENT_TOKEN="your-agent-token"
+drivelink-cli --endpoint tcp://192.168.1.50:47620 agent-devices
+drivelink-cli --endpoint tcp://192.168.1.50:47620 --device base --json info
+```
