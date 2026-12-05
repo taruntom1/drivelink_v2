@@ -1,6 +1,6 @@
 {
   // The task list is in docs/development.md, "VS Code tasks". tools/dev.py sets
-  // up ESP-IDF, Qt and the guide venv. Ports default to this bench's (docs/bench.md).
+  // up ESP-IDF, Qt and the guide dependencies. Ports default to this bench's (docs/bench.md).
   "version": "2.0.0",
   "tasks": [
     // Firmware. The flash prompt doubles as the confirmation.
@@ -352,7 +352,7 @@
     // User guide.
     {
       "label": "Guide setup",
-      "detail": "Create or update build/guide-venv",
+      "detail": "Install Astro guide npm dependencies (guide/node_modules)",
       "type": "process",
       "command": "python",
       "linux": { "command": "python3" },

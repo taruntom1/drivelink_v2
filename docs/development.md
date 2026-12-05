@@ -116,7 +116,7 @@ Compiler errors go to the Problems panel. Open the repository root as the folder
   cancels. They run `tools/bench_fw.py`; `Firmware flash debug` needs `Firmware
   flash` afterwards ([guarded bench builds](#guarded-bench-builds)).
 - **`tools/dev.py`** runs what has no tool of its own, from any shell:
-  `python tools/dev.py --help`. It sets up ESP-IDF, Qt and the guide venv with
+  `python tools/dev.py --help`. It sets up ESP-IDF, Qt and the guide dependencies with
   `validate.py`'s code. On Linux, export ESP-IDF first and start VS Code from that shell.
 - **`GUI on vdev`** builds both programs, starts a vdev on port 8765 and stops it
   when the GUI closes. The vdev's state and that GUI's settings are kept in
@@ -128,32 +128,44 @@ Compiler errors go to the Problems panel. Open the repository root as the folder
 
 ## Build and preview the user guide
 
+The user guide under `guide/` is built with Astro 5 + Starlight and requires
+Python 3 (with PyYAML) plus Node.js 22 (`node` and `npm`).
+
 From the repository root on Ubuntu:
 
 ~~~sh
 sudo sh tools/setup_linux.sh guide
-build/guide-venv/bin/python tools/guide.py build
-build/guide-venv/bin/python tools/guide.py serve
+npm --prefix guide ci
+python3 tools/guide.py build
+python3 tools/guide.py serve
 ~~~
 
-On Windows:
+On Windows (with Python 3 + PyYAML and Node 22 on `PATH`):
 
 ~~~powershell
-python -m venv build/guide-venv
-build/guide-venv/Scripts/python.exe -m pip install -r guide/requirements.txt
-build/guide-venv/Scripts/python.exe tools/guide.py build
-build/guide-venv/Scripts/python.exe tools/guide.py serve
+npm --prefix guide ci
+python tools/guide.py build
+python tools/guide.py serve
 ~~~
 
 Open `http://localhost:8000/drivelink_v2/`. This mount matches the GitHub Pages
 project path and gives Chromium a secure context for Web Serial. The server
-binds only to localhost. Use `check` on existing output or run
-`python tools/validate.py --only guide` to run the tests, build and check.
+binds only to localhost. For interactive editing with hot reload, run
+`python tools/guide.py prepare` once and then `npm --prefix guide run dev`.
+Use `python tools/guide.py check` on existing output or run
+`python tools/validate.py --only guide` to run the unit tests, build and check.
 The guide’s writing rules are in [guide/CLAUDE.md](../guide/CLAUDE.md).
 
-- `build` writes `build/guide/`. It uses the page list in
-  `guide/navigation.json`, the generated GUI color tokens and self-hosted
-  assets. Run `python host/gui/theme/gen_theme.py` after updating tokens.
+- `prepare` writes `guide/src/data/generated.json` from `VERSION`,
+  `packaging/apt/FINGERPRINT`, `guide/screenshots.json` and `protocol/defs/`,
+  and syncs vendored `esp-web-tools` scripts and third-party license notices
+  into `guide/public/`.
+- `build` runs `prepare`, executes `npm run build` in `guide/` (which also
+  generates the Pagefind search index), stages `guide/dist/` atomically into
+  `build/guide/` (override with `--out DIR`) and runs `check`. Sidebar entries
+  live in `guide/astro.config.mjs`, pages in `guide/src/content/docs/`, and
+  synced GUI color tokens in `guide/src/styles/gui-tokens.css` (run
+  `python host/gui/theme/gen_theme.py` after updating Figma tokens).
 - `build --screenshots DIR --firmware DIR` takes the scenario output (see
   [Shell screenshots](../host/gui/README.md#shell-screenshots)) and an
   extracted firmware package containing `flash_args.json` and the merged
@@ -174,27 +186,29 @@ The guide’s writing rules are in [guide/CLAUDE.md](../guide/CLAUDE.md).
   agent on both Jazzy and Lyrical. See the deferred rows in
   [hardware checklist](../plans/hardware-checklist.md) for the Pi
   UART and floor runs.
-- The guide renders its module, result, detail, and diagnostic tables from
-  `protocol/defs/` at build time using the protocol generator’s model and
-  Markdown emitters. Edit definitions in their source files. See
+- `prepare` extracts module, result, detail, and diagnostic data from
+  `protocol/defs/` via the protocol generator’s validated model (`tools/gen/model.py`)
+  into `guide/src/data/generated.json` for `<ProtocolModules>` and `<ProtocolCodes>`.
+  Edit definitions in their source files. See
   [Definitions](protocol/definitions.md) for regeneration of the wire reference.
-- `build --release` requires both inputs, the exact release firmware version,
-  and the committed apt fingerprint. CI supplies the images and firmware
-  packaged for the same tag.
-- `combine --apt DIR --out NEW_DIR` copies the signed apt tree and overlays
-  the guide. It checks every path and byte under `dists/` and `pool/` and the
-  public key against the original tree. The CI build runs apt verification on
-  the result. Use `serve --site NEW_DIR` for a downloaded combined preview.
+- `build --release` requires both `--firmware` and `--screenshots`, the exact
+  release firmware version, the public Pages apt URL, and the committed apt
+  fingerprint. CI supplies the images and firmware packaged for the same tag.
+- `combine --apt DIR --out NEW_DIR [--site DIR]` copies the signed apt tree and
+  overlays the built guide (default `build/guide/`). It checks every path and
+  SHA-256 digest under `dists/` and `pool/` and `drivelink-archive-keyring.asc`
+  against the original tree, then runs `check`. CI runs apt verification on the
+  result. Use `serve --site NEW_DIR` for a downloaded combined preview.
   CI previews use a temporary signing key. Try their apt instructions in a
   disposable Ubuntu environment.
 
 ## Validation (`tools/validate.py`)
 
-One script holds the list of checks and their commands. CI calls it with `--only`, so a check runs the same way locally and in CI. It needs only Python 3 (with PyYAML for `gen` and `native`), and runs from the repository root in any shell.
+One script holds the list of checks and their commands. CI calls it with `--only`, so a check runs the same way locally and in CI. It needs only Python 3 (with PyYAML for `gen`, `guide` and `native`), and runs from the repository root in any shell.
 
 | Check | What it runs | Toolchain it sets up |
 |---|---|---|
-| `guide` | Guide builder tests, warning-free build, Pagefind index, navigation, links, anchors and local assets | The guide virtual environment in `build/guide-venv`, or the calling Python with `guide/requirements.txt` installed |
+| `guide` | Guide unit tests (`guide/tests/test_build.py`), `tools/guide.py build` (prepare + Astro/Starlight build + Pagefind), and `tools/guide.py check` (links, anchors, alt text, duplicate IDs including SVG `<defs>`, local assets, apt path collisions) | Python 3 with PyYAML, Node 22 (`node`/`npm`), and `guide/node_modules` (`npm --prefix guide ci`) |
 | `gen` | `gen.py --check`, `version.py --check` (every consumer names the root `VERSION`), the generator's tests, the script's own tests (`tools/tests`), `protocol.py`, the GUI `Theme` (`gen_theme.py --check` and its tests), the third-party notices (`gen_notices.py --check` for the GUI, the firmware and the CLI and agent packages' `host/notices/`, and its tests) | The Python that runs the script |
 | `native` | Configure, build and ctest of `firmware/test/native` (C++23) | Windows: explicitly named MSYS2 UCRT64 GCC 16.2 and Qt CMake/CTest/Ninja, isolated `build/ucrt64/` and runtime PATH. Linux: GCC, CMake/CTest and Ninja from `PATH` |
 | `host-win` | The `windows-mingw` preset: build, ctest (including the offscreen GUI tests), `install_smoke.py`. Windows only | Qt's MinGW GCC 13.1.0 (version checked), CMake and Ninja, first on `PATH`; Qt 6.12.0 from `C:/Qt/6.12.0/mingw_64` |
@@ -320,6 +334,7 @@ upgrades anything.
 | `host` (default) | `base` plus Ubuntu's Qt 6.10 development packages, the QML modules (including Qt Quick Dialogs for the GUI's file picker) and the offscreen platform plugin | `host-linux` and `deb` on 26.04 (WSL and CI) |
 | `ros` | `base` plus ROS 2 (Lyrical on 26.04, Jazzy on 24.04), with `ros-base`, `ros2-control`, `ros2-controllers`, `ament-cmake-gtest`, `xacro`, `robot-state-publisher` and `ros-dev-tools` (colcon, rosdep). The setup script adds the ROS apt source when needed and checks the key fingerprint | `ros` (WSL and CI), `ros-jazzy` (its image) |
 | `ros-deb` | `base` plus Bloom, rosdep, Debian packaging tools and the ROS build dependencies (`hardware_interface`, `controller_manager_msgs`, `diagnostic_msgs`, `pluginlib`, `rclcpp_lifecycle`). Any additional Build-Depends from the generated control file are installed on demand | `ros-deb` |
+| `guide` | `python3`, `python3-yaml`, `ca-certificates` (plus Node 22 / `npm` check for the Astro 5 + Starlight guide) | `guide` (local and CI) |
 
 ```bash
 wsl -d Ubuntu-26.04 -u root sh tools/setup_linux.sh host
@@ -330,7 +345,7 @@ wsl -d Ubuntu-26.04 -u root sh tools/setup_linux.sh ros    # the ros check (H4a)
 runs it first. `.gitattributes` keeps
 `*.sh` at LF, because WSL runs the scripts from the Windows checkout.
 
-## CI (`.github/workflows/ci.yml`)
+## CI (`.github/workflows/ci.yml` and `.github/workflows/docs.yml`)
 
 CI runs on every pull request, on pushes to `main` and on pushed release tags. Each job provides a toolchain and calls `tools/validate.py --only <checks>`; the commands are in the script. The Ubuntu jobs install only git for the checkout; their packages come from `tools/setup_linux.sh` ("Linux packages" below), so `ci.yml` holds no package list.
 - `fw`, `fw-nolog` and `fw-hil-app`, one job each, in the `espressif/idf:v5.5.2` container.
@@ -344,10 +359,19 @@ CI runs on every pull request, on pushes to `main` and on pushed release tags. E
   the package's result and each job finishes sooner.
 - `host-linux-tests` runs `host-linux` in an `ubuntu:26.04` container with `tools/setup_linux.sh host` (Ubuntu's Qt 6.10, the GUI's API floor). It also covers the installed CMake packages and the Linux PTY serial path. Both host checks run CLI golden/replay and device-model CTest cases; Linux additionally checks SIGINT during testgen START. The installed consumer uses typed model headers with JSON package discovery disabled.
 - `host-linux-tests` renders the guide’s scenario list against vdev and
-  uploads `guide-screenshots`. `guide-preview` validates the guide, combines
-  its CI-built firmware and screenshots with the test-signed apt tree, and
-  uploads `guide-preview`. Tag builds also sign and deploy the combined
-  release via `apt-publish` and `guide-deploy`.
+  uploads `guide-screenshots`. `guide-preview` installs Node 22 + `npm ci`,
+  runs `validate.py --only guide`, builds the Astro guide with CI-built
+  firmware and screenshots, combines it with the test-signed apt tree, and
+  uploads `guide-preview`. Tag builds sign and deploy the combined release via
+  `apt-publish` and `guide-deploy`.
+- `.github/workflows/docs.yml` runs on pushes to `main`, pull requests touching
+  guide/protocol/version files, and `workflow_dispatch`. It installs Node 22
+  (cached on `guide/package-lock.json`), runs `tools/guide.py prepare`,
+  `npm ci`, `npm run build`, and `tools/guide.py check`. On non-PR events it
+  checks out `gh-pages`, combines the freshly built site with any existing
+  `dists/`, `pool/`, and `drivelink-archive-keyring.asc` via
+  `tools/guide.py combine` (verified with `tools/apt_repo.py verify`), and
+  deploys to GitHub Pages without disturbing the signed apt repository.
 - `agent` runs `agent` in an `ubuntu:26.04` container with `tools/setup_linux.sh agent` (no Qt), and uploads `agent-validation` on failure. `host-linux-tests` skips the `agent` ctest label, so each test runs once.
 - `ros` runs `ros` in the `ros:lyrical` and `ros:jazzy` images (a matrix) with `tools/setup_linux.sh ros`, and uploads `ros-<distro>-validation`.
 - `linux-package` runs `deb` in a matrix of `ubuntu:26.04` and `ubuntu:24.04`

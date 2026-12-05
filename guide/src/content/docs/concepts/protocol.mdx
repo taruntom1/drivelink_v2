@@ -1,0 +1,151 @@
+---
+title: Wire protocol and self-description
+description: Deep dive into DriveLink's binary framing, CRC-8/CRC-16 checks, core v12 command families, descriptor self-description, time v1, diag v3, and agent v3.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import WireFrameDiagram from '../../../components/diagrams/WireFrameDiagram.astro';
+import generated from '../../../data/generated.json';
+
+DriveLink uses one binary framing layer across every transport: USB-to-UART on the bench, 3.3 V UART0 on a Raspberry Pi, TCP between clients and `drivelink-agent`, and TCP/PTY with `drivelink-vdev`. Because the firmware describes its own module types, parameters, signals, inputs, actions, and diagnostic codes at runtime, generic hosts (`drivelink-gui`, `drivelink-cli`, and `drivelink_hardware`) do not hard-code device layouts.
+
+<WireFrameDiagram />
+
+## Physical link and binary framing
+
+On the ESP32-S3, DriveLink frames travel over **UART0** (default `GPIO 43` TX, `GPIO 44` RX, **921,600 baud**, 8N1, no flow control; configurable via [Device settings](/drivelink_v2/pc/settings/) with automatic baud detection and timed link trials). Console logs use USB-Serial-JTAG so log text never mixes with protocol frames.
+
+Every frame has 9 bytes of fixed overhead around a little-endian payload of `0` to `MAX_PAYLOAD` (**1,024 bytes** maximum):
+
+| Field | Size | Purpose |
+| --- | --- | --- |
+| Preamble | 3 bytes | `0xAA 0xAA 0xAA` (not escaped; these bytes may appear inside a payload). |
+| `MSG_TYPE` | 1 byte | Selects the message class and protocol (`0x00` and `0xFF` are reserved). |
+| `LEN` | 2 bytes | Payload length in bytes, little-endian (`0..1024`). |
+| `HCRC` | 1 byte | **CRC-8/SMBUS** over `MSG_TYPE` and `LEN` (3 bytes). |
+| Payload | `LEN` bytes | Protocol-specific data. Every protocol payload starts with its own version byte. |
+| `CRC16` | 2 bytes | **CRC-16/CCITT-FALSE** over `MSG_TYPE`, `LEN`, `HCRC`, and the payload, little-endian. |
+
+### Checksums and resynchronization
+
+| Checksum | Polynomial | Init | Reflected | Final XOR | Check (`"123456789"`) |
+| --- | --- | --- | --- | --- | --- |
+| `HCRC` (CRC-8/SMBUS) | `0x07` | `0x00` | No | None | `0xF4` |
+| `CRC16` (CRC-16/CCITT-FALSE) | `0x1021` | `0xFFFF` | No | None | `0x29B1` |
+
+When scanning a byte stream for `0xAA 0xAA 0xAA`, the receiver verifies `HCRC` and `LEN` before waiting for payload bytes. If either check fails, only the first byte of the false preamble is dropped and scanning resumes at the next byte, so a real frame starting inside noise is still recovered. Partial frames that stop receiving bytes for **100 ms** time out and rescan.
+
+## Message types and stream channels
+
+`MSG_TYPE` splits the wire space into four classes:
+
+- **`0x01–0x3F` (Commands):** Requests that expect a response (including the unqueued fast `disarm` on `0x03`).
+- **`0x40–0x7F` (Responses):** Answers to commands.
+- **`0x80–0xBF` (Streams):** Periodic latest-wins data with no response (`0x80` status heartbeat, `0x81–0x9F` subscription groups, `0xA0–0xBF` command groups).
+- **`0xC0–0xFE` (Events):** Unsolicited reliable notices (`diag_event`, `core_event`, `agent_event`).
+
+<table>
+  <thead>
+    <tr>
+      <th scope="col">Value</th>
+      <th scope="col">Name</th>
+      <th scope="col">Class</th>
+      <th scope="col">Direction</th>
+      <th scope="col">Purpose</th>
+    </tr>
+  </thead>
+  <tbody>
+    {generated.protocol.msgTypes.map((m) => (
+      <tr>
+        <td><code>{m.valueHex}</code></td>
+        <td><code>{m.name}</code></td>
+        <td>{m.class}</td>
+        <td>{m.direction}</td>
+        <td>{m.description}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+### Stream channel ranges
+
+<table>
+  <thead>
+    <tr>
+      <th scope="col">Range</th>
+      <th scope="col">Channels</th>
+      <th scope="col">Count</th>
+      <th scope="col">Direction</th>
+      <th scope="col">Purpose</th>
+    </tr>
+  </thead>
+  <tbody>
+    {generated.protocol.channelRanges.map((r) => (
+      <tr>
+        <td><code>{r.name}</code></td>
+        <td><code>{r.firstHex}–{r.lastHex}</code></td>
+        <td>{r.usableCount}</td>
+        <td>{r.direction}</td>
+        <td>{r.description}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+## Core protocol v12 families
+
+Core commands (`0x01`) and responses (`0x41`) carry version byte **`12`**, a sequence byte (`seq`), a `family` ID, an `op` ID, and a binary body. Responses add `result` and `detail` codes (listed in [Status, fault, and diagnostic codes](/drivelink_v2/reference/codes/)).
+
+| Family | Name | Responsibilities |
+| --- | --- | --- |
+| `1` | **System** | `GET_INFO`, `ARM`, `DISARM`, `ACK_FAULT`, `SAVE`, `REVERT`, `FACTORY_RESET`, `REBOOT`, `EXIT_SAFE_MODE`, `SET_NAME`, `LINK_CONFIRM` |
+| `2` | **Layout** | `LIST_INSTANCES` (configured vs pending view), `ADD_INSTANCE`, `REMOVE_INSTANCE`, `SET_LABEL`, `DISCARD_PENDING` |
+| `3` | **Describe** | Paginated schema discovery: `GET_TYPES`, `GET_ITEMS`, `GET_ENUM`, `GET_CODES` |
+| `4` | **Param** | Batched `GET`, `SET` (atomic per loop/config domain), and `GET_PENDING` (up to 64 refs per request, including staged system capacity and link settings) |
+| `5` | **Group** | Configure, enable, clear, and list volatile subscription groups (`0x81–0x9F`) and command groups (`0xA0–0xBF`) |
+| `6` | **Capture** | High-rate ring-buffer recording (`CONFIG`, `ARM`, `ABORT`, `STATUS`, `READ`, `TRIGGER`) into PSRAM/RAM |
+| `7` | **Testgen** | On-device step, square, ramp, sine, and chirp excitation (`START`, `STOP`, `STATUS`) for identification and tuning |
+| `8` | **Action** | Module-specific `RUN` commands (e.g., BNO055 calibration read/apply, RC servo `park`/`release`, zeroing, or mock actions) with optional 512 B blobs |
+| `9` | **OTA** | Dual-slot firmware update (`STATUS`, `BEGIN`, `WRITE` ≤ 512 B chunks, `FINISH`, `ABORT`, `CONFIRM`) |
+
+<Aside type="note" title="Fast DISARM bypasses queues">
+  Both `MSG_TYPE 0x03` (`disarm`) and System `DISARM` (`0x01`, family `1`, op `3`) are handled directly inside the UART RX callback without waiting for the config task queue. Any client — including observers connected through `drivelink-agent` — can disarm the board immediately.
+</Aside>
+
+## Self-description and the descriptor hash
+
+When a host connects, it sends **System `GET_INFO`** first. The reply reports:
+
+- Firmware version, 16-hex ELF build ID, 6-byte factory device ID (MAC), and user-assigned device name (up to 16 UTF-8 bytes)
+- Running loops (ID, name, rate in Hz, and whether each loop is `realtime`), `max_payload`, `capture_capacity`, active `link_trial_ms` (0 when idle), and status flags (`pending_reboot`, `layout_invalid`, `config_loaded_from_nvs`, `safe_mode`)
+- The 32-bit **descriptor hash** — currently **<code>{generated.protocol.descriptorHash}</code>** — computed as a CRC-32 over all non-retired type, item, enum, and diagnostic definitions in `protocol/defs/`.
+
+If the host already cached descriptors for <code>{generated.protocol.descriptorHash}</code>, it skips fetching them. Otherwise it pages through **Describe** (`GET_TYPES`, `GET_ITEMS`, `GET_ENUM`, `GET_CODES`) to learn every type ID (including built-in system <code>{generated.protocol.systemTypeId}</code> and loop <code>{generated.protocol.loopTypeId}</code>), parameter range, default, unit, flag (such as `reboot_required`, `locked_armed`, `Source`, and `Tune`), enum choices, and diagnostic code metadata.
+
+## Companion wire protocols
+
+Each companion protocol carries its own independent version byte in its payload:
+
+### Time protocol (v1)
+
+- Uses `time_request` (`0x02`, 3 bytes: `version=1`, `id u16`) and `time_response` (`0x42`, 19 bytes: `version=1`, `id u16`, `esp_rx_us u64`, `esp_tx_us u64`).
+- Answered directly in the UART RX callback (even while disarmed or in safe mode); `esp_tx_us` is patched just before UART submission with a recomputed `CRC16`.
+- The ESP never sets a wall clock — all timestamps are monotonic microseconds since boot. Hosts fit a low-RTT linear clock model (`host_us` vs `device_us` + drift in ppm) over a sliding window, and `drivelink-agent` shares its fitted `ClockModel` with remote clients.
+
+### Diagnostic protocol (v3)
+
+- Uses `diag_query` (`0x23`), `diag_query_response` (`0x63`), and `diag_event` (`0xC0`: `Record`, `CounterDelta`, `Cleared`, `Boot`).
+- Tracks up to **254 fixed slots** per boot without dynamic allocation. Codes carry severity (`warning` or `error`), kind (`record`, `counter`, or `latched`), and safety flags (`blocks_arm`, `disarms`).
+- Any `disarms` diagnostic notifies the arm interlock synchronously — independent of TX queue pressure — and latches `Fault` (except `WatchdogTimeout`, which disarms cleanly without latching `Fault`).
+
+### Agent protocol (v3)
+
+- Uses `agent_command` (`0x30`), `agent_response` (`0x70`), and `agent_event` (`0xF0`: `Closing`, `Lease`, `ClockModel`, `History`) over TCP (default `:47620`).
+- Every client opens with `Hello` (`core_version`, shared `token`, optional `device` alias or 12-hex ID, `client_name`, and `client_kind`: `Other`, `Gui`, `Cli`, or `Ros`).
+- Enforces exclusive control via `LeaseTake` and `LeaseRelease`, multiplexes subscriptions across up to 16 connections per device (64 total per agent), and broadcasts `_drivelink._tcp.local.` over mDNS/DNS-SD.
+
+## Next steps
+
+- Inspect all generated module schemas in [Module types and parameters](/drivelink_v2/reference/modules/).
+- Look up result, detail, and diagnostic codes in [Status, fault, and diagnostic codes](/drivelink_v2/reference/codes/).
+- Exercise the protocol from the terminal with [`drivelink-cli`](/drivelink_v2/reference/cli/) or without hardware using [`drivelink-vdev`](/drivelink_v2/reference/vdev/).

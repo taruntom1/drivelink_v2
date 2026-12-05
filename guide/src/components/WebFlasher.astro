@@ -1,0 +1,48 @@
+---
+import generated from '../data/generated.json';
+
+const { flasher, version } = generated;
+---
+
+<div class="dl-flasher not-content" role="region" aria-label="Browser firmware installer">
+  {
+    flasher.available ? (
+      <>
+        <div class="dl-flasher__header">
+          <p class="dl-flasher__title">Install DriveLink firmware (ESP32-S3)</p>
+          {flasher.version && <span class="dl-flasher__meta">v{flasher.version}</span>}
+        </div>
+        <script is:inline type="module" src={flasher.scriptUrl}></script>
+        <div class="dl-flasher__actions">
+          <esp-web-install-button manifest={flasher.manifestUrl}>
+            <button type="button" slot="activate" class="dl-flasher__btn">
+              Connect
+            </button>
+            <span slot="unsupported" class="dl-flasher__status">
+              This browser does not support Web Serial. Use Edge or Chrome, or flash with esptool
+              below.
+            </span>
+            <span slot="not-allowed" class="dl-flasher__status">
+              Open this page over HTTPS or on localhost to use Web Serial.
+            </span>
+          </esp-web-install-button>
+        </div>
+        <p class="dl-flasher__note">
+          If the browser cannot connect, <a href="#flash-with-esptool">use esptool</a>.
+        </p>
+      </>
+    ) : (
+      <>
+        <div class="dl-flasher__header">
+          <p class="dl-flasher__title">Browser firmware installer</p>
+          <span class="dl-flasher__meta">v{version} &middot; firmware not staged</span>
+        </div>
+        <p class="dl-flasher__note">
+          The browser installer needs a staged firmware package (
+          <code>tools/guide.py prepare --firmware</code>). Use the{' '}
+          <a href="#flash-with-esptool">esptool steps</a> below to flash from a release package.
+        </p>
+      </>
+    )
+  }
+</div>

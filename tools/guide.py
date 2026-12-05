@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, check, serve or combine the DriveLink guide with the signed apt tree."""
+"""Prepare, build, check, serve or combine the Astro DriveLink guide with the signed apt tree."""
 from __future__ import annotations
 
 import argparse
@@ -8,17 +8,14 @@ import html
 from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import re
 import shutil
-from string import Template
 import subprocess
 import sys
 import tempfile
-import unicodedata
 from urllib.parse import quote, unquote, urljoin, urlsplit
-
-from markdown_it import MarkdownIt
 
 import version
 
@@ -65,7 +62,6 @@ FIGURES = {
     'remote-take-ros': ('The Take lease confirmation identifies ROS as the current holder.',
                         'A takeover stops the current holder. Confirm only when it is safe to stop.'),
 }
-SUBSTITUTION = re.compile(r'\{\{([^{}]+)\}\}')
 
 
 class GuideError(ValueError):
@@ -81,68 +77,28 @@ def write(path, text):
     path.write_text(text, encoding='utf-8', newline='\n')
 
 
-def heading_ids(state):
-    """Give headings stable IDs and style labeled callouts."""
-    used = set()
-    for index, token in enumerate(state.tokens):
-        if token.type == 'heading_open':
-            label = unicodedata.normalize('NFKD', state.tokens[index + 1].content).lower()
-            slug = re.sub(r'[^a-z0-9]+', '-', label).strip('-') or 'section'
-            identifier = slug
-            suffix = 2
-            while identifier in used:
-                identifier = f'{slug}-{suffix}'
-                suffix += 1
-            used.add(identifier)
-            token.attrSet('id', identifier)
-        if token.type == 'blockquote_open':
-            label = next((item.content for item in state.tokens[index + 1:]
-                          if item.type == 'inline'), '')
-            match = re.match(r'\*\*(Note|Warning|Safety)\.\*\*', label)
-            if match:
-                token.attrSet('class', f'callout {match[1].lower()}')
-
-
-def markdown():
-    # Guide contributors own the templates as well as the Markdown.
-    parser = MarkdownIt('commonmark', {'html': True}).enable(['table', 'strikethrough'])
-    parser.core.ruler.after('inline', 'guide_ids', heading_ids)
-    parser.renderer.rules['table_open'] = lambda *_: '<div class="table-scroll"><table>\n'
-    parser.renderer.rules['table_close'] = lambda *_: '</table></div>\n'
-    return parser
-
-
-def navigation():
-    groups = json.loads(read(GUIDE / 'navigation.json'))
-    pages = [page for group in groups for page in group['pages']]
-    slugs = [page['slug'] for page in pages]
-    sources = [page['source'] for page in pages]
-    if slugs.count('') != 1 or len(set(slugs)) != len(slugs):
-        raise GuideError('navigation must have one home page and unique paths')
-    if any(slug and not re.fullmatch(r'[a-z0-9]+(?:[-/][a-z0-9]+)*', slug) for slug in slugs):
-        raise GuideError('navigation contains an invalid page path')
-    expected = {path.relative_to(GUIDE / 'pages').as_posix()
-                for path in (GUIDE / 'pages').rglob('*.md')}
-    if set(sources) != expected or len(set(sources)) != len(sources):
-        raise GuideError('every Markdown page must occur in the navigation exactly once')
-    return groups, pages
-
-
-def nav_html(groups, active):
-    parts = []
-    for group in groups:
-        title = html.escape(group['title'])
-        if not group['pages']:
-            parts.append(f'<p class="future-section">{title}</p>')
+def doc_slugs(docs_dir=None):
+    """Return the sorted URL slugs derived from Astro content docs under guide/src/content/docs."""
+    root = Path(docs_dir) if docs_dir is not None else GUIDE / 'src/content/docs'
+    if not root.is_dir():
+        raise GuideError(f'docs directory is missing: {root}')
+    slugs = []
+    for path in sorted(root.rglob('*')):
+        if not path.is_file() or path.suffix.lower() not in {'.md', '.mdx'}:
             continue
-        parts.extend([f'<h2>{title}</h2>', '<ul>'])
-        for page in group['pages']:
-            slug = page['slug']
-            href = BASE + (slug + '/' if slug else '')
-            current = ' aria-current="page"' if slug == active else ''
-            parts.append(f'<li><a href="{href}"{current}>{html.escape(page["title"])}</a></li>')
-        parts.append('</ul>')
-    return '\n'.join(parts)
+        rel = path.relative_to(root).with_suffix('').as_posix()
+        if rel == 'index':
+            slug = ''
+        elif rel.endswith('/index'):
+            slug = rel[:-len('/index')]
+        else:
+            slug = rel
+        slugs.append(slug)
+    if slugs.count('') != 1 or len(set(slugs)) != len(slugs):
+        raise GuideError('guide content must have one home page and unique paths')
+    if any(slug and not re.fullmatch(r'[a-z0-9]+(?:[-/][a-z0-9]+)*', slug) for slug in slugs):
+        raise GuideError('guide content contains an invalid page path')
+    return sorted(slugs)
 
 
 def fingerprint(text):
@@ -158,7 +114,7 @@ def asset_url(name, release):
     return f'{PROJECT}/releases/download/v{release}/{quote(name.replace("~", "."))}'
 
 
-def asset_links(release):
+def asset_entries(release):
     names = {
         'windows': (f'DriveLink-{release}-setup.exe', 'Download the Windows installer'),
         'gui_amd64': (f'drivelink_{release}~ubuntu26.04_amd64.deb', 'Download the amd64 package'),
@@ -168,7 +124,10 @@ def asset_links(release):
         'firmware': (f'drivelink-firmware-{release}.zip', 'Download the firmware zip'),
         'checksums': ('SHA256SUMS', 'Download SHA256SUMS'),
     }
-    return {key: f'[{label}]({asset_url(name, release)})' for key, (name, label) in names.items()}
+    return {
+        key: {'filename': name, 'label': label, 'url': asset_url(name, release)}
+        for key, (name, label) in names.items()
+    }
 
 
 def firmware_info(folder, release, strict):
@@ -191,69 +150,12 @@ def firmware_info(folder, release, strict):
     return info
 
 
-def flash_files(out, folder, info):
-    if info is None:
-        return ('<div class="flash-control"><p>The browser installer needs a firmware package. '
-                'Use the <a href="#flash-with-esptool">esptool steps</a> to flash from a release.</p></div>')
-    path = out / 'flash'
-    path.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(folder / MERGED, path / MERGED)
-    manifest = {
-        'name': 'DriveLink', 'version': info['version'], 'new_install_prompt_erase': False,
-        'builds': [{'chipFamily': 'ESP32-S3', 'parts': [{'path': MERGED, 'offset': 0}]}],
-    }
-    write(path / 'manifest.json', json.dumps(manifest, indent=2) + '\n')
-    return f"""<div class="flash-control">
-<script type="module" src="{BASE}assets/esp-web-tools/install-button.js"></script>
-<esp-web-install-button manifest="{BASE}flash/manifest.json">
-  <button type="button" slot="activate">Connect</button>
-  <span slot="unsupported">This browser does not support Web Serial.</span>
-  <span slot="not-allowed">Open this page over HTTPS or on localhost to use Web Serial.</span>
-</esp-web-install-button>
-<p>If the browser cannot connect, <a href="#flash-with-esptool">use esptool</a>.</p>
-</div>"""
-
-
 def esptool_command(info):
     settings = info['flash_settings'] if info else {
         'flash_mode': 'dio', 'flash_size': '16MB', 'flash_freq': '80m',
     }
     flags = ' '.join(f'--{key} {settings[key]}' for key in ('flash_mode', 'flash_size', 'flash_freq'))
     return f'-m esptool --chip esp32s3 -p PORT -b 921600 write_flash {flags} 0x0 {MERGED}'
-
-
-def copy_assets(out):
-    assets = out / 'assets'
-    shutil.copytree(GUIDE / 'assets', assets)
-    resources = ROOT / 'host/gui/resources'
-    for folder, names in [('fonts', ['Inter-Regular.ttf', 'Inter-SemiBold.ttf', 'JetBrainsMono-Regular.ttf']),
-                          ('icons', ['activity.svg'])]:
-        destination = assets / folder
-        destination.mkdir()
-        for name in names:
-            shutil.copyfile(resources / folder / name, destination / name)
-    vendor = GUIDE / 'vendor/esp-web-tools'
-    destination = assets / 'esp-web-tools'
-    destination.mkdir()
-    for path in vendor.glob('*.js'):
-        shutil.copyfile(path, destination / path.name)
-    notices = assets / 'third-party'
-    notices.mkdir()
-    for source, name in [
-        (resources / 'fonts/Inter-OFL.txt', 'Inter-OFL.txt'),
-        (resources / 'fonts/JetBrainsMono-OFL.txt', 'JetBrainsMono-OFL.txt'),
-        (resources / 'icons/LICENSE', 'Lucide-LICENSE.txt'),
-        (vendor / 'LICENSE', 'ESP-Web-Tools-LICENSE.txt'),
-        (GUIDE / 'vendor/NOTICES.md', 'NOTICES.md'),
-    ]:
-        shutil.copyfile(source, notices / name)
-    for license_file in (GUIDE / 'vendor/licenses').glob('*.txt'):
-        shutil.copyfile(license_file, notices / license_file.name)
-    links = ''.join(f'<li><a href="{quote(file.name)}">{html.escape(file.name)}</a></li>'
-                    for file in sorted(notices.iterdir()))
-    write(notices / 'index.html',
-          '<!doctype html><html lang="en"><meta charset="utf-8"><title>Third-party notices</title>'
-          f'<body><main><h1>Third-party notices</h1><ul>{links}</ul></main></body></html>\n')
 
 
 def png_size(path):
@@ -264,33 +166,10 @@ def png_size(path):
     return int.from_bytes(header[16:20], 'big'), int.from_bytes(header[20:24], 'big')
 
 
-def screenshot(out, shots, scenario, strict):
-    alt, caption = FIGURES[scenario]
-    if shots is None and not strict:
-        return (f'<figure><p class="figure-placeholder">Screenshot preview unavailable.</p>'
-                f'<figcaption>{caption}</figcaption></figure>')
-    if shots is None:
-        raise GuideError('a release build needs the guide screenshots')
-    names = {}
-    for theme in ('light', 'dark'):
-        items = [path for path in (shots / scenario).glob('*.png')
-                 if theme in path.stem.lower() and png_size(path) == (1920, 1080)]
-        if len(items) != 1:
-            raise GuideError(f'{scenario} needs exactly one {theme} 1920×1080 screenshot')
-        name = f'{scenario}-{theme}.png'
-        target = out / 'assets/screenshots' / name
-        target.parent.mkdir(exist_ok=True)
-        shutil.copyfile(items[0], target)
-        names[theme] = f'{BASE}assets/screenshots/{name}'
-    return (f'<figure><picture><source data-dark media="(prefers-color-scheme: dark)" srcset="{names["dark"]}">'
-            f'<img src="{names["light"]}" alt="{html.escape(alt, quote=True)}" width="1920" height="1080">'
-            f'</picture><figcaption>{caption}</figcaption></figure>')
-
-
-def protocol_reference():
-    # Use the same validated model and Markdown emitters as the wire reference.
+def load_protocol_defs():
     sys.path.insert(0, str(ROOT / 'tools/gen'))
     try:
+        import descriptor_hash
         import emit_docs
         import model
     finally:
@@ -299,78 +178,325 @@ def protocol_reference():
         defs = model.load_defs(ROOT / 'protocol/defs')
     except model.SpecError as exc:
         raise GuideError(f'protocol reference: {exc}') from exc
+    return defs, descriptor_hash.descriptor_hash(defs), emit_docs
 
-    modules = []
+
+def protocol_data():
+    defs, hash_value, emit_docs = load_protocol_defs()
+    reg = defs['registry']
+    source_ids = {s['name']: s['id'] for s in defs['diag']['sources']}
+
+    types = []
     for spec in defs['types']:
-        document = emit_docs.type_doc(spec)
-        modules.append('#' + document.replace('\n## ', '\n### '))
+        live = [i for i in spec['items'] if not i['retired']]
+        retired = [
+            {'id': i['id'], 'idHex': f"0x{i['id']:04X}", 'name': i['name']}
+            for i in spec['items'] if i['retired']
+        ]
 
-    enums = defs['registry']['wire_enums']
-    status = ['| Code | Result |', '| --- | --- |']
-    status.extend(f'| {value} | `{name}` |' for name, value in enums['Result'].items())
-    detail = ['| Code | Detail |', '| --- | --- |']
-    detail.extend(f'| {value} | `{name}` |' for name, value in enums['Detail'].items())
-    diagnostics = emit_docs.diag_block(defs).removeprefix(emit_docs.DIAG_BEGIN)
-    diagnostics = diagnostics.removesuffix(emit_docs.DIAG_END).strip()
+        def serialize_items(kind):
+            rows = []
+            for item in live:
+                if item['kind'] != kind:
+                    continue
+                vtype = item['type']
+                if item['values']:
+                    vtype = 'enum (' + ', '.join(f"{v['name']}={v['value']}" for v in item['values']) + ')'
+                flags = list(item['flags'])
+                if item['ref']:
+                    flags.append(f"ref:{item['ref']}")
+                rows.append({
+                    'id': item['id'],
+                    'idHex': f"0x{item['id']:04X}",
+                    'name': item['name'],
+                    'type': item['type'],
+                    'typeDisplay': vtype,
+                    'unit': item['unit'],
+                    'range': emit_docs.range_text(item),
+                    'default': emit_docs.value_text(item, 'default'),
+                    'flags': flags,
+                    'ref': item['ref'],
+                    'values': item['values'],
+                    'description': item['description'],
+                })
+            return rows
+
+        actions = [
+            {
+                'id': item['id'],
+                'idHex': f"0x{item['id']:04X}",
+                'name': item['name'],
+                'runsIn': item['runs_in'],
+                'args': item['args'],
+                'argsDisplay': emit_docs.arg_list(item['args']),
+                'results': item['results'],
+                'resultsDisplay': emit_docs.arg_list(item['results']),
+                'blob': item['blob'],
+                'description': item['description'],
+            }
+            for item in live if item['kind'] == 'action'
+        ]
+
+        types.append({
+            'type': spec['type'],
+            'ns': spec['ns'],
+            'typeId': spec['type_id'],
+            'typeIdHex': f"0x{spec['type_id']:02X}",
+            'loops': spec['loops'],
+            'description': spec['description'],
+            'params': serialize_items('param'),
+            'signals': serialize_items('signal'),
+            'inputs': serialize_items('input'),
+            'actions': actions,
+            'retired': retired,
+        })
+
+    enums = reg['wire_enums']
+    results = [{'code': value, 'name': name} for name, value in enums['Result'].items()]
+    details = [{'code': value, 'name': name} for name, value in enums['Detail'].items()]
+    diagnostics = [
+        {
+            'source': c['source'],
+            'sourceId': source_ids[c['source']],
+            'sourceIdHex': f"0x{source_ids[c['source']]:02X}",
+            'code': c['code'],
+            'codeHex': f"0x{c['code']:04X}",
+            'name': c['name'],
+            'severity': c['severity'],
+            'kind': c['kind'],
+            'clears': c['clears'],
+            'blocksArm': c['blocks_arm'],
+            'disarms': c['disarms'],
+            'retired': c['retired'],
+            'arg0': '-' if c['arg0'] is None else c['arg0'],
+            'arg1': '-' if c['arg1'] is None else c['arg1'],
+            'description': c['description'],
+        }
+        for c in defs['diag']['codes']
+    ]
+    msg_types = [
+        {
+            'value': m['value'],
+            'valueHex': f"0x{m['value']:02X}",
+            'name': m['name'],
+            'class': m['class'],
+            'direction': emit_docs.DIRECTION_TEXT[m['direction']],
+            'description': m['description'],
+        }
+        for m in reg['msg_types']
+    ]
+    channel_ranges = [
+        {
+            'name': r['name'],
+            'symbol': r['symbol'],
+            'first': r['first'],
+            'firstHex': f"0x{r['first']:02X}",
+            'last': r['last'],
+            'lastHex': f"0x{r['last']:02X}",
+            'usableCount': r['usable_count'],
+            'direction': emit_docs.DIRECTION_TEXT[r['direction']],
+            'description': r['description'],
+        }
+        for r in reg['channel_ranges']
+    ]
     return {
-        'module_reference': '\n'.join(modules),
-        'status_reference': '\n'.join(status),
-        'detail_reference': '\n'.join(detail),
-        'diagnostic_reference': diagnostics,
+        'descriptorHash': f'0x{hash_value:08X}',
+        'systemTypeId': f"0x{reg['system_type_id']:02X}",
+        'loopTypeId': f"0x{reg['loop_type_id']:02X}",
+        'msgTypes': msg_types,
+        'channelRanges': channel_ranges,
+        'results': results,
+        'details': details,
+        'diagnostics': diagnostics,
+        'types': types,
     }
 
 
-def build_site(out, args):
+def sync_public_vendor(public_dir):
+    """Sync local esp-web-tools scripts and third-party license notices into guide/public."""
+    resources = ROOT / 'host/gui/resources'
+    vendor = GUIDE / 'vendor/esp-web-tools'
+
+    esp_dst = public_dir / 'esp-web-tools'
+    if esp_dst.exists():
+        shutil.rmtree(esp_dst)
+    esp_dst.mkdir(parents=True, exist_ok=True)
+    for path in sorted(vendor.glob('*.js')):
+        shutil.copyfile(path, esp_dst / path.name)
+
+    notices = public_dir / 'third-party'
+    if notices.exists():
+        shutil.rmtree(notices)
+    notices.mkdir(parents=True, exist_ok=True)
+    for source, name in [
+        (resources / 'fonts/Inter-OFL.txt', 'Inter-OFL.txt'),
+        (resources / 'fonts/JetBrainsMono-OFL.txt', 'JetBrainsMono-OFL.txt'),
+        (resources / 'icons/LICENSE', 'Lucide-LICENSE.txt'),
+        (vendor / 'LICENSE', 'ESP-Web-Tools-LICENSE.txt'),
+        (GUIDE / 'vendor/NOTICES.md', 'NOTICES.md'),
+    ]:
+        shutil.copyfile(source, notices / name)
+    for license_file in sorted((GUIDE / 'vendor/licenses').glob('*.txt')):
+        shutil.copyfile(license_file, notices / license_file.name)
+    links = ''.join(f'<li><a href="{quote(file.name)}">{html.escape(file.name)}</a></li>'
+                    for file in sorted(notices.iterdir()))
+    write(notices / 'index.html',
+          '<!doctype html><html lang="en"><meta charset="utf-8"><title>Third-party notices</title>'
+          f'<body><main><h1>Third-party notices</h1><ul>{links}</ul></main></body></html>\n')
+
+
+def stage_public_firmware(public_dir, folder, info):
+    """Stage or clear guide/public/flash/ for Astro's WebFlasher component."""
+    flash_dir = public_dir / 'flash'
+    if flash_dir.exists():
+        shutil.rmtree(flash_dir)
+    if info is None:
+        return {
+            'available': False,
+            'version': None,
+            'manifestUrl': f'{BASE}flash/manifest.json',
+            'scriptUrl': f'{BASE}esp-web-tools/install-button.js',
+        }
+    flash_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(folder / MERGED, flash_dir / MERGED)
+    manifest = {
+        'name': 'DriveLink',
+        'version': info['version'],
+        'new_install_prompt_erase': False,
+        'builds': [{'chipFamily': 'ESP32-S3', 'parts': [{'path': MERGED, 'offset': 0}]}],
+    }
+    write(flash_dir / 'manifest.json', json.dumps(manifest, indent=2) + '\n')
+    return {
+        'available': True,
+        'version': info['version'],
+        'manifestUrl': f'{BASE}flash/manifest.json',
+        'scriptUrl': f'{BASE}esp-web-tools/install-button.js',
+    }
+
+
+def stage_public_screenshots(public_dir, shots, strict):
+    """Validate and stage all 14 light/dark 1920x1080 GUI screenshots into guide/public/images/screenshots/."""
+    scenarios = json.loads(read(GUIDE / 'screenshots.json'))
+    if set(scenarios) != set(FIGURES) or len(scenarios) != len(FIGURES):
+        raise GuideError('each listed screenshot needs one guide figure')
+
+    target_dir = public_dir / 'images/screenshots'
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+
+    if shots is None and strict:
+        raise GuideError('a release build needs the guide screenshots')
+
+    entries = {}
+    for scenario in scenarios:
+        alt, caption = FIGURES[scenario]
+        light_name = f'{scenario}-light.png'
+        dark_name = f'{scenario}-dark.png'
+        available = False
+        if shots is not None:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            for theme, filename in (('light', light_name), ('dark', dark_name)):
+                items = [path for path in (shots / scenario).glob('*.png')
+                         if theme in path.stem.lower() and png_size(path) == (1920, 1080)]
+                if len(items) != 1:
+                    raise GuideError(f'{scenario} needs exactly one {theme} 1920×1080 screenshot')
+                shutil.copyfile(items[0], target_dir / filename)
+            available = True
+        entries[scenario] = {
+            'alt': alt,
+            'caption': caption,
+            'available': available,
+            'lightUrl': f'{BASE}images/screenshots/{light_name}',
+            'darkUrl': f'{BASE}images/screenshots/{dark_name}',
+        }
+    return entries
+
+
+def prepare_astro(args, *, public_dir=None, output=None):
+    """Generate guide/src/data/generated.json and sync static vendor/firmware/screenshot inputs."""
     release = version.base()
     apt_url = args.apt_url.rstrip('/')
     if args.release and apt_url != PAGES_URL:
         raise GuideError('release builds must use the public apt URL')
     if not re.fullmatch(r'(?:https://[A-Za-z0-9_./:-]+|http://localhost(?::\d+)?/[A-Za-z0-9_./-]+)', apt_url):
         raise GuideError('apt URL must use HTTPS or http://localhost')
-    groups, pages = navigation()
-    template = Template(read(GUIDE / 'templates/page.html'))
-    info = firmware_info(args.firmware, release, args.release)
-    notice = '' if args.release else ('<p class="preview" role="status">Unreleased preview. '
-                                      'Download links refer to the tagged release.</p>')
-    release_url = f'{PROJECT}/releases/tag/v{release}'
+
     public_fingerprint = fingerprint(read(FINGERPRINT))
     key_fingerprint = fingerprint(args.fingerprint or public_fingerprint)
     if args.release and key_fingerprint != public_fingerprint:
         raise GuideError('release builds must use the committed apt fingerprint')
-    references = {
-        **asset_links(release), 'base': BASE, 'apt_url': apt_url, 'release_url': release_url,
-        'release_version': release,
-        'release_label': f'[DriveLink {release} release notes]({release_url})',
-        'fingerprint': key_fingerprint,
-        'fingerprint_source': ('[Check the published fingerprint]'
-                               f'({PROJECT}/blob/v{release}/packaging/apt/FINGERPRINT).'
-                               if key_fingerprint == public_fingerprint else
-                               'This preview uses a temporary signing key. Use it in a disposable Ubuntu environment.'),
-        'esptool': esptool_command(info),
-        **protocol_reference(),
+
+    info = firmware_info(args.firmware, release, args.release)
+    settings = info['flash_settings'] if info else {
+        'flash_mode': 'dio', 'flash_size': '16MB', 'flash_freq': '80m',
     }
-    copy_assets(out)
-    references['flasher'] = flash_files(out, args.firmware, info)
-    scenarios = json.loads(read(GUIDE / 'screenshots.json'))
-    if set(scenarios) != set(FIGURES) or len(scenarios) != len(FIGURES):
-        raise GuideError('each listed screenshot needs one guide figure')
-    for name in scenarios:
-        references[f'figure:{name}'] = screenshot(out, args.screenshots, name, args.release)
-    parser = markdown()
-    for page in pages:
-        slug = page['slug']
-        context = dict(title=html.escape(page['title']), base=BASE, project=PROJECT,
-                       preview=notice, navigation=nav_html(groups, slug),
-                       page_class='home' if not slug else 'article')
-        source = read(GUIDE / 'pages' / page['source'])
-        context['content'] = parser.render(SUBSTITUTION.sub(lambda match: references[match[1]], source))
-        write(out / slug / 'index.html', template.substitute(context))
-    write(out / '.nojekyll', '')
-    if {item.name for item in out.iterdir()} & APT_PATHS:
-        raise GuideError('guide output collides with apt')
-    subprocess.run([sys.executable, '-m', 'pagefind', '--site', str(out),
-                    '--exclude-selectors', '.preview'], check=True)
-    check_site(out)
+
+    target_public = Path(public_dir) if public_dir is not None else GUIDE / 'public'
+    sync_public_vendor(target_public)
+    flasher = stage_public_firmware(target_public, args.firmware, info)
+    screenshots = stage_public_screenshots(target_public, args.screenshots, args.release)
+
+    data = {
+        'version': release,
+        'releaseMode': bool(args.release),
+        'projectUrl': PROJECT,
+        'releaseUrl': f'{PROJECT}/releases/tag/v{release}',
+        'basePath': BASE.rstrip('/'),
+        'aptUrl': apt_url,
+        'fingerprint': key_fingerprint,
+        'fingerprintIsOfficial': key_fingerprint == public_fingerprint,
+        'fingerprintUrl': f'{PROJECT}/blob/v{release}/packaging/apt/FINGERPRINT',
+        'assets': asset_entries(release),
+        'esptool': {
+            'command': esptool_command(info),
+            'flashMode': settings['flash_mode'],
+            'flashSize': settings['flash_size'],
+            'flashFreq': settings['flash_freq'],
+            'mergedFile': MERGED,
+        },
+        'flasher': flasher,
+        'screenshots': screenshots,
+        'protocol': protocol_data(),
+    }
+    target_output = Path(output) if output is not None else GUIDE / 'src/data/generated.json'
+    write(target_output, json.dumps(data, indent=2, ensure_ascii=False) + '\n')
+    return target_output
+
+
+def build_site(out, args):
+    """Run prepare, build Astro + Starlight into guide/dist, stage atomically to out, and check."""
+    prepare_astro(args)
+    npm = shutil.which('npm')
+    if not npm:
+        raise GuideError('npm is not on PATH; install Node.js 22 to build the guide')
+    if not (GUIDE / 'node_modules').is_dir():
+        raise GuideError('guide dependencies are not installed; run: npm --prefix guide ci')
+
+    env = dict(os.environ, ASTRO_TELEMETRY_DISABLED='1')
+    subprocess.run([npm, 'run', 'build'], cwd=GUIDE, env=env, check=True)
+
+    dist = (GUIDE / 'dist').resolve()
+    if not dist.is_dir():
+        raise GuideError(f'Astro build did not produce {dist}')
+
+    target = Path(out).resolve()
+    if target == dist:
+        check_site(dist)
+        return dist
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='guide-', dir=target.parent) as staging:
+        ready = Path(staging) / 'site'
+        shutil.copytree(dist, ready)
+        check_site(ready)
+        if target.is_symlink():
+            raise GuideError(f'refusing symlink at {target}')
+        if target.exists():
+            if not (target / 'pagefind/pagefind-entry.json').is_file():
+                raise GuideError(f'refusing to replace non-guide directory {target}')
+            shutil.rmtree(target)
+        ready.rename(target)
+    return target
 
 
 class Page(HTMLParser):
@@ -385,15 +511,23 @@ class Page(HTMLParser):
     def handle_starttag(self, tag, attributes):
         attr = dict(attributes)
         if 'id' in attr:
-            if attr['id'] in self.ids:
-                self.problems.append(f'duplicate id {attr["id"]}')
-            self.ids.add(attr['id'])
+            ident = attr['id']
+            if ident in self.ids:
+                self.problems.append(f'duplicate id {ident}')
+            self.ids.add(ident)
         if tag == 'img' and attr.get('alt') is None:
             self.problems.append('image is missing alt text')
         if tag in {'base', 'iframe', 'object', 'embed'}:
             self.problems.append(f'unsupported tag <{tag}>')
-        if tag in {'a', 'link'} and attr.get('href'):
-            self.links.append((attr['href'], tag != 'a'))
+        if tag == 'a' and attr.get('href'):
+            self.links.append((attr['href'], False))
+        if tag == 'link' and attr.get('href'):
+            rel = {token.lower() for token in (attr.get('rel') or '').split()}
+            if 'canonical' in rel:
+                if not attr['href'].startswith(PAGES_URL):
+                    self.problems.append(f'unexpected canonical link {attr["href"]}')
+            else:
+                self.links.append((attr['href'], True))
         for name in ('src', 'manifest', 'poster'):
             if attr.get(name):
                 self.links.append((attr[name], True))
@@ -404,20 +538,45 @@ class Page(HTMLParser):
                 self.links.append((part.split()[0], True))
 
 
-def check_site(out):
+def check_site(out, *, allow_apt=False, expected_slugs=None):
+    out = Path(out).resolve()
+    if not (out / '.nojekyll').is_file():
+        raise GuideError('.nojekyll is missing from built guide')
     if not (out / 'pagefind/pagefind-entry.json').is_file():
         raise GuideError('Pagefind search index is missing')
-    _, pages = navigation()
-    expected = {out / page['slug'] / 'index.html' for page in pages}
+    if not allow_apt and ({item.name for item in out.iterdir()} & APT_PATHS):
+        raise GuideError('guide output collides with protected apt path')
+
+    slugs = doc_slugs() if expected_slugs is None else list(expected_slugs)
+    expected = {out / slug / 'index.html' for slug in slugs}
+    ignored_roots = {'pagefind', 'third-party', *APT_PATHS}
+    not_found = out / '404.html'
     actual = {path for path in out.rglob('*.html')
-              if path.relative_to(out).parts[0] not in {'assets', 'pagefind', *APT_PATHS}}
+              if path.relative_to(out).parts[0] not in ignored_roots and path != not_found}
     if actual != expected:
-        raise GuideError('built pages and navigation disagree')
-    checked = {path: Page(path) for path in [*expected, out / 'assets/third-party/index.html']}
+        missing = sorted(p.relative_to(out).as_posix() for p in expected - actual)
+        extra = sorted(p.relative_to(out).as_posix() for p in actual - expected)
+        detail = []
+        if missing:
+            detail.append('missing: ' + ', '.join(missing[:10]))
+        if extra:
+            detail.append('unexpected: ' + ', '.join(extra[:10]))
+        raise GuideError('built pages and docs content disagree (' + '; '.join(detail) + ')')
+
+    third_party = out / 'third-party/index.html'
+    if not third_party.is_file():
+        raise GuideError('third-party notices index is missing')
+
+    html_files = [*expected, third_party]
+    if not_found.is_file():
+        html_files.append(not_found)
+    checked = {path: Page(path) for path in html_files}
     problems = []
 
     def check_link(source, link, local_only):
         split = urlsplit(link)
+        if split.scheme == 'data':
+            return
         if split.scheme or split.netloc:
             if local_only or split.scheme not in {'https', 'http', 'mailto'}:
                 problems.append(f'{source}: external or unsupported asset {link}')
@@ -427,7 +586,7 @@ def check_site(out):
             problems.append(f'{source}: link leaves the site mount {link}')
             return
         target = (out / unquote(rooted.path[len(BASE):])).resolve()
-        if not target.is_relative_to(out.resolve()):
+        if not target.is_relative_to(out):
             problems.append(f'{source}: link escapes the site {link}')
             return
         if target.is_dir():
@@ -441,20 +600,26 @@ def check_site(out):
         problems.extend(f'{source}: {problem}' for problem in page.problems)
         for link, local_only in page.links:
             check_link(source, link, local_only)
+
     css_links = re.compile(r"""url\(\s*['"]?([^'"()\s]+)['"]?\s*\)|@import\s+['"]([^'"]+)['"]""")
-    for css in (out / 'assets').rglob('*.css'):
-        for first, second in css_links.findall(read(css)):
-            check_link(css, first or second, True)
+    astro_assets = out / '_astro'
+    if astro_assets.is_dir():
+        for css in sorted(astro_assets.rglob('*.css')):
+            for first, second in css_links.findall(read(css)):
+                check_link(css, first or second, True)
+
     manifest = out / 'flash/manifest.json'
     if manifest.is_file():
         for build in json.loads(read(manifest))['builds']:
             for part in build['parts']:
                 check_link(manifest, part['path'], True)
+
     if problems:
         raise GuideError('\n'.join(problems))
 
 
 def apt_snapshot(root):
+    root = Path(root)
     for folder in ('dists', 'pool'):
         if not (root / folder).is_dir():
             raise GuideError(f'apt tree is missing {folder}')
@@ -470,11 +635,14 @@ def apt_snapshot(root):
 
 
 def combine(site, apt, out):
-    check_site(site)
-    if not {item.name for item in apt.iterdir()} <= {*APT_PATHS, 'index.html', '.nojekyll'}:
-        raise GuideError('apt tree has an unexpected root path')
+    site = Path(site).resolve()
+    apt = Path(apt).resolve()
+    out = Path(out).resolve()
     if {item.name for item in site.iterdir()} & APT_PATHS:
         raise GuideError('the guide would overwrite a protected apt path')
+    check_site(site, allow_apt=False)
+    if not {item.name for item in apt.iterdir()} <= {*APT_PATHS, 'index.html', '.nojekyll'}:
+        raise GuideError('apt tree has an unexpected root path')
     if out.exists():
         raise GuideError(f'combined output already exists: {out}')
     snapshot = apt_snapshot(apt)
@@ -482,11 +650,12 @@ def combine(site, apt, out):
     shutil.copytree(site, out, dirs_exist_ok=True)
     if apt_snapshot(out) != snapshot or not (out / '.nojekyll').is_file():
         raise GuideError('combined site changed the protected apt files')
-    check_site(out)
+    check_site(out, allow_apt=True)
 
 
 def serve(out, port):
-    check_site(out)
+    out = Path(out).resolve()
+    check_site(out, allow_apt=True)
 
     class MountedGuide(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -514,45 +683,47 @@ def serve(out, port):
         server.serve_forever()
 
 
+def add_prepare_args(parser):
+    parser.add_argument('--firmware', type=Path)
+    parser.add_argument('--screenshots', type=Path)
+    parser.add_argument('--release', action='store_true')
+    parser.add_argument('--apt-url', default=PAGES_URL)
+    parser.add_argument('--fingerprint')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='action', required=True)
+    prepare = sub.add_parser('prepare')
+    add_prepare_args(prepare)
     build = sub.add_parser('build')
-    build.add_argument('--firmware', type=Path)
-    build.add_argument('--screenshots', type=Path)
-    build.add_argument('--release', action='store_true')
-    build.add_argument('--apt-url', default=PAGES_URL)
-    build.add_argument('--fingerprint')
+    add_prepare_args(build)
+    build.add_argument('--out', type=Path, default=OUT)
     check = sub.add_parser('check')
     check.add_argument('--site', type=Path, default=OUT)
+    check.add_argument('--allow-apt', action='store_true')
     local = sub.add_parser('serve')
     local.add_argument('--site', type=Path, default=OUT)
     local.add_argument('--port', type=int, default=8000)
     merge = sub.add_parser('combine')
+    merge.add_argument('--site', type=Path, default=OUT)
     merge.add_argument('--apt', type=Path, required=True)
     merge.add_argument('--out', type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        if args.action == 'build':
-            OUT.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix='guide-', dir=OUT.parent) as staging:
-                ready = Path(staging) / 'site'
-                build_site(ready, args)
-                if OUT.is_symlink():
-                    raise GuideError(f'refusing symlink at {OUT}')
-                if OUT.exists():
-                    if not (OUT / 'pagefind/pagefind-entry.json').is_file():
-                        raise GuideError(f'refusing to replace non-guide directory {OUT}')
-                    shutil.rmtree(OUT)
-                ready.rename(OUT)
-            print(f'Built {OUT}')
+        if args.action == 'prepare':
+            output = prepare_astro(args)
+            print(f'Prepared {output}')
+        elif args.action == 'build':
+            target = build_site(args.out, args)
+            print(f'Built {target}')
         elif args.action == 'check':
-            check_site(args.site.resolve())
-            print('Guide pages, links and search index passed')
+            check_site(args.site, allow_apt=args.allow_apt)
+            print('Guide pages, links, SVG IDs and search index passed')
         elif args.action == 'serve':
-            serve(args.site.resolve(), args.port)
+            serve(args.site, args.port)
         else:
-            combine(OUT, args.apt.resolve(), args.out.resolve())
+            combine(args.site, args.apt, args.out)
             print(f'Combined guide and verified apt paths in {args.out}')
     except (GuideError, OSError, KeyError, subprocess.CalledProcessError) as error:
         print(f'guide: {error}', file=sys.stderr)

@@ -1,0 +1,96 @@
+---
+title: Wire the bench
+description: Wire the ESP32-S3, Pololu G2 18v17 motor driver, fused 12 V supply, gear motor, quadrature encoder, optional BNO055 IMU, and optional RC PWM servo.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import BenchWiringDiagram from '../../../components/diagrams/BenchWiringDiagram.astro';
+import ImuWiringDiagram from '../../../components/diagrams/ImuWiringDiagram.astro';
+import ServoWiringDiagram from '../../../components/diagrams/ServoWiringDiagram.astro';
+import PhotoSlot from '../../../components/PhotoSlot.astro';
+
+You need the [reference parts](/drivelink_v2/reference/bench/) or compatible substitutes, the exact encoder pinout, and a way to check supply polarity and logic voltage. Start with one motor and its encoder. At the end you’ll have checked the wiring and will be ready to enter the matching pins in the app.
+
+<Aside type="danger" title="Safety">
+  Unplug USB and switch off the motor supply before wiring. Secure the motor or chassis. Before any powered motion, lift the wheels clear of the ground, use a current-limited supply, set a low duty cap, and keep one hand on the power switch.
+</Aside>
+
+## Motor and encoder
+
+The diagram shows the first motor channel (with channel 2 GPIOs called out). Use the table below when wiring a second channel.
+
+<BenchWiringDiagram />
+
+<PhotoSlot
+  title="Bench motor and encoder wiring"
+  filename="bench-motor-encoder-wiring.jpg"
+  description="Wired bench setup showing the ESP32-S3-DevKitC-1, Pololu G2 18v17 motor driver, fused and switched 12 V supply, gear motor, and quadrature encoder with shared signal ground."
+/>
+
+### Motor and encoder pins
+
+| Signal | First motor | Optional second motor |
+| --- | --- | --- |
+| PWM from ESP to driver | GPIO 4 → first driver PWM | GPIO 10 → second driver PWM |
+| Direction from ESP to driver | GPIO 5 → first driver DIR | GPIO 11 → second driver DIR |
+| Encoder A to ESP | A → GPIO 6 | A → GPIO 12 |
+| Encoder B to ESP | B → GPIO 7 | B → GPIO 13 |
+| Motor power from driver | First driver OUTA and OUTB → first motor’s two power wires | Second driver OUTA and OUTB → second motor’s two power wires |
+| Ground | ESP GND, driver GND, and encoder GND | Same shared ground |
+
+### Motor power
+
+<Steps>
+
+1. With all power off, wire the driver’s **VIN** to the fused and switched 12 V supply and connect supply negative to driver **GND**. Use motor-rated wires. Fit the supply capacitor at the driver as described in the [Pololu wiring instructions](https://www.pololu.com/product/2991#connections). Check the capacitor polarity against the markings.
+
+2. Wire the motor to **OUTA** and **OUTB**. Connect PWM, DIR, and the shared ground as shown in the table. On the `md31c` revision, **SLP** defaults to enabled. Leave the driver’s **3V3** output disconnected. You should be able to follow separate wires for motor power and encoder signals.
+
+3. Power the ESP from USB. Leave the motor supply off until you’ve configured the layout and reached [First spin](/drivelink_v2/pc/first-spin/).
+
+</Steps>
+
+### Encoder power and levels
+
+<Steps>
+
+1. Identify the encoder’s supply, ground, A, and B from its datasheet. Verify the recommended supply and the type of A/B outputs. Wire colours vary by model.
+
+2. Power the encoder from a suitable regulated rail. Connect A and B to the ESP only when their logic is compatible with 3.3 V. Use appropriate level translation for higher-voltage outputs. You should be able to trace encoder ground to ESP ground and each channel to its own GPIO.
+
+</Steps>
+
+## IMU
+
+You can wire the IMU now or return when you’re ready to [add the sensor](/drivelink_v2/pc/imu/).
+
+<ImuWiringDiagram />
+
+### IMU pins
+
+| ESP32-S3 | Adafruit BNO055 breakout |
+| --- | --- |
+| GPIO 8 | SDA, the data line |
+| GPIO 9 | SCL, the clock line |
+| 3V3 | VIN |
+| GND | GND |
+
+Use the breakout’s default I²C address, `0x28`, for this layout. When you finish, check that the IMU is on the ESP’s low-voltage rail and the motor supply is still off.
+
+## RC servo
+
+You can wire a standard positional RC PWM servo now or return when you’re ready to [add and calibrate an RC servo](/drivelink_v2/pc/servo/). Servos use the ESP32-S3’s [LEDC](/drivelink_v2/concepts/glossary/) peripheral (up to 8 channels sharing up to 4 frequency timers), so they do not contend with DC motors on MCPWM.
+
+<ServoWiringDiagram />
+
+### Servo pins
+
+| Connection | Reference bench | Notes |
+| --- | --- | --- |
+| Servo PWM signal | ESP GPIO 14 → servo signal (often yellow, orange, or white) | Any free output-capable GPIO works. Avoid motor, encoder, IMU, UART, USB, flash, PSRAM, boot-strapping, and LED pins. |
+| Servo power (V+) | External 5 V supply + → servo V+ (often red) | Use a current-limited external supply rated for the servo’s stall current. Never power a servo from the ESP’s 3V3 or USB 5V pin. |
+| Shared ground | ESP GND, external supply −, and servo GND (often brown or black) | All three grounds must connect together so the 3.3 V PWM signal has a clean reference. |
+
+Leave the external servo supply off until you have saved the layout and checked that the horn is removed or unobstructed.
+
+[Build the layout](/drivelink_v2/pc/layout/) using the GPIO numbers above.

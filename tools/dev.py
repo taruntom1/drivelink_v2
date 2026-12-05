@@ -9,7 +9,7 @@
   gui [--vdev | --endpoint URL]        build and open the GUI; --vdev starts (and
                                        then stops) a virtual device for it
   cli ARGS...                          build and run drivelink-cli
-  guide setup|build|serve              the user guide, in build/guide-venv
+  guide setup|build|serve              the Astro user guide (guide/node_modules)
   notices                              rewrite the third-party notices
 
 The VS Code tasks (.vscode/tasks.json) call these. vdev state and the --vdev
@@ -38,8 +38,7 @@ OUT = ROOT / 'build' / 'dev'  # ignored by .gitignore (build/)
 VDEV_STATE = OUT / 'vdev-state'
 GUI_SETTINGS = OUT / 'gui.ini'
 VDEV_PORT = 8765  # vdev's default
-VENV = ROOT / 'build' / 'guide-venv'
-VENV_PYTHON = VENV / ('Scripts/python.exe' if WINDOWS else 'bin/python')
+GUIDE_NODE_MODULES = ROOT / 'guide' / 'node_modules'
 IDF_ACTIONS = {'build': ['build'], 'menuconfig': ['menuconfig'], 'size': ['size-components'],
                'fullclean': ['fullclean']}
 NOTICES = [[], *(['--manifest', f'{folder}/notices.json', '--output', f'{folder}/THIRD_PARTY_NOTICES.txt']
@@ -210,12 +209,13 @@ def cli(args):
 # --- Guide and notices ------------------------------------------------------
 
 def guide(args):
-    if args.action == 'setup' or not VENV_PYTHON.is_file():
-        code = (0 if VENV_PYTHON.is_file() else run([sys.executable, '-m', 'venv', VENV])) or run(
-            [VENV_PYTHON, '-m', 'pip', 'install', '-r', 'guide/requirements.txt'])
+    validate.need_yaml()
+    validate.need('node', 'npm')
+    if args.action == 'setup' or not GUIDE_NODE_MODULES.is_dir():
+        code = run(['npm', '--prefix', 'guide', 'ci'])
         if code or args.action == 'setup':
             return code
-    return run([VENV_PYTHON, 'tools/guide.py', args.action])
+    return run([sys.executable, 'tools/guide.py', args.action])
 
 
 def notices(args):

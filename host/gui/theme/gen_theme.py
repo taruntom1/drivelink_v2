@@ -25,7 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOKENS = HERE / 'tokens.json'
 OUTPUT = HERE / 'Theme.qml'
-CSS_OUTPUT = HERE.parents[2] / 'guide/assets/theme.css'
+CSS_OUTPUT = HERE.parents[2] / 'guide/src/styles/gui-tokens.css'
 
 COLOR_COLLECTION = 'Color'
 COLOR_MODES = ('Dark', 'Light')
@@ -292,6 +292,7 @@ def main(argv=None):
             if args.check:
                 stale.append(path)
             else:
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding='utf-8', newline='\n')
     if stale:
         names = ', '.join(p.name for p in stale)

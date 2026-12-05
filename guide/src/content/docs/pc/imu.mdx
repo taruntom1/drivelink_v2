@@ -1,0 +1,56 @@
+---
+title: Add and calibrate the IMU
+description: Wire the Adafruit BNO055 over I²C, add imu.bno055 on the sensor loop, calibrate all four levels to 3, and save the profile to flash.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import ImuWiringDiagram from '../../../components/diagrams/ImuWiringDiagram.astro';
+import GuiScreenshot from '../../../components/GuiScreenshot.astro';
+import PhotoSlot from '../../../components/PhotoSlot.astro';
+
+You need the Adafruit BNO055 breakout, a drive layout, and the app connected. Keep the board disarmed and the motor supply off. You’ll see the orientation update in the app and save a calibration profile for this sensor.
+
+<ImuWiringDiagram />
+
+<PhotoSlot
+  title="BNO055 IMU wired on the bench"
+  filename="bench-bno055-imu.jpg"
+  description="Adafruit BNO055 breakout wired to ESP32-S3 GPIO 8 (SDA), GPIO 9 (SCL), 3V3, and GND and mounted flat on the bench."
+/>
+
+<Steps>
+
+1. Unplug USB and wire the breakout using the [IMU pin table](/drivelink_v2/pc/wire/#imu-pins). Check the power and ground before reconnecting USB and opening the app.
+
+2. In **Layout**, choose **Add → Instance**. Select `imu.bno055`, label it `imu`, and choose the sensor loop. It should appear as a pending instance on that loop.
+
+3. In **Params**, set `sda_pin` to `8`, `scl_pin` to `9`, and check that `address` is `40` (hexadecimal `0x28`). Use **Review**, then **Save and reboot**. When the app reconnects, the instance should be running on the sensor loop.
+
+4. Select **imu**, then **Calibration**. You should see four calibration levels and an orientation preview. Gently tilt the sensor and check that the displayed pose changes. If the panel has no live data, check the wiring and address before continuing.
+
+5. Follow the guidance in the panel. Hold the board still for the gyroscope, rest it in stable orientations for the accelerometer, and rotate it for the magnetometer. You can follow the [BNO055 calibration instructions](https://learn.adafruit.com/adafruit-bno055-absolute-orientation-sensor/device-calibration) for the sensor motions. Continue until **System**, **Gyroscope**, **Accelerometer**, and **Magnetometer** each read `3`.
+
+6. Select **Read from IMU** to stage the profile, then **Save** to keep it across restart. **Unsaved** should clear. Use **Export** if you want a copy on your PC. Keep it with a note about this sensor’s mounting.
+
+7. Reboot while disarmed and reopen **Calibration**. Check that live samples return and the orientation responds. If you restore a file later, use **Import**, review the target sensor, then **Apply**. Wait for **Applied** before selecting **Save**.
+
+</Steps>
+
+<GuiScreenshot scenario="layout-calibration-applied" />
+
+## Adjust measurement scaling
+
+If an axis reads slightly high or low after calibration, each `imu.bno055` instance provides live, persistent divisor parameters under **Layout → Params** (also discoverable with `drivelink-cli items 48`):
+
+| Parameters | Scaled signals |
+| --- | --- |
+| `calibration.gyro_scale_x/y/z` | `gyro.x/y/z` |
+| `calibration.accel_scale_x/y/z` | `accel.x/y/z` |
+| `calibration.linear_accel_scale_x/y/z` | `linear_accel.x/y/z` |
+| `calibration.gravity_scale_x/y/z` | `gravity.x/y/z` |
+| `calibration.mag_scale_x/y/z` | `mag.x/y/z` |
+| `calibration.temperature_scale` | `temperature` (rounded to the nearest whole °C) |
+
+The board divides each decoded measurement by its divisor before publishing—for example, if measured `gyro.z` reads 3.2% high, set `calibration.gyro_scale_z` to `1.032`. The default divisor is `1.0` and allowed values are `0.1` to `10.0`. Euler angles and quaternions continue to report the BNO055’s fused orientation. Scaling takes effect on the next sample; select **Save** to keep it across reboots or **Revert** to restore the saved value.
+
+If you are adding an RC PWM servo, continue to [Add and calibrate an RC servo](/drivelink_v2/pc/servo/). Otherwise, continue to [Update firmware](/drivelink_v2/pc/update/) when a newer DriveLink release is available.

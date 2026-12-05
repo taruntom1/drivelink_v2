@@ -13,8 +13,9 @@ To install a release and operate a device, start with the [user guide](https://t
 | [Firmware](firmware/README.md) | ESP-IDF 5.5.2 application, control loops, hardware drivers, and firmware tests. |
 | [Shared protocol](protocol/README.md) | C++20 frame scanner and wire codecs, plus headers generated from the [protocol definitions](protocol/defs/). |
 | [Host](host/README.md) | C++23 library, CLI, virtual device, desktop GUI, Linux agent, and ROS 2 integration. |
+| [User guide](guide/CLAUDE.md) | Astro 5 + Starlight documentation site, inline SVG diagrams, components, and build checks. |
 | [Wire specifications](docs/protocol/) | Message formats and device behavior. See [adding a module type](docs/adding-a-module.md) for the extension workflow. |
-| [Tools](tools/) | Definition generation, validation, packaging, and bench builds. |
+| [Tools](tools/) | Definition generation, guide build/check/combine, validation, packaging, and bench builds. |
 | [Architecture](docs/architecture.md) | How the firmware, host and robot integrations fit together. |
 | [Plans](plans/) | Pending hardware checks, the bench log and archived plans. |
 
