@@ -118,9 +118,9 @@ When a host connects, it sends **System `GET_INFO`** first. The reply reports:
 
 - Firmware version, 16-hex ELF build ID, 6-byte factory device ID (MAC), and user-assigned device name (up to 16 UTF-8 bytes)
 - Running loops (ID, name, rate in Hz, and whether each loop is `realtime`), `max_payload`, `capture_capacity`, and status flags (`pending_reboot`, `layout_invalid`, `config_loaded_from_nvs`, `safe_mode`)
-- The 32-bit **descriptor hash** — currently **`{generated.protocol.descriptorHash}`** — computed as a CRC-32 over all non-retired type, item, enum, and diagnostic definitions in `protocol/defs/`.
+- The 32-bit **descriptor hash** — currently **<code>{generated.protocol.descriptorHash}</code>** — computed as a CRC-32 over all non-retired type, item, enum, and diagnostic definitions in `protocol/defs/`.
 
-If the host already cached descriptors for `{generated.protocol.descriptorHash}`, it skips fetching them. Otherwise it pages through **Describe** (`GET_TYPES`, `GET_ITEMS`, `GET_ENUM`, `GET_CODES`) to learn every type ID (including built-in system `{generated.protocol.systemTypeId}` and loop `{generated.protocol.loopTypeId}`), parameter range, default, unit, flag (such as `reboot_required`, `locked_armed`, `Source`, and v10's `Tune` flag), enum choices, and diagnostic code metadata.
+If the host already cached descriptors for <code>{generated.protocol.descriptorHash}</code>, it skips fetching them. Otherwise it pages through **Describe** (`GET_TYPES`, `GET_ITEMS`, `GET_ENUM`, `GET_CODES`) to learn every type ID (including built-in system <code>{generated.protocol.systemTypeId}</code> and loop <code>{generated.protocol.loopTypeId}</code>), parameter range, default, unit, flag (such as `reboot_required`, `locked_armed`, `Source`, and v10's `Tune` flag), enum choices, and diagnostic code metadata.
 
 ## Companion wire protocols
 

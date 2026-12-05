@@ -7,7 +7,7 @@
       <stop offset="0%" stop-color="#0f1520"/>
       <stop offset="100%" stop-color="#0b0f17"/>
     </linearGradient>
-    <linearGradient id="dl-hero-chip" x1="158" y1="74" x2="318" y2="210" gradientUnits="userSpaceOnUse">
+    <linearGradient id="dl-hero-chip" x1="152" y1="74" x2="328" y2="210" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#142747"/>
       <stop offset="100%" stop-color="#101a2d"/>
     </linearGradient>
@@ -44,59 +44,59 @@
   <text x="444" y="43.5" text-anchor="end" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.5">921.6k 8N1</text>
 
   <!-- Left column: Host / Agent / ROS 2 stack -->
-  <rect x="24" y="76" width="104" height="128" rx="10" fill="#111a28" stroke="#38bdf8" stroke-width="1.3"/>
-  <text x="76" y="95" text-anchor="middle" fill="#7dd3fc" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="700" letter-spacing="0.06em">HOST STACK</text>
-  <rect x="34" y="105" width="84" height="24" rx="6" fill="#0f2538" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="76" y="120.5" text-anchor="middle" fill="#e2e8f0" font-family="Inter, system-ui, sans-serif" font-size="10.5" font-weight="600">Desktop GUI</text>
-  <rect x="34" y="136" width="84" height="24" rx="6" fill="#211838" stroke="#a78bfa" stroke-opacity="0.6" stroke-width="1"/>
-  <text x="76" y="151.5" text-anchor="middle" fill="#ddd6fe" font-family="Inter, system-ui, sans-serif" font-size="10.5" font-weight="600">ROS 2 / CLI</text>
-  <rect x="34" y="167" width="84" height="26" rx="6" fill="#171f2c" stroke="#64748b" stroke-width="1"/>
-  <text x="76" y="183.5" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.5">agent :47620</text>
+  <rect x="22" y="76" width="98" height="128" rx="10" fill="#111a28" stroke="#38bdf8" stroke-width="1.3"/>
+  <text x="71" y="95" text-anchor="middle" fill="#7dd3fc" font-family="Inter, system-ui, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.06em">HOST STACK</text>
+  <rect x="30" y="105" width="82" height="24" rx="6" fill="#0f2538" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1"/>
+  <text x="71" y="120.5" text-anchor="middle" fill="#e2e8f0" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="600">Desktop GUI</text>
+  <rect x="30" y="136" width="82" height="24" rx="6" fill="#211838" stroke="#a78bfa" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="71" y="151.5" text-anchor="middle" fill="#ddd6fe" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="600">ROS 2 / CLI</text>
+  <rect x="30" y="167" width="82" height="26" rx="6" fill="#171f2c" stroke="#64748b" stroke-width="1"/>
+  <text x="71" y="183.5" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9">agent :47620</text>
 
   <!-- Center: ESP32-S3 Controller Node -->
-  <rect x="164" y="74" width="150" height="132" rx="12" fill="url(#dl-hero-chip)" stroke="#3b7be8" stroke-width="1.8"/>
-  <text x="239" y="94" text-anchor="middle" fill="#9bc0ff" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" font-weight="700" letter-spacing="0.06em">ESP32-S3</text>
-  <text x="239" y="110" text-anchor="middle" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="700">Self-Describing Core</text>
+  <rect x="152" y="74" width="176" height="132" rx="12" fill="url(#dl-hero-chip)" stroke="#3b7be8" stroke-width="1.8"/>
+  <text x="240" y="94" text-anchor="middle" fill="#9bc0ff" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" font-weight="700" letter-spacing="0.06em">ESP32-S3</text>
+  <text x="240" y="110" text-anchor="middle" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="700">Self-Describing Core</text>
 
   <!-- Core 1 RT Loop -->
-  <rect x="176" y="120" width="126" height="24" rx="6" fill="#0d2a1f" stroke="#34d399" stroke-width="1"/>
-  <text x="184" y="135.5" fill="#6ee7b7" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.5" font-weight="600">Core 1 · control</text>
-  <text x="294" y="135.5" text-anchor="end" fill="#a7f3d0" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9">1 kHz</text>
+  <rect x="162" y="120" width="156" height="24" rx="6" fill="#0d2a1f" stroke="#34d399" stroke-width="1"/>
+  <text x="170" y="135.5" fill="#6ee7b7" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.2" font-weight="600">Core 1 · control</text>
+  <text x="310" y="135.5" text-anchor="end" fill="#a7f3d0" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8">1 kHz</text>
 
   <!-- Core 0 Sensor Loop -->
-  <rect x="176" y="150" width="126" height="24" rx="6" fill="#211838" stroke="#a78bfa" stroke-width="1"/>
-  <text x="184" y="165.5" fill="#c4b5fd" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.5" font-weight="600">Core 0 · sensor</text>
-  <text x="294" y="165.5" text-anchor="end" fill="#ddd6fe" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9">100 Hz</text>
+  <rect x="162" y="150" width="156" height="24" rx="6" fill="#211838" stroke="#a78bfa" stroke-width="1"/>
+  <text x="170" y="165.5" fill="#c4b5fd" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.2" font-weight="600">Core 0 · sensor</text>
+  <text x="310" y="165.5" text-anchor="end" fill="#ddd6fe" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8">100 Hz</text>
 
   <!-- Safety Monitor bar -->
-  <rect x="176" y="180" width="126" height="18" rx="5" fill="#361419" stroke="#fb7185" stroke-width="1"/>
-  <text x="239" y="192.5" text-anchor="middle" fill="#fda4af" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8" font-weight="600">SAFETY · WDT 200 ms</text>
+  <rect x="162" y="180" width="156" height="18" rx="5" fill="#361419" stroke="#fb7185" stroke-width="1"/>
+  <text x="240" y="192.5" text-anchor="middle" fill="#fda4af" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8" font-weight="600">SAFETY · WDT 200 ms</text>
 
   <!-- Right Top: Motor + Encoder -->
-  <rect x="350" y="76" width="106" height="58" rx="10" fill="#261c0c" stroke="#fbbf24" stroke-width="1.3"/>
-  <text x="403" y="95" text-anchor="middle" fill="#fcd34d" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="700">Motor + Enc</text>
-  <text x="403" y="111" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9">PWM 25 kHz</text>
-  <text x="403" y="124" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9">PCNT 4× Quad</text>
+  <rect x="358" y="76" width="100" height="58" rx="10" fill="#261c0c" stroke="#fbbf24" stroke-width="1.3"/>
+  <text x="408" y="95" text-anchor="middle" fill="#fcd34d" font-family="Inter, system-ui, sans-serif" font-size="10.5" font-weight="700">Motor + Enc</text>
+  <text x="408" y="111" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8">PWM 25 kHz</text>
+  <text x="408" y="124" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8">PCNT 4× Quad</text>
 
   <!-- Right Bottom: BNO055 IMU -->
-  <rect x="350" y="148" width="106" height="56" rx="10" fill="#1e1732" stroke="#a78bfa" stroke-width="1.3"/>
-  <text x="403" y="167" text-anchor="middle" fill="#c4b5fd" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="700">BNO055 IMU</text>
-  <text x="403" y="183" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9">I²C 400 kHz</text>
-  <text x="403" y="196" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9">0x28 · Quat/Gyro</text>
+  <rect x="358" y="148" width="100" height="56" rx="10" fill="#1e1732" stroke="#a78bfa" stroke-width="1.3"/>
+  <text x="408" y="167" text-anchor="middle" fill="#c4b5fd" font-family="Inter, system-ui, sans-serif" font-size="10.5" font-weight="700">BNO055 IMU</text>
+  <text x="408" y="183" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8">I²C 400 kHz</text>
+  <text x="408" y="196" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.4">0x28 · Quat/Gyro</text>
 
   <!-- Orthogonal connectors -->
   <!-- Host <-> ESP32-S3 -->
-  <path d="M 128 138 L 160 138" stroke="#38bdf8" stroke-width="1.8" marker-start="url(#dl-hero-arr-cyan)" marker-end="url(#dl-hero-arr-cyan)"/>
-  <rect x="131" y="118" width="30" height="14" rx="4" fill="#131b27" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="0.9"/>
-  <text x="146" y="128" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8">UART</text>
+  <path d="M 124 138 L 148 138" stroke="#38bdf8" stroke-width="1.8" marker-start="url(#dl-hero-arr-cyan)" marker-end="url(#dl-hero-arr-cyan)"/>
+  <rect x="122" y="118" width="28" height="14" rx="4" fill="#131b27" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="0.9"/>
+  <text x="136" y="128" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8">UART</text>
 
   <!-- ESP32-S3 -> Motor PWM (top) -->
-  <path d="M 314 96 L 346 96" stroke="#fbbf24" stroke-width="1.6" marker-end="url(#dl-hero-arr-amber)"/>
+  <path d="M 328 96 L 354 96" stroke="#fbbf24" stroke-width="1.6" marker-end="url(#dl-hero-arr-amber)"/>
   <!-- Encoder -> ESP32-S3 Feedback (below) -->
-  <path d="M 350 118 L 318 118" stroke="#34d399" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#dl-hero-arr-emerald)"/>
+  <path d="M 358 118 L 332 118" stroke="#34d399" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#dl-hero-arr-emerald)"/>
 
   <!-- BNO055 <-> ESP32-S3 -->
-  <path d="M 346 176 L 318 176" stroke="#a78bfa" stroke-width="1.6" marker-start="url(#dl-hero-arr-violet)" marker-end="url(#dl-hero-arr-violet)"/>
+  <path d="M 354 176 L 332 176" stroke="#a78bfa" stroke-width="1.6" marker-start="url(#dl-hero-arr-violet)" marker-end="url(#dl-hero-arr-violet)"/>
 
   <!-- Bottom panel: Closed-loop step response telemetry plot -->
   <rect x="24" y="224" width="432" height="132" rx="10" fill="#101722" stroke="#263447" stroke-width="1.2"/>
