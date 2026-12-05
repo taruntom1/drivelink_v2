@@ -1,14 +1,16 @@
 # Plan: host software architecture
 
+> Historical host design. For the current system, see [Architecture](../../docs/architecture.md) and the [host README](../../host/README.md).
+
 This design record was re-planned on 2026-11-14 after the firmware overhaul.
 The host library, CLI, virtual device, local and remote GUI, agent with
 leases, and ROS 2 packages shipped in v0.1.1.
-The implementation briefs are in [the archive](archive/host-steps.md), and
-[host status](host-status.md) tracks H6 and the open hardware checks.
+The implementation briefs are in [the archive](host-steps.md), and
+the [close-out record](host-status.md) covers H6. Pending tests are in the [hardware checklist](../hardware-checklist.md).
 
 **Firmware baseline.** The v0.1.1 release uses core v10, time v1, and diag v3.
 See the [firmware design](firmware-architecture.md) and
-[wire specification](../docs/protocol/). The firmware is:
+[wire specification](../../docs/protocol/). The firmware is:
 - self-describing: module types, instances, params, signals, inputs, actions,
   sources and diag codes, all served by the device
 - configured through a pending layout that SAVE writes to NVS (A/B) and a
@@ -16,11 +18,11 @@ See the [firmware design](firmware-architecture.md) and
   a rate, a `realtime` flag and a discovered core placement enum (`core_0` 0,
   `core_1` 1, `any` 2; new loops default to Any, LP), and each module type
   requires, forbids or accepts a real-time loop
-- limited by read-only `limits.*` system params (loops, instances, groups,
+- limited by the `limits.*` system params (settings since runtime settings step 2; loops, instances, groups,
   link values), so a host can show "4 of 4 loops" before it tries an op
 - streamed through subscription groups (31 channels, 0x81–0x9F) and command
   groups (32 channels, 0xA0–0xBF), preallocated, with epochs; the pool sizes
-  are Kconfig (default 8 each) and reported in `limits.*`
+  are in `limits.*` (default 8 each)
 - protected by arming (`ARM` needs a configured command group), a command
   watchdog, a safety monitor, the `DISARM` fast path (MSG_TYPE 0x03) and diag
   codes that block arming or disarm
@@ -38,7 +40,7 @@ H1c added device identity (core v9), the only planned host-phase firmware change
 1. A GUI on the PC to tune the controllers while the ESP is plugged straight into the PC.
 2. A ROS 2 interface on the robot host.
 3. Tuning from the PC while the ESP is plugged into the robot host, over the network.
-4. Adding a new sensor, actuator or control system needs no host code. The firmware module and its YAML are enough ([docs/adding-a-module.md](../docs/adding-a-module.md)).
+4. Adding a new sensor, actuator or control system needs no host code. The firmware module and its YAML are enough ([docs/adding-a-module.md](../../docs/adding-a-module.md)).
 
 The build order follows the goals: the library, then the GUI in local mode,
 then the agent and the GUI's remote mode, then ROS.
@@ -56,7 +58,7 @@ then the agent and the GUI's remote mode, then ROS.
 | Errors | Sync calls throw typed exceptions: `drivelink::Error` (the existing kinds) and `DeviceError` with the device result, detail and `outcome_unknown`. Async completions receive `std::expected<T, drivelink::Error>`. The ROS `read()` / `write()` paths are `noexcept`. Decided 2026-11-14. |
 | Async | Callbacks on a dispatcher the caller supplies (contract under "Session"). No Qt or Asio in public headers; the agent may use coroutines internally. Decided 2026-11-14. |
 | Generic host | The host has no module-specific code. It reads the descriptors (items and diag codes) from the device at every connect and builds its models from them. The descriptor hash in `GET_INFO` tells it when the definitions changed; a disk cache keyed by the hash is deferred until connecting gets slow. It uses the generated headers from `protocol/` only for core and system ids. |
-| Device identity | A read-only device id (the factory MAC) and a user-set name in `GET_INFO`, set with a new system op `SET_NAME` (core v9, H1c). The name applies live, sets `nvs_dirty`, is persisted by SAVE and restored by REVERT, and may be set while armed. The host keys recent devices and session files on the id. Decided 2026-11-14; proposal in [todo-device-name.md](archive/todo-device-name.md). |
+| Device identity | A read-only device id (the factory MAC) and a user-set name in `GET_INFO`, set with a new system op `SET_NAME` (core v9, H1c). The name applies live, sets `nvs_dirty`, is persisted by SAVE and restored by REVERT, and may be set while armed. The host keys recent devices and session files on the id. Decided 2026-11-14; proposal in [todo-device-name.md](todo-device-name.md). |
 | Port ownership on the robot | A headless agent (`drivelink-agent`) always owns the ports. The ROS plugin and the remote GUI are its clients; the plugin has no direct serial mode (user decision 2026-11-21). |
 | Devices per agent | One agent serves several ESPs, one serial port each, every one with its own session, I/O, lease, groups, clock model and history, so one failing port doesn't affect the others. A client opens one TCP connection per device and names it in the hello by its config alias (for example `base`, `arm`) or its device id; after the hello the connection carries that device's frames unchanged. The lease is per device. Decided 2026-11-14. |
 | Port ownership on the bench | The GUI opens the serial port itself through `libdrivelink`. No agent is needed on Windows. |
@@ -72,7 +74,7 @@ then the agent and the GUI's remote mode, then ROS.
 | Repo and branches | One repo. The firmware is in `firmware/`, and shared definitions and codecs are in `protocol/`. The host implementation steps ran on `host_overhaul`. After H6 promotion, development and HW fixes target `main`. |
 | License | Proprietary, all rights reserved (root `LICENSE`, `package.xml` `Proprietary`). The repo is public to read only. Distributed artifacts (the installer, the `.deb` packages, the firmware package) ship third-party notices for what they bundle (the firmware's: ESP-IDF and the third-party code it links, `firmware/notices/`; added 2026-11-19): Qt (LGPLv3, dynamically linked), Inter and JetBrains Mono (OFL), Lucide (ISC), Asio (BSL-1.0), nlohmann JSON (MIT) and any later dependency. Decided 2026-11-14. |
 | Installer signing | Unsigned for now (SmartScreen shows an unknown publisher). Signing can be added to the CI job later. Decided 2026-11-14. |
-| Versioning | One semver version for the whole repo in a root `VERSION` file, read by the firmware (`PROJECT_VER`), the CMake projects, the `package.xml` files, the installer and the `.deb`. `validate.py` checks they match, and dev builds add the `git describe` suffix. v0.1.1 was released before H6. Future releases follow the [tag procedure](../docs/development.md#version-version). The host compares the core protocol version and the descriptor hash, and refuses to connect on a protocol mismatch. Every wire change bumps the version byte of the protocol it changes. The agent protocol has its own version in its hello. |
+| Versioning | One semver version for the whole repo in a root `VERSION` file, read by the firmware (`PROJECT_VER`), the CMake projects, the `package.xml` files, the installer and the `.deb`. `validate.py` checks they match, and dev builds add the `git describe` suffix. v0.1.1 was released before H6. Future releases follow the [tag procedure](../../docs/development.md#version-version). The host compares the core protocol version and the descriptor hash, and refuses to connect on a protocol mismatch. Every wire change bumps the version byte of the protocol it changes. The agent protocol has its own version in its hello. |
 
 ## Architecture
 
@@ -105,7 +107,7 @@ after Boot. Subscription seqlocks/rings are pulled; managed command queues own
 prefix-only keepalives. I/O owns the periodic clock fit and timestamp mappings.
 The CLI keeps its output/codes, adding production mapped fields only to time
 JSON. Details, lifetimes, loss counters and bounds are in the library README.
-The rules are in [host/CLAUDE.md](../host/CLAUDE.md). H1c adds factory identity and a live device name, committed with the A/B layout.
+The rules are in [host/CLAUDE.md](../../host/CLAUDE.md). H1c adds factory identity and a live device name, committed with the A/B layout.
 
 **Target (H1a, H1b, H1c):**
 
@@ -190,7 +192,7 @@ commands) in H3a. Python bindings are not planned.
 ### `drivelink-gui` (Qt/QML)
 
 - Qt 6.12.0 with Qt's MinGW kit on Windows; Qt 6.10 is the API floor, which the Linux CI build against Ubuntu 26.04's Qt enforces.
-- The screens follow the Figma design ([gui-design.md](gui-design.md), [gui-design-status.md](archive/gui-design-status.md)), including G7b's loops-and-sources rework and LP's placement enum (Any core is the Add loop default). G8 is folded into H2a: no clickable prototype; the tokens are exported and the open handoff issues are settled in code.
+- The screens follow the Figma design ([gui-design.md](gui-design.md), [gui-design-status.md](gui-design-status.md)), including G7b's loops-and-sources rework and LP's placement enum (Any core is the Add loop default). G8 is folded into H2a: no clickable prototype; the tokens are exported and the open handoff issues are settled in code.
 - **Theme.** Figma's variables are exported to `tokens.json` in the repo and a script writes the `Theme` singleton with a dark and a light set; Figma stays the source of truth. Inter and JetBrains Mono (OFL) and the Lucide icons used (ISC) are bundled in the Qt resources.
 - **Style.** A custom DriveLink style built on the Basic style; each G2 component maps to one QML control (the mapping table in Figma).
 - **C++ backend:**
@@ -215,7 +217,7 @@ commands) in H3a. Python bindings are not planned.
 
     Gains are the live params the descriptor flags `tune` (core v10
     `ItemFlag::Tune`), grouped by dotted prefix under a tune-flagged enum
-    ([adding-a-module.md](../docs/adding-a-module.md)). A run suspends the
+    ([adding-a-module.md](../../docs/adding-a-module.md)). A run suspends the
     controller's manual commands at 0 like a live write; when the signal has
     ended on the device the controller's value group sends a fresh frame, so a
     commandable target returns to 0 (user decision 2026-11-18).
@@ -229,7 +231,7 @@ commands) in H3a. Python bindings are not planned.
 
 ### `drivelink_hardware` (ROS 2)
 
-- A ros2_control `SystemInterface` for ROS 2 Lyrical (Ubuntu 26.04) and Jazzy (Ubuntu 24.04), using only the ros2_control API both share. Built with colcon from source, and shipped as bloom `.deb` files in the apt repository (H4d). Re-planned with the user 2026-11-21 (H4a to H4d in [the step archive](archive/host-steps.md)).
+- A ros2_control `SystemInterface` for ROS 2 Lyrical (Ubuntu 26.04) and Jazzy (Ubuntu 24.04), using only the ros2_control API both share. Built with colcon from source, and shipped as bloom `.deb` files in the apt repository (H4d). Re-planned with the user 2026-11-21 (H4a to H4d in [the step archive](host-steps.md)).
 - **Parameters:**
   - how to connect, always through the agent: `agent` (default `tcp://127.0.0.1:47620`), `token_file` (default `/etc/drivelink/token`, readable by the `drivelink` group) or an inline `token` for tests, and `device` (alias or device id). The plugin never opens a serial port. Its Hello sends `client_kind` Ros. One hardware component per device; a robot with two ESPs has two components.
   - `take_lease`: by default `on_activate` fails, naming the holder, when another client holds the lease; `preempt` takes it anyway (LeaseTake always preempts on the wire).
@@ -370,7 +372,7 @@ Decided 2026-11-14. Sessions run in the Claude desktop app on Windows; only buil
 
 ## Adding a module
 
-The checklist is [docs/adding-a-module.md](../docs/adding-a-module.md). On the host side: nothing in code; optionally a custom GUI panel; for ROS only the joint or sensor mapping in the robot's config.
+The checklist is [docs/adding-a-module.md](../../docs/adding-a-module.md). On the host side: nothing in code; optionally a custom GUI panel; for ROS only the joint or sensor mapping in the robot's config.
 
 ## CI
 
@@ -390,8 +392,8 @@ Every check is defined once in `tools/validate.py`; CI jobs only provide the too
 
 ## Phases
 
-The implementation briefs are in [the step archive](archive/host-steps.md).
-The close-out and hardware backlog are in [host status](host-status.md).
+The implementation briefs are in [the step archive](host-steps.md).
+See the [close-out](host-status.md) and [hardware checklist](../hardware-checklist.md).
 
 | Phase | Steps |
 |---|---|

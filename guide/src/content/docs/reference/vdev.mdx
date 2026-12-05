@@ -5,35 +5,38 @@ description: Run a simulated DriveLink ESP32-S3 over TCP or Linux PTY with persi
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-`drivelink-vdev` is a native virtual DriveLink board compiled from the **same firmware `core`, command service, loop scheduler, safety monitor, OTA service, and `controller.cascade_pid`** that run on the ESP32-S3, paired with mock hardware modules (`actuator.mock`, `feedback.mock`, `imu.mock`, and `fusion.mock`). It lets you explore the desktop app, test `drivelink-cli` scripts, validate `drivelink-agent`, and run the ROS 2 stack without connecting physical motors or an ESP32-S3.
+`drivelink-vdev` is a native virtual DriveLink board compiled from the **same firmware `core`, command service, loop scheduler, safety monitor, OTA service, `controller.cascade_pid`, and `actuator.servo_pwm`** that run on the ESP32-S3, paired with mock hardware modules (`actuator.mock`, `feedback.mock`, `imu.mock`, `fusion.mock`, and a simulated LEDC backend). It lets you explore the desktop app, test `drivelink-cli` scripts, validate `drivelink-agent`, and run the ROS 2 stack without connecting physical motors or an ESP32-S3.
 
 ## Command-line flags
 
 ```sh
 drivelink-vdev [--state DIR] [--port PORT | --pty] [--allow-crash] \
-  [--device-id HEX12] [--fail-writes-after N] [--scenario-file PATH] [--safe-mode]
+  [--device-id HEX12] [--fail-writes-after N] [--scenario-file PATH] \
+  [--safe-mode] [--test-setting] [--link-trial-ms N]
 ```
 
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--state DIR` | `vdev-state` | Persistent state directory (`kv/`, `boot.state`, `ota.bin`, `process.lock`). Locked exclusively per running process. |
 | `--port PORT` | `8765` | Listen on loopback TCP `127.0.0.1:PORT`. Use `0` to pick an ephemeral port. Prints `READY tcp://127.0.0.1:<port>`. |
-| `--pty` | Off *(Linux only)* | Open a raw pseudo-terminal instead of TCP and print `READY serial:///dev/pts/N`. Remains open across soft reboots. |
+| `--pty` | Off *(Linux only)* | Open a raw pseudo-terminal instead of TCP and print `READY serial:///dev/pts/N`. Remains open across soft reboots and enforces simulated baud rate and TX/RX pin matching. |
 | `--device-id HEX12` | `02444c000001` | 12-hex-digit factory device ID, persistent across reboots and factory resets. Use distinct IDs to simulate multiple boards. |
 | `--allow-crash` | Off | Enable the bench-only `bench-crash` and `bench-stall` system commands for safety and safe-mode testing. |
 | `--fail-writes-after N` | Disabled | Fail persistent KV writes after `N` successful operations (for save/recovery durability testing). |
-| `--scenario-file PATH` | None | Poll a local text file to inject faults, transport stalls, reply drops, or loop stalls at runtime. |
+| `--scenario-file PATH` | None | Poll a local text file to inject faults, transport stalls, reply drops, wire moves, or loop stalls at runtime. |
 | `--safe-mode` | Off | Seed the crash counter to `3` before boot so the virtual board starts in real core safe mode. |
+| `--test-setting` | Off | Expose a test-only `reboot_required` system parameter (`test.setting`, `0:0:32512`, `u16`, `1..100`, default `10`) for pending-settings tests. |
+| `--link-trial-ms N` | `30000` / `120000` | Override the duration in milliseconds of every serial link trial instead of the default 30 s (baud) and 120 s (pin) windows. |
 | `--help` | — | Print command-line usage and exit. |
 
 ## Built-in modules and simulation scope
 
-`drivelink-vdev` speaks **core v10**, **time v1**, **status (`0x80`)**, and **diag v3** with the same 254-slot diagnostic table and real-time loop checks as firmware:
+`drivelink-vdev` speaks **core v12**, **time v1**, **status (`0x80`)**, and **diag v3** with the same 254-slot diagnostic table, serial link trial state machine, and real-time loop checks as firmware:
 
-- **Registered types:** `actuator.mock`, `feedback.mock`, `imu.mock`, `fusion.mock`, and the real `controller.cascade_pid` (`0x20`), alongside built-in `system` (`0x00`) and `loop` (`0x05`).
-- **Simulated plant:** `feedback.mock` reads `actuator.mock` with configurable deadband, saturation, one-tick delay, and optional seeded encoder noise; `imu.mock` runs the real BNO055 calibration/mode codec without I²C hardware.
+- **Registered types:** `actuator.mock`, `feedback.mock`, `imu.mock`, `fusion.mock`, the real `controller.cascade_pid` (`0x20`), and the real `actuator.servo_pwm` over a simulated 8-channel / 4-timer LEDC backend, alongside built-in `system` (`0x00`) and `loop` (`0x05`). Hardware-only types (`actuator.pwm_dir`, `feedback.quadrature`, `imu.bno055`) are not registered.
+- **Simulated plant & link:** `feedback.mock` reads `actuator.mock` with configurable deadband, saturation, one-tick delay, and optional seeded encoder noise; `imu.mock` runs the real BNO055 calibration/mode codec without I²C hardware. Over `--pty`, vdev drops bytes whenever the client’s termios baud rate differs from `link.baud` or when the configured TX/RX pins do not match the simulated wires (`43`/`44` initially; movable with the `wires` scenario action).
 - **Persistent state (`--state DIR`):**
-  - `kv/<namespace>.<key>.blob`: atomic A/B layout commits (format 3)
+  - `kv/<namespace>.<key>.blob`: atomic A/B layout, system, and link-trial commits
   - `boot.state`: checksummed crash counter (3 consecutive crashes within 30 s trigger real safe mode; `SIGINT`/`SIGTERM`, `REBOOT`, and `EXIT_SAFE_MODE` are clean resets)
   - `ota.bin`: dual-slot OTA state modeling `BEGIN`, `WRITE`, `FINISH`, `REBOOT`, `pending_confirm`, `CONFIRM`, and rollback on reset (`GET_INFO` keeps a `-vdev` suffix so physical firmware preflight checks stay intact)
   - `process.lock`: exclusive OS lock preventing two `drivelink-vdev` processes from sharing one state directory
@@ -96,5 +99,8 @@ Restart `drivelink-agent`, then connect `drivelink-gui` (via **Connect → Agent
 | `drop-arm-reply N` | Suppress the `N`th following `ARM` reply after applying `ARM` (max `32`). |
 | `drop-reboot N` | Ignore the next `N` `SYSTEM REBOOT` requests without applying or replying (max `32`). |
 | `drop-action-reply N` | Suppress the `N`th following `ACTION RUN` reply after executing the action (max `32`). |
+| `drop-confirm N` | Ignore the next `N` `LINK_CONFIRM` requests without applying or replying (max `32`). |
+| `drop-confirm-reply N` | Suppress the `N`th following `LINK_CONFIRM` reply after applying it (max `32`). |
+| `wires TX RX` | Move the simulated wires of a `--pty` virtual device to the given TX and RX GPIOs. |
 | `loop-stall LOOP MS` | Stall one tick of `LOOP` for `1..10000` ms so cross-loop source ages advance or the safety monitor triggers. |
-| `stats` | Write a `<PATH>.stats` sidecar with received prefix/value command counts, fast `DISARM`/`REBOOT`/`ACTION RUN` counts, and configured command group IDs, loops, and widths. |
+| `stats` | Write a `<PATH>.stats` sidecar with received prefix/value command counts, fast `DISARM`/`REBOOT`/`ACTION RUN`/`LINK_CONFIRM` counts, and configured command group IDs, loops, and widths. |

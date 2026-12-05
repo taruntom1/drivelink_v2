@@ -6,8 +6,7 @@
 // message that names the joint or sensor, the interface, the parameter and
 // what was found, so a robot's config error is clear from the log alone.
 //
-// The design is plans/host-architecture.md "drivelink_hardware (ROS 2)" and
-// the brief in plans/host-steps.md (H4a). README.md documents the parameters.
+// See host/ros/drivelink_hardware/README.md for supported parameters.
 #include <drivelink/model.hpp>
 #include <drivelink/types.hpp>
 #include <array>

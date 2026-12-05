@@ -5,10 +5,12 @@
 // confirmation, history, client list, refusals and device loss; and the
 // Agent tab's "Found on the network" (H3b-2) against a fake backend.
 #include "app_settings.hpp"
+#include "safety_keys.hpp"
 #include "test_support.hpp"
 #include "remote_model.hpp"
 #include "style.hpp"
 #include <drivelink/protocol/gen/registry.hpp>
+#include <drivelink/protocol/link.hpp>
 #include <QElapsedTimer>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -101,7 +103,8 @@ struct AgentFixture {
     QProcess agent;
     QString address;
     const QString token=QStringLiteral("gui-remote-token");
-    explicit AgentFixture(const QStringList &extra={}) {
+    explicit AgentFixture(const QStringList &extra={},bool pty=false,int linkTrialMs=0)
+        : vdev(false,pty,false,linkTrialMs) {
         agent.start(QString::fromUtf8(AGENT_PATH),QStringList{"--port","0","--token",token,"--device","base="+vdev.endpoint}+extra);
         if(!agent.waitForStarted(10000) || !agent.waitForReadyRead(10000)) {throw std::runtime_error("agent did not start");}
         const auto line=QString::fromUtf8(agent.readLine()).trimmed();
@@ -129,6 +132,16 @@ struct Window {
     uint32_t param(const Ref &ref) {
         const auto *entry=anyEntry(*c.snapshot(),{ref.type,ref.instance});
         return entry?valueBits(entry->params.at(ref.item)):0;
+    }
+    // A system param, running or pending (a device setting).
+    uint32_t system(uint16_t id,bool pending=false) {
+        const auto &map=pending?c.snapshot()->pending_system_params:c.snapshot()->system_params;
+        return valueBits(map.at(id));
+    }
+    QVariant role(const QString &key,int role) {
+        auto *model=c.systemParams();
+        for(int i=0;i<model->rowCount();++i) {if(model->index(i,0).data(ParamTable::Key).toString()==key) {return model->index(i,0).data(role);}}
+        return {};
     }
 };
 #endif
@@ -707,6 +720,47 @@ Window { width: 800; height: 1200; visible: true
         QVERIFY(c.commandGroups().empty());QVERIFY(!c.armEnabled());
         QCOMPARE(c.lease()["chip"].toInt(),int(LeaseChip::Available));QVERIFY(!c.lease()["revoked"].toBool());
     }
+    void disconnectFromAgent() {
+        initShellResources();
+        AgentFixture f;Window driver("gui-driver"),viewer("gui-viewer");
+        QVERIFY(driver.open(f));QVERIFY(viewer.open(f));
+        AppSettings settings(viewer.dir.filePath("app.ini"));
+        SafetyKeys keys;
+        QQmlApplicationEngine engine;QVERIFY(installStyle(engine));
+        engine.rootContext()->setContextProperty("connection",&viewer.c);
+        engine.rootContext()->setContextProperty("safetyKeys",&keys);
+        engine.rootContext()->setContextProperty("appSettings",&settings);
+        engine.loadFromModule("DriveLink.Shell","Shell");QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window=qobject_cast<QQuickWindow *>(engine.rootObjects().front());QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        const auto click=[&](QQuickItem *item) {
+            QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,item->mapToScene({item->width()/2,item->height()/2}).toPoint());
+        };
+        auto *action=visualChild(window->contentItem(),"navDisconnect");QVERIFY(action);
+        auto *status=visualChild(window->contentItem(),"statusBar");QVERIFY(status);
+        QCOMPARE(status->property("connection").toString(),QString("%1 · base").arg(f.address));
+        auto *dialog=window->findChild<QObject *>("disconnectDialog");QVERIFY(dialog);
+
+        driver.c.takeLease();QVERIFY(waitFor([&]{return driver.c.armEnabled();},15000));
+        driver.c.arm();QVERIFY(waitFor([&]{return viewer.c.armState()==1 && viewer.c.lease()["holderName"]=="gui-driver";}));
+        QVERIFY(!viewer.c.unsaved() && !viewer.c.controllingMotion());
+        QVERIFY(action->isEnabled() && action->isVisible());click(action);
+        QVERIFY(waitFor([&]{return !viewer.c.linked() && !viewer.c.closing();}));
+        QVERIFY(!dialog->property("opened").toBool());
+        QCOMPARE(driver.c.armState(),1);QVERIFY(driver.c.lease()["mine"].toBool());
+
+        QVERIFY(viewer.open(f));
+        viewer.c.takeLease();QVERIFY(waitFor([&]{return viewer.c.armEnabled();},15000));
+        viewer.c.arm();QVERIFY(waitFor([&]{return viewer.c.armState()==1 && driver.c.armState()==1;}));
+        QVERIFY(viewer.c.controllingMotion());
+        click(action);QVERIFY(waitFor([&]{return dialog->property("opened").toBool();}));
+        QVERIFY(dialog->property("text").toString().contains("agent disarms the device"));
+        const auto popup=dialog->property("contentItem").value<QQuickItem *>();
+        auto *confirm=visualChild(popup,"acceptButton");QVERIFY(confirm);
+        click(confirm);
+        QVERIFY(waitFor([&]{return !viewer.c.linked() && !viewer.c.closing();}));
+        QVERIFY(waitFor([&]{return driver.c.armState()==0 && driver.c.lease()["holderId"].toInt()==0;}));
+    }
     void revocationAndObserverDisarm() {
         AgentFixture f;Window a("gui-a"),b("gui-b");
         QVERIFY(a.open(f));QVERIFY(b.open(f));
@@ -764,6 +818,53 @@ Window { width: 800; height: 1200; visible: true
         QVERIFY(waitFor([&]{return a.c.lease()["chip"].toInt()==int(LeaseChip::Other);}));
         a.c.setParamText("5:0:1","25");QVERIFY(!a.c.liveEdit().isEmpty());a.c.cancelLiveEdit();
     }
+    // Device settings through the agent (issue 105 step 4): with nobody
+    // holding the lease both kinds go through; an observer's reboot rows are
+    // blocked with the lease reason and send nothing, and its live rows wait
+    // for the operator's confirmation, then go.
+    void deviceSettingsThroughAgent() {
+        AgentFixture f;Window a("gui-a"),b("gui-b");
+        QVERIFY(a.open(f));QVERIFY(b.open(f));
+        QCOMPARE(a.c.systemParams()->rowCount(),16);QVERIFY(a.c.deviceSettings()["blocked"].toString().isEmpty());
+        // No lease held: a live edit and a staged limit are sent at once.
+        a.c.setParamText("0:0:3","20");
+        QVERIFY(waitFor([&]{return a.role("0:0:3",ParamTable::EditState)=="applied" && a.system(defs::system::kStatusRateHz)==20u;}));
+        QVERIFY(a.c.liveEdit().isEmpty());QVERIFY(a.role("0:0:3",ParamTable::Unsaved).toBool());
+        a.c.setParamText("0:0:16","6");
+        QVERIFY(waitFor([&]{return a.role("0:0:16",ParamTable::IsPending).toBool();}));
+        QCOMPARE(a.system(defs::system::kLimitsLoops,true),6u);QCOMPARE(a.system(defs::system::kLimitsLoops),4u);
+        QCOMPARE(a.c.layout()["counts"].toMap()["loopLimit"].toInt(),6);
+        // The holder (b) sees the same pending value.
+        QVERIFY(waitFor([&]{return b.c.pendingReboot();}));
+        QVERIFY(waitFor([&]{return b.role("0:0:16",ParamTable::IsPending).toBool();}));
+        a.c.discardPending();QVERIFY(waitFor([&]{return !a.c.pendingReboot() && !a.role("0:0:16",ParamTable::IsPending).toBool();}));
+        // b takes the lease: a observes. Reboot rows are blocked, nothing is sent.
+        b.c.takeLease();QVERIFY(waitFor([&]{return a.c.lease()["chip"].toInt()==int(LeaseChip::Other);},15000));
+        const auto reason=a.c.deviceSettings()["blocked"].toString();
+        QVERIFY2(reason.startsWith("Needs the control lease:") && reason.contains("gui-b"),qPrintable(reason));
+        QCOMPARE(a.c.deviceSettings()["rebootNote"].toString(),QString("Needs the control lease"));
+        QVERIFY(a.c.deviceSettings()["paramBlocked"].toString().isEmpty());
+        a.c.setParamText("0:0:17","30");
+        QCOMPARE(a.role("0:0:17",ParamTable::EditState).toString(),QString("rejected"));
+        QCOMPARE(a.role("0:0:17",ParamTable::EditNote).toString(),reason);
+        QVERIFY(a.c.liveEdit().isEmpty());
+        QTest::qWait(300);QCOMPARE(a.system(defs::system::kLimitsInstances,true),16u);QVERIFY(!b.c.pendingReboot());
+        // A live row waits for the confirmation; cancelling sends nothing.
+        a.c.setParamText("0:0:3","25");
+        QVERIFY(!a.c.liveEdit().isEmpty());QVERIFY(a.c.liveEdit()["holder"].toString().contains("gui-b"));
+        QTest::qWait(300);QCOMPARE(a.system(defs::system::kStatusRateHz),20u);
+        a.c.cancelLiveEdit();QVERIFY(a.c.liveEdit().isEmpty());QTest::qWait(300);QCOMPARE(a.system(defs::system::kStatusRateHz),20u);
+        a.c.setParamText("0:0:3","25");QVERIFY(!a.c.liveEdit().isEmpty());a.c.applyLiveEdit(false);
+        QVERIFY(waitFor([&]{return a.system(defs::system::kStatusRateHz)==25u;}));
+        QVERIFY(waitFor([&]{return a.role("0:0:3",ParamTable::EditState)=="applied";}));
+        // The holder is never asked and stages its limit; the observer sees it pending.
+        b.c.setParamText("0:0:17","30");
+        QVERIFY(waitFor([&]{return b.role("0:0:17",ParamTable::IsPending).toBool();}));
+        QVERIFY(b.c.liveEdit().isEmpty());
+        QVERIFY(waitFor([&]{return a.c.pendingReboot();}));
+        QVERIFY(waitFor([&]{return a.role("0:0:17",ParamTable::IsPending).toBool();}));
+        QCOMPARE(a.system(defs::system::kLimitsInstances,true),30u);
+    }
     void refusalsAndListing() {
         AgentFixture f;Window a("gui-a");
         a.c.listAgent(f.address,f.token);
@@ -793,6 +894,70 @@ Window { width: 800; height: 1200; visible: true
         a.c.retry();
         QVERIFY(waitFor([&]{return !a.c.loading() && a.c.agentFailure()["state"].toString()=="offline";},15000));
         a.c.disconnectDevice();QVERIFY(waitFor([&]{return !a.c.remote();}));
+    }
+    // Step 5b: serial link trial through drivelink-agent on a real PTY:
+    // auto-baud confirm, unmoved-wire pin revert, and first-connect active
+    // trial where only the lease holder can confirm.
+    void linkTrialThroughAgent() {
+        AgentFixture f({"--retry-ms","400"},true,6000);
+        Window a("gui-a");
+        QVERIFY(a.open(f));
+        // Baud change through agent: agent reconnects with auto-baud and confirms.
+        a.c.setParamValue("0:0:48",*protocol::linkBaudValue(115200));
+        QVERIFY(waitFor([&]{return a.c.linkTrial()["staged"].toBool();}));
+        a.c.saveAndReboot();
+        QVERIFY(waitFor([&]{return a.c.linkTrial()["waiting"].toBool() && a.c.linkTrial()["throughAgent"].toBool();},10000));
+        QVERIFY(waitFor([&]{return a.c.ready() && a.c.linkTrial()["outcome"].toString()=="confirmed" && !a.c.linkTrial()["active"].toBool();},25000));
+        QCOMPARE(protocol::linkBaudRate(a.system(defs::system::kLinkBaud)),115200u);
+        // Pin change without moving PTY wires: reverts after 4 s and GUI reports Reverted.
+        a.c.dismissLinkOutcome();
+        a.c.setParamText("0:0:49","17");
+        a.c.setParamText("0:0:50","18");
+        QVERIFY(waitFor([&]{return a.c.linkTrial()["pinsChanged"].toBool();}));
+        a.c.saveAndReboot();
+        QVERIFY(waitFor([&]{return a.c.ready() && a.c.linkTrial()["outcome"].toString()=="reverted";},30000));
+        QCOMPARE(a.system(defs::system::kLinkTxPin),43u);
+        QCOMPARE(a.system(defs::system::kLinkRxPin),44u);
+        a.c.disconnectDevice();QVERIFY(waitFor([&]{return !a.c.linked() && !a.c.closing();}));
+        // Active trial on agent's first connect: agent does not auto-confirm;
+        // observer cannot confirm while another client holds the lease, holder can.
+        test::Fixture ptyVdev(false,true,false,10000);
+        {
+            SessionOptions opts;opts.baud=kBaudAuto;
+            Session s(ptyVdev.endpoint.toStdString(),opts);Client c(s);c.info();
+            const std::array<Ref,1> refs{{{0,0,defs::system::kLinkBaud}}};
+            const std::array<uint32_t,1> vals{{*protocol::linkBaudValue(230400)}};
+            c.set(refs,vals);c.system(5);c.system(8);
+        }
+        QTest::qWait(250);
+        QProcess agent;
+        const QString token=QStringLiteral("gui-trial-token");
+        agent.start(QString::fromUtf8(AGENT_PATH),QStringList{"--port","0","--token",token,"--device","base="+ptyVdev.endpoint});
+        QVERIFY(agent.waitForStarted(10000) && agent.waitForReadyRead(10000));
+        const auto line=QString::fromUtf8(agent.readLine()).trimmed();
+        QVERIFY(line.startsWith("READY tcp://"));
+        const auto addr=line.mid(12);
+        QVERIFY(waitFor([&]{
+            try {const auto d=listAgentDevices("tcp://"+addr.toStdString(),token.toStdString());return !d.empty() && d.front().online;}
+            catch(const Error &) {return false;}
+        },15000));
+        Window obs("gui-obs"),holder("gui-holder");
+        obs.c.connectAgent(addr,token,"base",false);
+        holder.c.connectAgent(addr,token,"base",false);
+        QVERIFY(waitFor([&]{return obs.c.ready() && holder.c.ready();},15000));
+        QVERIFY(obs.c.linkTrial()["active"].toBool());
+        QVERIFY(holder.c.linkTrial()["active"].toBool());
+        QVERIFY(!holder.c.armEnabled());
+        holder.c.takeLease();
+        QVERIFY(waitFor([&]{return holder.c.lease()["mine"].toBool() && obs.c.lease()["holderName"]=="gui-holder";},15000));
+        QVERIFY(obs.c.linkTrial()["confirmBlocked"].toString().contains("gui-holder"));
+        QVERIFY(holder.c.linkTrial()["confirmBlocked"].toString().isEmpty());
+        holder.c.confirmLink();
+        QVERIFY(waitFor([&]{return !holder.c.linkTrial()["active"].toBool() && holder.c.linkTrial()["outcome"].toString()=="confirmed";},15000));
+        QCOMPARE(protocol::linkBaudRate(holder.system(defs::system::kLinkBaud)),230400u);
+        obs.c.disconnectDevice();holder.c.disconnectDevice();
+        QVERIFY(waitFor([&]{return !obs.c.linked() && !holder.c.linked();},10000));
+        agent.kill();agent.waitForFinished(10000);
     }
 #endif
 };

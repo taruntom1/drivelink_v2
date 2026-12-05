@@ -332,6 +332,17 @@ private slots:
         writes.back().done({});
         // Accepted: the row shows the reverted value until the read-back.
         QCOMPARE(float(rows->data(rows->index(1,0),GainRows::Value).toDouble()),0.85f);
+        // A staged system setting notifies; the same snapshot again does not.
+        int notified=0;const auto link=connect(&view,&TuneView::changed,&view,[&]{++notified;});
+        auto staged=dirty;staged.pending_system_params[0x7F00]=uint16_t(25);
+        view.setSnapshot(std::make_shared<const DeviceSnapshot>(staged),"dev");
+        QCOMPARE(notified,1);
+        view.setSnapshot(std::make_shared<const DeviceSnapshot>(staged),"dev");
+        QCOMPARE(notified,1);
+        staged.pending_system_params[0x7F00]=uint16_t(30);
+        view.setSnapshot(std::make_shared<const DeviceSnapshot>(staged),"dev");
+        QCOMPARE(notified,2);
+        disconnect(link);
         // Another device: saved values unknown while it is dirty.
         view.setSnapshot(std::make_shared<const DeviceSnapshot>(dirty),"other");
         QVERIFY(!view.revert()["enabled"].toBool());QVERIFY(view.revert()["reason"].toString().contains("unknown"));
@@ -1359,6 +1370,39 @@ private slots:
         QCOMPARE(tv.runCount(),1);QCOMPARE(int(tv.runList().back().end),int(RunEnd::Disarmed));
         QVERIFY(waitFor([&]{return shown("tunePlotItem_0") && shown("tunePlotItem_0")->property("vertices").toInt()>2;}));
         QVERIFY(shown("tuneMetricRow_1"));
+
+        // A close attempt during plant identification leaves the window and
+        // the step alone. Stop can still finish and restore the previous mode.
+        auto *tab=shown("tuneTabIdentify");QVERIFY(tab);
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,center(tab));
+        auto &identify=tv.identifyView();QVERIFY(identify.shown());
+        QVERIFY(waitFor([&]{return connection.armEnabled();}));
+        connection.arm();QVERIFY(waitFor([&]{return connection.commandView().enabled();}));
+        identify.setConfirmed(true);
+        QVERIFY(identify.setField("to","0.15").isEmpty());
+        QVERIFY(identify.setField("seconds","2").isEmpty());
+        QVERIFY(identify.run()["canRun"].toBool());identify.startStep();
+        QVERIFY(waitFor([&]{return identify.phase()==IdentifyView::Phase::Running;}));
+        auto *departure=shown("navDisconnect");QVERIFY(departure && !departure->isEnabled());
+        QVERIFY(shown("disarmButton")->isEnabled());
+        QTest::mouseMove(window,center(departure));
+        QVERIFY(waitFor([&]{return departure->parentItem()->property("showing").toBool();}));
+        connection.disconnectDevice();QVERIFY(!connection.closing());
+        QVERIFY(!window->close());
+        QVERIFY(window->isVisible() && connection.linked() && !connection.closing());
+        QVERIFY(!window->property("quitWhenDisconnected").toBool());
+        QVERIFY(window->property("toastCount").toInt()>0);
+        auto *stop=shown("identifyStop");QVERIFY(stop && stop->isEnabled());
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,center(stop));
+        QVERIFY(waitFor([&]{return !tv.identifying();},15000));
+        QVERIFY(departure->isEnabled());
+        QVERIFY(waitFor([&]{
+            return valueBits(connection.snapshot()->configured.at({32,drive}).params.at(pid::kMode))==1;
+        }));
+        QVERIFY(!window->close());
+        auto *prompt=window->findChild<QObject *>("disconnectDialog");QVERIFY(prompt);
+        QVERIFY(waitFor([&]{return prompt->property("opened").toBool();}));
+        QMetaObject::invokeMethod(prompt,"reject");
         connection.disconnectDevice();QVERIFY(waitFor([&]{return !connection.closing();}));
     }
 
@@ -1631,6 +1675,38 @@ private slots:
         QVERIFY2(waitFor([&]{return latest() && *latest()==0;},3000),"the step input did not return to 0 after Stop");
         c.disarm();QVERIFY(waitFor([&]{return c.armState()==0;},5000));
         qInfo("bench: identified, stopped, mode written back, input at 0 and disarmed");
+    }
+
+    // Issue #130: background autosave (QSaveFile) and plant-identification fit
+    // workers run on QThread::create so Windows MinGW thread exit never faults
+    // in Qt6Core.dll (destroy_current_thread_data).
+    void workerThreadExitNoFaults() {
+        QtCoreFaultGuard guard;
+        {
+            QTemporaryDir dir;
+            TuneView view;
+            view.setRecoveryFolder(dir.filePath("recovery"));
+            const auto snap=std::make_shared<DeviceSnapshot>(identifySample(1));
+            view.setSnapshot(snap,QStringLiteral("dev-worker"));
+            const auto runSetup=view.runSetup();
+            QVERIFY(runSetup.has_value());
+            view.addRun(stepRun(*snap,0.1),*runSetup);
+            const auto recovery=dir.filePath("recovery/dev-worker.tune.json");
+            // Wait for the 1 s autosave timer to write on the QThread worker.
+            QVERIFY(waitFor([&]{return QFile::exists(recovery);},5000));
+            QTest::qWait(150);QCoreApplication::processEvents();
+
+            auto &iv=view.identifyView();
+            iv.setShown(true);
+            const auto idSetup=iv.setup();
+            QVERIFY(idSetup.has_value());
+            iv.addResult(snap,identifyRun(*snap,0,0.3,1),*idSetup);
+            // Completion arrives via QThread::finished without calling waitFit().
+            QVERIFY(waitFor([&]{return iv.result()["available"].toBool() && !iv.result()["fitting"].toBool();},5000));
+            QTest::qWait(100);QCoreApplication::processEvents();
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(guard.faults(),0);
     }
 };
 

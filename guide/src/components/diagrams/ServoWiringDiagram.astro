@@ -1,0 +1,115 @@
+---
+---
+
+<figure class="dl-diagram not-content">
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 760 280"
+    fill="none"
+    role="img"
+    aria-label="RC PWM servo wiring between ESP32-S3-DevKitC-1, an external current-limited 5 V supply, and a positional RC servo: ESP GPIO 14 drives the 3.3 V PWM signal wire, the external 5 V supply powers servo V+, and ESP GND, supply GND, and servo GND share a common ground reference"
+  >
+    <defs>
+      <pattern id="srv-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1" fill="var(--dg-grid)" />
+      </pattern>
+      <marker id="srv-arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-cyan-stroke)" />
+      </marker>
+      <marker id="srv-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-amber-stroke)" />
+      </marker>
+    </defs>
+
+    <!-- Dot-grid canvas -->
+    <rect x="0" y="0" width="760" height="280" rx="10" fill="var(--dg-canvas)" />
+    <rect x="0" y="0" width="760" height="280" rx="10" fill="url(#srv-dots)" />
+
+    <!-- Top header -->
+    <text x="18" y="23" fill="var(--dg-muted)" font-size="10.5" font-weight="700" letter-spacing="0.08em">RC SERVO WIRING — ESP32-S3 + EXTERNAL 5 V SUPPLY</text>
+    <text x="742" y="23" text-anchor="end" class="dg-mono" fill="var(--dg-muted)" font-size="9.5">LEDC 14-BIT · 50–333 Hz · 8 CH / 4 TIMERS</text>
+
+    <!-- ================================================================ -->
+    <!-- Top-Left: ESP32-S3-DevKitC-1                                     -->
+    <!-- ================================================================ -->
+    <rect x="18" y="38" width="206" height="108" rx="10" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.5" />
+    <text x="32" y="60" fill="var(--dg-text)" font-size="11.5" font-weight="700">ESP32-S3-DevKitC-1</text>
+    <text x="32" y="76" fill="var(--dg-cyan-text)" font-size="9">actuator.servo_pwm (LEDC)</text>
+
+    <text x="208" y="102" text-anchor="end" class="dg-mono" fill="var(--dg-text)" font-size="9.5" font-weight="700">GPIO 14 (PWM)</text>
+    <circle cx="224" cy="98" r="3.5" fill="var(--dg-cyan-stroke)" />
+
+    <text x="208" y="130" text-anchor="end" class="dg-mono" fill="var(--dg-slate-text)" font-size="9.5" font-weight="700">GND</text>
+    <circle cx="224" cy="126" r="3.5" fill="var(--dg-slate-stroke)" />
+
+    <!-- ================================================================ -->
+    <!-- Bottom-Left: External 5 V Supply                                 -->
+    <!-- ================================================================ -->
+    <rect x="18" y="164" width="206" height="98" rx="10" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1.5" />
+    <text x="32" y="185" fill="var(--dg-text)" font-size="11.5" font-weight="700">External 5 V Supply</text>
+    <text x="32" y="200" fill="var(--dg-amber-text)" font-size="8.8">Current-limited · stall-rated</text>
+
+    <text x="208" y="218" text-anchor="end" class="dg-mono" fill="var(--dg-slate-text)" font-size="9.5" font-weight="700">GND (−)</text>
+    <circle cx="224" cy="214" r="3.5" fill="var(--dg-slate-stroke)" />
+
+    <text x="208" y="246" text-anchor="end" class="dg-mono" fill="var(--dg-amber-text)" font-size="9.5" font-weight="700">5 V (+)</text>
+    <circle cx="224" cy="242" r="3.5" fill="var(--dg-amber-stroke)" />
+
+    <!-- ================================================================ -->
+    <!-- Center-Top Power Safety Callout                                  -->
+    <!-- ================================================================ -->
+    <rect x="254" y="38" width="252" height="40" rx="8" fill="var(--dg-rose-bg)" fill-opacity="0.72" stroke="var(--dg-rose-stroke)" stroke-width="1.1" />
+    <text x="380" y="54" text-anchor="middle" fill="var(--dg-rose-text)" font-size="9" font-weight="700">Never power servo from ESP 3V3 or USB 5V</text>
+    <text x="380" y="69" text-anchor="middle" fill="var(--dg-muted)" font-size="8.5">Keep external 5 V supply off while wiring</text>
+
+    <!-- ================================================================ -->
+    <!-- Right Board: Positional RC Servo                                 -->
+    <!-- ================================================================ -->
+    <rect x="536" y="38" width="206" height="224" rx="10" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.5" />
+    <text x="550" y="60" fill="var(--dg-text)" font-size="11.5" font-weight="700">Positional RC Servo</text>
+    <text x="550" y="76" class="dg-mono" fill="var(--dg-emerald-text)" font-size="9">50–333 Hz · 300–2,700 µs</text>
+
+    <circle cx="536" cy="98" r="3.5" fill="var(--dg-cyan-stroke)" />
+    <text x="550" y="102" class="dg-mono" fill="var(--dg-text)" font-size="9.5" font-weight="700">Signal (PWM)</text>
+    <text x="550" y="116" fill="var(--dg-muted)" font-size="8.2">Yellow / orange / white</text>
+
+    <circle cx="536" cy="170" r="3.5" fill="var(--dg-slate-stroke)" />
+    <text x="550" y="174" class="dg-mono" fill="var(--dg-slate-text)" font-size="9.5" font-weight="700">GND</text>
+    <text x="550" y="188" fill="var(--dg-muted)" font-size="8.2">Brown / black</text>
+
+    <circle cx="536" cy="242" r="3.5" fill="var(--dg-amber-stroke)" />
+    <text x="550" y="246" class="dg-mono" fill="var(--dg-amber-text)" font-size="9.5" font-weight="700">V+ (5 V)</text>
+    <text x="550" y="256" fill="var(--dg-muted)" font-size="8.2">Red · remove horn to test</text>
+
+    <!-- ================================================================ -->
+    <!-- Connections                                                      -->
+    <!-- ================================================================ -->
+    <!-- PWM Signal: ESP GPIO 14 -> Servo Signal -->
+    <path d="M 228 98 L 530 98" stroke="var(--dg-cyan-stroke)" stroke-width="1.8" marker-end="url(#srv-arr-cyan)" />
+    <rect x="282" y="87" width="196" height="22" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1" />
+    <text x="380" y="101.5" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.8" font-weight="600">3.3 V PWM Signal (GPIO 14)</text>
+
+    <!-- Shared GND: ESP GND (126) + Supply GND (214) -> junction (254, 170) -> Servo GND (170) -->
+    <path d="M 228 126 L 248 126 Q 254 126 254 132 L 254 170" stroke="var(--dg-slate-stroke)" stroke-width="1.8" />
+    <path d="M 228 214 L 248 214 Q 254 214 254 208 L 254 170" stroke="var(--dg-slate-stroke)" stroke-width="1.8" />
+    <circle cx="254" cy="170" r="3.2" fill="var(--dg-slate-stroke)" />
+    <path d="M 254 170 L 532 170" stroke="var(--dg-slate-stroke)" stroke-width="1.8" />
+    <rect x="282" y="159" width="196" height="22" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-slate-stroke)" stroke-width="1" />
+    <text x="380" y="173.5" text-anchor="middle" class="dg-mono" fill="var(--dg-slate-text)" font-size="8.8" font-weight="600">Shared GND Reference</text>
+
+    <!-- External 5 V Power: Supply 5 V (+) -> Servo V+ -->
+    <path d="M 228 242 L 530 242" stroke="var(--dg-amber-stroke)" stroke-width="1.8" marker-end="url(#srv-arr-amber)" />
+    <rect x="282" y="231" width="196" height="22" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1" />
+    <text x="380" y="245.5" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="8.8" font-weight="600">External 5 V Power Rail</text>
+  </svg>
+  <figcaption class="dl-diagram__caption">
+    <span><strong>Power RC servos from an external current-limited 5 V supply while the ESP32-S3 drives only the 3.3 V PWM signal.</strong> Tie ESP ground, supply ground, and servo ground together; <code class="dg-mono">actuator.servo_pwm</code> uses LEDC so up to 8 servos stay independent of the 6 MCPWM DC motor channels.</span>
+    <div class="dl-diagram__legend" aria-hidden="true">
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--cyan"></span>3.3 V LEDC PWM signal</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--amber"></span>External 5 V servo power</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--emerald"></span>Positional RC servo</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--slate"></span>Shared ground</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--rose"></span>Power isolation rule</span>
+    </div>
+  </figcaption>
+</figure>

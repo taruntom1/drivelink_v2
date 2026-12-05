@@ -6,6 +6,7 @@
 #include <cstring>
 #include <utility>
 
+#include "core/ram_estimate.hpp"
 #include "drivelink/protocol/gen/registry.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
 
@@ -56,6 +57,10 @@ void copyLabel(char (&dst)[kLabelBytes + 1], const char *src)
     dst[n] = '\0';
 }
 
+/// The system's key: a SET refusal with it names the batch's system entry.
+constexpr uint16_t kSystemKey = 0;
+static_assert(drivelink::protocol::defs::kSystemTypeId == 0);
+
 std::vector<LayoutEntry> viewOf(const std::vector<PendingEntry> &entries)
 {
     std::vector<LayoutEntry> view;
@@ -68,9 +73,40 @@ std::vector<LayoutEntry> viewOf(const std::vector<PendingEntry> &entries)
 
 } // namespace
 
-PendingLayout::PendingLayout(const Registry &registry, detail::InstanceTable &table, ValidationConfig config)
+PendingLayout::PendingLayout(const Registry &registry, detail::InstanceTable &table, const CoreConfig &config)
     : m_registry(registry), m_table(table), m_config(config)
 {
+}
+
+void PendingLayout::setSavedSystem(std::span<const uint32_t> values)
+{
+    m_saved_system.assign(values.begin(), values.end());
+}
+
+void PendingLayout::setSavedLink(const LinkSettings &link)
+{
+    const defs::TypeDesc &type = *m_table.at(0).desc;
+    linkInto(type, link, m_saved_system);
+    linkInto(type, link, m_system); // empty while inactive
+}
+
+uint32_t PendingLayout::systemValue(size_t index) const
+{
+    const detail::InstanceRecord &system = m_table.at(0);
+    if (!defs::hasFlag(system.desc->items[index], defs::ItemFlag::RebootRequired)) {
+        return system.shadow[index];
+    }
+    return m_active ? m_system[index] : m_saved_system[index];
+}
+
+ValidationConfig PendingLayout::limits(const std::vector<uint32_t> &system) const
+{
+    return validationConfig(configFor(system));
+}
+
+CoreConfig PendingLayout::configFor(const std::vector<uint32_t> &system) const
+{
+    return withSystemSettings(m_config, system);
 }
 
 bool PendingLayout::ensureCopy()
@@ -78,6 +114,7 @@ bool PendingLayout::ensureCopy()
     if (m_active) {
         return false;
     }
+    m_system = m_saved_system;
     m_entries.clear();
     m_entries.reserve(m_table.size());
     for (size_t i = 0; i < m_table.size(); ++i) {
@@ -123,32 +160,100 @@ std::vector<LayoutEntry> PendingLayout::view() const
     return viewOf(m_entries);
 }
 
-Status PendingLayout::check(const std::vector<PendingEntry> &before, std::span<const uint16_t> touched) const
+Status PendingLayout::check(const std::vector<PendingEntry> &before, const std::vector<uint32_t> &before_system,
+                            std::span<const uint16_t> touched) const
 {
+    const ValidationConfig now = limits(m_system);
+    const ValidationConfig was_limits = limits(before_system);
+    Status st = checkCounts(before, was_limits, now);
+    if (st.ok()) {
+        st = checkLink(before_system);
+    }
+    if (!st.ok()) {
+        return st;
+    }
     const std::vector<LayoutEntry> after_view = view();
+    const std::vector<LayoutEntry> before_view = viewOf(before);
     std::vector<Status> after(after_view.size());
-    if (validateLayout(after_view, m_config, after) == 0U) {
+    if (validateLayout(after_view, now, after) != 0U) {
+        std::vector<Status> was(before_view.size());
+        (void)validateLayout(before_view, was_limits, was);
+        for (size_t i = 0; i < after.size(); ++i) {
+            if (after[i].ok()) {
+                continue;
+            }
+            const LayoutEntry &e = after_view[i];
+            bool is_touched = false;
+            for (const uint16_t k : touched) {
+                is_touched = is_touched || (k == key(e.type_id, e.instance));
+            }
+            const size_t j = findEntry(before_view, e.type_id, e.instance);
+            const bool passed_before = (j != kNoEntry) && was[j].ok();
+            if (!is_touched && !passed_before) {
+                continue;
+            }
+            // Name the cause, not an entry that only depends on it.
+            if (st.ok() || (st.detail == Detail::DependencyMissing && after[i].detail != Detail::DependencyMissing)) {
+                st = after[i];
+                st.index = key(e.type_id, e.instance); // the caller turns it into its own index
+            }
+        }
+        if (!st.ok()) {
+            return st;
+        }
+    }
+
+    const CoreConfig config = configFor(m_system);
+    const size_t need = estimateRam(config, after_view);
+    if (need > ramLimit(config) && need > estimateRam(configFor(before_system), before_view)) {
+        return Status::fail(Result::NoMemory, Detail::NotEnoughMemory, kSystemKey);
+    }
+    return Status::success();
+}
+
+Status PendingLayout::checkCounts(const std::vector<PendingEntry> &before, const ValidationConfig &was,
+                                  const ValidationConfig &now) const
+{
+    // Counted, not left to the validator: an entry that is invalid for another
+    // reason must not slip past a lowered limit either.
+    const auto loops = [](const std::vector<PendingEntry> &entries) {
+        size_t n = 0;
+        for (const PendingEntry &e : entries) {
+            n += (e.type_id == defs::kLoopTypeId) ? 1U : 0U;
+        }
+        return n;
+    };
+    const auto over = [](size_t used, size_t limit, size_t used_before, size_t limit_before) {
+        return used > limit && (used > used_before || limit < limit_before);
+    };
+    const size_t loops_now = loops(m_entries);
+    const size_t loops_was = loops(before);
+    if (over(loops_now, now.max_loops, loops_was, was.max_loops) ||
+        over(m_entries.size() - loops_now, now.max_instances, before.size() - loops_was, was.max_instances)) {
+        return Status::fail(Result::NoMemory, Detail::Capacity, kSystemKey);
+    }
+    return Status::success();
+}
+
+Status PendingLayout::checkLink(const std::vector<uint32_t> &before_system) const
+{
+    const defs::TypeDesc &type = *m_table.at(0).desc;
+    const LinkSettings now = linkFrom(type, m_system);
+    if (now == linkFrom(type, before_system)) {
         return Status::success();
     }
-    const std::vector<LayoutEntry> before_view = viewOf(before);
-    std::vector<Status> was(before_view.size());
-    (void)validateLayout(before_view, m_config, was);
-
-    for (size_t i = 0; i < after.size(); ++i) {
-        if (after[i].ok()) {
-            continue;
-        }
-        const LayoutEntry &e = after_view[i];
-        bool is_touched = false;
-        for (const uint16_t k : touched) {
-            is_touched = is_touched || (k == key(e.type_id, e.instance));
-        }
-        const size_t j = findEntry(before_view, e.type_id, e.instance);
-        const bool passed_before = (j != kNoEntry) && was[j].ok();
-        if (is_touched || passed_before) {
-            Status st = after[i];
-            st.index = key(e.type_id, e.instance); // the caller turns it into its own index
-            return st;
+    if (now.tx_pin == now.rx_pin) {
+        return Status::fail(Result::InvalidArgument, Detail::GpioConflict, kSystemKey);
+    }
+    if (!linkValid(now, m_config.link_pin_mask)) {
+        return Status::fail(Result::InvalidArgument, Detail::GpioNotAllowed, kSystemKey);
+    }
+    for (const PendingEntry &e : m_entries) {
+        for (size_t i = 0; i < e.desc->items.size(); ++i) {
+            if (defs::hasFlag(e.desc->items[i], defs::ItemFlag::Gpio) &&
+                (e.values[i] == now.tx_pin || e.values[i] == now.rx_pin)) {
+                return Status::fail(Result::InvalidArgument, Detail::GpioConflict, kSystemKey);
+            }
         }
     }
     return Status::success();
@@ -158,15 +263,17 @@ template <typename Op> Status PendingLayout::run(Op op)
 {
     const bool created = ensureCopy();
     std::vector<PendingEntry> before = m_entries;
+    std::vector<uint32_t> before_system = m_system;
     std::vector<uint16_t> touched;
     Status st = op(touched);
     if (st.ok()) {
-        st = check(before, touched);
+        st = check(before, before_system, touched);
     }
     if (!st.ok()) {
         m_entries = std::move(before);
+        m_system = std::move(before_system);
         if (created) {
-            m_entries.clear(); // still inactive
+            discard(); // still inactive
         }
         return st;
     }
@@ -289,13 +396,32 @@ void PendingLayout::discard()
 {
     m_active = false;
     m_entries.clear();
+    m_system.clear();
 }
 
 Status PendingLayout::setValues(std::span<const SetEntry> entries, std::span<const uint32_t> applied)
 {
+    for (size_t k = 0; k < entries.size() && m_link_gate != nullptr; ++k) {
+        if (entries[k].ref.type == drivelink::protocol::defs::kSystemTypeId && isLinkItem(entries[k].ref.id)) {
+            Status gate = m_link_gate(m_link_gate_ctx);
+            if (!gate.ok()) {
+                gate.index = static_cast<uint16_t>(k);
+                return gate;
+            }
+        }
+    }
     Status st = run([&](std::vector<uint16_t> &touched) {
         for (size_t k = 0; k < entries.size(); ++k) {
             const Ref &r = entries[k].ref;
+            if (r.type == drivelink::protocol::defs::kSystemTypeId) {
+                const detail::InstanceRecord *system = m_table.find(r.type, r.instance);
+                const size_t item = (system != nullptr) ? itemIndex(*system->desc, r.id) : detail::kNoItem;
+                if (item == detail::kNoItem) {
+                    return Status::fail(Result::InvalidArgument, Detail::UnknownRef, static_cast<uint16_t>(k));
+                }
+                m_system[item] = applied[k];
+                continue;
+            }
             PendingEntry *e = find(r.type, r.instance);
             const size_t index = (e != nullptr) ? itemIndex(*e->desc, r.id) : detail::kNoItem;
             if (index == detail::kNoItem) {
@@ -358,7 +484,12 @@ Status PendingLayout::get(std::span<const Ref> refs, std::span<uint32_t> values)
         if (desc->items[item].kind != defs::ItemKind::Param) {
             return Status::fail(Result::InvalidArgument, Detail::WrongKind, index);
         }
-        values[i] = (pe != nullptr) ? valueAt(*pe, item) : rec->shadow[item];
+        if (pe != nullptr) {
+            values[i] = valueAt(*pe, item);
+        } else {
+            values[i] = (rec->type_id == drivelink::protocol::defs::kSystemTypeId) ? systemValue(item)
+                                                                                    : rec->shadow[item];
+        }
     }
     return Status::success();
 }

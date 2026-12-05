@@ -1,11 +1,12 @@
 ---
 title: Wire the bench
-description: Wire the ESP32-S3, Pololu G2 18v17 motor driver, fused 12 V supply, gear motor, quadrature encoder, and optional BNO055 IMU.
+description: Wire the ESP32-S3, Pololu G2 18v17 motor driver, fused 12 V supply, gear motor, quadrature encoder, optional BNO055 IMU, and optional RC PWM servo.
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 import BenchWiringDiagram from '../../../components/diagrams/BenchWiringDiagram.astro';
 import ImuWiringDiagram from '../../../components/diagrams/ImuWiringDiagram.astro';
+import ServoWiringDiagram from '../../../components/diagrams/ServoWiringDiagram.astro';
 import PhotoSlot from '../../../components/PhotoSlot.astro';
 
 You need the [reference parts](/drivelink_v2/reference/bench/) or compatible substitutes, the exact encoder pinout, and a way to check supply polarity and logic voltage. Start with one motor and its encoder. At the end you’ll have checked the wiring and will be ready to enter the matching pins in the app.
@@ -75,5 +76,21 @@ You can wire the IMU now or return when you’re ready to [add the sensor](/driv
 | GND | GND |
 
 Use the breakout’s default I²C address, `0x28`, for this layout. When you finish, check that the IMU is on the ESP’s low-voltage rail and the motor supply is still off.
+
+## RC servo
+
+You can wire a standard positional RC PWM servo now or return when you’re ready to [add and calibrate an RC servo](/drivelink_v2/pc/servo/). Servos use the ESP32-S3’s [LEDC](/drivelink_v2/concepts/glossary/) peripheral (up to 8 channels sharing up to 4 frequency timers), so they do not contend with DC motors on MCPWM.
+
+<ServoWiringDiagram />
+
+### Servo pins
+
+| Connection | Reference bench | Notes |
+| --- | --- | --- |
+| Servo PWM signal | ESP GPIO 14 → servo signal (often yellow, orange, or white) | Any free output-capable GPIO works. Avoid motor, encoder, IMU, UART, USB, flash, PSRAM, boot-strapping, and LED pins. |
+| Servo power (V+) | External 5 V supply + → servo V+ (often red) | Use a current-limited external supply rated for the servo’s stall current. Never power a servo from the ESP’s 3V3 or USB 5V pin. |
+| Shared ground | ESP GND, external supply −, and servo GND (often brown or black) | All three grounds must connect together so the 3.3 V PWM signal has a clean reference. |
+
+Leave the external servo supply off until you have saved the layout and checked that the horn is removed or unobstructed.
 
 [Build the layout](/drivelink_v2/pc/layout/) using the GPIO numbers above.

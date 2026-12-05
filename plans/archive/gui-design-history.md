@@ -1,7 +1,7 @@
 # GUI design history
 
 The phases G0 to G8 of the Figma design, moved here from
-[gui-design.md](../gui-design.md) on 2026-11-20 once every GUI step (H2a to
+[gui-design.md](gui-design.md) on 2026-11-20 once every GUI step (H2a to
 H3b) was built. The decisions, ground rules, state inventory and screen map
 stay in gui-design.md; the Figma node ids and traps are in
 [gui-design-status.md](gui-design-status.md).
@@ -38,7 +38,7 @@ Each phase ends with a review by the user before the next one starts. Each phase
 | G6 Remote mode | Agent connect, the lease chip and its states, take and release the lease, lease revoked, the client list, the warning on param edits while another client drives, diag history on connect. | Screens – Remote | done |
 | G7 Custom panel | The `imu.bno055` calibration panel in its slot, as the reference for `gui/modules/<type>/`. Accepted with its G2 extensions on 2026-11-14. | Custom panels | done |
 | G7b Loops and sources rework | Parts A–G built and accepted 2026-11-14: G2 extensions, 17 Layout frames, shared trees/tables/Monitor browsers, two obsolete G4 frames deleted, Cover/flow updates and size/theme checks. Inherited G5 responsive issues remain open. | Design system, Screens – Local, Screens – Remote, Custom panels | done |
-| G8 Prototype and handoff | **Folded into host step H2a** (user decision 2026-11-14, [host-steps.md](../host-steps.md)): no clickable prototype. H2a-1 exported the Figma variables to `host/gui/theme/tokens.json` and the generated `Theme` singleton, and assigned each open issue to the step that settles it in code ("Open issues by host step" below). | `host/gui/theme/`, issue assignment in this file | done (H2a-1, 2026-11-15) |
+| G8 Prototype and handoff | **Folded into host step H2a** (user decision 2026-11-14, [host-steps.md](host-steps.md)): no clickable prototype. H2a-1 exported the Figma variables to `host/gui/theme/tokens.json` and the generated `Theme` singleton, and assigned each open issue to the step that settles it in code ("Open issues by host step" below). | `host/gui/theme/`, issue assignment in this file | done (H2a-1, 2026-11-15) |
 
 ## G1 wireframes
 
@@ -208,7 +208,7 @@ The designs up to G7 assume two fixed loops, `control` and `sensor`, and a per-t
 
 ### What the firmware does now
 
-Read these before building: `docs/protocol/core.md` (Sources, layout, groups and status stream), `docs/protocol/types/loop.md`, `docs/protocol/types/fusion.mock.md`, and "Configurable loops, the real-time flag and sources" in [firmware-architecture.md](../firmware-architecture.md). These were read during orientation on 2026-11-14. Reading the firmware specs does not authorize editing them.
+Read these before building: `docs/protocol/core.md` (Sources, layout, groups and status stream), `docs/protocol/types/loop.md`, `docs/protocol/types/fusion.mock.md`, and "Configurable loops, the real-time flag and sources" in [firmware-architecture.md](firmware-architecture.md). These were read during orientation on 2026-11-14. Reading the firmware specs does not authorize editing them.
 
 **Loops (built):**
 - **Identity.** A loop is an instance of type `loop`. Its instance id is the loop id, and its label is its name. Loop ids can have gaps.

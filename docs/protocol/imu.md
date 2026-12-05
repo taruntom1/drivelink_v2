@@ -44,7 +44,9 @@ The future ROS adapter must account for the sensor frame and convention.
 | 8 | Calibration status |
 
 `valid` requires a complete successful burst, matching mode and units,
-SYS_ERR=0, and running SYS_STATUS (5 for fusion, 6 for raw modes). CONFIG
+and running SYS_STATUS (5 for fusion, 6 for raw modes). SYS_ERR is read only
+through SYS_STATUS=1: some sensors keep a stale nonzero code while running.
+Only OPR_MODE bits 3..0 are the mode; the reserved upper bits are ignored. CONFIG
 publishes invalid data. `sample_count` advances only on complete success;
 `sample_age_us` grows since the last successful sample and saturates at
 0xFFFFFFFF (also its value before any sample). Failed reads retain numeric
@@ -58,6 +60,32 @@ valid sample. Reboot the device to reinitialize a reset sensor and reapply saved
 calibration. An explicit mode action can recover an uncertain mode write when
 the rest of the sensor configuration is intact. Startup and mode actions wait
 for initialization readiness with bounded polling; internal errors fail them.
+
+## Measurement scaling
+
+Each `imu.bno055` instance has live, persistent `f32` divisors for its
+published measurements. The board divides decoded values before publishing.
+Euler angles and quaternions continue to report the BNO055's fused orientation.
+
+| Parameters | Published measurements |
+|---|---|
+| `calibration.gyro_scale_x/y/z` | `gyro.x/y/z` |
+| `calibration.accel_scale_x/y/z` | `accel.x/y/z` |
+| `calibration.linear_accel_scale_x/y/z` | `linear_accel.x/y/z` |
+| `calibration.gravity_scale_x/y/z` | `gravity.x/y/z` |
+| `calibration.mag_scale_x/y/z` | `mag.x/y/z` |
+| `calibration.temperature_scale` | `temperature`, rounded to the nearest whole °C, with ties away from zero |
+
+The default divisor is `1.0`, including for configurations saved before these
+parameters were added. Finite values are clamped to `0.1`–`10.0`. Use
+Layout → Params in the GUI or discover the parameter IDs with CLI `items 48`.
+For example, for instance 0 and a measured gyro Z rate 3.2% high, use
+`drivelink-cli --endpoint serial://COM3 set 48:0:88=1.032`. The next successful
+sample uses the new value. Use SAVE to keep it across reboot or REVERT to
+restore the saved value. Downstream consumers receive the scaled signals.
+
+The ordinary parameter transaction stores the divisors. The sensor calibration
+actions and exported profile handle the BNO055's offsets, radii, and SIC matrix.
 
 ## Calibration actions and persistence
 

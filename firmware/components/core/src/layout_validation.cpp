@@ -1,5 +1,5 @@
 // Layout validation (core/layout_validation.hpp): pure, configure time. The
-// layouts are small (at most CORE_MAX_INSTANCES entries), so the checks are
+// layouts are small (at most 64 modules and 8 loops), so the checks are
 // plain quadratic scans.
 
 #include "core/layout_validation.hpp"
@@ -107,6 +107,12 @@ bool reaches(const std::vector<std::vector<size_t>> &edges, size_t from, size_t 
 }
 
 } // namespace
+
+ValidationConfig validationConfig(const CoreConfig &config)
+{
+    const CoreConfig c = normalizedConfig(config);
+    return ValidationConfig{c.gpio_allowed_mask, c.max_instances, c.max_loops, c.link_values};
+}
 
 size_t findEntry(std::span<const LayoutEntry> entries, uint8_t type_id, uint8_t instance)
 {
