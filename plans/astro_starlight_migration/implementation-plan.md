@@ -2,11 +2,15 @@
 
 See [design.md](design.md) for the complete architecture, token system, diagram specs, and URL mapping. Track execution state in [status.md](status.md).
 
-## Branch & PR Rules
+## Branch, PR & Phase Close-Out Rules
 
-- **Target branch:** Every implementation phase (**Phase A** through **Phase F**) is developed on its own feature branch cut from `guide-overhaul` and opened as a **separate PR into `guide-overhaul`** in order (after the previous phase merges).
+- **Branch naming & target:** Every implementation phase (**Phase A** through **Phase F**) is developed on its own feature branch cut from the latest `origin/guide-overhaul` (named `guide-overhaul-phase-<letter>`, using a hyphen because `refs/heads/guide-overhaul` prevents slash-nested refs) and opened as a **separate PR targeting `guide-overhaul`** (never `main`) in order after the previous phase merges.
 - **Promotion:** Once all phases (A–F) are merged and verified on `guide-overhaul`, a final promotion PR merges `guide-overhaul` into `main`.
-- **Status updates:** Each phase PR updates its row and PR link in [status.md](status.md).
+- **Mandatory close-out at the end of every phase:**
+  1. Run and pass all exit criteria and validation checks for the phase.
+  2. Push the phase branch to `origin` and create the PR targeting `guide-overhaul` (via `gh pr create --base guide-overhaul ...`).
+  3. Record the PR number, link, and verification summary in [status.md](status.md) (setting the phase state to `in review`), commit, and push that update to the PR branch.
+  4. Provide a ready-to-paste **handoff prompt** for the next phase in the final response. Do not start the following phase until the current PR is reviewed and merged into `guide-overhaul`.
 
 ---
 

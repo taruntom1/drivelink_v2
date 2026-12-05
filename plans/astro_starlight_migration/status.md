@@ -2,9 +2,10 @@
 
 Tracking status for the documentation migration specified in [design.md](design.md) and [implementation-plan.md](implementation-plan.md).
 
-## Branch Policy
+## Branch & Phase Close-Out Policy
 
-- Each implementation phase (**Phase A** → **Phase F**) is submitted as its own PR targeting the `guide-overhaul` branch, sequentially after the previous phase merges.
+- Each implementation phase (**Phase A** → **Phase F**) is developed on `guide-overhaul-phase-<letter>` cut from latest `origin/guide-overhaul` and submitted as its own PR targeting `guide-overhaul` (never `main`), sequentially after the previous phase merges.
+- At the end of each phase: run all exit checks, push the branch and open the PR into `guide-overhaul`, record the PR link in this file (commit + push), and provide a ready-to-paste handoff prompt for the next phase.
 - Once Phase F passes full verification on `guide-overhaul`, `guide-overhaul` is promoted to `main`.
 
 ## Phase Tracker
