@@ -345,6 +345,24 @@ def sync_public_vendor(public_dir):
           f'<body><main><h1>Third-party notices</h1><ul>{links}</ul></main></body></html>\n')
 
 
+def published_firmware_info(published):
+    """Read a previously published flash/manifest.json + merged image from a gh-pages snapshot."""
+    flash_dir = Path(published) / 'flash'
+    manifest_path = flash_dir / 'manifest.json'
+    merged_path = flash_dir / MERGED
+    if not manifest_path.is_file() or not merged_path.is_file() or merged_path.stat().st_size == 0:
+        return None, None
+    try:
+        manifest = json.loads(read(manifest_path))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise GuideError(f'invalid published flash manifest: {exc}') from exc
+    ver = manifest.get('version')
+    expected_builds = [{'chipFamily': 'ESP32-S3', 'parts': [{'path': MERGED, 'offset': 0}]}]
+    if not isinstance(ver, str) or not ver.strip() or manifest.get('builds') != expected_builds:
+        raise GuideError('published flash manifest does not match expected ESP32-S3 merged layout')
+    return flash_dir, {'version': ver.strip(), 'flash_settings': None}
+
+
 def stage_public_firmware(public_dir, folder, info):
     """Stage or clear guide/public/flash/ for Astro's WebFlasher component."""
     flash_dir = public_dir / 'flash'
@@ -374,8 +392,18 @@ def stage_public_firmware(public_dir, folder, info):
     }
 
 
-def stage_public_screenshots(public_dir, shots, strict):
-    """Validate and stage all 14 light/dark 1920x1080 GUI screenshots into guide/public/images/screenshots/."""
+def published_screenshots_dir(published):
+    """Locate a published screenshot directory (Astro images/screenshots or legacy assets/screenshots)."""
+    root = Path(published)
+    for rel in ('images/screenshots', 'assets/screenshots'):
+        candidate = root / rel
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def stage_public_screenshots(public_dir, shots, strict, published=None):
+    """Validate and stage light/dark 1920x1080 GUI screenshots into guide/public/images/screenshots/."""
     scenarios = json.loads(read(GUIDE / 'screenshots.json'))
     if set(scenarios) != set(FIGURES) or len(scenarios) != len(FIGURES):
         raise GuideError('each listed screenshot needs one guide figure')
@@ -386,6 +414,8 @@ def stage_public_screenshots(public_dir, shots, strict):
 
     if shots is None and strict:
         raise GuideError('a release build needs the guide screenshots')
+
+    published_dir = published_screenshots_dir(published) if shots is None and published is not None else None
 
     entries = {}
     for scenario in scenarios:
@@ -402,6 +432,16 @@ def stage_public_screenshots(public_dir, shots, strict):
                     raise GuideError(f'{scenario} needs exactly one {theme} 1920×1080 screenshot')
                 shutil.copyfile(items[0], target_dir / filename)
             available = True
+        elif published_dir is not None:
+            light_src = published_dir / light_name
+            dark_src = published_dir / dark_name
+            if (light_src.is_file() and dark_src.is_file()
+                    and png_size(light_src) == (1920, 1080)
+                    and png_size(dark_src) == (1920, 1080)):
+                target_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(light_src, target_dir / light_name)
+                shutil.copyfile(dark_src, target_dir / dark_name)
+                available = True
         entries[scenario] = {
             'alt': alt,
             'caption': caption,
@@ -415,6 +455,10 @@ def stage_public_screenshots(public_dir, shots, strict):
 def prepare_astro(args, *, public_dir=None, output=None):
     """Generate guide/src/data/generated.json and sync static vendor/firmware/screenshot inputs."""
     release = version.base()
+    published = getattr(args, 'from_published', None)
+    if args.release and published is not None:
+        raise GuideError('release builds cannot reuse published assets')
+
     apt_url = args.apt_url.rstrip('/')
     if args.release and apt_url != PAGES_URL:
         raise GuideError('release builds must use the public apt URL')
@@ -426,15 +470,18 @@ def prepare_astro(args, *, public_dir=None, output=None):
     if args.release and key_fingerprint != public_fingerprint:
         raise GuideError('release builds must use the committed apt fingerprint')
 
-    info = firmware_info(args.firmware, release, args.release)
-    settings = info['flash_settings'] if info else {
+    firmware_dir = args.firmware
+    info = firmware_info(firmware_dir, release, args.release)
+    if info is None and published is not None:
+        firmware_dir, info = published_firmware_info(published)
+    settings = (info['flash_settings'] if info and info.get('flash_settings') else {
         'flash_mode': 'dio', 'flash_size': '16MB', 'flash_freq': '80m',
-    }
+    })
 
     target_public = Path(public_dir) if public_dir is not None else GUIDE / 'public'
     sync_public_vendor(target_public)
-    flasher = stage_public_firmware(target_public, args.firmware, info)
-    screenshots = stage_public_screenshots(target_public, args.screenshots, args.release)
+    flasher = stage_public_firmware(target_public, firmware_dir, info)
+    screenshots = stage_public_screenshots(target_public, args.screenshots, args.release, published=published)
 
     data = {
         'version': release,
@@ -448,7 +495,7 @@ def prepare_astro(args, *, public_dir=None, output=None):
         'fingerprintUrl': f'{PROJECT}/blob/v{release}/packaging/apt/FINGERPRINT',
         'assets': asset_entries(release),
         'esptool': {
-            'command': esptool_command(info),
+            'command': esptool_command(info if info and info.get('flash_settings') else None),
             'flashMode': settings['flash_mode'],
             'flashSize': settings['flash_size'],
             'flashFreq': settings['flash_freq'],
@@ -686,6 +733,7 @@ def serve(out, port):
 def add_prepare_args(parser):
     parser.add_argument('--firmware', type=Path)
     parser.add_argument('--screenshots', type=Path)
+    parser.add_argument('--from-published', type=Path)
     parser.add_argument('--release', action='store_true')
     parser.add_argument('--apt-url', default=PAGES_URL)
     parser.add_argument('--fingerprint')

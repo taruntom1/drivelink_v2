@@ -366,12 +366,14 @@ CI runs on every pull request, on pushes to `main` and on pushed release tags. E
   `apt-publish` and `guide-deploy`.
 - `.github/workflows/docs.yml` runs on pushes to `main`, pull requests touching
   guide/protocol/version files, and `workflow_dispatch`. It installs Node 22
-  (cached on `guide/package-lock.json`), runs `tools/guide.py prepare`,
-  `npm ci`, `npm run build`, and `tools/guide.py check`. On non-PR events it
-  checks out `gh-pages`, combines the freshly built site with any existing
-  `dists/`, `pool/`, and `drivelink-archive-keyring.asc` via
-  `tools/guide.py combine` (verified with `tools/apt_repo.py verify`), and
-  deploys to GitHub Pages without disturbing the signed apt repository.
+  (cached on `guide/package-lock.json`), checks out `gh-pages` (when present),
+  runs `tools/guide.py prepare --from-published build/gh-pages` (reusing the
+  published light/dark GUI screenshots and Web Flasher firmware), `npm ci`,
+  `npm run build`, and `tools/guide.py check`. On non-PR events it combines the
+  freshly built site with any existing `dists/`, `pool/`, and
+  `drivelink-archive-keyring.asc` via `tools/guide.py combine` (verified with
+  `tools/apt_repo.py verify`), and deploys to GitHub Pages without disturbing
+  the signed apt repository.
 - `agent` runs `agent` in an `ubuntu:26.04` container with `tools/setup_linux.sh agent` (no Qt), and uploads `agent-validation` on failure. `host-linux-tests` skips the `agent` ctest label, so each test runs once.
 - `ros` runs `ros` in the `ros:lyrical` and `ros:jazzy` images (a matrix) with `tools/setup_linux.sh ros`, and uploads `ros-<distro>-validation`.
 - `linux-package` runs `deb` in a matrix of `ubuntu:26.04` and `ubuntu:24.04`
