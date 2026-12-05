@@ -2,9 +2,10 @@
 
 Tracking status for the documentation migration specified in [design.md](design.md) and [implementation-plan.md](implementation-plan.md).
 
-## Branch Policy
+## Branch & Phase Close-Out Policy
 
-- Each implementation phase (**Phase A** → **Phase F**) is submitted as its own PR targeting the `guide-overhaul` branch, sequentially after the previous phase merges.
+- Each implementation phase (**Phase A** → **Phase F**) is developed on `guide-overhaul-phase-<letter>` cut from latest `origin/guide-overhaul` and submitted as its own PR targeting `guide-overhaul` (never `main`), sequentially after the previous phase merges.
+- At the end of each phase: run all exit checks, push the branch and open the PR into `guide-overhaul`, record the PR link in this file (commit + push), and provide a ready-to-paste handoff prompt for the next phase.
 - Once Phase F passes full verification on `guide-overhaul`, `guide-overhaul` is promoted to `main`.
 
 ## Phase Tracker
@@ -15,8 +16,8 @@ States: `planned`, `in progress`, `in review`, `done`, `blocked`.
 |---|---|---|---|---|---|
 | Phase 1 | Repository, existing guide & codebase audit | — | `done` | — | Audited all 43 pages, `tools/guide.py`, `ci.yml`, `apt` coupling, `gen_theme.py`, firmware/protocol/host ground truth |
 | Phase 2 | Decisions Q&A & written design/plan | `guide-overhaul` | `done` | — | Decisions confirmed; design & plan written in `plans/astro_starlight_migration/` |
-| Phase A | Astro 5 + Starlight scaffold, `gen_theme.py` token sync, `custom.css`, brand SVGs, `tools/guide.py prepare` | `guide-overhaul` | `in review` | [#170](https://github.com/taruntom1/drivelink_v2/pull/170) | Scaffold, `gui-tokens.css` sync, `--dg-*` tokens, brand/hero SVGs, `tools/guide.py prepare`, `.gitignore` complete; `gen_theme.py --check`, `validate.py --only gen`, and `prepare` verified |
-| Phase B | Reusable components (`PhotoSlot`, `GuiScreenshot`, `WebFlasher`, `ProtocolModules`, `ProtocolCodes`) | `guide-overhaul` | `planned` | — | Depends on Phase A |
+| Phase A | Astro 5 + Starlight scaffold, `gen_theme.py` token sync, `custom.css`, brand SVGs, `tools/guide.py prepare` | `guide-overhaul` | `done` | [#170](https://github.com/taruntom1/drivelink_v2/pull/170) | Merged into `guide-overhaul` (`9378bc6`). Scaffold, `gui-tokens.css` sync, `--dg-*` tokens, brand/hero SVGs, `tools/guide.py prepare`, `.gitignore` complete |
+| Phase B | Reusable components (`PhotoSlot`, `GuiScreenshot`, `WebFlasher`, `ProtocolModules`, `ProtocolCodes`) | `guide-overhaul` | `in review` | [#171](https://github.com/taruntom1/drivelink_v2/pull/171) | All 5 components + `env.d.ts` + badge/link styles authored on `guide-overhaul-phase-b`; verified in Node 22 Docker (`astro check`: 0 errors/0 warnings/0 hints; `astro build` + HTML/ARIA/ID assertions in both fallback and staged modes), `gen_theme.py --check`, `guide.py prepare`, and `validate.py --only gen` |
 | Phase C | 10 hand-authored theme-aware inline SVG diagram components | `guide-overhaul` | `planned` | — | Depends on Phase A |
 | Phase D | Migrate 43 pages + author 3 new pages (`concepts/protocol`, `reference/cli`, `reference/vdev`) | `guide-overhaul` | `planned` | — | Depends on Phases B & C |
 | Phase E | Remove legacy Python renderer, update `tools/guide.py`, tests, `validate.py`, `docs.yml`, `ci.yml` | `guide-overhaul` | `planned` | — | Depends on Phase D |
