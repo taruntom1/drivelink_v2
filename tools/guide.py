@@ -18,8 +18,6 @@ import tempfile
 import unicodedata
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
-from markdown_it import MarkdownIt
-
 import version
 
 
@@ -103,6 +101,8 @@ def heading_ids(state):
 
 def markdown():
     # Guide contributors own the templates as well as the Markdown.
+    from markdown_it import MarkdownIt
+
     parser = MarkdownIt('commonmark', {'html': True}).enable(['table', 'strikethrough'])
     parser.core.ruler.after('inline', 'guide_ids', heading_ids)
     parser.renderer.rules['table_open'] = lambda *_: '<div class="table-scroll"><table>\n'
@@ -156,7 +156,7 @@ def asset_url(name, release):
     return f'{PROJECT}/releases/download/v{release}/{quote(name.replace("~", "."))}'
 
 
-def asset_links(release):
+def asset_entries(release):
     names = {
         'windows': (f'DriveLink-{release}-setup.exe', 'Download the Windows installer'),
         'gui_amd64': (f'drivelink_{release}~ubuntu26.04_amd64.deb', 'Download the amd64 package'),
@@ -166,7 +166,17 @@ def asset_links(release):
         'firmware': (f'drivelink-firmware-{release}.zip', 'Download the firmware zip'),
         'checksums': ('SHA256SUMS', 'Download SHA256SUMS'),
     }
-    return {key: f'[{label}]({asset_url(name, release)})' for key, (name, label) in names.items()}
+    return {
+        key: {'filename': name, 'label': label, 'url': asset_url(name, release)}
+        for key, (name, label) in names.items()
+    }
+
+
+def asset_links(release):
+    return {
+        key: f'[{entry["label"]}]({entry["url"]})'
+        for key, entry in asset_entries(release).items()
+    }
 
 
 def firmware_info(folder, release, strict):
@@ -285,10 +295,10 @@ def screenshot(out, shots, scenario, strict):
             f'</picture><figcaption>{caption}</figcaption></figure>')
 
 
-def protocol_reference():
-    # Use the same validated model and Markdown emitters as the wire reference.
+def load_protocol_defs():
     sys.path.insert(0, str(ROOT / 'tools/gen'))
     try:
+        import descriptor_hash
         import emit_docs
         import model
     finally:
@@ -297,6 +307,294 @@ def protocol_reference():
         defs = model.load_defs(ROOT / 'protocol/defs')
     except model.SpecError as exc:
         raise GuideError(f'protocol reference: {exc}') from exc
+    return defs, descriptor_hash.descriptor_hash(defs), emit_docs
+
+
+def protocol_data():
+    defs, hash_value, emit_docs = load_protocol_defs()
+    reg = defs['registry']
+    source_ids = {s['name']: s['id'] for s in defs['diag']['sources']}
+
+    types = []
+    for spec in defs['types']:
+        live = [i for i in spec['items'] if not i['retired']]
+        retired = [
+            {'id': i['id'], 'idHex': f"0x{i['id']:04X}", 'name': i['name']}
+            for i in spec['items'] if i['retired']
+        ]
+
+        def serialize_items(kind):
+            rows = []
+            for item in live:
+                if item['kind'] != kind:
+                    continue
+                vtype = item['type']
+                if item['values']:
+                    vtype = 'enum (' + ', '.join(f"{v['name']}={v['value']}" for v in item['values']) + ')'
+                flags = list(item['flags'])
+                if item['ref']:
+                    flags.append(f"ref:{item['ref']}")
+                rows.append({
+                    'id': item['id'],
+                    'idHex': f"0x{item['id']:04X}",
+                    'name': item['name'],
+                    'type': item['type'],
+                    'typeDisplay': vtype,
+                    'unit': item['unit'],
+                    'range': emit_docs.range_text(item),
+                    'default': emit_docs.value_text(item, 'default'),
+                    'flags': flags,
+                    'ref': item['ref'],
+                    'values': item['values'],
+                    'description': item['description'],
+                })
+            return rows
+
+        actions = [
+            {
+                'id': item['id'],
+                'idHex': f"0x{item['id']:04X}",
+                'name': item['name'],
+                'runsIn': item['runs_in'],
+                'args': item['args'],
+                'argsDisplay': emit_docs.arg_list(item['args']),
+                'results': item['results'],
+                'resultsDisplay': emit_docs.arg_list(item['results']),
+                'blob': item['blob'],
+                'description': item['description'],
+            }
+            for item in live if item['kind'] == 'action'
+        ]
+
+        types.append({
+            'type': spec['type'],
+            'ns': spec['ns'],
+            'typeId': spec['type_id'],
+            'typeIdHex': f"0x{spec['type_id']:02X}",
+            'loops': spec['loops'],
+            'description': spec['description'],
+            'params': serialize_items('param'),
+            'signals': serialize_items('signal'),
+            'inputs': serialize_items('input'),
+            'actions': actions,
+            'retired': retired,
+        })
+
+    enums = reg['wire_enums']
+    results = [{'code': value, 'name': name} for name, value in enums['Result'].items()]
+    details = [{'code': value, 'name': name} for name, value in enums['Detail'].items()]
+    diagnostics = [
+        {
+            'source': c['source'],
+            'sourceId': source_ids[c['source']],
+            'sourceIdHex': f"0x{source_ids[c['source']]:02X}",
+            'code': c['code'],
+            'codeHex': f"0x{c['code']:04X}",
+            'name': c['name'],
+            'severity': c['severity'],
+            'kind': c['kind'],
+            'clears': c['clears'],
+            'blocksArm': c['blocks_arm'],
+            'disarms': c['disarms'],
+            'retired': c['retired'],
+            'arg0': '-' if c['arg0'] is None else c['arg0'],
+            'arg1': '-' if c['arg1'] is None else c['arg1'],
+            'description': c['description'],
+        }
+        for c in defs['diag']['codes']
+    ]
+    msg_types = [
+        {
+            'value': m['value'],
+            'valueHex': f"0x{m['value']:02X}",
+            'name': m['name'],
+            'class': m['class'],
+            'direction': emit_docs.DIRECTION_TEXT[m['direction']],
+            'description': m['description'],
+        }
+        for m in reg['msg_types']
+    ]
+    channel_ranges = [
+        {
+            'name': r['name'],
+            'symbol': r['symbol'],
+            'first': r['first'],
+            'firstHex': f"0x{r['first']:02X}",
+            'last': r['last'],
+            'lastHex': f"0x{r['last']:02X}",
+            'usableCount': r['usable_count'],
+            'direction': emit_docs.DIRECTION_TEXT[r['direction']],
+            'description': r['description'],
+        }
+        for r in reg['channel_ranges']
+    ]
+    return {
+        'descriptorHash': f'0x{hash_value:08X}',
+        'systemTypeId': f"0x{reg['system_type_id']:02X}",
+        'loopTypeId': f"0x{reg['loop_type_id']:02X}",
+        'msgTypes': msg_types,
+        'channelRanges': channel_ranges,
+        'results': results,
+        'details': details,
+        'diagnostics': diagnostics,
+        'types': types,
+    }
+
+
+def sync_public_vendor(public_dir):
+    """Sync local esp-web-tools scripts and third-party license notices into guide/public."""
+    resources = ROOT / 'host/gui/resources'
+    vendor = GUIDE / 'vendor/esp-web-tools'
+
+    esp_dst = public_dir / 'esp-web-tools'
+    if esp_dst.exists():
+        shutil.rmtree(esp_dst)
+    esp_dst.mkdir(parents=True, exist_ok=True)
+    for path in sorted(vendor.glob('*.js')):
+        shutil.copyfile(path, esp_dst / path.name)
+
+    notices = public_dir / 'third-party'
+    if notices.exists():
+        shutil.rmtree(notices)
+    notices.mkdir(parents=True, exist_ok=True)
+    for source, name in [
+        (resources / 'fonts/Inter-OFL.txt', 'Inter-OFL.txt'),
+        (resources / 'fonts/JetBrainsMono-OFL.txt', 'JetBrainsMono-OFL.txt'),
+        (resources / 'icons/LICENSE', 'Lucide-LICENSE.txt'),
+        (vendor / 'LICENSE', 'ESP-Web-Tools-LICENSE.txt'),
+        (GUIDE / 'vendor/NOTICES.md', 'NOTICES.md'),
+    ]:
+        shutil.copyfile(source, notices / name)
+    for license_file in sorted((GUIDE / 'vendor/licenses').glob('*.txt')):
+        shutil.copyfile(license_file, notices / license_file.name)
+    links = ''.join(f'<li><a href="{quote(file.name)}">{html.escape(file.name)}</a></li>'
+                    for file in sorted(notices.iterdir()))
+    write(notices / 'index.html',
+          '<!doctype html><html lang="en"><meta charset="utf-8"><title>Third-party notices</title>'
+          f'<body><main><h1>Third-party notices</h1><ul>{links}</ul></main></body></html>\n')
+
+
+def stage_public_firmware(public_dir, folder, info):
+    """Stage or clear guide/public/flash/ for Astro's WebFlasher component."""
+    flash_dir = public_dir / 'flash'
+    if flash_dir.exists():
+        shutil.rmtree(flash_dir)
+    if info is None:
+        return {
+            'available': False,
+            'version': None,
+            'manifestUrl': f'{BASE}flash/manifest.json',
+            'scriptUrl': f'{BASE}esp-web-tools/install-button.js',
+        }
+    flash_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(folder / MERGED, flash_dir / MERGED)
+    manifest = {
+        'name': 'DriveLink',
+        'version': info['version'],
+        'new_install_prompt_erase': False,
+        'builds': [{'chipFamily': 'ESP32-S3', 'parts': [{'path': MERGED, 'offset': 0}]}],
+    }
+    write(flash_dir / 'manifest.json', json.dumps(manifest, indent=2) + '\n')
+    return {
+        'available': True,
+        'version': info['version'],
+        'manifestUrl': f'{BASE}flash/manifest.json',
+        'scriptUrl': f'{BASE}esp-web-tools/install-button.js',
+    }
+
+
+def stage_public_screenshots(public_dir, shots, strict):
+    """Validate and stage all 14 light/dark 1920x1080 GUI screenshots into guide/public/images/screenshots/."""
+    scenarios = json.loads(read(GUIDE / 'screenshots.json'))
+    if set(scenarios) != set(FIGURES) or len(scenarios) != len(FIGURES):
+        raise GuideError('each listed screenshot needs one guide figure')
+
+    target_dir = public_dir / 'images/screenshots'
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+
+    if shots is None and strict:
+        raise GuideError('a release build needs the guide screenshots')
+
+    entries = {}
+    for scenario in scenarios:
+        alt, caption = FIGURES[scenario]
+        light_name = f'{scenario}-light.png'
+        dark_name = f'{scenario}-dark.png'
+        available = False
+        if shots is not None:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            for theme, filename in (('light', light_name), ('dark', dark_name)):
+                items = [path for path in (shots / scenario).glob('*.png')
+                         if theme in path.stem.lower() and png_size(path) == (1920, 1080)]
+                if len(items) != 1:
+                    raise GuideError(f'{scenario} needs exactly one {theme} 1920×1080 screenshot')
+                shutil.copyfile(items[0], target_dir / filename)
+            available = True
+        entries[scenario] = {
+            'alt': alt,
+            'caption': caption,
+            'available': available,
+            'lightUrl': f'{BASE}images/screenshots/{light_name}',
+            'darkUrl': f'{BASE}images/screenshots/{dark_name}',
+        }
+    return entries
+
+
+def prepare_astro(args):
+    """Generate guide/src/data/generated.json and sync static vendor/firmware/screenshot inputs."""
+    release = version.base()
+    apt_url = args.apt_url.rstrip('/')
+    if args.release and apt_url != PAGES_URL:
+        raise GuideError('release builds must use the public apt URL')
+    if not re.fullmatch(r'(?:https://[A-Za-z0-9_./:-]+|http://localhost(?::\d+)?/[A-Za-z0-9_./-]+)', apt_url):
+        raise GuideError('apt URL must use HTTPS or http://localhost')
+
+    public_fingerprint = fingerprint(read(FINGERPRINT))
+    key_fingerprint = fingerprint(args.fingerprint or public_fingerprint)
+    if args.release and key_fingerprint != public_fingerprint:
+        raise GuideError('release builds must use the committed apt fingerprint')
+
+    info = firmware_info(args.firmware, release, args.release)
+    settings = info['flash_settings'] if info else {
+        'flash_mode': 'dio', 'flash_size': '16MB', 'flash_freq': '80m',
+    }
+
+    public_dir = GUIDE / 'public'
+    sync_public_vendor(public_dir)
+    flasher = stage_public_firmware(public_dir, args.firmware, info)
+    screenshots = stage_public_screenshots(public_dir, args.screenshots, args.release)
+
+    data = {
+        'version': release,
+        'releaseMode': bool(args.release),
+        'projectUrl': PROJECT,
+        'releaseUrl': f'{PROJECT}/releases/tag/v{release}',
+        'basePath': BASE.rstrip('/'),
+        'aptUrl': apt_url,
+        'fingerprint': key_fingerprint,
+        'fingerprintIsOfficial': key_fingerprint == public_fingerprint,
+        'fingerprintUrl': f'{PROJECT}/blob/v{release}/packaging/apt/FINGERPRINT',
+        'assets': asset_entries(release),
+        'esptool': {
+            'command': esptool_command(info),
+            'flashMode': settings['flash_mode'],
+            'flashSize': settings['flash_size'],
+            'flashFreq': settings['flash_freq'],
+            'mergedFile': MERGED,
+        },
+        'flasher': flasher,
+        'screenshots': screenshots,
+        'protocol': protocol_data(),
+    }
+    output = GUIDE / 'src/data/generated.json'
+    write(output, json.dumps(data, indent=2, ensure_ascii=False) + '\n')
+    return output
+
+
+def protocol_reference():
+    # Use the same validated model and Markdown emitters as the wire reference.
+    defs, _, emit_docs = load_protocol_defs()
 
     modules = []
     for spec in defs['types']:
@@ -515,6 +813,12 @@ def serve(out, port):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='action', required=True)
+    prepare = sub.add_parser('prepare')
+    prepare.add_argument('--firmware', type=Path)
+    prepare.add_argument('--screenshots', type=Path)
+    prepare.add_argument('--release', action='store_true')
+    prepare.add_argument('--apt-url', default=PAGES_URL)
+    prepare.add_argument('--fingerprint')
     build = sub.add_parser('build')
     build.add_argument('--firmware', type=Path)
     build.add_argument('--screenshots', type=Path)
@@ -531,7 +835,10 @@ def main(argv=None):
     merge.add_argument('--out', type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        if args.action == 'build':
+        if args.action == 'prepare':
+            output = prepare_astro(args)
+            print(f'Prepared {output}')
+        elif args.action == 'build':
             OUT.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix='guide-', dir=OUT.parent) as staging:
                 ready = Path(staging) / 'site'
