@@ -1,4 +1,7 @@
 ---
+import generated from '../../data/generated.json';
+
+const descriptorHash = generated.protocol.descriptorHash;
 ---
 
 <figure class="dl-diagram not-content">
@@ -7,7 +10,7 @@
     viewBox="0 0 780 360"
     fill="none"
     role="img"
-    aria-label="DriveLink binary wire frame layout, channel ranges, and self-description handshake: 3-byte 0xAA preamble, 1-byte MSG_TYPE, 2-byte little-endian LEN (0 to 1024), 1-byte HCRC (CRC-8/SMBUS over MSG_TYPE and LEN), variable payload (core v10, diag v3, time v1, agent v3), and 2-byte CRC16 CCITT-FALSE; channels cover 0x01-0x3F commands, 0x40-0x7F responses, 0x80 status, 0x81-0x9F sub groups, 0xA0-0xBF cmd groups, and 0xC0-0xFE events; GET_INFO returns descriptor hash 0x7FB5CC36 for GET_TYPES, GET_ITEMS, GET_ENUM, and GET_CODES"
+    aria-label={`DriveLink binary wire frame layout, channel ranges, and self-description handshake: 3-byte 0xAA preamble, 1-byte MSG_TYPE, 2-byte little-endian LEN (0 to 1024), 1-byte HCRC (CRC-8/SMBUS over MSG_TYPE and LEN), variable payload (core v12, diag v3, time v1, agent v3), and 2-byte CRC16 CCITT-FALSE; channels cover 0x01-0x3F commands, 0x40-0x7F responses, 0x80 status, 0x81-0x9F sub groups, 0xA0-0xBF cmd groups, and 0xC0-0xFE events; GET_INFO returns descriptor hash ${descriptorHash} for GET_TYPES, GET_ITEMS, GET_ENUM, and GET_CODES`}
   >
     <defs>
       <pattern id="wire-dots" width="16" height="16" patternUnits="userSpaceOnUse">
@@ -56,7 +59,7 @@
     <rect x="406" y="36" width="236" height="68" rx="8" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.4" />
     <text x="524" y="54" text-anchor="middle" fill="var(--dg-violet-text)" font-size="9" font-weight="700" letter-spacing="0.05em">PAYLOAD (0..1024 BYTES)</text>
     <text x="524" y="73" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.8" font-weight="700">version u8 | header | body</text>
-    <text x="524" y="92" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.6">core v10 · diag v3 · time v1 · agent v3</text>
+    <text x="524" y="92" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.6">core v12 · diag v3 · time v1 · agent v3</text>
 
     <!-- Field 6: CRC16 -->
     <rect x="646" y="36" width="116" height="68" rx="8" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.4" />
@@ -127,7 +130,7 @@
     <!-- Step 1 -->
     <rect x="458" y="205" width="292" height="44" rx="8" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.2" />
     <text x="470" y="222" class="dg-mono" fill="var(--dg-text)" font-size="9.8" font-weight="700">1. system.GET_INFO (family 1, op 1)</text>
-    <text x="470" y="239" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.8">hash 0x7FB5CC36 · core v10 · max_payload</text>
+    <text x="470" y="239" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.8">hash {descriptorHash} · core v12 · max_payload</text>
 
     <!-- Down Arrow -->
     <path d="M 604 249 L 604 265" stroke="var(--dg-violet-stroke)" stroke-width="1.6" marker-end="url(#wire-arr-violet)" />
@@ -142,7 +145,7 @@
     <text x="458" y="340" fill="var(--dg-emerald-text)" font-size="8.8" font-weight="600">Generic GUI, CLI &amp; ROS discover items at runtime.</text>
   </svg>
   <figcaption class="dl-diagram__caption">
-    <span><strong>Every UART and TCP message shares one compact 9-byte binary envelope.</strong> A separate header CRC rejects noise after 7 bytes, and <code class="dg-mono">GET_INFO</code> advertises descriptor hash <code class="dg-mono">0x7FB5CC36</code> so generic hosts discover all module parameters, signals, and fault codes on connect.</span>
+    <span><strong>Every UART and TCP message shares one compact 9-byte binary envelope.</strong> A separate header CRC rejects noise after 7 bytes, and <code class="dg-mono">GET_INFO</code> advertises descriptor hash <code class="dg-mono">{descriptorHash}</code> so generic hosts discover all module parameters, signals, and fault codes on connect.</span>
     <div class="dl-diagram__legend" aria-hidden="true">
       <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--cyan"></span>Header &amp; request/reply channels</span>
       <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--amber"></span>HCRC &amp; command streams</span>

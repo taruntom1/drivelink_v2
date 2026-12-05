@@ -74,8 +74,9 @@ class GuideTest(unittest.TestCase):
     def test_doc_slugs_include_home_and_all_new_pages(self):
         slugs = guide.doc_slugs()
         self.assertIn('', slugs)
-        self.assertEqual(len(slugs), 46)
-        for slug in ('start', 'apt', 'flash', 'concepts/protocol', 'reference/cli', 'reference/vdev'):
+        self.assertEqual(len(slugs), 48)
+        for slug in ('start', 'apt', 'flash', 'pc/settings', 'pc/servo',
+                     'concepts/protocol', 'reference/cli', 'reference/vdev'):
             self.assertIn(slug, slugs)
 
     def test_protocol_data_emits_modules_enums_and_diagnostics(self):
@@ -83,6 +84,7 @@ class GuideTest(unittest.TestCase):
         self.assertRegex(data['descriptorHash'], r'^0x[0-9A-F]{8}$')
         types_by_name = {t['type']: t for t in data['types']}
         self.assertIn('actuator.pwm_dir', types_by_name)
+        self.assertIn('actuator.servo_pwm', types_by_name)
         pwm = types_by_name['actuator.pwm_dir']
         self.assertTrue(pwm['params'])
         self.assertTrue(pwm['signals'])
@@ -97,6 +99,7 @@ class GuideTest(unittest.TestCase):
 
         diag_by_name = {d['name']: d for d in data['diagnostics']}
         self.assertIn('CrcError', diag_by_name)
+        self.assertIn('ConfigInvalid', diag_by_name)
         self.assertIn('severity', diag_by_name['CrcError'])
         self.assertIn('blocksArm', diag_by_name['CrcError'])
 
@@ -111,7 +114,7 @@ class GuideTest(unittest.TestCase):
         self.assertFalse(data['releaseMode'])
         self.assertTrue(data['fingerprintIsOfficial'])
         self.assertFalse(data['flasher']['available'])
-        self.assertEqual(len(data['screenshots']), 14)
+        self.assertEqual(len(data['screenshots']), 15)
         self.assertTrue(all(not s['available'] for s in data['screenshots'].values()))
         self.assertIn('protocol', data)
         self.assertTrue((public_dir / 'esp-web-tools/install-button.js').is_file())

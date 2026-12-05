@@ -38,7 +38,7 @@
   <circle cx="40" cy="40" r="4.5" fill="#34d399"/>
   <text x="52" y="44" fill="#eef2f6" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="700">DriveLink Runtime</text>
   <rect x="178" y="30" width="90" height="20" rx="10" fill="#132a4f" stroke="#3b7be8" stroke-width="1"/>
-  <text x="223" y="43.5" text-anchor="middle" fill="#9bc0ff" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" font-weight="600">CORE v10</text>
+  <text x="223" y="43.5" text-anchor="middle" fill="#9bc0ff" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" font-weight="600">CORE v12</text>
   <rect x="276" y="30" width="84" height="20" rx="10" fill="#0d2a1f" stroke="#34d399" stroke-width="1"/>
   <text x="318" y="43.5" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" font-weight="600">1000 Hz RT</text>
   <text x="444" y="43.5" text-anchor="end" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.5">921.6k 8N1</text>

@@ -20,7 +20,7 @@ All global options must appear **before** the command name (except `--timeout-ms
 | --- | --- | --- |
 | `--endpoint URI` | Required *(except `agent-browse`)* | Target endpoint: `serial://COM3`, `serial:///dev/ttyUSB0`, or `tcp://HOST:PORT`. |
 | `--json` | Off | Emit machine-readable JSON envelopes (or one NDJSON envelope per line for streaming commands). |
-| `--baud RATE` | `921600` | Serial baud rate (up to `4000000`). Ignored for TCP endpoints. |
+| `--baud RATE` | `auto` | Serial baud rate: `auto` detects the board’s rate automatically, or pass a fixed rate (`9600`–`4000000`). Ignored for TCP endpoints. |
 | `--timeout-ms MS` | `1500` | Request or browse timeout in milliseconds (up to `60000`). |
 | `--device ALIAS\|ID12` | None | Connect through `drivelink-agent` to a configured device alias or 12-hex device ID. Requires a `tcp://` endpoint and a token. |
 | `--token TOKEN` | `DRIVELINK_AGENT_TOKEN` | Shared secret for `drivelink-agent`. If omitted, the CLI falls back to the `DRIVELINK_AGENT_TOKEN` environment variable. |
@@ -29,12 +29,12 @@ All global options must appear **before** the command name (except `--timeout-ms
 | `--help` | — | Print usage and command list without opening any port. |
 
 <Aside type="note" title="Writes are never retried">
-  `drivelink-cli` verifies core protocol v10 before any mutation and never retries a write command automatically. A timeout on a write command has an unknown outcome; inspect device state (`info`, `instances`, `get`) before retrying.
+  `drivelink-cli` verifies core protocol v12 before any mutation and never retries a write command automatically. A timeout on a write command has an unknown outcome; inspect device state (`info`, `instances`, `get`) before retrying.
 </Aside>
 
 ## Reference syntax (`REF`)
 
-Parameters, signals, inputs, and actions are addressed as `TYPE:INSTANCE:ITEM`. Each component accepts decimal or `0x`-prefixed hexadecimal (for example `0:0:4` for `system.watchdog_ms`, or `0x20:0:0x0100`). Values are parsed against the live device descriptors (`true`/`false`, integers, floats, or enum names).
+Parameters, signals, inputs, and actions are addressed as `TYPE:INSTANCE:ITEM`. Each component accepts decimal or `0x`-prefixed hexadecimal (for example `0:0:4` for `system.watchdog_ms`, `0:0:16` for `limits.loops`, `0:0:48` for `link.baud`, or `0x20:0:0x0100`). Values are parsed against the live device descriptors (`true`/`false`, integers, floats, or enum names).
 
 ## Command groups
 
@@ -42,7 +42,7 @@ Parameters, signals, inputs, and actions are addressed as `TYPE:INSTANCE:ITEM`. 
 
 | Command | Arguments | Purpose |
 | --- | --- | --- |
-| `info` | — | Read protocol/firmware version, build ID, descriptor hash, device ID (12 lowercase hex digits), name, flags, and running loops. |
+| `info` | — | Read protocol/firmware version, build ID, descriptor hash, device ID (12 lowercase hex digits), name, `link_trial_ms`, flags, and running loops. |
 | `name` | `[TEXT]` | Read the device name, or set it live (0–16 UTF-8 bytes without C0/C1 control characters; `name ""` clears). `save` persists it; `revert` restores it. |
 | `types` | — | List all module types supported by the board (including built-in system `0` and loop `5`). |
 | `items` | `TYPE` | List every parameter, signal, input, and action descriptor for `TYPE`. |
@@ -74,10 +74,11 @@ Parameters, signals, inputs, and actions are addressed as `TYPE:INSTANCE:ITEM`. 
 | `arm` | — | Request `ARM`. Refusals exit with code `5` and report the wire `result` and `detail`. |
 | `disarm` | — | Send fast `DISARM` (`MSG_TYPE 0x03`), handled directly in UART RX. |
 | `ack-fault` | — | Acknowledge a latched fault after its active condition has cleared while disarmed. |
-| `save` | — | Commit live parameters, device name, and pending layout to flash. |
+| `save` | — | Commit live parameters, device name, and pending layout/system settings to flash. |
 | `revert` | — | Revert live parameters and device name to the last saved configuration. |
 | `factory-reset` | — | Erase saved configuration and reboot to the factory layout. |
-| `reboot` | — | Reboot the board cleanly. |
+| `reboot` | — | Reboot the board cleanly. When a serial link change is pending, prints the trial window and `link-confirm` command. |
+| `link-confirm` | — | Confirm an active serial link trial (`LINK_CONFIRM`) after changing `link.baud`, `link.tx_pin`, or `link.rx_pin` (see [Device settings](/drivelink_v2/pc/settings/)). |
 | `exit-safe-mode` | — | Clear the crash counter and reboot out of safe mode. |
 | `bench-crash` / `bench-stall` | *(none)* / `LOOP DURATION_MS` | Test hooks enabled only in `CONFIG_CORE_BENCH_CRASH` firmware or `drivelink-vdev --allow-crash`. Rejected by normal firmware. |
 

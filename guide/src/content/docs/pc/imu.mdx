@@ -38,4 +38,19 @@ You need the Adafruit BNO055 breakout, a drive layout, and the app connected. Ke
 
 <GuiScreenshot scenario="layout-calibration-applied" />
 
-Continue to [Update firmware](/drivelink_v2/pc/update/) when a newer DriveLink release is available.
+## Adjust measurement scaling
+
+If an axis reads slightly high or low after calibration, each `imu.bno055` instance provides live, persistent divisor parameters under **Layout → Params** (also discoverable with `drivelink-cli items 48`):
+
+| Parameters | Scaled signals |
+| --- | --- |
+| `calibration.gyro_scale_x/y/z` | `gyro.x/y/z` |
+| `calibration.accel_scale_x/y/z` | `accel.x/y/z` |
+| `calibration.linear_accel_scale_x/y/z` | `linear_accel.x/y/z` |
+| `calibration.gravity_scale_x/y/z` | `gravity.x/y/z` |
+| `calibration.mag_scale_x/y/z` | `mag.x/y/z` |
+| `calibration.temperature_scale` | `temperature` (rounded to the nearest whole °C) |
+
+The board divides each decoded measurement by its divisor before publishing—for example, if measured `gyro.z` reads 3.2% high, set `calibration.gyro_scale_z` to `1.032`. The default divisor is `1.0` and allowed values are `0.1` to `10.0`. Euler angles and quaternions continue to report the BNO055’s fused orientation. Scaling takes effect on the next sample; select **Save** to keep it across reboots or **Revert** to restore the saved value.
+
+If you are adding an RC PWM servo, continue to [Add and calibrate an RC servo](/drivelink_v2/pc/servo/). Otherwise, continue to [Update firmware](/drivelink_v2/pc/update/) when a newer DriveLink release is available.

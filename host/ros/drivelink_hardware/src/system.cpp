@@ -1,7 +1,5 @@
-// drivelink_hardware/DriveLinkSystem (README.md; the design is
-// plans/host-architecture.md "drivelink_hardware (ROS 2)"). H4a: the state
-// path. H4b: the command path (command groups, the mode switch, ARM/DISARM,
-// write(), ERROR on a disarm while armed).
+// DriveLinkSystem handles ROS state, command groups and lifecycle transitions.
+// See host/ros/drivelink_hardware/README.md for the plugin contract.
 #include "drivelink_hardware/system.hpp"
 #include "drivelink_hardware/mapping.hpp"
 
@@ -125,6 +123,9 @@ std::string refusal(uint8_t result, uint8_t detail)
     case defs::Detail::FaultActive: d = "FaultActive (a fault condition is still active)"; break;
     case defs::Detail::MonitorUnavailable: d = "MonitorUnavailable"; break;
     case defs::Detail::RebootPending: d = "RebootPending"; break;
+    case defs::Detail::LinkTrialActive:
+        d = "LinkTrialActive (confirm the serial link trial or wait for it to revert)";
+        break;
     case defs::Detail::OtaActive: d = "OtaActive"; break;
     case defs::Detail::OtaPendingConfirm: d = "OtaPendingConfirm"; break;
     case defs::Detail::WrongState: d = "WrongState"; break;

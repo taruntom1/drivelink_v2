@@ -1,23 +1,28 @@
 // main.cpp - DriveLink v2 entry point.
 //
-// Startup order: diag, UartComm, NVS, the core (init, boot from NVS, start)
-// and its CoreLink, then the diag Reporter. A core that fails to start is
-// reported (core.InitFailed) and left out; the link and diag keep running, so
-// the host can still connect and ask what went wrong. app_main never returns.
+// Startup order: diag, the crash counter (safe mode), NVS and what it holds, the
+// UART on the stored link, the core (CoreConfig from the saved settings,
+// construct, boot, start) and its CoreLink, then the diag Reporter. A core that fails to start is reported
+// (core.InitFailed) and left out; the link and diag keep running, so the host
+// can still connect and ask what went wrong. app_main never returns.
 
 #include <array>
 #include <cstdio>
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "core/core.hpp"
 #include "core/core_link.hpp"
 #include "mod_mock/modules.hpp"
 #include "mod_motor/modules.hpp"
+#include "mod_servo/modules.hpp"
 #include "core/core_config.hpp"
 #include "core/module_type.hpp"
 #include "core/registry.hpp"
+#include "core_os/boot_info.hpp"
+#include "core_os/clock.hpp"
 #include "core_os/kv_store.hpp"
 #include "core_os/bench_affinity.hpp"
 #include "diag.hpp"
@@ -34,7 +39,7 @@ static const char *const TAG = "main";
 
 namespace {
 
-#if CONFIG_DRIVELINK_STACK_LOG_PERIOD_S > 0 && CONFIG_DIAG_CONSOLE_LOG
+#if CONFIG_DIAG_CONSOLE_LOG
 #define DRIVELINK_LOG_STACKS 1
 
 // The firmware's tasks, by the names they are created with. A name with no
@@ -76,9 +81,9 @@ void logStackHighWater(const core::Core *core = nullptr)
 
 /// The module types the core can instantiate. F3b adds the first ones. Each
 /// desc must be its generated kTypeTable entry (checked in startCore()).
-const std::array<const core::ModuleType *, 8> kModuleTypes{
+const std::array<const core::ModuleType *, 9> kModuleTypes{
     mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2], mod_mock::kTypes[3], mod_motor::kTypes[0],
-    mod_motor::kHardwareTypes[0], mod_motor::kHardwareTypes[1], &mod_imu_bno055::kType};
+    mod_motor::kHardwareTypes[0], mod_motor::kHardwareTypes[1], &mod_imu_bno055::kType, &mod_servo::kServoPwmType};
 
 /// `core.NvsInitFailed` arg0 values. Part of the diag contract
 /// (protocol/defs/diag_codes.yaml): never renumber.
@@ -110,12 +115,31 @@ void initNvs()
     }
 }
 
+/// Open the UART on this boot's link: a trial, else the confirmed link, else the
+/// factory one (`core.LinkReverted` for each link that failed). nullptr when none
+/// opens.
+std::unique_ptr<uart_comm::UartComm> openLink(core::LinkBoot &link)
+{
+    do {
+        uart_comm::UartCommConfig cfg{};
+        cfg.tx_pin = link.running.tx_pin;
+        cfg.rx_pin = link.running.rx_pin;
+        cfg.baud_rate = static_cast<int>(link.running.rate());
+        auto uart = std::make_unique<uart_comm::UartComm>(cfg);
+        if (uart->isValid()) {
+            return uart;
+        }
+        ESP_LOGE(TAG, "UartComm failed to start (port=%d tx=%d rx=%d baud=%d)", cfg.port_num, cfg.tx_pin, cfg.rx_pin,
+                 cfg.baud_rate);
+    } while (core::fallBackLink(link, ESP_FAIL));
+    return nullptr;
+}
+
 /// Build, boot and start the core: the registry, the layout and params from
-/// NVS (or the defaults), the instances (none until F3b brings module types)
-/// and the configured loops. The Core lives on the heap: app_main's stack is small. On
+/// the plan (or the defaults), the instances and the configured loops. The Core lives on the heap: app_main's stack is small. On
 /// failure it reports core.InitFailed and returns nullptr; the rest of the
 /// firmware keeps running.
-std::unique_ptr<core::Core> startCore()
+std::unique_ptr<core::Core> startCore(core::BootPlan plan)
 {
     const std::span<const core::ModuleType *const> types(kModuleTypes);
     for (size_t i = 0; i < types.size(); ++i) {
@@ -127,21 +151,21 @@ std::unique_ptr<core::Core> startCore()
         }
     }
 
-    auto c = std::make_unique<core::Core>(core::coreConfigFromKconfig());
-    core::Status st = c->init(types);
-    if (!st.ok()) {
+    core::BringUp up = core::bringUp(std::move(plan), core::coreConfigFromKconfig(), types);
+    core::Status st = up.status;
+    if (!st.ok() && up.stage == core::kInitStageRegistry) {
         DIAG_ERROR(diag::codes::core::kInitFailed, ESP_ERR_INVALID_ARG, core::kInitStageRegistry, st.index,
                    "Core: module registry rejected list index %u (detail %u)", static_cast<unsigned>(st.index),
                    static_cast<unsigned>(st.detail));
         return nullptr;
     }
-    st = c->boot(kvStore());
     if (!st.ok()) {
         DIAG_ERROR(diag::codes::core::kInitFailed, ESP_ERR_INVALID_STATE, core::kInitStageBoot, 0,
                    "Core: boot refused (result %u, detail %u)", static_cast<unsigned>(st.result),
                    static_cast<unsigned>(st.detail));
         return nullptr;
     }
+    std::unique_ptr<core::Core> c = std::move(up.core);
     st = c->start();
     if (!st.ok()) {
         DIAG_ERROR(diag::codes::core::kInitFailed, ESP_ERR_INVALID_STATE, core::kInitStageBoot, 0,
@@ -161,18 +185,39 @@ std::unique_ptr<core::Core> startCore()
     return c;
 }
 
-[[noreturn]] void idleForever(const core::Core *core = nullptr)
+/// A link trial ends in LINK_CONFIRM or in the config task's reboot. This is for
+/// a trial where that task never runs (the core or its link did not start, or it
+/// hangs): nobody could confirm, so go back to the confirmed link.
+void guardLinkTrial(const core::Core *core, bool trial)
 {
-    (void)core;
+    constexpr int64_t kMarginUs = 10'000'000;
+    static const int64_t deadline_us =
+        core_os::nowUs() + (static_cast<int64_t>(core::LinkTrialTimes{}.pins_ms) * 1000) + kMarginUs;
+    if (trial && (core == nullptr || core->linkTrialActive()) && core_os::nowUs() >= deadline_us) {
+        ESP_LOGE(TAG, "Link trial not ended by the core; rebooting to the confirmed link");
+        core_os::reboot();
+    }
+}
+
+[[noreturn]] void idleForever(const core::Core *core = nullptr, bool trial = false)
+{
 #if DRIVELINK_LOG_STACKS
-    constexpr TickType_t kPeriod = pdMS_TO_TICKS(CONFIG_DRIVELINK_STACK_LOG_PERIOD_S * 1000);
+    // diag.stack_log_s is live (0 = off): look at it once a second.
+    uint32_t waited_s = 0;
     while (true) {
-        vTaskDelay(kPeriod);
-        logStackHighWater(core);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        guardLinkTrial(core, trial);
+        const uint32_t period_s = diag::stackLogPeriodS();
+        waited_s = (period_s == 0U) ? 0U : waited_s + 1U;
+        if (period_s != 0U && waited_s >= period_s) {
+            waited_s = 0;
+            logStackHighWater(core);
+        }
     }
 #else
     while (true) {
-        vTaskDelay(pdMS_TO_TICKS(10000));
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        guardLinkTrial(core, trial);
     }
 #endif
 }
@@ -184,24 +229,27 @@ extern "C" void app_main(void)
     // First, so that anything below can report.
     diag::init();
 
-    uart_comm::UartCommConfig uart_cfg{}; // Kconfig defaults
-    uart_comm::UartComm uart(uart_cfg);
-    if (!uart.isValid()) {
+    // Before anything a saved setting decides, the link included.
+    const core::SafeModeDecision safe = core::countBoot();
+    initNvs();
+    core::BootPlan plan = core::loadBoot(kvStore(), safe);
+
+    std::unique_ptr<uart_comm::UartComm> uart_obj = openLink(plan.link);
+    if (!uart_obj) {
         // There is no link to report on. Stay alive so the console stays usable.
-        ESP_LOGE(TAG, "UartComm failed to start (port=%d tx=%d rx=%d); nothing can be reported to the host",
-                 uart_cfg.port_num, uart_cfg.tx_pin, uart_cfg.rx_pin);
+        ESP_LOGE(TAG, "No serial link; nothing can be reported to the host");
         idleForever();
     }
+    uart_comm::UartComm &uart = *uart_obj;
+    const bool trial = plan.link.trial;
 
     // Core owns every protocol-facing service.
-    initNvs();
-    std::unique_ptr<core::Core> core_obj = startCore();
+    std::unique_ptr<core::Core> core_obj = startCore(std::move(plan));
     std::unique_ptr<core::CoreLink> core_link;
     if(core_obj) {
         core_link=std::make_unique<core::CoreLink>(*core_obj,uart);
         if(!core_link->isValid()) { ESP_LOGE(TAG,"core link failed to start"); }
     }
-    (void)core_obj;
 
     // Last, so Boot carries the final instance counts. Records from above are
     // waiting in the diag queue and go out right after Boot.
@@ -214,5 +262,5 @@ extern "C" void app_main(void)
         ESP_LOGE(TAG, "diag reporter failed to start; errors are on the console only");
     }
 
-    idleForever(core_obj.get());
+    idleForever(core_obj.get(), trial);
 }

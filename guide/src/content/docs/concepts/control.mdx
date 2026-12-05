@@ -21,4 +21,8 @@ A **PID** controller adjusts its output using the error now (proportional), accu
 
 <LoopArchitectureDiagram />
 
-Next, [check the first spin](/drivelink_v2/pc/first-spin/) or learn how to [tune a controller](/drivelink_v2/pc/tune/).
+## RC PWM servos
+
+An [RC servo](/drivelink_v2/concepts/glossary/) (`actuator.servo_pwm`) already contains its own internal position loop, so it is a standalone directly-commanded actuator. You command its `position_sp` input directly in radians rather than wiring it into `controller.cascade_pid`. On the ESP32-S3, `actuator.servo_pwm` uses the 14-bit [LEDC](/drivelink_v2/concepts/glossary/) peripheral (up to 8 servo channels sharing up to 4 frequency timers across 50 to 333 Hz), which keeps it completely separate from DC motor `actuator.pwm_dir` channels on MCPWM.
+
+Next, [check the first spin](/drivelink_v2/pc/first-spin/), [add and calibrate an RC servo](/drivelink_v2/pc/servo/), or learn how to [tune a controller](/drivelink_v2/pc/tune/).

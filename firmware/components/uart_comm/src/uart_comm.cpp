@@ -232,6 +232,12 @@ UartComm::UartComm(const UartCommConfig& config)
     m_impl->parser = nullptr;
     m_impl->valid = false;
 
+    if (config.tx_pin < 0 || config.rx_pin < 0 || config.baud_rate <= 0) {
+        ESP_LOGE(TAG, "No pins or rate for UART port %d (tx=%d rx=%d baud=%d)",
+                 m_impl->port, config.tx_pin, config.rx_pin, config.baud_rate);
+        return;
+    }
+
     // Configure UART parameters
     uart_config_t uart_cfg = {};
     uart_cfg.baud_rate = config.baud_rate;
@@ -495,6 +501,11 @@ esp_err_t UartComm::sendCommand(uint8_t msg_type, const uint8_t* payload, size_t
 }
 
 // ── openStream ──────────────────────────────────────────────────────────
+
+size_t UartComm::streamSlotBytes(size_t max_len)
+{
+    return sizeof(StreamSlot) + sizeof(StaticSemaphore_t) + (2U * max_len);
+}
 
 esp_err_t UartComm::openStream(uint8_t channel, size_t max_len)
 {

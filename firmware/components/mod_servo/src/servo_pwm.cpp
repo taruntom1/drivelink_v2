@@ -1,0 +1,668 @@
+#include "mod_servo/modules.hpp"
+#include "mod_servo/hardware.hpp"
+#include "core/instance.hpp"
+#include "core/ram_estimate.hpp"
+#include "core_os/atomics.hpp"
+#include "core_os/clock.hpp"
+#include "core_os/diag_sink.hpp"
+#include "drivelink/protocol/gen/diag_codes.hpp"
+#include "drivelink/protocol/gen/type_actuator_servo_pwm.hpp"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+
+namespace mod_servo {
+namespace {
+
+namespace defs = drivelink::protocol::defs;
+namespace d = defs::actuator_servo_pwm;
+namespace codes = defs::diag::codes::actuator_servo_pwm;
+
+// actuator_servo_pwm.InitFailed arg0 stages (documented in diag_codes.yaml).
+constexpr uint32_t kStartStagePin = 1;
+constexpr uint32_t kStartStageDriver = 2;
+
+enum class DisarmMode : uint8_t {
+    StopPwm = 0,
+    HoldPark = 1,
+};
+
+static_assert(core_os::lockFreeAtomic<bool>() && core_os::lockFreeAtomic<uint32_t>());
+
+/// Convert a pulse width in microseconds to LEDC duty ticks at `resolution_bits`,
+/// rounding to the nearest tick and clamping strictly below 100% duty.
+uint32_t pulseUsToTicks(float pulse_us, uint16_t pwm_freq_hz, uint32_t resolution_bits)
+{
+    const uint32_t scale = 1U << resolution_bits;
+    const uint32_t max_ticks = (scale > 2U) ? (scale - 2U) : 1U;
+    const double raw = std::round((static_cast<double>(pulse_us) * static_cast<double>(pwm_freq_hz) *
+                                   static_cast<double>(scale)) / 1'000'000.0);
+    if (!(raw >= 1.0)) {
+        return 1U;
+    }
+    if (raw >= static_cast<double>(max_ticks)) {
+        return max_ticks;
+    }
+    return static_cast<uint32_t>(raw);
+}
+
+/// actuator.servo_pwm: a standalone directly-commanded positional RC PWM servo.
+///
+/// The hardware output starts forced low. While disarmed or after an
+/// emergencyStop(), the output follows `disarm_mode` (`stop_pwm` forces low;
+/// `hold_park` outputs precomputed `park_position` pulses), except that
+/// `DriverFault`, `ConfigInvalid`, and instance destruction always force low.
+///
+/// Concurrency: `emergencyStop()` may run on the monitor task concurrently with
+/// `tick()`, `onArmTransition()`, and `runAction()` on the owning loop. Every
+/// emergency stop bumps `m_stop_epoch` and closes `m_stopped` before touching
+/// hardware; active writes and ARM releases check `m_stop_epoch` afterward so a
+/// monitor stop is never undone by a racing loop write or release.
+class ServoPwm final : public core::Instance {
+public:
+    ~ServoPwm() override
+    {
+        if (m_out) {
+            (void)m_out->stop();
+            m_out.reset();
+        }
+        if (m_config_diag_raised) {
+            core_os::clearDiag(codes::kConfigInvalid, m_instance);
+            m_config_diag_raised = false;
+        }
+        if (m_fault_raised.exchange(false, std::memory_order_seq_cst)) {
+            core_os::clearDiag(codes::kDriverFault, m_instance);
+        }
+    }
+
+    bool start(core::InstanceContext &ctx) override
+    {
+        m_instance = ctx.instanceId();
+        const bool bound =
+            ctx.bindParam(d::kPwmPin, &m_pwm_pin) &&
+            ctx.bindParam(d::kPwmFreqHz, &m_pwm_freq_hz) &&
+            ctx.bindParam(d::kMinPulseUs, &m_min_pulse_us, &onConfigChanged) &&
+            ctx.bindParam(d::kMaxPulseUs, &m_max_pulse_us, &onConfigChanged) &&
+            ctx.bindParam(d::kMinAngle, &m_min_angle, &onConfigChanged) &&
+            ctx.bindParam(d::kMaxAngle, &m_max_angle, &onConfigChanged) &&
+            ctx.bindParam(d::kLimitMin, &m_limit_min, &onConfigChanged) &&
+            ctx.bindParam(d::kLimitMax, &m_limit_max, &onConfigChanged) &&
+            ctx.bindParam(d::kInvert, &m_invert, &onConfigChanged) &&
+            ctx.bindParam(d::kDisarmMode, &m_disarm_mode, &onConfigChanged) &&
+            ctx.bindParam(d::kParkPosition, &m_park_position, &onConfigChanged) &&
+            ctx.bindParam(d::kTrim, &m_trim, &onConfigChanged) &&
+            ctx.bindParam(d::kMaxSpeed, &m_max_speed) &&
+            ctx.bindSignal(d::kTargetPosition, &m_sig_target_position) &&
+            ctx.bindSignal(d::kAppliedPosition, &m_sig_applied_position) &&
+            ctx.bindSignal(d::kAppliedPulseUs, &m_sig_applied_pulse_us) &&
+            ctx.bindSignal(d::kOutputActive, &m_sig_output_active) &&
+            ctx.bindSignal(d::kWaitingForCommand, &m_sig_waiting_for_command) &&
+            ctx.bindInput(d::kPositionSp, &m_position_sp, &m_position_receipt_us);
+        if (!bound) {
+            return false;
+        }
+        if (m_pwm_pin == defs::kNoGpio) {
+            ctx.fail(kStartStagePin, -1);
+            return false;
+        }
+        // Acquire hardware last: an instance that fails before this holds no
+        // LEDC channel or timer.
+        core_os::Err err = core_os::kOk;
+        m_out = hw::openServoPwm(m_pwm_pin, m_pwm_freq_hz, err);
+        if (!m_out) {
+            ctx.fail(kStartStageDriver, err != core_os::kOk ? err : -1);
+            return false;
+        }
+        const uint32_t res_bits = m_out->resolutionBits();
+        m_resolution_bits = (res_bits >= 1U && res_bits <= 20U) ? res_bits : hw::kDutyResolutionBits;
+
+        recomputeConfig();
+        applyInitialDisarmOutput();
+        return true;
+    }
+
+    void tick(const core::TickContext &t) override
+    {
+        if (m_stopped.load(std::memory_order_acquire)) {
+            tickStopped();
+            return;
+        }
+        if (m_config_invalid.load(std::memory_order_acquire)) {
+            applyEmergencyOutput(true);
+            syncStoppedSignals();
+            return;
+        }
+
+        if (m_position_receipt_us > m_boundary_us) {
+            m_boundary_us = m_position_receipt_us;
+            if (std::isfinite(m_position_sp)) {
+                m_target_pos = std::clamp(m_position_sp, m_limit_min, m_limit_max);
+                m_waiting = false;
+                m_has_target = true;
+            }
+        }
+
+        if (m_waiting) {
+            tickArmedWaiting();
+            return;
+        }
+
+        if (!m_has_target) {
+            tickArmedUnpowered(false);
+            return;
+        }
+
+        float next_pos = m_target_pos;
+        if (m_energized && m_max_speed > 0.0F && std::isfinite(m_applied_pos)) {
+            const float max_step = m_max_speed * std::max(t.dt_s, 0.0F);
+            const float delta = m_target_pos - m_applied_pos;
+            if (std::fabs(delta) > max_step) {
+                next_pos = m_applied_pos + std::copysign(max_step, delta);
+            }
+        }
+
+        const float pulse_us = angleToPulseUs(next_pos);
+        const uint32_t ticks = pulseUsToTicks(pulse_us, m_pwm_freq_hz, m_resolution_bits);
+        const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
+        const core_os::Err err = m_out->writeDuty(ticks);
+        if (err != core_os::kOk) {
+            raiseFault();
+            applyEmergencyOutput(true);
+            m_waiting = false;
+            syncStoppedSignals();
+            return;
+        }
+        if (m_stop_epoch.load(std::memory_order_seq_cst) != epoch ||
+            m_stopped.load(std::memory_order_seq_cst)) {
+            // Monitor raced during writeDuty(): re-apply so stop/park wins.
+            applyEmergencyOutput();
+            m_waiting = false;
+            syncDisarmSignalsAfterEmergency();
+            return;
+        }
+
+        m_energized = true;
+        m_applied_pos = next_pos;
+        m_applied_pulse_us = pulse_us;
+        updateFault(m_stop_failed.load(std::memory_order_seq_cst));
+        m_sig_output_active = true;
+        m_sig_target_position = m_target_pos;
+        m_sig_applied_position = m_applied_pos;
+        m_sig_applied_pulse_us = m_applied_pulse_us;
+        m_sig_waiting_for_command = false;
+    }
+
+    void onArmTransition(bool armed) override
+    {
+        m_armed = armed;
+        m_boundary_us = 0;
+        if (!armed) {
+            m_waiting = false;
+            m_has_target = false;
+            applyEmergencyOutput();
+            syncDisarmSignalsAfterEmergency();
+            return;
+        }
+
+        m_waiting = true;
+        m_has_target = false;
+        const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
+        if (!m_config_invalid.load(std::memory_order_acquire) &&
+            !m_fault_raised.load(std::memory_order_acquire)) {
+            m_stopped.store(false, std::memory_order_seq_cst);
+            if (m_stop_epoch.load(std::memory_order_seq_cst) != epoch) {
+                applyEmergencyOutput();
+                m_waiting = false;
+                syncDisarmSignalsAfterEmergency();
+                return;
+            }
+        }
+        if (m_energized && m_hold_park.load(std::memory_order_acquire) &&
+            !m_config_invalid.load(std::memory_order_acquire)) {
+            const float park_pos = clampedParkPosition();
+            const float park_pulse = angleToPulseUs(park_pos);
+            m_target_pos = park_pos;
+            m_applied_pos = park_pos;
+            m_applied_pulse_us = park_pulse;
+            m_sig_output_active = true;
+            m_sig_target_position = park_pos;
+            m_sig_applied_position = park_pos;
+            m_sig_applied_pulse_us = park_pulse;
+            m_sig_waiting_for_command = true;
+        } else {
+            m_energized = false;
+            m_target_pos = 0.0F;
+            m_applied_pos = 0.0F;
+            m_applied_pulse_us = 0.0F;
+            m_sig_output_active = false;
+            m_sig_target_position = 0.0F;
+            m_sig_applied_position = 0.0F;
+            m_sig_applied_pulse_us = 0.0F;
+            m_sig_waiting_for_command = !m_stopped.load(std::memory_order_acquire);
+        }
+    }
+
+    void emergencyStop() override
+    {
+        if (m_out) {
+            applyEmergencyOutput();
+        }
+    }
+
+    core::Status runAction(uint16_t id, const core::ActionArgs &, core::ActionOut &) override
+    {
+        if (id != d::kRelease && id != d::kPark) {
+            return core::Status::fail(core::Result::InvalidArgument, core::Detail::UnknownRef);
+        }
+        if (!m_armed || m_stopped.load(std::memory_order_acquire)) {
+            return core::Status::fail(core::Result::NotArmed, core::Detail::WrongState);
+        }
+        if (id == d::kRelease) {
+            const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
+            const core_os::Err err = m_out->stop();
+            if (err != core_os::kOk) {
+                raiseFault();
+                applyEmergencyOutput(true);
+                m_waiting = false;
+                syncStoppedSignals();
+                return core::Status::fail(core::Result::Fault, core::Detail::None);
+            }
+            if (m_stop_epoch.load(std::memory_order_seq_cst) != epoch ||
+                m_stopped.load(std::memory_order_seq_cst)) {
+                applyEmergencyOutput();
+                m_waiting = false;
+                syncDisarmSignalsAfterEmergency();
+                return core::Status::fail(core::Result::NotArmed, core::Detail::WrongState);
+            }
+            m_energized = false;
+            m_waiting = true;
+            m_has_target = false;
+            m_boundary_us = std::max(m_position_receipt_us, core_os::nowUs());
+            m_target_pos = 0.0F;
+            m_applied_pos = 0.0F;
+            m_applied_pulse_us = 0.0F;
+            m_sig_output_active = false;
+            m_sig_target_position = 0.0F;
+            m_sig_applied_position = 0.0F;
+            m_sig_applied_pulse_us = 0.0F;
+            m_sig_waiting_for_command = true;
+            return core::Status::success();
+        }
+        // id == d::kPark
+        m_target_pos = clampedParkPosition();
+        m_waiting = false;
+        m_has_target = true;
+        m_boundary_us = std::max(m_position_receipt_us, core_os::nowUs());
+        return core::Status::success();
+    }
+
+private:
+    static void onConfigChanged(void *self, uint16_t)
+    {
+        static_cast<ServoPwm *>(self)->recomputeConfig();
+    }
+
+    bool checkConfig() const
+    {
+        if (m_pwm_freq_hz == 0U) {
+            return false;
+        }
+        if (m_min_pulse_us >= m_max_pulse_us) {
+            return false;
+        }
+        if (static_cast<uint64_t>(m_max_pulse_us) * static_cast<uint64_t>(m_pwm_freq_hz) >= 1'000'000ULL) {
+            return false;
+        }
+        if (!std::isfinite(m_min_angle) || !std::isfinite(m_max_angle) || !(m_min_angle < m_max_angle)) {
+            return false;
+        }
+        if (!std::isfinite(m_limit_min) || !std::isfinite(m_limit_max) || !(m_limit_min <= m_limit_max)) {
+            return false;
+        }
+        if (m_limit_min < m_min_angle || m_limit_max > m_max_angle) {
+            return false;
+        }
+        if (!std::isfinite(m_park_position)) {
+            return false;
+        }
+        return true;
+    }
+
+    float clampedParkPosition() const
+    {
+        return std::clamp(m_park_position, m_limit_min, m_limit_max);
+    }
+
+    float angleToPulseUs(float pos) const
+    {
+        const float trim = std::isfinite(m_trim) ? m_trim : 0.0F;
+        const float span = m_max_angle - m_min_angle;
+        float u = (pos + trim - m_min_angle) / span;
+        u = std::clamp(u, 0.0F, 1.0F);
+        if (m_invert) {
+            u = 1.0F - u;
+        }
+        return static_cast<float>(m_min_pulse_us) +
+               u * static_cast<float>(m_max_pulse_us - m_min_pulse_us);
+    }
+
+    void recomputeConfig()
+    {
+        const bool valid = checkConfig();
+        const bool hold_park = (m_disarm_mode == DisarmMode::HoldPark);
+        if (valid) {
+            const float park_pos = clampedParkPosition();
+            const float park_pulse = angleToPulseUs(park_pos);
+            const uint32_t park_ticks = pulseUsToTicks(park_pulse, m_pwm_freq_hz, m_resolution_bits);
+            m_park_ticks.store(park_ticks, std::memory_order_release);
+        }
+        m_hold_park.store(hold_park, std::memory_order_release);
+        m_config_invalid.store(!valid, std::memory_order_release);
+
+        if (!valid) {
+            if (!m_config_diag_raised) {
+                m_config_diag_raised = true;
+                core_os::raiseDiag(codes::kConfigInvalid, m_instance);
+            }
+            if (m_out && m_stopped.load(std::memory_order_acquire)) {
+                (void)m_out->stop();
+                syncStoppedSignals();
+            }
+        } else if (m_config_diag_raised) {
+            m_config_diag_raised = false;
+            core_os::clearDiag(codes::kConfigInvalid, m_instance);
+        }
+    }
+
+    void applyInitialDisarmOutput()
+    {
+        if (m_hold_park.load(std::memory_order_acquire) &&
+            !m_config_invalid.load(std::memory_order_acquire)) {
+            const float park_pos = clampedParkPosition();
+            const float park_pulse = angleToPulseUs(park_pos);
+            const uint32_t ticks = m_park_ticks.load(std::memory_order_acquire);
+            if (m_out->writeDuty(ticks) == core_os::kOk) {
+                m_energized = true;
+                m_target_pos = park_pos;
+                m_applied_pos = park_pos;
+                m_applied_pulse_us = park_pulse;
+                m_sig_output_active = true;
+                m_sig_target_position = park_pos;
+                m_sig_applied_position = park_pos;
+                m_sig_applied_pulse_us = park_pulse;
+                m_sig_waiting_for_command = false;
+                return;
+            }
+            (void)m_out->stop();
+            raiseFault();
+        }
+        syncStoppedSignals();
+    }
+
+    /// Close the gate and enforce stop_pwm or hold_park. Safe on both the
+    /// owning loop and the monitor task (touches only atomics and `m_out`).
+    void applyEmergencyOutput(bool force_low_only = false)
+    {
+        m_stop_epoch.fetch_add(1U, std::memory_order_seq_cst);
+        m_stopped.store(true, std::memory_order_seq_cst);
+        const bool hard_stop = force_low_only ||
+            !m_hold_park.load(std::memory_order_acquire) ||
+            m_config_invalid.load(std::memory_order_acquire) ||
+            m_fault_raised.load(std::memory_order_acquire);
+        core_os::Err err = core_os::kOk;
+        if (hard_stop) {
+            err = m_out->stop();
+        } else {
+            err = m_out->writeDuty(m_park_ticks.load(std::memory_order_acquire));
+            if (err != core_os::kOk) {
+                (void)m_out->stop();
+            }
+        }
+        m_stop_failed.store(err != core_os::kOk, std::memory_order_seq_cst);
+        if (err != core_os::kOk) {
+            raiseFault();
+        }
+    }
+
+    void tickStopped()
+    {
+        const bool hard_stop = !m_hold_park.load(std::memory_order_acquire) ||
+            m_config_invalid.load(std::memory_order_acquire) ||
+            m_fault_raised.load(std::memory_order_acquire);
+        if (hard_stop) {
+            const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
+            const core_os::Err err = m_out->stop();
+            if (err != core_os::kOk) {
+                m_stop_failed.store(true, std::memory_order_seq_cst);
+                updateFault(true);
+            } else {
+                if (m_stop_epoch.load(std::memory_order_seq_cst) == epoch) {
+                    m_stop_failed.store(false, std::memory_order_seq_cst);
+                }
+                updateFault(m_stop_failed.load(std::memory_order_seq_cst));
+            }
+            syncStoppedSignals();
+            return;
+        }
+
+        // Disarmed in hold_park with valid config and no fault: keep park pulse
+        // updated (e.g. if trim or park_position changed while disarmed).
+        const float park_pos = clampedParkPosition();
+        const float park_pulse = angleToPulseUs(park_pos);
+        const uint32_t ticks = pulseUsToTicks(park_pulse, m_pwm_freq_hz, m_resolution_bits);
+        const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
+        const core_os::Err err = m_out->writeDuty(ticks);
+        if (err != core_os::kOk) {
+            raiseFault();
+            applyEmergencyOutput(true);
+            syncStoppedSignals();
+            return;
+        }
+        if (m_stop_epoch.load(std::memory_order_seq_cst) != epoch) {
+            applyEmergencyOutput();
+            syncDisarmSignalsAfterEmergency();
+            return;
+        }
+        m_stop_failed.store(false, std::memory_order_seq_cst);
+        updateFault(false);
+        m_energized = true;
+        m_target_pos = park_pos;
+        m_applied_pos = park_pos;
+        m_applied_pulse_us = park_pulse;
+        m_sig_output_active = true;
+        m_sig_target_position = park_pos;
+        m_sig_applied_position = park_pos;
+        m_sig_applied_pulse_us = park_pulse;
+        m_sig_waiting_for_command = false;
+    }
+
+    void tickArmedWaiting()
+    {
+        if (m_energized && m_hold_park.load(std::memory_order_acquire)) {
+            const float park_pos = clampedParkPosition();
+            const float park_pulse = angleToPulseUs(park_pos);
+            const uint32_t ticks = pulseUsToTicks(park_pulse, m_pwm_freq_hz, m_resolution_bits);
+            const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
+            const core_os::Err err = m_out->writeDuty(ticks);
+            if (err != core_os::kOk) {
+                raiseFault();
+                applyEmergencyOutput(true);
+                m_waiting = false;
+                syncStoppedSignals();
+                return;
+            }
+            if (m_stop_epoch.load(std::memory_order_seq_cst) != epoch ||
+                m_stopped.load(std::memory_order_seq_cst)) {
+                applyEmergencyOutput();
+                m_waiting = false;
+                syncDisarmSignalsAfterEmergency();
+                return;
+            }
+            m_target_pos = park_pos;
+            m_applied_pos = park_pos;
+            m_applied_pulse_us = park_pulse;
+            updateFault(m_stop_failed.load(std::memory_order_seq_cst));
+            m_sig_output_active = true;
+            m_sig_target_position = park_pos;
+            m_sig_applied_position = park_pos;
+            m_sig_applied_pulse_us = park_pulse;
+            m_sig_waiting_for_command = true;
+            return;
+        }
+        tickArmedUnpowered(true);
+    }
+
+    void tickArmedUnpowered(bool waiting)
+    {
+        const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
+        const core_os::Err err = m_out->stop();
+        if (err != core_os::kOk) {
+            raiseFault();
+            applyEmergencyOutput(true);
+            m_waiting = false;
+            syncStoppedSignals();
+            return;
+        }
+        if (m_stop_epoch.load(std::memory_order_seq_cst) != epoch ||
+            m_stopped.load(std::memory_order_seq_cst)) {
+            applyEmergencyOutput();
+            m_waiting = false;
+            syncDisarmSignalsAfterEmergency();
+            return;
+        }
+        updateFault(m_stop_failed.load(std::memory_order_seq_cst));
+        m_energized = false;
+        m_target_pos = 0.0F;
+        m_applied_pos = 0.0F;
+        m_applied_pulse_us = 0.0F;
+        m_sig_output_active = false;
+        m_sig_target_position = 0.0F;
+        m_sig_applied_position = 0.0F;
+        m_sig_applied_pulse_us = 0.0F;
+        m_sig_waiting_for_command = waiting;
+    }
+
+    void syncStoppedSignals()
+    {
+        m_energized = false;
+        m_target_pos = 0.0F;
+        m_applied_pos = 0.0F;
+        m_applied_pulse_us = 0.0F;
+        m_sig_output_active = false;
+        m_sig_target_position = 0.0F;
+        m_sig_applied_position = 0.0F;
+        m_sig_applied_pulse_us = 0.0F;
+        m_sig_waiting_for_command = false;
+    }
+
+    void syncDisarmSignalsAfterEmergency()
+    {
+        if (m_hold_park.load(std::memory_order_acquire) &&
+            !m_config_invalid.load(std::memory_order_acquire) &&
+            !m_fault_raised.load(std::memory_order_acquire) &&
+            !m_stop_failed.load(std::memory_order_acquire)) {
+            const float park_pos = clampedParkPosition();
+            const float park_pulse = angleToPulseUs(park_pos);
+            m_energized = true;
+            m_target_pos = park_pos;
+            m_applied_pos = park_pos;
+            m_applied_pulse_us = park_pulse;
+            m_sig_output_active = true;
+            m_sig_target_position = park_pos;
+            m_sig_applied_position = park_pos;
+            m_sig_applied_pulse_us = park_pulse;
+            m_sig_waiting_for_command = false;
+        } else {
+            syncStoppedSignals();
+        }
+    }
+
+    /// Either side. Flag is set before raising so a concurrent clear by the
+    /// loop either precedes the raise or observes the flag.
+    void raiseFault()
+    {
+        m_fault_raised.store(true, std::memory_order_seq_cst);
+        core_os::raiseDiag(codes::kDriverFault, m_instance);
+    }
+
+    /// Loop side: DriverFault stays active until a tick whose hardware call
+    /// and last emergency stop both succeeded.
+    void updateFault(bool faulty)
+    {
+        if (faulty) {
+            if (!m_fault_raised.load(std::memory_order_seq_cst)) {
+                raiseFault();
+            }
+        } else if (m_fault_raised.exchange(false, std::memory_order_seq_cst)) {
+            core_os::clearDiag(codes::kDriverFault, m_instance);
+            if (m_stop_failed.load(std::memory_order_seq_cst)) {
+                raiseFault();
+            }
+        }
+    }
+
+    // Cross-thread state (loop + monitor).
+    std::unique_ptr<hw::ServoOutput> m_out; // set in start(), immutable after
+    std::atomic<bool> m_stopped{true};
+    std::atomic<uint32_t> m_stop_epoch{0};
+    std::atomic<bool> m_fault_raised{false};
+    std::atomic<bool> m_stop_failed{false};
+    std::atomic<bool> m_config_invalid{false};
+    std::atomic<bool> m_hold_park{false};
+    std::atomic<uint32_t> m_park_ticks{0};
+
+    // Setup / bound parameters (loop-owned after start()).
+    uint8_t m_instance = 255;
+    uint32_t m_resolution_bits = hw::kDutyResolutionBits;
+    uint8_t m_pwm_pin = defs::kNoGpio;
+    uint16_t m_pwm_freq_hz = 50;
+    uint16_t m_min_pulse_us = 1000;
+    uint16_t m_max_pulse_us = 2000;
+    float m_min_angle = -1.5707964F;
+    float m_max_angle = 1.5707964F;
+    float m_limit_min = -1.5707964F;
+    float m_limit_max = 1.5707964F;
+    bool m_invert = false;
+    DisarmMode m_disarm_mode = DisarmMode::StopPwm;
+    float m_park_position = 0.0F;
+    float m_trim = 0.0F;
+    float m_max_speed = 0.0F;
+
+    // Input & receipt tracking (loop-owned).
+    float m_position_sp = 0.0F;
+    int64_t m_position_receipt_us = 0;
+    int64_t m_boundary_us = 0;
+
+    // Loop-owned motion/safety state.
+    bool m_armed = false;
+    bool m_waiting = false;
+    bool m_has_target = false;
+    bool m_energized = false;
+    bool m_config_diag_raised = false;
+    float m_target_pos = 0.0F;
+    float m_applied_pos = 0.0F;
+    float m_applied_pulse_us = 0.0F;
+
+    // Bound signals (loop-owned).
+    float m_sig_target_position = 0.0F;
+    float m_sig_applied_position = 0.0F;
+    float m_sig_applied_pulse_us = 0.0F;
+    bool m_sig_output_active = false;
+    bool m_sig_waiting_for_command = false;
+};
+
+static_assert(sizeof(ServoPwm) + 128 <= core::kModuleRamBytes,
+              "ServoPwm plus HAL state must fit inside core::kModuleRamBytes");
+
+core::Instance *make(const core::InstanceConfig &)
+{
+    return new ServoPwm;
+}
+
+} // namespace
+
+const core::ModuleType kServoPwmType{d::kDesc, make};
+
+} // namespace mod_servo

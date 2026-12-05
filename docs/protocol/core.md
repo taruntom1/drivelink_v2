@@ -1,4 +1,4 @@
-# Core protocol v10 (H2e-1)
+# Core protocol v12 (issue 105)
 
 F4b adds arming, faults, the independent safety monitor and runtime limits.
 F4c adds source params and their generated value/age signals. F7a (v6) adds
@@ -7,13 +7,15 @@ F7b (v7) adds test generation, its completion event and capture trigger.
 F9 (v8) adds OTA, its status/identity query and the OTA ARM gate.
 H1c (v9) adds factory device identity and a live, persisted device name.
 H2e-1 (v10) widens the item descriptor flags to u16 and adds the `Tune` flag.
-Firmware, host library, CLI and vdev use v10 together; older peers are
-incompatible. Diagnostic framing remains v3 and time remains v1. NVS layout
+Issue 105 (v11) adds pending system settings and reserves LINK_CONFIRM and
+three details; v12 adds the link settings, LINK_CONFIRM and the trial time in
+GET_INFO. Firmware, host library, CLI, agent, GUI, ROS and vdev use v12
+together; older peers are incompatible. Diagnostic framing remains v3 and time remains v1. NVS layout
 format 3 includes the name; LP format 2 loads with an empty name.
 F8 adds the independent [time protocol v1](time.md) on 0x02/0x42; core stays v7.
 
 Commands use registry MSG_TYPE `core_command` (0x01); responses use
-`core_response` (0x41). All integers are little-endian. Version is 9.
+`core_response` (0x41). All integers are little-endian. Version is 12.
 Request: `version u8 | seq u8 | family u8 | op u8 | body`.
 Response: `version u8 | seq u8 | family u8 | op u8 | result u8 | detail u8 | body`.
 A malformed header uses family/op 0xFF; seq is echoed if parsed with a valid
@@ -55,10 +57,10 @@ after their producer, with age zero. Same-loop cycles return `WiringCycle`;
 cross-loop cycles are permitted. ARM/DISARM preserve sources. A consumer
 decides how much staleness is acceptable.
 
-`limits.link_values` (system 0x0015, read-only u16) is the maximum number of
+`limits.link_values` (system 0x0015) is the maximum number of
 distinct target values per ordered pair of different loops (default 32).
 Repeated targets within a pair share one slot. Exceeding it returns
-`Capacity` and leaves the pending layout unchanged. This limit is not saved.
+`Capacity` and leaves the pending layout unchanged.
 
 ## System (family 1)
 
@@ -67,7 +69,7 @@ Requests have empty bodies except SET_NAME and the bench stall below. GET_INFO (
 descriptor_hash u32 | capture_capacity u32 | max_payload u16 |
 running_instances u8 | flags u8 | loop_count u8`, followed by
 `loop_id u8 | name string | rate_hz u32 | loop_flags u8` per running loop,
-then `device_id[6] | name_len u8 | name bytes`. The id is the read-only factory
+then `device_id[6] | name_len u8 | name bytes | link_trial_ms u32`. The id is the read-only factory
 MAC in native byte order, not a little-endian integer. The name is 0..16 UTF-8
 bytes without a terminator, empty by default; display the id when unnamed.
 CLI JSON formats the id as 12 lowercase hex digits. Names need not be unique.
@@ -77,6 +79,8 @@ can have gaps and is not its position in this list. Safe mode has zero running l
 The build id is the first 8 ELF SHA-256 bytes as 16 hex characters.
 Flags: pending_reboot 1, layout_invalid 2, config_loaded_from_nvs 4,
 safe_mode 8. Capture capacity is the largest capture ring in bytes (see Capture).
+`link_trial_ms` is what is left of a [link trial](#link-settings-and-trial),
+rounded up: 0 only when none runs.
 
 SAVE (5), REVERT (6), FACTORY_RESET (7), REBOOT (8), EXIT_SAFE_MODE (9)
 wrap the core operations. Reset, reboot and exit safe mode reply, wait for
@@ -93,6 +97,9 @@ in RAM, including while armed, and sets `nvs_dirty`. SAVE persists it with the
 configuration in the same A/B layout commit; REVERT restores it after its
 parameter batches succeed. NoSavedConfig leaves it unchanged. FACTORY_RESET
 clears it. Identity remains readable in safe mode.
+
+LINK_CONFIRM (11) ends a [link trial](#link-settings-and-trial): empty body,
+empty success body. Details 54 to 58 are the agent's.
 
 ## Layout (family 2)
 
@@ -160,12 +167,125 @@ pending-only instances use the pending domain. Pending writes answer PendingRebo
 limits are clamped and returned; invalid types, NaN/Inf, enums and wiring
 are rejected. A response must fit before any SET is attempted.
 
+### Pending system settings (v11)
+
+A `reboot_required` system param (type 0) follows the module rule:
+
+- SET stages the value in the pending copy beside the pending layout and answers
+  PendingReboot. It shares a batch with other pending params, never with live
+  ones. Staging sets `pending_reboot` and `nvs_dirty`; ARM is then refused with
+  RebootPending.
+- GET is the value the device runs with. GET_PENDING is the value SAVE writes
+  and the boot after it uses. For a live system param both are the live value.
+- SAVE writes the pending value with the layout, in the same A/B commit.
+  DISCARD_PENDING drops the whole pending copy. REVERT restores live params only
+  and keeps the pending copy.
+- The whole pending layout is validated against the pending system settings, on
+  every layout op and pending SET. A setting that would make a valid entry
+  invalid is refused with that entry's result and detail.
+- After SAVE and then DISCARD_PENDING, GET_PENDING is again the value loaded at
+  boot, as for the layout; NVS keeps the saved one and `pending_reboot` stays
+  set. A further SAVE writes back what GET_PENDING shows.
+- In safe mode every `reboot_required` system param runs at its default. GET
+  shows that; GET_PENDING shows the saved value, which SAVE keeps. Nothing is
+  staged by that difference.
+
+The boot counts a crash before it reads the settings, and reads them before it
+sizes anything from them.
+
+### Limits
+
+The `limits.*` system params are persisted, `reboot_required` u16 settings. A
+boot sizes the device from them. Defaults and ranges are in
+[types/system.md](types/system.md).
+
+| Param | Limits |
+|---|---|
+| `limits.loops` (0x0010) | loop instances |
+| `limits.instances` (0x0011) | module instances, counted apart from the loops |
+| `limits.sub_groups` (0x0012), `limits.cmd_groups` (0x0013) | the group pools |
+| `limits.group_entries` (0x0014) | entries per group |
+| `limits.link_values` (0x0015) | distinct source values per ordered loop pair |
+| `limits.capture_refs` (0x0016) | values per capture |
+| `limits.capture_kb` (0x0017) | the capture ring, in KB |
+
+- GET is the limit in effect, which hosts size themselves by. `max_payload` caps
+  `limits.group_entries` and `limits.capture_refs` there (see Group and Capture);
+  GET_PENDING keeps the setting. The PSRAM caps the capture ring, and GET_INFO's
+  `capture_capacity` is the result.
+- A limit below what the pending layout uses is refused with
+  NoMemory/`Capacity`. ADD_INSTANCE checks the pending limit, so a limit can be
+  raised and used before the same SAVE and reboot.
+- A pending edit that makes the settings and the layout need more RAM than the
+  device has is refused with NoMemory/`NotEnoughMemory` (61): any limit, a loop's
+  `stack_bytes`, or ADD_INSTANCE. The device estimates on the safe side, from
+  the internal heap that was free at boot. An edit that needs no more RAM than
+  before is always accepted, and a saved layout always boots.
+- In a SET these refusals carry the index of the batch's first system param (0
+  without one).
+- A layout entry past its limit (an older layout, saved with larger built-in
+  limits) is listed as Invalid and kept by SAVE. In safe mode the default limits
+  run, and the layout is checked against the saved ones; every entry is listed.
+
+### Link settings and trial
+
+`link.baud` (0x0030, an enum of 115200, 230400, 460800, 921600, 1000000, 1500000,
+2000000 and 3000000 baud; default 921600), `link.tx_pin` (0x0031, default 43) and
+`link.rx_pin` (0x0032, default 44) are `reboot_required` settings of the serial
+link to the host. The device keeps them apart from the rest of the configuration:
+one **confirmed** link, and one saved **trial**.
+
+- SET checks the three together: TX equal to RX, or a pin that an instance uses,
+  is InvalidArgument/`GpioConflict`; a pin outside the board's policy is
+  `GpioNotAllowed`. Pins are never clamped. No module can claim the running,
+  staged, confirmed or saved link pins, nor GPIO 43 and 44 (`GpioNotAllowed`):
+  the ROM prints on 43 at every reset.
+- SAVE writes a changed link as the trial, last of all. SAVE of the confirmed
+  link drops a saved trial. FACTORY_RESET drops it too, and keeps the confirmed
+  link: it never cuts a device off.
+- The next normal boot runs the trial **once**. It is marked as used before the
+  UART opens, so a crash, a power loss, or the end of the time comes back on the
+  confirmed link. In safe mode, and on an OTA image that is not confirmed, the
+  boot runs the confirmed link and leaves a saved trial for a later boot.
+- A trial lasts 30 s when only the rate changed, 120 s when a pin did.
+  GET_INFO's `link_trial_ms` shows it. GET is the trial's link and GET_PENDING the
+  confirmed one, which the next boot runs; the `pending_reboot` flag is not set by
+  it. Before the reboot the flag is set, so a host can tell "not rebooted yet"
+  from "reverted".
+- **LINK_CONFIRM** stores the running link as the confirmed one and answers after
+  the write. Without a trial, after its time, or a second time it is
+  InvalidArgument/`NoLinkTrial` (60). A failed write is Fault/`StorageFailed`: the
+  trial goes on, and LINK_CONFIRM may be sent again. Confirm only after GET_INFO
+  showed the expected device id; settle a lost reply by reading GET_INFO and GET,
+  not by sending it again.
+- At the end of its time the device DISARMs, reports `core.LinkReverted` and
+  reboots half a second later. GET_INFO shows at least 1 ms until then.
+- During a trial ARM, OTA BEGIN and a SET of any link setting are
+  Busy/`LinkTrialActive` (59). OTA BEGIN is Busy/`RebootPending` while a link change
+  is staged or saved. SET of a link setting is Busy/`OtaPendingConfirm` on an OTA
+  image that is not confirmed.
+- A UART that fails to open on a trial falls back to the confirmed link at once,
+  and from there to the factory one (921600 baud on 43/44) for that boot.
+  `core.LinkReverted` reports each step; nothing is stored.
+
+A host that does not know the rate sends GET_INFO at one rate after another; the
+device answers at its own only. Firmware older than v12 ignores the stored link
+and comes up at 921600 baud on 43/44.
+
+### Diagnostic timing
+
+`diag.counter_period_ms`, `diag.poll_ms` and `diag.stack_log_s` (0x0020 to
+0x0022) are live, persisted u16 settings: how often changed counters are sent,
+how long a record waits at most, and the period of the console's task stack log
+(0 turns it off; a build without console text has none). Counters are looked at
+once per poll, so a period shorter than the poll takes the poll.
+
 ## Group (family 5)
 
 All groups are boot-allocated resources, with independent subscription and
 command IDs. They survive reconnects but are never persisted. Limits are
-CORE_SUBSCRIPTION_GROUPS (8, 1..31), CORE_COMMAND_GROUPS (8, 1..32), and CORE_GROUP_ENTRIES (64, 1..64). The effective entry
-limit is min(configured limit, 64, floor((max_payload - 19)/4)), so both a
+`limits.sub_groups`, `limits.cmd_groups` and `limits.group_entries`. The effective entry
+limit is min(`limits.group_entries`, floor((max_payload - 19)/4)), so both a
 complete LIST record and telemetry fit. A 128-byte build advertises 27. The channel is
 registry SubGroupChannelFirst + subscription ID, or CmdGroupChannelFirst +
 command ID.
@@ -200,7 +320,7 @@ therefore refuse a mutation. Command CONFIG/CLEAR are refused while armed;
 subscription changes are allowed.
 
 LIST starts with the usual `total u16, next u16, count u8` page header.
-Read capacities through the read-only system params `limits.sub_groups`,
+Read capacities through the system params `limits.sub_groups`,
 `limits.cmd_groups` and `limits.group_entries`. There is no capacity prefix.
 It lists every slot, subscriptions first, then commands, each in ascending ID:
 `kind u8 (0 subscription, 1 command), group u8, flags u8, loop u8, epoch u8,
@@ -238,12 +358,12 @@ NaN-to-hold conversion remains for later semantic device modeling.
 
 ## Capture (family 6, F7a)
 
-One capture records up to `limits.capture_refs` (system 0x0016, read-only u16,
-`CORE_CAPTURE_MAX_REFS`, default 16, capped so STATUS fits the payload) signals
+One capture records up to `limits.capture_refs` (system 0x0016, default 16,
+capped so STATUS fits the payload) signals
 or inputs of one loop into a ring of `samples × count × 4` bytes. The ring is
 allocated at CONFIG from PSRAM (internal RAM, at most 32 KB, on a board without
 PSRAM) and kept until the next CONFIG. GET_INFO's `capture_capacity` is the
-largest ring: the smaller of `CORE_CAPTURE_MAX_KB` and the largest free PSRAM
+largest ring: the smaller of `limits.capture_kb` and the largest free PSRAM
 block at boot. Captures are not persisted, survive DISARM and record while
 disarmed; a reboot leaves the capture unconfigured.
 
@@ -452,9 +572,9 @@ encoding and core version do not.
 
 A blank store, factory reset or incompatible old layout creates control (id 0,
 1000 Hz, real-time, core 1, priority 20) and sensor (id 1, 100 Hz, non-real-time,
-core 0, priority 10), both with 4096-byte stacks. CORE_MAX_LOOPS=1 creates only
-control. A valid saved layout can contain zero loops. CORE_MAX_LOOPS bounds loop
-instances separately from CORE_MAX_INSTANCES, which bounds module instances.
+core 0, priority 10), both with 4096-byte stacks. A core limited to one loop creates only
+control. A valid saved layout can contain zero loops. `limits.loops` bounds loop
+instances separately from `limits.instances`, which bounds module instances.
 The layout blob format is 3 (H1c); LP format 2 loads with an empty name.
 Instance blobs retain format 1. Pre-F3d layouts
 are discarded in favor of the factory layout, without migrating their modules.
@@ -467,7 +587,7 @@ DependencyMissing; unrelated loops and the config link stay available.
 ARM (system op 2), DISARM (3), ACK_FAULT (4) have empty bodies and empty
 successful responses. States in status are Disarmed 0, Armed 1, Fault 2.
 ARM requires a running, valid layout with no failed instances or pending
-reboot, no safe mode, no active `blocks_arm`/`disarms` code, no fault latch,
+reboot, no link trial, no safe mode, no active `blocks_arm`/`disarms` code, no fault latch,
 and at least one currently configured command group. An empty group counts.
 Repeated ARM while already Armed succeeds without extending watchdog grace.
 
@@ -480,7 +600,7 @@ ACK_FAULT is refused Armed/LockedWhileArmed while armed, or Fault/FaultActive
 the fault latch. DISARM never acknowledges a fault.
 
 Fast DISARM uses MSG_TYPE 0x03 with exactly the same four-byte core header:
-`version=10 | seq | family=1 | op=3`, with no body. Its response is the normal
+`version=11 | seq | family=1 | op=3`, with no body. Its response is the normal
 six-byte core response on 0x41. Both this form and system DISARM on 0x01 are
 handled directly on UART RX, bypassing the config queue. Malformed requests
 apply nothing. A lost response never undoes the stop.
@@ -513,14 +633,6 @@ transition. A stop gate prevents a concurrent ARM commit during those calls.
 Real-time loop tasks also feed the panic-reset Task WDT after each completed
 tick, providing a backstop when esp_timer itself cannot run.
 
-The read-only, non-persisted u16 system params are `limits.loops` (16),
-`limits.instances` (17), `limits.sub_groups` (18), `limits.cmd_groups` (19)
-and `limits.group_entries` (20), plus `limits.link_values` (21, F4c) and
-`limits.capture_refs` (22, F7a). Values come from the normalized runtime
-configuration, overriding YAML defaults and stored data at boot. Instance
-capacity counts modules separately from loop capacity. SET returns ReadOnly;
-SAVE omits them all.
-
 BenchStall (system op 253) takes `loop u8 | duration_ms u16`, 1..10000 ms.
 Like BenchCrash it requires the default-off `CONFIG_CORE_BENCH_CRASH` test
 build (vdev: `--allow-crash`). It schedules deliberate busy work in that loop,
@@ -549,7 +661,7 @@ its standalone duty input and refuses its `drive` action with Busy/AlreadyBound.
 ARM/DISARM reset controller state and receipts, holding zero duty/velocity or
 measured position; they preserve encoder position and source storage. See
 `firmware/components/mod_motor/README.md` for implementation contracts. These
-are discovered module behaviors over core v5; diag remains v3 and NVS unchanged.
+are discovered module behaviors with no wire encoding of their own.
 
 ## IMU module (F6)
 

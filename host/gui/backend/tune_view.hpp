@@ -15,11 +15,11 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
+#include <QThread>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <functional>
-#include <future>
 #include <memory>
 
 namespace drivelink::gui {
@@ -115,6 +115,7 @@ class TuneView final : public QObject, public PlotSource {
     Q_PROPERTY(QVariantMap recovery READ recovery NOTIFY changed)
     // H2e-3. Plant identification (IdentifyView).
     Q_PROPERTY(QObject* identify READ identify CONSTANT)
+    Q_PROPERTY(bool identifying READ identifying NOTIFY changed)
 public:
     // Writes live params (one batch, one loop); `done` gets "" or the refusal.
     using Writer=std::function<void(std::vector<Ref>, std::vector<uint32_t>, std::function<void(QString)>)>;
@@ -327,9 +328,11 @@ private:
     QString m_autoNote;
     QString m_sessionName, m_sessionPath, m_recoveryFolder;
     bool m_dirty=false, m_autosaveDue=false, m_tooLargeNoted=false;
-    // The autosave writes on a worker thread from a copy (a large session
-    // must not stall the GUI thread, where DISARM is handled).
-    std::future<QString> m_autosaveJob;
+    // The autosave writes on a QThread worker from a copy (a large session
+    // must not stall the GUI thread, where DISARM is handled, and QThread
+    // tears down QThreadData cleanly on Windows MinGW).
+    std::unique_ptr<QThread> m_autosaveThread;
+    std::shared_ptr<QString> m_autosaveResult;
     std::optional<QDateTime> m_recoveryOffer;
     // H2e-3.
     IdentifyView m_identify;

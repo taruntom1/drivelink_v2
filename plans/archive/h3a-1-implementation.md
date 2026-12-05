@@ -1,9 +1,9 @@
 # H3a-1 implementation plan (approved 2026-11-19)
 
 The approved plan for H3a-1, kept for reference. The design record is
-[host-architecture.md](../host-architecture.md), the contract
+[host-architecture.md](host-architecture.md), the contract
 [docs/protocol/agent.md](../../docs/protocol/agent.md), the state
-[host-status.md](../host-status.md).
+[host-status.md](host-status.md).
 
 ## User decisions (2026-11-19)
 

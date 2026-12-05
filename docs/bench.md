@@ -1,26 +1,20 @@
 # Bench board
 
-Reference for any step that runs a check on the bench board. The board's current
-firmware and saved state are in [host-status.md](../plans/host-status.md)
-("Board state"); open deferred checks are there too, and results go to
-[hardware-log.md](../plans/hardware-log.md). Build, flash and bench-build
-commands are in [development.md](development.md).
+Reference for bench setup and recovery. See the [board state](../plans/hardware-checklist.md#board-state),
+[hardware checklist](../plans/hardware-checklist.md) and [run log](../plans/hardware-log.md).
+Build, flash and bench-build commands are in the [development guide](development.md).
 
 ## The board
 
-- A bare ESP32-S3 (QFN56 rev 0.2, 8 MB PSRAM, 16 MB flash) with the dual-slot
-  OTA partition table. No motor and no BNO055 are attached. Real IMU
-  missing-sensor checks fail cleanly; mock IMU checks use explicit `imu.mock`
-  instances.
-- **Never run on hardware so far:** a real BNO055, motors, a board host other
-  than Windows. F4b armed only mock actuators on the bare board. These are the
-  deferred checks in the status file.
+- ESP32-S3 (QFN56 rev 0.2, 8 MB PSRAM, 16 MB flash) with the dual-slot OTA
+  partition table. The latest BNO055 run used SDA 41 and SCL 42. Check the
+  [board state](../plans/hardware-checklist.md#board-state) before using the bench.
 
 ## Ports on this PC
 
 - **COM3** is the CH343 adapter on UART0 (GPIO43/44). It carries the protocol and
   also flashes the board through DTR/RTS.
-- **COM4** is the native USB port, the console.
+- **COM4** is the native USB port, the console. The same cable carries [JTAG](#jtag).
 
 ## The board through the agent (WSL)
 
@@ -101,6 +95,41 @@ for a GUI on another machine than the agent.
 - The host PC bugchecked (0xD1) once during an F5a-2 run on the CH343; the rerun
   passed. Rerun once before suspecting the firmware.
 
+## JTAG
+
+Use `python tools/jtag.py` ([commands](development.md#jtag-debugging-toolsjtagpy)).
+
+**Rules**
+
+- **Cut motor power or DISARM first.** A halt stops control and safety code, but
+  the PWM outputs keep their last value. The tool warns; it does not check.
+- **Reboot before arming.** OpenOCD turns all watchdogs off at the first halt and
+  they stay off until a reset.
+- **Check that nobody else uses the board** (a GUI or CLI on COM3, another
+  session) before attaching: a halt freezes their link too.
+- **Agents.** While the board is bare, an agent may attach, halt, read and resume
+  without asking. It asks before writing memory or registers, calling functions,
+  or resetting through JTAG, and before any session once a motor or sensor is
+  attached.
+
+**Traps**
+
+- **Use `tools/jtag/openocd.cfg`, not `board/esp32s3-builtin.cfg`.** The stock
+  config resets the board when GDB attaches (memory protection is on) and leaves
+  it halted when GDB leaves.
+- **Resume on `gdb-detach`, never `gdb-end`.** `gdb-end` comes at every stop. A
+  resume there ran a core behind GDB's back and, once, left the firmware stuck in
+  `esp_timer`'s list with no watchdog to recover it.
+- **Port 3333** can be reserved by Hyper-V (`netsh interface ipv4 show
+  excludedportrange tcp`), so the tool uses 23333 and 23334.
+- **The first GDB connection** to a new OpenOCD mixes up task names and registers.
+  The tool makes a throwaway connection first.
+- **Don't `stepi` the idle task**: a step of `waiti` fails and GDB hangs.
+- **`xtensa-esp32s3-elf-gdb.exe` is a wrapper.** Killing it leaves the real GDB
+  running; end the process tree.
+- **Overruns are expected.** A one-shot command costs about 45 ms of halt (45
+  overruns at 1 kHz), plus every stop.
+
 ## Smoke scripts
 
 - `firmware/test/uart_comm/smoke_protocol_firmware.py`: diag v3 and time v1 on the
@@ -115,9 +144,30 @@ for a GUI on another machine than the agent.
   are described in [host/README.md](../host/README.md). Every one restores the
   layout and settings it found.
 
+## Link trial
+
+`link_probe` (built with the host tests, `host/superbuild/build/windows-mingw/test/link_probe.exe`)
+runs a [link trial](protocol/core.md#link-settings-and-trial) with `libdrivelink` and
+prints what it found. A rate change needs no permission; **ask before a pin change**,
+which drives the new TX pin. Use normal firmware, disarmed, with nothing pending.
+
+```
+link_probe serial://COM3 --baud auto state                          # read only
+link_probe serial://COM3 --baud auto trial 2000000 43 44            # confirmed
+link_probe serial://COM3 --baud auto watch 115200 43 44             # left to revert, 30 s
+link_probe serial://COM3 --baud auto watch 921600 17 18             # a bad pin: reverts after 120 s
+link_probe serial://COM3 --baud auto trial 921600 43 44             # restore
+```
+
+`trial` must end with `OUTCOME Confirmed` and the new `BAUD`; `watch` with
+`OUTCOME Unconfirmed`, then `OUTCOME Reverted` (a bad pin shows only `Reverted`).
+Afterwards `state` must show `RUNNING` and `NEXT` as `921600 43 44` and `TRIAL 0`, and
+the CLI must connect without `--baud`. If the board does not answer at any rate,
+reset it once: a trial never survives a reset.
+
 ## Bench builds
 
-Use `python tools/bench_fw.py bench|normal|xip|ota-image` (see
+Use `python tools/bench_fw.py bench|normal|xip|debug|ota-image` (see
 [development.md](development.md#guarded-bench-builds)), never an edited normal
 sdkconfig. Always restore `normal` afterwards and check that the board refuses
 bench commands.
@@ -125,7 +175,7 @@ bench commands.
 ## Pins for real modules
 
 Actuator PWM 4 / DIR 5, encoder 6 / 7 (nothing attached; pull-ups keep the count
-at 0). `motor_smoke.py`'s pool check uses 1, 2, 10–18, 21, 39–42 and 47. Avoid
+at 0). `motor_smoke.py`'s pool and frequency checks use 1, 2, 10–18, 21, 39–42 and 47. Avoid
 the strapping pins 0, 3, 45, 46, the example IMU's I2C 8/9, and 38/48 (RGB LED
 on some boards).
 
@@ -134,6 +184,14 @@ on some boards).
 Every task keeps more than 1 KB free. Check the marks after adding a task or a
 large buffer. `app_main`'s locals are large, so look at `main` after adding
 anything it starts. Stack sizes: main 5632, core_cfg 6144, others 4096.
+
+Marks with 6 loops, 12 + 12 groups and 20 mock modules (runtime settings step 2,
+normal build, console): main 3552, uart_rx 2996, uart_tx 3056, diag 1728,
+esp_timer 3264, core_cfg 3952 (2624 after an edit and SAVE), loops 2908 to 3080.
+
+Marks with six actuators at six PWM frequencies, or a 5th encoder or 7th actuator
+failing start (runtime settings step 3, normal build, console): main 2544,
+uart_rx 2756, uart_tx 3056, diag 1788, esp_timer 3088, core_cfg 4016, loops 3064.
 
 Latest marks (H1c normal firmware, minimum across maximum-name and affinity
 observations, bytes free): main 3552, uart_rx 3028, uart_tx 3056, diag 1752,

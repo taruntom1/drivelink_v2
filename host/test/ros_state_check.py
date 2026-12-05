@@ -193,7 +193,7 @@ def mock_reboot(cli, endpoint):
                 raise Fail('the vdev did not come back after the reboot')
 
 
-def start_mock(args, tmp, token, *, gains=None, scenario=None):
+def start_mock(args, tmp, token, *, gains=None, scenario=None, include_imu=True):
     """vdev with the example layout behind drivelink-agent. Returns (agent url, alias)."""
     for name in ('vdev', 'agent_bin', 'cli'):
         path = getattr(args, name)
@@ -208,22 +208,23 @@ def start_mock(args, tmp, token, *, gains=None, scenario=None):
     control = next(loop for loop in info['loops'] if loop['realtime'])
     sensor = next(loop for loop in info['loops'] if not loop['realtime'])
     # Example layout: per side an actuator.mock (112), a feedback.mock (113) and a
-    # controller.cascade_pid (32) on the control loop; one imu.mock (114) on the sensor loop.
+    # controller.cascade_pid (32) on the control loop; optional imu.mock (114) on the sensor loop.
     act, fb, pid = 112, 113, 32
     made = {}
     for side in ('left', 'right'):
         made[side] = {kind: mock_cli(args.cli, endpoint, 'add', t, f'{label}', control['id'])['instance']
                       for kind, t, label in (('act', act, f'{side}_act'), ('fb', fb, f'{side}_enc'))}
         made[side]['pid'] = mock_cli(args.cli, endpoint, 'add', pid, side, control['id'])['instance']
-    imu = mock_cli(args.cli, endpoint, 'add', 114, 'imu', sensor['id'])['instance']
     sets = []
     for side, m in made.items():
         sets += [f'{fb}:{m["fb"]}:1={(act << 8) | m["act"]}',
                  f'{pid}:{m["pid"]}:1={(act << 8) | m["act"]}', f'{pid}:{m["pid"]}:2={(fb << 8) | m["fb"]}']
         if gains:
             sets += [f'{pid}:{m["pid"]}:{item}={gain}' for item, gain in gains.items()]
-    # imu.mock's default gyro `rate` is 0.1 rad/s (a turning IMU); at rest it is 0.
-    sets.append(f'114:{imu}:1=0')
+    if include_imu:
+        imu = mock_cli(args.cli, endpoint, 'add', 114, 'imu', sensor['id'])['instance']
+        # imu.mock's default gyro `rate` is 0.1 rad/s (a turning IMU); at rest it is 0.
+        sets.append(f'114:{imu}:1=0')
     mock_cli(args.cli, endpoint, 'set', *sets)
     rate = max(1000, int(args.state_rate))
     mock_cli(args.cli, endpoint, 'set', f'5:{control["id"]}:1={rate}',

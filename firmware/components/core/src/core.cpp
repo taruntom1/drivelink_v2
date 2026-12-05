@@ -10,7 +10,6 @@
 
 #include "core/layout_validation.hpp"
 #include "core/persistence.hpp"
-#include "core/safe_mode.hpp"
 #include "core/value.hpp"
 #include "core/wiring_order.hpp"
 #include "core_os/boot_info.hpp"
@@ -37,13 +36,9 @@ public:
     {
         ctx.bindParam(sys::kStatusRateHz, &m_status_rate_hz);
         ctx.bindParam(sys::kWatchdogMs, &m_watchdog_ms);
-        ctx.bindParam(sys::kLimitsLoops, &m_limits[0]);
-        ctx.bindParam(sys::kLimitsInstances, &m_limits[1]);
-        ctx.bindParam(sys::kLimitsSubGroups, &m_limits[2]);
-        ctx.bindParam(sys::kLimitsCmdGroups, &m_limits[3]);
-        ctx.bindParam(sys::kLimitsGroupEntries, &m_limits[4]);
-        ctx.bindParam(sys::kLimitsLinkValues, &m_limits[5]);
-        ctx.bindParam(sys::kLimitsCaptureRefs, &m_limits[6]);
+        ctx.bindParam(sys::kDiagCounterPeriodMs, &m_diag_counter_period_ms);
+        ctx.bindParam(sys::kDiagPollMs, &m_diag_poll_ms);
+        ctx.bindParam(sys::kDiagStackLogS, &m_diag_stack_log_s);
         return true;
     }
 
@@ -52,7 +47,9 @@ public:
 private:
     uint16_t m_status_rate_hz = 10;
     uint16_t m_watchdog_ms = 200;
-    std::array<uint16_t, 7> m_limits{};
+    uint16_t m_diag_counter_period_ms = 0;
+    uint16_t m_diag_poll_ms = 0;
+    uint16_t m_diag_stack_log_s = 0;
 };
 
 void reportStartFailed(uint8_t type,uint8_t instance,core_os::Err err,uint32_t stage) {
@@ -84,20 +81,55 @@ bool revertable(const defs::ItemDesc &item)
            !defs::hasFlag(item, defs::ItemFlag::ReadOnly) && !defs::hasFlag(item, defs::ItemFlag::RebootRequired);
 }
 
-CoreConfig normalized(CoreConfig config)
+} // namespace
+
+CoreConfig normalizedConfig(CoreConfig config)
 {
     config.max_loops = std::clamp<uint8_t>(config.max_loops, 1, kMaxLoops);
     config.max_instances = std::clamp<uint16_t>(config.max_instances, 1, 64);
     config.link_values = std::clamp<uint16_t>(config.link_values, 1, 64);
     config.capture_refs = std::clamp<uint8_t>(config.capture_refs, 1, static_cast<uint8_t>(kMaxCaptureRefs));
+    config.subscription_groups = std::min<uint8_t>(config.subscription_groups, defs::kSubGroupChannelCount);
+    config.command_groups = std::min<uint8_t>(config.command_groups, defs::kCmdGroupChannelCount);
+    config.group_entries = std::clamp<uint8_t>(config.group_entries, 1, kMaxGroupEntries);
     return config;
 }
 
-} // namespace
+void configureLimits(CoreConfig &config, std::span<const uint32_t> values)
+{
+    const auto &items = config.system_type->items;
+    for (size_t i = 0; i < items.size() && i < values.size(); ++i) {
+        const uint32_t v = values[i];
+        switch (items[i].id) {
+            case sys::kLimitsLoops: config.max_loops = static_cast<uint8_t>(v); break;
+            case sys::kLimitsInstances: config.max_instances = static_cast<uint16_t>(v); break;
+            case sys::kLimitsSubGroups: config.subscription_groups = static_cast<uint8_t>(v); break;
+            case sys::kLimitsCmdGroups: config.command_groups = static_cast<uint8_t>(v); break;
+            case sys::kLimitsGroupEntries:
+                config.group_entries = static_cast<uint8_t>(std::min<uint32_t>(v, config.group_entries_cap));
+                break;
+            case sys::kLimitsLinkValues: config.link_values = static_cast<uint16_t>(v); break;
+            case sys::kLimitsCaptureRefs:
+                config.capture_refs = static_cast<uint8_t>(std::min<uint32_t>(v, config.capture_refs_cap));
+                break;
+            case sys::kLimitsCaptureKb: config.capture_max_bytes = v * 1024U; break;
+            default: break;
+        }
+    }
+}
+
+CoreConfig withSystemSettings(CoreConfig base, std::span<const uint32_t> values)
+{
+    if (base.configure_system != nullptr) {
+        base.configure_system(base, values);
+    }
+    base.gpio_allowed_mask &= ~linkFrom(*base.system_type, values).pinMask();
+    return base;
+}
 
 Core::Core(const CoreConfig &config)
-    : m_config(normalized(config)),
-      m_table(static_cast<size_t>(m_config.max_instances) + m_config.max_loops + 1U),
+    : m_config(normalizedConfig(config)),
+      m_table(std::max(static_cast<size_t>(m_config.max_instances) + m_config.max_loops, m_config.saved_entries) + 1U),
       m_tasks(std::make_unique<core_os::PeriodicTask[]>(m_config.max_loops)),
       m_params(m_table, std::span(m_loops.data(), m_config.max_loops), &Core::applySystemParam, this),
       m_groups(m_table, std::span(m_loops.data(), m_config.max_loops), m_config.subscription_groups,
@@ -106,14 +138,16 @@ Core::Core(const CoreConfig &config)
                 core_os::captureCapacity(m_config.capture_max_bytes)),
       m_testgen(m_table, std::span(m_loops.data(), m_config.max_loops), m_arm, m_capture),
       m_ota(*this),
-      m_pending(m_registry, m_table, ValidationConfig{m_config.gpio_allowed_mask, m_config.max_instances, m_config.max_loops, m_config.link_values})
+      m_pending(m_registry, m_table, m_config)
 {
     m_params.setPendingLayout(&m_pending);
     m_params.useArmWord(&m_arm.word);
+    m_pending.setLinkGate(&Core::linkChangeAllowed, this);
     m_actuators = std::make_unique<Instance *[]>(m_config.max_instances);
     std::unique_ptr<detail::InstanceRecord> record =
-        makeRecord(sys::kDesc, drivelink::protocol::defs::kSystemTypeId, 0, kNoLoop, "system", nullptr);
+        makeRecord(systemType(), drivelink::protocol::defs::kSystemTypeId, 0, kNoLoop, "system", nullptr);
     record->object = std::make_unique<SystemInstance>();
+    m_pending.setSavedSystem({record->shadow.get(), systemType().items.size()}); // the defaults, until boot()
     initializeLimits(*record);
     m_system_ok = startInstance(*record).ok();
     if (m_system_ok) {
@@ -122,12 +156,13 @@ Core::Core(const CoreConfig &config)
 }
 
 void Core::initializeLimits(detail::InstanceRecord &record) {
-    const std::array<std::pair<uint16_t, uint32_t>, 7> values{{
+    const std::array<std::pair<uint16_t, uint32_t>, 8> values{{
         {sys::kLimitsLoops, m_config.max_loops}, {sys::kLimitsInstances, m_config.max_instances},
         {sys::kLimitsSubGroups, static_cast<uint32_t>(m_groups.capacity(GroupKind::Subscription))},
         {sys::kLimitsCmdGroups, static_cast<uint32_t>(m_groups.capacity(GroupKind::Command))},
         {sys::kLimitsGroupEntries, m_groups.entryCapacity()}, {sys::kLimitsLinkValues, m_config.link_values},
-        {sys::kLimitsCaptureRefs, m_capture.refCapacity()}}};
+        {sys::kLimitsCaptureRefs, m_capture.refCapacity()},
+        {sys::kLimitsCaptureKb, m_config.capture_max_bytes / 1024U}}};
     for (const auto &[id, value] : values) { record.shadow[record.itemIndex(id)] = value; }
 }
 
@@ -189,6 +224,10 @@ Status Core::startInstance(detail::InstanceRecord &record)
                 for (const auto &source : record.sources) { source_bound |= source.param_index == i; }
                 if (!source_bound) { stage = kStartStageUnbound; break; }
             }
+            if (record.type_id == defs::kSystemTypeId &&
+                defs::hasFlag(record.desc->items[i], defs::ItemFlag::RebootRequired)) {
+                continue; // no live storage: CoreConfig took it, and the shadow holds its running value
+            }
             if (record.desc->items[i].kind != defs::ItemKind::Action && !record.bindings[i].bound) {
                 stage = kStartStageUnbound;
                 break;
@@ -229,7 +268,7 @@ void Core::createObject(detail::InstanceRecord &record)
     record.state = InstanceState::Running;
 }
 
-Status Core::boot(core_os::KvStore &store)
+Status Core::boot(BootPlan plan)
 {
     m_ota.initialize();
     if (!m_system_ok) {
@@ -238,36 +277,39 @@ Status Core::boot(core_os::KvStore &store)
     if (m_booted || m_started) {
         return Status::fail(Result::Busy, Detail::NotAtBoot);
     }
-    m_booted = true;
-    m_store = &store;
-
-    // 1. Safe mode.
-    const SafeModeDecision safe = decideSafeMode(core_os::loadCrashCount(), core_os::resetWasCrash());
-    core_os::storeCrashCount(safe.counter);
-    m_safe_mode = safe.safe_mode;
-    if (m_safe_mode) {
-        core_os::reportDiag(diag_codes::core::kSafeModeEntered, 0, safe.counter, 0);
+    if (plan.store == nullptr) {
+        return Status::fail(Result::InvalidArgument, Detail::BadValue);
     }
+    m_booted = true;
+    m_store = plan.store;
 
-    // 2. Load. The system params apply now (the loop periods too).
-    persist::LoadedConfig cfg = persist::loadConfig(store);
+    // 1. Safe mode: prepareBoot() decided it and stored the counter.
+    m_safe_mode = plan.safe.safe_mode;
+
+    // 2. What prepareBoot() loaded. The system params apply now (the loop
+    //    periods too). A reboot_required one runs at the value bootConfig()
+    //    built this core with; the pending copy starts from the saved one.
+    persist::LoadedConfig &cfg = plan.config;
     m_newest_gen = cfg.newest_gen;
+    detail::InstanceRecord &system = systemRecord();
+    m_link.initialize(*m_store, plan.link, m_config.link_trial, core_os::nowUs());
+    m_pending.setSavedSystem(savedSystemValues(plan, *system.desc));
+    std::ranges::copy(runningSystemValues(plan, *system.desc), system.shadow.get());
+    initializeLimits(system);
     if (cfg.complete) {
         m_config_loaded = true;
         m_complete_gen = cfg.gen;
         m_name = cfg.name;
-        detail::InstanceRecord &system = systemRecord();
-        persist::applyPairs(*system.desc, cfg.system, system.shadow.get());
-        initializeLimits(system);
-        for (size_t i = 0; i < system.desc->items.size(); ++i) {
-            const defs::ItemDesc &item = system.desc->items[i];
-            if (item.kind == defs::ItemKind::Param && system.bindings[i].bound) {
-                storeValue(item.type, system.bindings[i].ptr, system.shadow[i]);
-                (void)applySystemParam(this, Ref{system.type_id, system.instance, item.id}, system.shadow[i]); // the tasks aren't running: cannot fail
-            }
-        }
     } else if (cfg.found_any) {
         core_os::reportDiag(diag_codes::core::kConfigLoadFailed, 0, cfg.newest_gen, cfg.cause);
+    }
+
+    for (size_t i = 0; i < system.desc->items.size(); ++i) {
+        const defs::ItemDesc &item = system.desc->items[i];
+        if (item.kind == defs::ItemKind::Param && system.bindings[i].bound) {
+            storeValue(item.type, system.bindings[i].ptr, system.shadow[i]);
+            (void)applySystemParam(this, Ref{system.type_id, system.instance, item.id}, system.shadow[i]); // the tasks aren't running: cannot fail
+        }
     }
 
     if (!cfg.complete) {
@@ -299,7 +341,9 @@ Status Core::boot(core_os::KvStore &store)
         entries[i] = LayoutEntry{desc, s.type_id, s.instance, s.loop, s.label, values[i].data()};
     }
     std::vector<Status> status(n);
-    (void)validateLayout(entries, ValidationConfig{m_config.gpio_allowed_mask, m_config.max_instances, m_config.max_loops, m_config.link_values}, status);
+    // Safe mode runs the default limits, but the layout is judged by its own.
+    const CoreConfig judged = m_safe_mode ? withSystemSettings(m_config, savedSystemValues(plan, *system.desc)) : m_config;
+    (void)validateLayout(entries, validationConfig(judged), status);
 
     // 4. Records.
     std::vector<detail::InstanceRecord *> records(n, nullptr);
@@ -311,7 +355,7 @@ Status Core::boot(core_os::KvStore &store)
             core_os::reportDiag(diag_codes::core::kLayoutInvalid, 0, instanceArg(e.type_id, e.instance),
                                 static_cast<uint32_t>(st.detail));
         }
-        if (e.desc == nullptr || st.result == Result::Exists || st.detail == Detail::Capacity) {
+        if (e.desc == nullptr || st.result == Result::Exists || m_table.find(e.type_id, e.instance) != nullptr) {
             ++m_left_out; // nothing to hold it in
             continue;
         }
@@ -325,8 +369,14 @@ Status Core::boot(core_os::KvStore &store)
             record->state =
                 (st.detail == Detail::DependencyMissing) ? InstanceState::DependencyMissing : InstanceState::Invalid;
         }
-        records[i] = record.get();
-        (void)m_table.add(std::move(record)); // room: an entry past the capacity got no record
+        // An entry past the capacity keeps its record too (Invalid), so a SAVE
+        // does not drop it. The table has room for the saved layout.
+        detail::InstanceRecord *const added = record.get();
+        if (!m_table.add(std::move(record))) {
+            ++m_left_out;
+            continue;
+        }
+        records[i] = added;
     }
     if (m_safe_mode) {
         return Status::success(); // no instance, and the crash counter stays
@@ -608,8 +658,9 @@ Status Core::save()
         }
     }
     const detail::InstanceRecord &system = systemRecord();
-    const std::vector<ParamPair> system_pairs =
-        persist::persistPairs(*system.desc, [&system](size_t k) { return system.shadow[k]; });
+    std::vector<ParamPair> system_pairs =
+        persist::persistPairs(*system.desc, [this](size_t k) { return m_pending.systemValue(k); });
+    std::erase_if(system_pairs, [](const ParamPair &p) { return isLinkItem(p.id); }); // they have their own records
 
     // Newer than anything in NVS, and never in the slot of the complete
     // generation: after an incomplete newer one (a torn earlier SAVE),
@@ -618,7 +669,7 @@ Status Core::save()
     if (m_complete_gen != 0U && (gen & 1U) == (m_complete_gen & 1U)) {
         ++gen;
     }
-    const Status st = persist::saveConfig(*m_store, gen, items, system_pairs, name());
+    Status st = persist::saveConfig(*m_store, gen, items, system_pairs, name());
     if (!st.ok()) {
         // Some blobs of `gen` may be written: the next SAVE goes past it.
         m_newest_gen = gen;
@@ -626,6 +677,12 @@ Status Core::save()
     }
     m_newest_gen = gen;
     m_complete_gen = gen;
+    // Last, when the configuration that goes with it is committed.
+    st = m_link.save(pendingLink());
+    if (!st.ok()) {
+        m_saved_differs = m_pending.active();
+        return st;
+    }
     m_params.setNvsDirty(false);
     m_saved_differs = m_pending.active();
     return Status::success();
@@ -697,7 +754,10 @@ Status Core::factoryReset()
     if (m_params.armed()) {
         return Status::fail(Result::Armed, Detail::None);
     }
-    const Status st = persist::eraseAll(*m_store);
+    Status st = m_link.dropSaved();
+    if (st.ok()) {
+        st = persist::eraseAll(*m_store);
+    }
     if (st.ok()) {
         m_newest_gen = 0;
         m_complete_gen = 0;
@@ -710,6 +770,57 @@ Status Core::exitSafeMode()
 {
     core_os::storeCrashCount(0);
     return Status::success();
+}
+
+// -- the link trial ---------------------------------------------------------------
+
+Status Core::linkChangeAllowed(void *ctx)
+{
+    const auto *self = static_cast<const Core *>(ctx);
+    if (self->m_link.trialActive()) {
+        return Status::fail(Result::Busy, Detail::LinkTrialActive);
+    }
+    if (self->m_ota.pending()) {
+        return Status::fail(Result::Busy, Detail::OtaPendingConfirm);
+    }
+    return Status::success();
+}
+
+LinkSettings Core::pendingLink() const
+{
+    const defs::TypeDesc &type = *systemRecord().desc;
+    std::vector<uint32_t> values(type.items.size());
+    for (size_t i = 0; i < values.size(); ++i) {
+        values[i] = m_pending.systemValue(i);
+    }
+    return linkFrom(type, values);
+}
+
+bool Core::linkChangePending() const
+{
+    return !m_link.trialActive() && (m_link.saved() || !(pendingLink() == m_link.confirmed()));
+}
+
+Status Core::confirmLink(int64_t now_us)
+{
+    const Status st = m_link.confirm(now_us);
+    if (st.ok()) {
+        m_pending.setSavedLink(m_link.next());
+    }
+    return st;
+}
+
+bool Core::serviceLink(int64_t now_us)
+{
+    switch (m_link.service(now_us)) {
+        case LinkService::Event::Expired:
+            m_arm.disarm(DisarmReason::Shutdown);
+            core_os::reportDiag(diag_codes::core::kLinkReverted, 0, m_link.running().diagArg(), kLinkRevertTimeout);
+            return false;
+        case LinkService::Event::Reboot: return true;
+        case LinkService::Event::None: break;
+    }
+    return false;
 }
 
 // -- state -----------------------------------------------------------------------
@@ -745,6 +856,15 @@ bool Core::applySystemParam(void *ctx, const Ref &ref, uint32_t bits)
     auto *self = static_cast<Core *>(ctx);
     if (ref.type == defs::kSystemTypeId && ref.id == sys::kWatchdogMs) {
         self->m_watchdog_us.store(bits * 1000U, std::memory_order_relaxed); return true;
+    }
+    if (ref.type == defs::kSystemTypeId) {
+        switch (ref.id) {
+            case sys::kDiagCounterPeriodMs: core_os::setDiagTiming(core_os::DiagTiming::CounterPeriodMs, bits); break;
+            case sys::kDiagPollMs: core_os::setDiagTiming(core_os::DiagTiming::PollMs, bits); break;
+            case sys::kDiagStackLogS: core_os::setDiagTiming(core_os::DiagTiming::StackLogS, bits); break;
+            default: break;
+        }
+        return true;
     }
     if (ref.type != defs::kLoopTypeId || ref.id != defs::loop::kRateHz) { return true; }
     const size_t slot = self->loopSlot(ref.instance);

@@ -1,8 +1,6 @@
 # DriveLink guide writing rules
 
-Write for someone with the released packages and no prior embedded or ROS
-experience. Use plain English, second person and short sentences. Keep one task
-per page. State what the reader needs and what they will have at the end.
+Write for someone with the released packages and no prior embedded or ROS experience. Use plain English, second person and short sentences. Give each walkthrough one task, its prerequisites and an observable outcome. Organize reference pages by subject and troubleshooting pages by symptom.
 
 - Give each step an observable result. Copy labels and messages from the
   running product. Explain each term on first use or link to the glossary.
@@ -32,9 +30,10 @@ per page. State what the reader needs and what they will have at the end.
   documentation can be links.
 
 From the repository root, ensure Python 3 with PyYAML and Node 22 (`node`,
-`npm`) are installed (`sudo sh tools/setup_linux.sh guide` on Ubuntu), install
-dependencies once with `npm --prefix guide ci`, then run `python tools/guide.py
-build`, `python tools/guide.py serve` and `python tools/guide.py check` (or
+`npm`) are installed (`sudo sh tools/setup_linux.sh guide` on Ubuntu) and
+install dependencies once with `npm --prefix guide ci`. Run
+`python tools/validate.py --only guide` for routine validation, or
+`python tools/guide.py serve` to preview the built guide (or
 `python tools/guide.py prepare` followed by `npm --prefix guide run dev` while
-editing). See [Development](../docs/development.md) for the full setup and
-release inputs.
+editing). See [Development](../docs/development.md) for setup and release
+inputs.

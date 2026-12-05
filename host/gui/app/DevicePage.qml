@@ -4,7 +4,7 @@ import DriveLink.Style
 
 // G3 Device: identity with Rename, loops and CPU per core, ARM checks,
 // faults, configuration (Save, Revert, Reboot, Save and reboot, Factory
-// reset), limits and the firmware update card. Refused-while-armed buttons say why.
+// reset), the device settings, limits and the firmware update card. Refused-while-armed buttons say why.
 Flickable {
     id: page
     objectName: "devicePage"
@@ -12,6 +12,7 @@ Flickable {
     required property var backend
     signal renameRequested()
     signal factoryResetRequested()
+    signal rebootRequested(bool saveFirst)
     signal faultsRequested()
     signal loopRequested(int loopId)
     signal updateRequested()
@@ -27,6 +28,11 @@ Flickable {
     function showClients() {
         if (!backend.remote) return
         const top = remoteCards.clientsCard.mapToItem(page.contentItem, 0, 0).y
+        page.contentY = Math.max(0, Math.min(top - Theme.space24, page.contentHeight - page.height))
+    }
+    // Scrolls the Device settings card to the top (the device-settings screenshot).
+    function showSettings() {
+        const top = settingsCard.mapToItem(page.contentItem, 0, 0).y
         page.contentY = Math.max(0, Math.min(top - Theme.space24, page.contentHeight - page.height))
     }
     function micros(value) { return value === undefined ? "—" : value >= 1000 ? (value / 1000).toFixed(2) + " ms" : value + " µs" }
@@ -71,6 +77,11 @@ Flickable {
             }
             InfoRow { label: qsTr("Device id"); value: page.formatId(page.backend.deviceId); mono: true }
             InfoRow { label: qsTr("Endpoint"); value: page.backend.endpoint; mono: true }
+            InfoRow {
+                visible: !page.backend.remote && page.backend.endpoint.startsWith("serial://") && page.backend.baud > 0
+                label: qsTr("Link rate")
+                value: qsTr("%1 baud").arg(page.backend.baud)
+            }
             InfoRow { label: qsTr("Firmware"); value: page.backend.info.firmware || "" }
             InfoRow { label: qsTr("Build id"); value: page.backend.info.buildId || ""; mono: true }
             InfoRow { label: qsTr("Core protocol"); value: "v" + (page.backend.info.protocol || "") }
@@ -339,12 +350,25 @@ Flickable {
                             onClicked: {
                                 const key = parent.modelData.key
                                 if (key === "factoryReset") page.factoryResetRequested()
+                                else if (key === "reboot") page.rebootRequested(false)
+                                else if (key === "saveAndReboot") page.rebootRequested(true)
                                 else page.backend[key]()
                             }
                         }
                     }
                 }
             }
+        }
+
+        // Device settings: wide, it spans two columns and two rows with Firmware
+        // and Limits stacked to its right; narrow, the full width.
+        DeviceSettingsCard {
+            id: settingsCard
+            Layout.fillWidth: true
+            Layout.columnSpan: 2
+            Layout.rowSpan: page.wide ? 2 : 1
+            Layout.alignment: Qt.AlignTop
+            backend: page.backend
         }
 
         // G3 Firmware update: what runs, the slots, the last update, and the

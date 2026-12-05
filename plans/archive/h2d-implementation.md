@@ -1,6 +1,6 @@
 # H2d Monitor: plan and results
 
-Brief: [host-steps.md](../host-steps.md) "H2d Monitor". Design: G5 Monitor frames
+Brief: [host-steps.md](host-steps.md) "H2d Monitor". Design: G5 Monitor frames
 `109:8621` (live plots and manual command), `109:9147` (paused with cursors),
 `109:9731` (link budget full), Light check `116:9143`; G6 1080p fitting
 reference (Monitor observer `141:12188`). File `49NRHfKe8rOoVlloLLCqLh`.

@@ -9,12 +9,14 @@
 #include "remote_model.hpp"
 #include "tune_view.hpp"
 #include <drivelink/buffers.hpp>
+#include <drivelink/link.hpp>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QThread>
 #include <QTimer>
 #include <functional>
 #include <atomic>
-#include <thread>
+#include <memory>
 
 namespace drivelink::gui {
 struct GuiDispatch;
@@ -30,6 +32,7 @@ class Connection : public QObject {
     Q_PROPERTY(bool reconnecting READ reconnecting NOTIFY changed)
     Q_PROPERTY(bool armEnabled READ armEnabled NOTIFY changed)
     Q_PROPERTY(bool arming READ arming NOTIFY changed)
+    Q_PROPERTY(bool controllingMotion READ controllingMotion NOTIFY changed)
     Q_PROPERTY(int armState READ armState NOTIFY changed)
     Q_PROPERTY(bool ackEnabled READ ackEnabled NOTIFY changed)
     Q_PROPERTY(QString ackBlockedReason READ ackBlockedReason NOTIFY changed)
@@ -68,6 +71,15 @@ class Connection : public QObject {
     // are blocked).
     Q_PROPERTY(QAbstractItemModel* layoutTree READ layoutTree CONSTANT)
     Q_PROPERTY(QAbstractItemModel* params READ params CONSTANT)
+    // The Device settings card: the writable system params as ParamTable rows
+    // and {total, pending, unsavedCount, unsaved, blocked, paramBlocked,
+    // rebootNote, safeMode, savedThenDiscarded, discardAfterSave}.
+    Q_PROPERTY(QAbstractItemModel* systemParams READ systemParams CONSTANT)
+    Q_PROPERTY(QVariantMap deviceSettings READ deviceSettings NOTIFY changed)
+    // Link settings trial (issue 105 step 5b): staged warning, reboot wait
+    // countdown, active trial banner with confirm action, and outcomes
+    // (confirmed, reverted, not_reachable, deferred, wrong_device, other_link).
+    Q_PROPERTY(QVariantMap linkTrial READ linkTrial NOTIFY changed)
     Q_PROPERTY(QVariantMap layout READ layout NOTIFY changed)
     // The selected node's live data (its own signal, about 5 Hz): {note,
     // telemetry, hidden, signals[], statistics{}, sources{key: state}}.
@@ -122,6 +134,7 @@ public:
     virtual bool reconnecting() const=0;
     virtual bool armEnabled() const=0;
     virtual bool arming() const=0;
+    virtual bool controllingMotion() const=0;
     virtual int armState() const=0;
     virtual bool ackEnabled() const=0;
     virtual QString ackBlockedReason() const=0;
@@ -155,6 +168,9 @@ public:
     virtual QAbstractItemModel *faults()=0;
     virtual QAbstractItemModel *layoutTree()=0;
     virtual QAbstractItemModel *params()=0;
+    virtual QAbstractItemModel *systemParams()=0;
+    virtual QVariantMap deviceSettings() const=0;
+    virtual QVariantMap linkTrial() const=0;
     virtual QVariantMap layout() const=0;
     virtual QVariantMap live() const=0;
     virtual QAbstractItemModel *actions()=0;
@@ -234,9 +250,11 @@ public:
     Q_INVOKABLE virtual void removeNode(const QString &key)=0;
     Q_INVOKABLE virtual void setNodeLabel(const QString &key,const QString &label)=0;
     Q_INVOKABLE virtual void discardPending()=0;
-    Q_INVOKABLE virtual void connectTo(const QString &endpoint,int baud=921600)=0;
+    Q_INVOKABLE virtual void connectTo(const QString &endpoint,int baud=0,int lastBaud=0)=0;
     Q_INVOKABLE virtual void retry()=0;
     Q_INVOKABLE virtual void disconnectDevice()=0;
+    Q_INVOKABLE virtual void confirmLink()=0;
+    Q_INVOKABLE virtual void dismissLinkOutcome()=0;
     Q_INVOKABLE virtual void arm()=0;
     Q_INVOKABLE virtual void disarm()=0;
     Q_INVOKABLE virtual void acknowledge()=0;
@@ -302,6 +320,7 @@ public:
     bool reconnecting() const override {return m_reconnecting;}
     bool armEnabled() const override;
     bool arming() const override {return m_arming;}
+    bool controllingMotion() const override;
     int armState() const override;
     bool ackEnabled() const override;
     QString ackBlockedReason() const override;
@@ -335,6 +354,9 @@ public:
     QAbstractItemModel *faults() override {return &m_faults;}
     QAbstractItemModel *layoutTree() override {return &m_layoutTree;}
     QAbstractItemModel *params() override {return &m_params;}
+    QAbstractItemModel *systemParams() override {return &m_systemParams;}
+    QVariantMap deviceSettings() const override;
+    QVariantMap linkTrial() const override;
     QVariantMap layout() const override;
     QVariantMap live() const override;
     QAbstractItemModel *actions() override {return &m_actions;}
@@ -410,10 +432,17 @@ public:
     // Why layout ops (add, remove, label, discard, reboot params) are refused
     // now; empty when they are allowed.
     QString layoutBlocked() const;
+    // Layout ops and reboot params also follow the agent's lease rule; live
+    // params only the common blocks (and a reboot in progress). One place for
+    // the Layout page and the Device settings card.
+    QString rebootBlocked() const;
+    QString liveParamBlocked() const;
     QString selectedNode() const {return m_selected;}
-    void connectTo(const QString &,int baud=921600) override;
+    void connectTo(const QString &,int baud=0,int lastBaud=0) override;
     void retry() override;
     void disconnectDevice() override;
+    void confirmLink() override;
+    void dismissLinkOutcome() override;
     void arm() override;
     void disarm() override;
     void acknowledge() override;
@@ -448,6 +477,8 @@ public:
     }
     // The reconnect window after a requested reboot (default 30 s).
     void setReconnectWindow(int ms) {m_reconnectWindowMs=ms;}
+    // Test override for the link-trial reconnect window (0 = use expectation window).
+    void setLinkWaitWindow(int ms) {m_linkWaitOverrideMs=ms;}
     std::shared_ptr<const DeviceSnapshot> snapshot() const {return m_snapshot;}
     // Tests/next screens can select descriptor rows without adding module rules.
     void selectRows(DescriptorRows &,uint8_t type,uint8_t instance,bool pending=false) const;
@@ -470,13 +501,13 @@ private:
     std::vector<drivelink::agent::HistoryEntry> m_historyEntries;
     QVariantMap m_listing,m_agentFailure;
     RecentAgents m_recentAgents;
-    std::thread m_lister;
+    std::unique_ptr<QThread> m_lister;
     uint64_t m_listSerial=0;
     bool m_listBusy=false,m_listQueued=false; // a lister thread runs / an explicit list waits for it
     std::pair<QString,QString> m_listTarget; // address, token of the last list
     void startList(bool quiet);
     // mDNS browse (connection_remote.cpp): one round at a time on m_browser.
-    std::thread m_browser;
+    std::unique_ptr<QThread> m_browser;
     std::shared_ptr<std::atomic<bool>> m_browserDone; // m_browser's round ended
     QTimer m_browseTimer;
     FoundAgents m_found;
@@ -499,7 +530,7 @@ private:
     // operator (G6); true when it was held.
     bool holdLiveEdit(const QString &key,const QString &what,std::function<void()> send,std::function<void()> cancel);
     void dropLiveEdit();
-    void open(const QString &endpoint,int baud);
+    void open(const QString &endpoint,int baud,int lastBaud=0);
     void pollAgentEvents();
     void agentEvent(const Frame &frame);
     void leaseGained();
@@ -528,10 +559,10 @@ private:
     QString firmwareActionBlocked() const;
     // Layout (connection_layout.cpp).
     LayoutTree m_layoutTree;
-    ParamTable m_params;
+    ParamTable m_params,m_systemParams;
     QString m_selected,m_paramFilterText;
     int m_paramFilter=0;
-    bool m_paramsArmed=false,m_layoutReady=false;
+    bool m_paramsArmed=false,m_layoutReady=false,m_paramsSafe=false,m_paramsReboot=false,m_savedPending=false;
     // Per item key: sending, applied, clamped, rejected, uncertain.
     QHash<QString,ParamEdit> m_edits;
     // Params this GUI changed since the last SAVE, per device id.
@@ -672,7 +703,7 @@ private:
     void resetLive();
     QString actionCommon() const;
     std::shared_ptr<Context> m_context;
-    std::thread m_opener;
+    std::unique_ptr<QThread> m_opener;
     std::shared_ptr<GuiDispatch> m_dispatch;
     std::shared_ptr<const DeviceSnapshot> m_snapshot;
     InstanceTree m_instances;
@@ -685,7 +716,20 @@ private:
     QVariantMap m_error,m_mismatch,m_notice;
     // Changes this GUI made since the last SAVE, per device id.
     QHash<QString,QStringList> m_changes;
-    int m_baud=921600,m_loadStep=0,m_reconnectWindowMs=30000,m_pollTick=0;
+    int m_baud=921600,m_requestedBaud=0,m_lastBaud=0,m_loadStep=0,m_reconnectWindowMs=30000,m_pollTick=0;
+    // Link settings trial state (issue 105 step 5b).
+    std::optional<LinkExpectation> m_linkExpectation;
+    QVariantMap m_linkOutcome;
+    QElapsedTimer m_linkWaitElapsed,m_linkTrialElapsed;
+    uint32_t m_linkTrialBaseMs=0;
+    uint64_t m_linkTrialGen=0,m_linkSettledGen=0,m_linkRebootSerial=0,m_linkRebootGeneration=0;
+    int m_linkWaitMs=0,m_linkWaitOverrideMs=0;
+    bool m_linkConfirmBusy=false,m_linkSettlePending=false,m_linkNotReachable=false,m_linkNotReachablePins=false;
+    QString m_linkNotReachableOld,m_linkNotReachableNew;
+    bool linkTrialActive() const;
+    bool linkChangeStaged() const;
+    void settlePendingLinkTrial();
+    void clearLinkTrialState();
     bool m_loading=false,m_closing=false,m_groupsReady=false,m_setupPending=false;
     bool m_arming=false,m_armPending=false,m_disarmPending=false,m_disarmAgain=false;
     // The ARM reply arrived (accepted): the next status settles "arming".

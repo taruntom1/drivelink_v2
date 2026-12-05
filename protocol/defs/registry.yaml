@@ -126,6 +126,10 @@ wire_enums:
     UnknownDevice: 56
     DeviceOffline: 57
     LeaseRequired: 58
+    # The link trial (59, 60) and the RAM check, from core v11/v12.
+    LinkTrialActive: 59
+    NoLinkTrial: 60
+    NotEnoughMemory: 61
   Family:
     System: 1
     Layout: 2
@@ -147,6 +151,7 @@ wire_enums:
     Reboot: 8
     ExitSafeMode: 9
     SetName: 10
+    LinkConfirm: 11
     BenchStall: 253
     BenchCrash: 254
   LayoutOp:

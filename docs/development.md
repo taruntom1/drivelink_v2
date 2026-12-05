@@ -10,7 +10,7 @@ This is the operational reference; agent constraints stay in the scoped
 
 ```bash
 python tools/validate.py quick             # generator, native tests, this OS's host tests; no IDF
-python tools/validate.py full              # every check; run it before a PR
+python tools/validate.py full              # every check, as CI runs them (30 to 45 min)
 python tools/validate.py --only fw-nolog   # one check (--list names them)
 ```
 
@@ -94,6 +94,38 @@ python smoke_protocol_firmware.py --port COM3                      # needs the m
 - **A compiler crash in an IDF file.** Cold builds on this machine used to stop with `internal compiler error: Segmentation fault` (`during RTL pass: ira`) in IDF's `esp_lcd_panel_rgb.c`. The firmware no longer compiles that file. If another IDF file crashes the compiler, run the build again and Ninja resumes. `tools/validate.py` retries once and says so in the result.
 - **A new pure source file** must also be added to `firmware/test/native/CMakeLists.txt` (see [test rules](../firmware/test/CLAUDE.md)).
 
+## VS Code tasks (`tools/dev.py`)
+
+The committed `.vscode/tasks.json` covers the everyday commands (Terminal, Run
+Task). Ctrl+Shift+B lists the build tasks and "Run Test Task" the test tasks.
+Compiler errors go to the Problems panel. Open the repository root as the folder.
+
+| Area | Tasks |
+|---|---|
+| Firmware | `Firmware build`, `Firmware flash`, `Firmware flash debug`, `Firmware monitor`, `Firmware menuconfig`, `Firmware size`, `Firmware fullclean` |
+| [JTAG](#jtag-debugging-toolsjtagpy) | `JTAG server`, `JTAG stop`, `JTAG info`, `JTAG backtraces`, `JTAG tasks`, `JTAG decode panic` |
+| Host | `Host configure`, `Host build`, `Host tests`, `Host tests (filter)`, `GUI on vdev`, `GUI on board`, `GUI`, `vdev`, `vdev reset state`, `CLI info on board`, `CLI status on board` |
+| Checks | `Native tests`, `Validate quick`, `Validate full`, `Validate one check` |
+| Generated files | `Generate definitions`, `Generate GUI theme`, `Generate notices`, `Generate check` |
+| User guide | `Guide setup`, `Guide build`, `Guide serve` |
+| Packages | `Package firmware`, `Package Windows installer` (Windows only), `Package deb` |
+| Release | `Release version` |
+
+- **Ports are asked**, with this bench's as the default (COM3 protocol and flash,
+  COM4 console). For the flash tasks the prompt is also the confirmation: Escape
+  cancels. They run `tools/bench_fw.py`; `Firmware flash debug` needs `Firmware
+  flash` afterwards ([guarded bench builds](#guarded-bench-builds)).
+- **`tools/dev.py`** runs what has no tool of its own, from any shell:
+  `python tools/dev.py --help`. It sets up ESP-IDF, Qt and the guide dependencies with
+  `validate.py`'s code. On Linux, export ESP-IDF first and start VS Code from that shell.
+- **`GUI on vdev`** builds both programs, starts a vdev on port 8765 and stops it
+  when the GUI closes. The vdev's state and that GUI's settings are kept in
+  `build/dev/`. Only one vdev may run at a time, as two would share the state.
+- **`Firmware monitor`** does not reset the board when it opens (`--no-reset`). It
+  holds the console port; close it as [bench.md](bench.md#serial-traps) describes.
+- A new task also goes into the table above; `gen` checks it
+  (`tools/tests/test_dev.py`).
+
 ## Build and preview the user guide
 
 The user guide under `guide/` is built with Astro 5 + Starlight and requires
@@ -152,7 +184,7 @@ The guide’s writing rules are in [guide/CLAUDE.md](../guide/CLAUDE.md).
   ros-deb ros-deb-install`. The last check installs from a test-signed
   repository and tests the launch and recovery with vdev behind the installed
   agent on both Jazzy and Lyrical. See the deferred rows in
-  [host status](../plans/host-status.md#deferred-hardware-checks) for the Pi
+  [hardware checklist](../plans/hardware-checklist.md) for the Pi
   UART and floor runs.
 - `prepare` extracts module, result, detail, and diagnostic data from
   `protocol/defs/` via the protocol generator’s validated model (`tools/gen/model.py`)
@@ -192,13 +224,13 @@ One script holds the list of checks and their commands. CI calls it with `--only
 | `fw`, `fw-nolog`, `fw-hil-app` | `idf.py build` of the firmware, its no-log variant and the HIL test app, each from inside its app, failing on any `warning:` | ESP-IDF: the caller's export if there is one. Otherwise, on Windows, `export.ps1` with the two fixes of this guide |
 | `fw-package` | `idf.py reconfigure build` of the firmware (the version is read at configure time), then `tools/package_fw.py`: checks the app image's embedded version and project name, and writes `build/firmware/drivelink-firmware-<version>/` (a merged image for 0x0, the parts at their offsets, the OTA app, the ELF, `flash_args.json`, `README.txt`, licence, `firmware/notices/THIRD_PARTY_NOTICES.txt`, `SHA256SUMS`) | As `fw` (esptool comes with ESP-IDF) |
 
-- **Modes.** `quick` is `gen`, `native` and the host check of this OS (on Linux also `agent`). `full` is every check. `--only` and `--skip` pick by name. The summary names the checks a run left out; only a `full` run with nothing left out is the gate for a PR.
-- **One at a time.** Checks never run in parallel: each build already uses every CPU, and the tests have timing bounds. `--jobs` caps the CMake builds. `idf.py` has no job option for Ninja.
-- **Unchanged checks are skipped.** A check that passed shows as `pass (unchanged)` until a file it covers changes. `--force` runs it anyway.
-  - A change under `plans/`, `.claude/`, `.agents/` or `.github/` reruns nothing. A change under `docs/` or to a `.md` file reruns `gen` and `guide`. Any other change reruns every check.
+- **Modes.** `quick` is `gen`, `native` and the host check of this OS (on Linux also `agent`). `full` is every check. `--only` and `--skip` pick by name. The summary names the checks a run left out. A `full` run with nothing left out is the full gate; a PR needs less ([Checks before a PR](#checks-before-a-pr)).
+- **One check at a time.** Checks never run concurrently against each other (`--jobs` caps CMake builds; `idf.py` has no job option for Ninja). Within `host-win` and `host-linux`, CTest runs isolated unit/GUI suites with up to 2 parallel workers on Windows and 4 on Linux while `host-concurrency` (`RUN_SERIAL`) and the separate `host-integration` step run alone.
+- **Unchanged checks are skipped.** A check that passed shows as `pass (unchanged)` until a file in its scoped inputs changes. `--force` runs it anyway.
+  - A change under `plans/`, `.claude/`, `.agents/` or `.github/` reruns nothing. A change under `docs/` or to a `.md` file reruns `gen` (and `guide` when under `guide/`). Code changes rerun only the checks whose input paths cover the edited subsystem (`gen` always covers the whole checkout).
   - The state is `build/validate/state.json`. Toolchain changes are not seen: use `--force` after one.
-- **Build directories** are the ones the commands in this guide and `host/README.md` use, so they stay warm between runs. The WSL build is in `~/.cache/drivelink/<worktree>/host-linux` inside the distro. That is on the Linux filesystem (no rename locks) and not in `/tmp`, which WSL keeps in RAM and loses when the idle VM stops. Delete it there when the worktree is gone.
-- **ccache.** On Windows the IDF export turns on ccache, so the first IDF build of a new worktree mostly reuses another worktree's objects. A cached object replays its warnings, so the warning scan still sees them.
+- **Build directories and caches** stay warm between runs. The WSL builds live in `~/.cache/drivelink/<worktree>/` inside the distro (on the Linux filesystem, outside `/tmp`, which WSL loses when idle), and share `~/.cache/drivelink/ccache` and `~/.cache/drivelink/deps-<hash>` across worktrees. Docker checks (`ros-jazzy`, `ros-deb`, `ros-deb-install`) mount persistent cache volumes for `ccache`, `FetchContent` sources and apt package archives while still running install checks in clean `ros:<distro>` containers. Delete `~/.cache/drivelink/<worktree>` when a worktree is gone.
+- **ccache.** On Windows the IDF export turns on `ccache`, and `validate.py` sets `CCACHE_BASEDIR` and `CCACHE_NOHASHDIR=1` so worktrees share cached objects. Linux/WSL/Docker host and ROS builds also enable `ccache` automatically when installed (set `CCACHE_DISABLE=1` to opt out). Cached objects replay their warnings, so the warning scan still sees them.
 - **Warnings.** The scan sees only the files compiled in that run. After a run that found warnings, the next run deletes that app's build directory and compiles everything. So fix the warning; a rerun never makes it go away. CI always builds from clean.
 - **Compiler crashes.** A step that fails with `internal compiler error` in its output runs once more (see "Build traps" in this guide). If it then passes, the result says `pass (after one retry of a compiler crash)`. Nothing else is retried: a failing test fails the check.
 - **Missing tools.** Every check's toolchain is looked up before anything runs. A check that can't run shows as `UNAVAILABLE` and fails the run.
@@ -215,6 +247,28 @@ One script holds the list of checks and their commands. CI calls it with `--only
   and source before using it as evidence for current work.
 - **Adding a check:** one `Check` entry in `CHECKS`, and its name in the CI job that has its toolchain.
 - **Hardware.** The script never flashes a board or opens a serial port. The HIL and smoke tests above stay separate and explicit.
+
+### Checks before a PR
+
+CI runs every check on every pull request, so a PR needs only the local checks of the areas it touches. `gen` always runs; `native` too, unless the change is only docs or guide.
+
+| What changes | Local checks besides `gen` and `native` |
+|---|---|
+| Firmware | `fw`, `fw-nolog` |
+| `uart_comm`, Kconfig or sdkconfig fragments, the HIL app | also `fw-hil-app` |
+| Definitions, generator output, `protocol/`, the wire | `fw`, `fw-nolog`, `host-win` |
+| Host library, CLI, vdev or GUI | `host-win`; `host-linux` for Linux, serial or PTY code |
+| Agent, or what it uses of the host library or wire | `agent` |
+| ROS packages, or what they use of the host library | `ros` |
+| Installer, `.deb`, apt, ROS or firmware packages | the check of that package |
+| Guide, or text the guide includes | `guide` |
+
+- On Linux, `host-linux` takes the place of `host-win`. A check that cannot run on the PC is left to CI and named in the PR.
+- **Keep `native` local.** CI runs it only on Linux, the PC with UCRT64 GCC.
+- **Run `full`** when a check, a toolchain or the CI workflow changes, and before a release tag. A wording change in `tools/validate.py` needs only `gen`.
+- **Run the bare-board checks** of the affected area when firmware behavior on the device changes, not for comments, docs or a new descriptor hash alone. Ask before driving output pins, restore the configuration, and log the run. Without the board, motor or sensor the check becomes a deferred item in the [hardware checklist](../plans/hardware-checklist.md) and does not block the PR.
+- **The PR says** which checks ran locally, at which commit, and which are left to CI.
+- **Every CI job must pass before a merge** (jobs that run only on a tag aside). Rerun a failure that looks unrelated and name it in the PR, whether or not the rerun passes.
 
 ### JSON report (schema version 1)
 
@@ -254,8 +308,9 @@ worktree. vdev reports `<VERSION>-vdev`. The `package.xml` files repeat it
 literally. `python tools/version.py --check` (in `gen`) fails on any
 mismatch, and `python tools/version.py` prints the full version.
 
-To release, edit `VERSION` and the four `package.xml` files, merge, then push
-tag `v<VERSION>` on that commit. CI runs every job on the tag; when all pass,
+To release, run `python tools/release.py <VERSION>` (or the VS Code task
+`Release version`), or edit `VERSION` and the four `package.xml` files, merge,
+then push tag `v<VERSION>` on that commit. CI runs every job on the tag; when all pass,
 its `release` job checks the tag against `VERSION` and that every package
 carries the plain version, and publishes a GitHub Release with
 `drivelink-firmware-<version>.zip`, `DriveLink-<version>-setup.exe`, 26
@@ -278,7 +333,7 @@ upgrades anything.
 | `agent` | the `base` packages (the GUI-less superbuild; no Qt) | `agent` (WSL and CI), `deb` on 24.04 (CI) |
 | `host` (default) | `base` plus Ubuntu's Qt 6.10 development packages, the QML modules (including Qt Quick Dialogs for the GUI's file picker) and the offscreen platform plugin | `host-linux` and `deb` on 26.04 (WSL and CI) |
 | `ros` | `base` plus ROS 2 (Lyrical on 26.04, Jazzy on 24.04), with `ros-base`, `ros2-control`, `ros2-controllers`, `ament-cmake-gtest`, `xacro`, `robot-state-publisher` and `ros-dev-tools` (colcon, rosdep). The setup script adds the ROS apt source when needed and checks the key fingerprint | `ros` (WSL and CI), `ros-jazzy` (its image) |
-| `ros-deb` | `base` plus Bloom, rosdep and Debian packaging tools. The build installs the Build-Depends from the generated control file inside the container | `ros-deb` |
+| `ros-deb` | `base` plus Bloom, rosdep, Debian packaging tools and the ROS build dependencies (`hardware_interface`, `controller_manager_msgs`, `diagnostic_msgs`, `pluginlib`, `rclcpp_lifecycle`). Any additional Build-Depends from the generated control file are installed on demand | `ros-deb` |
 | `guide` | `python3`, `python3-yaml`, `ca-certificates` (plus Node 22 / `npm` check for the Astro 5 + Starlight guide) | `guide` (local and CI) |
 
 ```bash
@@ -415,6 +470,11 @@ lock cycle. This is stress coverage, not a forced scheduling interleaving.
 it also checks Boot invalidation/reload, restoring the original idle groups.
 See host/README.md for its preconditions and native scheduling distinction.
 
+`host-link` runs the link trial and the baud auto-detection of `libdrivelink`
+(`link_probe`) against vdev: over TCP, and on Linux also over a PTY, where vdev drops
+the traffic of every other rate and of moved wires. `link_probe` also drives the
+[link-trial bench procedure](bench.md#link-trial).
+
 For a focused Linux GNU ThreadSanitizer run, use a separate build directory:
 
 ```sh
@@ -434,8 +494,7 @@ held-out residual/drift gates; run idle and `--traffic` for the CH343.
 
 Use `python tools/bench_fw.py <mode>` rather than editing the normal sdkconfig.
 The helper exports IDF; flashing modes default to COM3 (`--port` overrides it).
-Read the ports and traps in [bench.md](bench.md) and the current board state in
-[host-status.md](../plans/host-status.md#board-state) before a run.
+Read the [bench ports and traps](bench.md) and check the [board state](../plans/hardware-checklist.md#board-state) before a run.
 `--dry-run` after a subcommand prints its commands without exporting IDF,
 building or flashing. Logs are in `build/bench_fw/<mode>.log`.
 
@@ -444,15 +503,61 @@ building or flashing. Logs are in `build/bench_fw/<mode>.log`.
 | `bench` | Builds and flashes `sdkconfig.bench` in isolated `firmware/build_bench/`; enables BenchCrash and BenchStall. |
 | `normal` | Reconfigures/builds normal firmware and refuses to flash if bench or any XiP/code/rodata relocation option is enabled. |
 | `xip` | Builds/flashes `sdkconfig.xip` in `firmware/build_xip/`; verifies bench off and XiP, instruction fetch and rodata relocation on. |
+| `debug` | Builds and flashes `sdkconfig.debug` in isolated `firmware/build_debug/` for [JTAG debugging](#jtag-debugging-toolsjtagpy): both hardware watchpoints free, heap poisoning and a compiler stack guard on. |
 | `ota-image` | Builds a distinct candidate in `firmware/build_ota/`, verifies normal bench/XiP settings, and never flashes. Upload `firmware/build_ota/drivelink_v2.bin` through the CLI OTA workflow. |
 
 All modes verify rollback, the custom dual-slot partition layout and 16 MB
 flash. NVS stays at 0x9000/0x6000. Never erase flash as an update step.
-Always restore `normal` after bench/XiP checks and verify the board refuses
+Always restore `normal` after bench/XiP/debug checks and verify the board refuses
 bench commands. XiP measurements are in
 [the F7b record](../plans/archive/f7b-implementation.md).
 OTA commands and recovery are in [host/README.md](../host/README.md#ota-f9)
 and [the OTA spec](protocol/ota.md).
+
+## JTAG debugging (`tools/jtag.py`)
+
+OpenOCD and GDB over the ESP32-S3's built-in USB-JTAG: the native USB cable that
+also carries the console. The protocol UART stays free. Read the rules and traps
+in [bench.md](bench.md#jtag) first. Setup, once:
+
+- OpenOCD, GDB and the ROM ELFs come with ESP-IDF's `install.ps1 esp32s3`; the
+  tool exports ESP-IDF itself.
+- On Windows the interface "USB JTAG/serial debug unit (Interface 2)" needs the
+  WinUSB driver (Espressif's `idf-driver`, or Zadig). Interface 0, the COM port,
+  keeps its serial driver.
+
+```powershell
+python tools/jtag.py info
+python tools/jtag.py tasks
+python tools/jtag.py break core::Loop::applyStaged --count 3 --dump xTickCount
+```
+
+| Command | Purpose |
+|---|---|
+| `info` | The running firmware and the ELF that matches it. |
+| `bt`, `tasks` | Every task's backtrace; or priority, core, smallest free stack and position. |
+| `print EXPR...` | GDB expressions. An assignment or a function call changes the board. |
+| `break LOC`, `watch EXPR` | Stop, dump backtrace, arguments and locals, run on. `--count` stops, `--timeout` seconds, `--dump EXPR` extra values. |
+| `server`, `stop` | Keep OpenOCD running for GDB or VS Code (GDB port 23333); end it. |
+| `gdb` | Interactive GDB, on a running server or its own. |
+| `decode [FILE]` | Source lines for a panic copied from the console. Needs no board. |
+
+- **The ELF must match.** The tool reads the ELF SHA-256 from the running app and
+  searches `firmware/build*` in every worktree. No match is refused (exit 2);
+  `--elf FILE --allow-mismatch` overrides. `decode` does the same with the
+  SHA prefix in the panic. A released image has no local ELF: build and flash it.
+- **Normal or debug build.** Debug the normal firmware by default. It is `-Og` with
+  symbols. Its stack watchpoint uses one of the two hardware watchpoints. `bench_fw.py
+  debug` frees it and adds heap and stack checks.
+- **Hardware breakpoints only**, two per core: a session never writes flash.
+- **Every session ends with the board running**, also after an error, a timeout,
+  Ctrl+C or a killed OpenOCD. The log is `build/jtag/openocd.log`.
+- **VS Code** (C/C++ extension): "JTAG: start server and attach" starts the
+  server, attaches and stops the server afterwards. "JTAG: attach to a running
+  server" uses one you started. The committed `.vscode/launch.json` names the GDB
+  of a default ESP-IDF 5.5.2 install. The ESP-IDF extension's own debugger
+  bypasses the ELF check and `tools/jtag/openocd.cfg`; don't use it.
+- `validate.py` never runs the tool; `gen` runs its tests.
 
 ## Serial adapter in WSL (`tools/wsl_serial.py`)
 
