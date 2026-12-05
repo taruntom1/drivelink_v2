@@ -1,0 +1,24 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Origin: DriveLink
+Label: DriveLink
+Suite: resolute
+Codename: resolute
+Version: 26.04
+Date: Sat, 05 Dec 2026 19:47:51 UTC
+Architectures: amd64 arm64
+Components: main
+Description: DriveLink packages for Ubuntu 26.04
+SHA256:
+ 26c0bd44eb629eb76079f9d193ffd9b9b1a229c175a7029afde3d37356822f6b             5993 main/binary-amd64/Packages
+ d64aedbe0717649ea2c2f7dd42f903533621ead0742b057adfea281a1ada1b30             1715 main/binary-amd64/Packages.gz
+ 9d03d9f1e858621ba05784d79a5d5a0cdccfc629cc9cc5fca65e0a2fa41afdd5             5992 main/binary-arm64/Packages
+ 283117123d5cde4f960804a171a61e8d9068168cdad54222c43df988b7bd2307             1714 main/binary-arm64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQQLerrBtamV+zUS4GhpZK/YMzuz1gUCaxRtPAAKCRBpZK/YMzuz
+1uhJAP0cWympoyJ+rFunajETk9CDgrQK+JV1U1O+jX4cua9mLAD+Jzybro5jsFNA
+4LGnd/xLNaFN07kZRT6RDpP4TdNVIwQ=
+=ijYo
+-----END PGP SIGNATURE-----

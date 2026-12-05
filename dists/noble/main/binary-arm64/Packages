@@ -1,0 +1,92 @@
+Package: drivelink-agent
+Version: 0.3.2~ubuntu24.04
+Architecture: arm64
+Maintainer: DriveLink maintainers <taruntom1@users.noreply.github.com>
+Installed-Size: 1037
+Depends: libc6 (>= 2.38), libgcc-s1 (>= 3.0), libstdc++6 (>= 13.1), passwd
+Recommends: drivelink-cli
+Section: electronics
+Priority: optional
+Homepage: https://github.com/taruntom1/drivelink_v2
+Description: DriveLink agent: shares DriveLink devices over TCP
+ drivelink-agent owns the serial ports of DriveLink devices (ESP32-S3 motion
+ controllers) and shares them with the GUI, the CLI and ROS 2, with access
+ control and a control lease. It runs as the drivelink-agent service on
+ 127.0.0.1 with a generated token until /etc/drivelink/agent.json lists
+ devices; an upgrade never restarts the running agent.
+Filename: pool/main/d/drivelink-agent/drivelink-agent_0.3.2~ubuntu24.04_arm64.deb
+Size: 429302
+SHA256: bba6237d6061420cbdf7e29f87407a796fa4bb77c890164c601349cc31c7bafe
+
+Package: drivelink-cli
+Version: 0.3.2~ubuntu24.04
+Architecture: arm64
+Maintainer: DriveLink maintainers <taruntom1@users.noreply.github.com>
+Installed-Size: 1484
+Depends: libc6 (>= 2.38), libgcc-s1 (>= 3.0), libstdc++6 (>= 13.1)
+Replaces: drivelink
+Section: electronics
+Priority: optional
+Homepage: https://github.com/taruntom1/drivelink_v2
+Description: DriveLink command line client and virtual device
+ drivelink-cli configures, monitors and scripts a DriveLink device (an ESP32-S3
+ motion controller) over serial, TCP or a drivelink-agent. drivelink-vdev is a
+ virtual device for trying it without hardware.
+Filename: pool/main/d/drivelink-cli/drivelink-cli_0.3.2~ubuntu24.04_arm64.deb
+Size: 564512
+SHA256: 3339dcdbb8543ebf4fb7657a23645474802fe3115697b28e28e5deeb5d3d137e
+
+Package: ros-jazzy-drivelink
+Version: 0.3.2~ubuntu24.04
+Architecture: arm64
+Maintainer: "DriveLink maintainers" <taruntom1@users.noreply.github.com>
+Installed-Size: 2311
+Depends: ros-jazzy-drivelink-protocol (= 0.3.2~ubuntu24.04)
+Section: misc
+Priority: optional
+Homepage: https://index.ros.org/p/drivelink/#jazzy
+Description: DriveLink C++ host session and core services.
+Filename: pool/main/r/ros-jazzy-drivelink/ros-jazzy-drivelink_0.3.2~ubuntu24.04_arm64.deb
+Size: 426376
+SHA256: 5ceaf2938e4b3809759d24d109992774f6a55b4417512187f5bbab5129ecc887
+
+Package: ros-jazzy-drivelink-bringup
+Version: 0.3.2~ubuntu24.04
+Architecture: arm64
+Maintainer: "DriveLink maintainers" <taruntom1@users.noreply.github.com>
+Installed-Size: 1027
+Depends: libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 13.1), python3-yaml, ros-jazzy-ament-index-python, ros-jazzy-controller-manager, ros-jazzy-controller-manager-msgs, ros-jazzy-diagnostic-msgs, ros-jazzy-diff-drive-controller, ros-jazzy-drivelink (= 0.3.2~ubuntu24.04), ros-jazzy-drivelink-hardware (= 0.3.2~ubuntu24.04), ros-jazzy-imu-sensor-broadcaster, ros-jazzy-joint-state-broadcaster, ros-jazzy-launch, ros-jazzy-launch-ros, ros-jazzy-lifecycle-msgs, ros-jazzy-rclcpp, ros-jazzy-robot-state-publisher, ros-jazzy-ros2controlcli, ros-jazzy-ros2launch, ros-jazzy-std-srvs, ros-jazzy-xacro
+Section: misc
+Priority: optional
+Homepage: https://index.ros.org/p/drivelink_bringup/#jazzy
+Description: DriveLink ROS 2 example robot, diagnostics and operator recovery.
+Filename: pool/main/r/ros-jazzy-drivelink-bringup/ros-jazzy-drivelink-bringup_0.3.2~ubuntu24.04_arm64.deb
+Size: 309004
+SHA256: 05ceeb798a6383848f6b4353d42191851e6e9efd890a98f19d2c29e099909422
+
+Package: ros-jazzy-drivelink-hardware
+Version: 0.3.2~ubuntu24.04
+Architecture: arm64
+Maintainer: "DriveLink maintainers" <taruntom1@users.noreply.github.com>
+Installed-Size: 926
+Depends: libc6 (>= 2.38), libconsole-bridge1.0 (>= 1.0.1+dfsg2), libfmt9 (>= 9.1.0+ds1), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 13.1), ros-jazzy-drivelink (= 0.3.2~ubuntu24.04), ros-jazzy-hardware-interface, ros-jazzy-pluginlib, ros-jazzy-rclcpp, ros-jazzy-rclcpp-lifecycle
+Section: misc
+Priority: optional
+Homepage: https://index.ros.org/p/drivelink_hardware/#jazzy
+Description: ros2_control SystemInterface for a DriveLink device, reached through drivelink-agent.
+Filename: pool/main/r/ros-jazzy-drivelink-hardware/ros-jazzy-drivelink-hardware_0.3.2~ubuntu24.04_arm64.deb
+Size: 326356
+SHA256: 6cc8d4ca37cf3fc945d29b99102ca33a2db87e9429e39113ad1c51df423f1d8c
+
+Package: ros-jazzy-drivelink-protocol
+Version: 0.3.2~ubuntu24.04
+Architecture: arm64
+Maintainer: "DriveLink maintainers" <taruntom1@users.noreply.github.com>
+Installed-Size: 301
+Section: misc
+Priority: optional
+Homepage: https://index.ros.org/p/drivelink_protocol/#jazzy
+Description: DriveLink shared wire protocol.
+Filename: pool/main/r/ros-jazzy-drivelink-protocol/ros-jazzy-drivelink-protocol_0.3.2~ubuntu24.04_arm64.deb
+Size: 34654
+SHA256: 312e78e23027909d04c4cf71a40d038c061a80401fcc1c4ef26ef086549344cf
