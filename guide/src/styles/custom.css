@@ -1,0 +1,441 @@
+/* DriveLink Starlight theme & SVG diagram token system.
+ * Pairs with Figma-synced GUI tokens in ./gui-tokens.css.
+ */
+
+/* ==========================================================================
+ * 1. Dark Mode (Default) — Starlight Chrome & SVG Diagram Tokens
+ * ========================================================================== */
+:root {
+  /* Starlight DriveLink Blue palette */
+  --sl-color-accent-low: #132a4f;
+  --sl-color-accent: #3b7be8;
+  --sl-color-accent-high: #9bc0ff;
+
+  --sl-color-white: #f4f6f8;
+  --sl-color-gray-1: #e9ecef;
+  --sl-color-gray-2: #c8ced5;
+  --sl-color-gray-3: #8c96a3;
+  --sl-color-gray-4: #59626e;
+  --sl-color-gray-5: #242a31;
+  --sl-color-gray-6: #171b20;
+  --sl-color-black: #0b0d10;
+
+  /* Typography */
+  --sl-font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --sl-font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* Theme-aware SVG diagram chrome */
+  --dg-canvas: #0f1318;
+  --dg-grid: #232a35;
+  --dg-border: #2c3543;
+  --dg-text: #eef2f6;
+  --dg-muted: #98a4b3;
+  --dg-wire: #7c8b9e;
+  --dg-pill-bg: #151b23;
+  --dg-pill-border: #334152;
+  --dg-pill-text: #dbe5f0;
+
+  /* Semantic diagram families (dark) */
+  --dg-cyan-bg: #0f2538;
+  --dg-cyan-stroke: #38bdf8;
+  --dg-cyan-text: #7dd3fc;
+
+  --dg-emerald-bg: #0d2a1f;
+  --dg-emerald-stroke: #34d399;
+  --dg-emerald-text: #6ee7b7;
+
+  --dg-violet-bg: #211838;
+  --dg-violet-stroke: #a78bfa;
+  --dg-violet-text: #c4b5fd;
+
+  --dg-amber-bg: #2f210b;
+  --dg-amber-stroke: #fbbf24;
+  --dg-amber-text: #fcd34d;
+
+  --dg-rose-bg: #361419;
+  --dg-rose-stroke: #fb7185;
+  --dg-rose-text: #fda4af;
+
+  --dg-slate-bg: #181e26;
+  --dg-slate-stroke: #64748b;
+  --dg-slate-text: #cbd5e1;
+}
+
+/* ==========================================================================
+ * 2. Light Mode — Starlight Chrome & SVG Diagram Tokens
+ * ========================================================================== */
+:root[data-theme='light'] {
+  /* Starlight DriveLink Blue palette */
+  --sl-color-accent-low: #dce8fd;
+  --sl-color-accent: #2a64c9;
+  --sl-color-accent-high: #173d82;
+
+  --sl-color-white: #111418;
+  --sl-color-gray-1: #1d2228;
+  --sl-color-gray-2: #3d4550;
+  --sl-color-gray-3: #59626e;
+  --sl-color-gray-4: #8c96a3;
+  --sl-color-gray-5: #dce0e5;
+  --sl-color-gray-6: #f4f6f8;
+  --sl-color-gray-7: #f8fafc;
+  --sl-color-black: #ffffff;
+
+  /* Theme-aware SVG diagram chrome */
+  --dg-canvas: #f8fafc;
+  --dg-grid: #dce3ec;
+  --dg-border: #cbd5e1;
+  --dg-text: #0f172a;
+  --dg-muted: #475569;
+  --dg-wire: #64748b;
+  --dg-pill-bg: #ffffff;
+  --dg-pill-border: #cbd5e1;
+  --dg-pill-text: #1e293b;
+
+  /* Semantic diagram families (light) */
+  --dg-cyan-bg: #e0f2fe;
+  --dg-cyan-stroke: #0284c7;
+  --dg-cyan-text: #075985;
+
+  --dg-emerald-bg: #dcfce7;
+  --dg-emerald-stroke: #059669;
+  --dg-emerald-text: #065f46;
+
+  --dg-violet-bg: #ede9fe;
+  --dg-violet-stroke: #7c3aed;
+  --dg-violet-text: #5b21b6;
+
+  --dg-amber-bg: #fef3c7;
+  --dg-amber-stroke: #d97706;
+  --dg-amber-text: #92400e;
+
+  --dg-rose-bg: #ffe4e6;
+  --dg-rose-stroke: #e11d48;
+  --dg-rose-text: #9f1239;
+
+  --dg-slate-bg: #f1f5f9;
+  --dg-slate-stroke: #64748b;
+  --dg-slate-text: #334155;
+}
+
+/* ==========================================================================
+ * 3. Hand-Authored Inline SVG Diagram Wrapper (.dl-diagram)
+ * ========================================================================== */
+.dl-diagram {
+  margin: 1.5rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--dg-border);
+  border-radius: 0.75rem;
+  background: var(--dg-canvas);
+}
+
+.dl-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: var(--sl-font);
+}
+
+.dl-diagram .dg-mono {
+  font-family: var(--sl-font-mono);
+}
+
+.dl-diagram__caption {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--dg-border);
+  color: var(--dg-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.dl-diagram__caption strong {
+  color: var(--dg-text);
+  font-weight: 600;
+}
+
+.dl-diagram__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  font-size: 0.78rem;
+  color: var(--dg-muted);
+}
+
+.dl-diagram__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.dl-diagram__dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.dl-diagram__dot--cyan {
+  background: var(--dg-cyan-stroke);
+}
+
+.dl-diagram__dot--emerald {
+  background: var(--dg-emerald-stroke);
+}
+
+.dl-diagram__dot--violet {
+  background: var(--dg-violet-stroke);
+}
+
+.dl-diagram__dot--amber {
+  background: var(--dg-amber-stroke);
+}
+
+.dl-diagram__dot--rose {
+  background: var(--dg-rose-stroke);
+}
+
+.dl-diagram__dot--slate {
+  background: var(--dg-slate-stroke);
+}
+
+/* ==========================================================================
+ * 4. Hardware Photo & Missing-Screenshot Placeholder (.dl-photo-slot)
+ * ========================================================================== */
+.dl-photo-slot {
+  margin: 1.5rem 0;
+  padding: 1.1rem 1.25rem;
+  border: 1.5px dashed var(--dg-border);
+  border-radius: 0.75rem;
+  background: var(--sl-color-gray-6);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.dl-photo-slot--filled {
+  border-style: solid;
+  padding: 0.75rem;
+}
+
+.dl-photo-slot__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.dl-photo-slot__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: var(--dg-cyan-bg);
+  color: var(--dg-cyan-text);
+  border: 1px solid var(--dg-cyan-stroke);
+}
+
+.dl-photo-slot__title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+
+.dl-photo-slot__desc {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--sl-color-gray-2);
+}
+
+.dl-photo-slot__path {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.35rem;
+  font-family: var(--sl-font-mono);
+  font-size: 0.78rem;
+  color: var(--dg-pill-text);
+  background: var(--dg-pill-bg);
+  border: 1px solid var(--dg-pill-border);
+}
+
+.dl-photo-slot__image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+  border: 1px solid var(--dg-border);
+}
+
+.dl-photo-slot__caption {
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--dg-muted);
+}
+
+/* ==========================================================================
+ * 5. Theme-Aware CI GUI Screenshot Wrapper (.dl-screenshot)
+ * ========================================================================== */
+.dl-screenshot {
+  margin: 1.5rem 0;
+  padding: 0.65rem;
+  border: 1px solid var(--dg-border);
+  border-radius: 0.75rem;
+  background: var(--sl-color-gray-6);
+}
+
+.dl-screenshot__img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0.45rem;
+  border: 1px solid var(--dg-border);
+}
+
+/* Default (dark) mode shows the dark screenshot */
+.dl-screenshot__img--light {
+  display: none;
+}
+
+.dl-screenshot__img--dark {
+  display: block;
+}
+
+/* Light mode swaps to the light screenshot without JS */
+:root[data-theme='light'] .dl-screenshot__img--light {
+  display: block;
+}
+
+:root[data-theme='light'] .dl-screenshot__img--dark {
+  display: none;
+}
+
+.dl-screenshot__caption {
+  margin-top: 0.65rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--dg-muted);
+}
+
+/* ==========================================================================
+ * 6. Browser Web Serial Flasher Card (.dl-flasher)
+ * ========================================================================== */
+.dl-flasher {
+  margin: 1.5rem 0;
+  padding: 1.25rem 1.4rem;
+  border: 1px solid var(--dg-cyan-stroke);
+  border-radius: 0.75rem;
+  background: var(--sl-color-gray-6);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.dl-flasher__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dl-flasher__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+
+.dl-flasher__meta {
+  font-family: var(--sl-font-mono);
+  font-size: 0.78rem;
+  color: var(--dg-cyan-text);
+  background: var(--dg-cyan-bg);
+  border: 1px solid var(--dg-cyan-stroke);
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+}
+
+.dl-flasher__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.dl-flasher__btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  padding: 0.6rem 1.15rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--sl-color-accent);
+  color: #ffffff;
+  transition: background-color 140ms ease, transform 100ms ease;
+}
+
+.dl-flasher__btn:hover {
+  background: var(--accent-hover, #1f4e9e);
+}
+
+.dl-flasher__btn:active {
+  transform: translateY(1px);
+}
+
+.dl-flasher__status {
+  font-size: 0.88rem;
+  color: var(--dg-amber-text);
+}
+
+.dl-flasher__note {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--sl-color-gray-2);
+}
+
+/* ==========================================================================
+ * 7. Hero, Reference Tables & Print Polish
+ * ========================================================================== */
+.hero img {
+  max-width: 100%;
+  height: auto;
+}
+
+.sl-markdown-content table {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.dl-proto-badge {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 0.35rem;
+  font-family: var(--sl-font-mono);
+  font-size: 0.76rem;
+  background: var(--dg-pill-bg);
+  border: 1px solid var(--dg-pill-border);
+  color: var(--dg-pill-text);
+}
+
+@media print {
+  .dl-diagram,
+  .dl-screenshot,
+  .dl-photo-slot,
+  .dl-flasher {
+    break-inside: avoid;
+  }
+}
