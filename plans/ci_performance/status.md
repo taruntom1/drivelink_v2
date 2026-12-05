@@ -11,7 +11,7 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 
 | Phase | Scope | State | PR |
 |---|---|---|---|
-| 0 | Baseline, timings and timeouts | planned | |
+| 0 | Baseline, timings and timeouts | in review | [#180](https://github.com/taruntom1/drivelink_v2/pull/180) |
 | 1 | Builds that stay incremental | planned | |
 | 2 | ccache everywhere, locally | planned | |
 | 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | planned | |
@@ -46,4 +46,18 @@ There is one short note per finished phase or sub-phase. It records:
 
 See Continuity in the [implementation plan](implementation.md#continuity).
 
-(None yet.)
+### Phase 0 — Baseline, timings and timeouts ([#180](https://github.com/taruntom1/drivelink_v2/pull/180))
+
+- **Available to later phases:**
+  - `build/validate/summary.json` now records additive `steps: [{title, duration_seconds}]` per executed check ([JSON report](../../docs/development.md#json-report-schema-version-1)).
+  - Under GitHub Actions, `tools/validate.py` appends a per-check and per-step Markdown timing table to `$GITHUB_STEP_SUMMARY` ([CI docs](../../docs/development.md#ci-githubworkflowsciyml-and-githubworkflowsdocsyml)).
+  - `ci-performance` is a temporary push trigger in `.github/workflows/ci.yml` so merged phase PRs run the full CI suite and produce step summaries before promotion.
+  - All 17 CI jobs have job-level `timeout-minutes` (~3× measured max, 10-minute floor; Windows test/package steps keep 45/30-minute step timeouts inside 55/35-minute job timeouts).
+- **Measured effect:**
+  - Recorded baseline CI durations across runs `47561664435`, `47551139364`, `47522290110` (`host-windows-tests` 659–1092 s, `host-linux-tests` 557–628 s, `host-windows-package` 280–443 s, `ros` 212–316 s) and Phase 0 local cold-worktree timings across 16 of 17 `validate.py` checks (`host-win` 793.8 s with 473.1 s build and 246.4 s ctest+integration, `host-linux` 396.0 s, `ros-jazzy` 306.7 s, `ros-deb` 296.2 s, `ros` 237.8 s).
+- **Known limits:**
+  - `steps` is `null` for checks that did not execute in the current invocation (`reused`, `unavailable`, `not_selected`, `skipped_after_failure`).
+  - Step `kind` (`build` / `test`) is deferred to Phase 7.
+  - The `ci-performance` push trigger (in `.github/workflows/ci.yml`, `CLAUDE.md`, `docs/development.md`) is temporary and must be removed in the promote PR.
+  - Locally on this Windows PC, `guide` was skipped because `node`/`npm` are not installed (`guide-preview` runs in CI).
+- **Deviations from the design:** none.

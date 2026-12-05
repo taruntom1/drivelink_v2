@@ -130,6 +130,35 @@ for hours.
   - a CI run on `ci-performance` shows the per-step table;
   - the baseline numbers (design §1.1) are recorded in status.md.
 
+#### Detailed Phase 0 plan
+
+- **Files:**
+  - `tools/validate.py`
+  - `.github/workflows/ci.yml`
+  - `tools/tests/test_validate.py`
+  - `CLAUDE.md`
+  - `docs/development.md`
+  - `plans/ci_performance/implementation.md`
+  - `plans/ci_performance/status.md`
+- **Checklist:**
+  - [x] Branch `ci-performance-phase-0` from `ci-performance` and record baseline measurements.
+  - [x] Measure per-step `duration_seconds` in `tools/validate.py` (`run_check`) and record `steps` in `summary.json`.
+  - [x] Format and append the Markdown validation timing table to `$GITHUB_STEP_SUMMARY` under `GITHUB_ACTIONS`.
+  - [x] Add temporary `ci-performance` push trigger and job-level `timeout-minutes` (~3× measured max, 10-min floor) to all 17 jobs in `.github/workflows/ci.yml`.
+  - [x] Add stdlib-only unit tests in `tools/tests/test_validate.py` for step timings, GitHub Step Summary formatting/writing, and `ci.yml` timeouts/`ci-performance` trigger.
+  - [x] Document `steps`, `$GITHUB_STEP_SUMMARY`, job timeouts, and the temporary `ci-performance` trigger in `CLAUDE.md` and `docs/development.md`.
+  - [x] Run `python tools/validate.py full` (or `--skip` Docker checks if Docker is stopped, named in the PR) and verify zero warnings. (`--skip guide`, because `node`/`npm` are not installed on this PC; left to CI.)
+  - [x] Open PR into `ci-performance` with before/after measurements and close out `plans/ci_performance/status.md`.
+- **Tests per step:**
+  - `RunTest`: verify `run_check(..., timings=...)` records executed step titles and durations in order, records up to the failing step on `Failed`, and merges compiler-crash retry duration into one entry.
+  - `ReportTest`: verify `summary.json` records `steps` for executed/failed checks and `null` for `reused`/`unavailable`/`not_selected`/`skipped_after_failure`.
+  - `GitHubSummaryTest`: verify `format_duration` boundary rounding, `format_github_summary` formatting/escaping/failure marking, and `write_github_summary` append behavior.
+  - `WorkflowTimeoutsTest`: verify every job in `.github/workflows/ci.yml` has a positive integer `timeout-minutes` and `on.push.branches` includes `ci-performance`.
+- **Validation gate:** `python tools/validate.py --only gen` during iteration, followed by `python tools/validate.py full` before PR.
+- **Measurements:**
+  - **Before:** runs `47561664435`, `47551139364`, `47522290110` on `main`/`v0.3.2` (29–32 jobs; `host-windows-tests` 659–1092 s, `host-windows-package` 280–443 s, `host-linux-tests` 557–628 s, `agent` 147–168 s, `ros` 212–316 s, `linux-package` 58–249 s, `linux-install` 30–110 s, `ros-deb` 100–148 s, `apt-repo` 39–53 s, `apt-install` 54–77 s, `firmware` 104–160 s, `firmware-package` 150–163 s, `guide-preview` 41–56 s, `native-tests` 64–83 s, `release` 15 s, `apt-publish` 47 s, `guide-deploy` 10 s); no job-level timeouts; no per-step timings in `summary.json` or `$GITHUB_STEP_SUMMARY`.
+  - **After:** local `validate.py --only gen` passed in 44.8 s (`steps` recorded in `summary.json`, e.g. `generator tests` 13.0 s, `validate.py tests` 28.8 s); local `validate.py full --skip guide` passed all 16 available checks (`native` 42.5 s, `host-win` 793.8 s [build 473.1 s, test 154.3 s, integration 92.1 s], `installer` 161.9 s, `host-linux` 396.0 s [build 153.1 s, test 132.8 s, integration 70.8 s], `agent` 148.7 s, `deb` 137.7 s, `apt-repo` 3.1 s, `ros` 237.8 s, `ros-jazzy` 306.7 s, `ros-deb` 296.2 s, `ros-deb-install` 178.9 s, `fw` 118.6 s, `fw-nolog` 86.8 s, `fw-hil-app` 57.4 s, `fw-package` 20.7 s); all 17 CI jobs have `timeout-minutes`; CI step summary table verified on the PR/push runs.
+
 ### Phase 1 — Builds that stay incremental
 
 **Goal:** a commit-only change recompiles one source file per target (design
