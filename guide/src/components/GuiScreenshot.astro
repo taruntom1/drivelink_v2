@@ -1,0 +1,61 @@
+---
+import generated from '../data/generated.json';
+
+export type ScreenshotScenario = keyof typeof generated.screenshots;
+
+export interface Props {
+  scenario: ScreenshotScenario;
+  caption?: string;
+}
+
+const { scenario, caption } = Astro.props;
+const entry = generated.screenshots[scenario];
+
+if (!entry) {
+  throw new Error(`Unknown GUI screenshot scenario: ${String(scenario)}`);
+}
+
+const captionText = caption ?? entry.caption;
+---
+
+{
+  entry.available ? (
+    <figure class="dl-screenshot not-content">
+      <img
+        class="dl-screenshot__img dl-screenshot__img--dark"
+        src={entry.darkUrl}
+        alt={entry.alt}
+        width={1920}
+        height={1080}
+        loading="lazy"
+        decoding="async"
+      />
+      <img
+        class="dl-screenshot__img dl-screenshot__img--light"
+        src={entry.lightUrl}
+        alt={entry.alt}
+        width={1920}
+        height={1080}
+        loading="lazy"
+        decoding="async"
+      />
+      <figcaption class="dl-screenshot__caption">{captionText}</figcaption>
+    </figure>
+  ) : (
+    <figure
+      class="dl-photo-slot not-content"
+      role="group"
+      aria-label={`GUI screenshot preview unavailable: ${scenario}`}
+    >
+      <div class="dl-photo-slot__header">
+        <span class="dl-photo-slot__badge">GUI screenshot (CI)</span>
+        <p class="dl-photo-slot__title">{captionText}</p>
+      </div>
+      <p class="dl-photo-slot__desc">
+        {entry.alt} Light and dark 1920&times;1080 captures are staged automatically in CI via{' '}
+        <code>tools/guide.py prepare --screenshots</code>.
+      </p>
+      <code class="dl-photo-slot__path">scenario: {scenario}</code>
+    </figure>
+  )
+}

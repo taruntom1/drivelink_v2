@@ -406,6 +406,18 @@
   color: var(--sl-color-gray-2);
 }
 
+.dl-flasher__note a {
+  color: var(--sl-color-text-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.dl-photo-slot__desc code,
+.dl-flasher__note code {
+  font-family: var(--sl-font-mono);
+  font-size: 0.82em;
+}
+
 /* ==========================================================================
  * 7. Hero, Reference Tables & Print Polish
  * ========================================================================== */
@@ -420,15 +432,53 @@
   max-width: 100%;
 }
 
+.dl-proto-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0.9rem;
+}
+
+.dl-proto-flags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
 .dl-proto-badge {
   display: inline-block;
   padding: 0.1rem 0.45rem;
   border-radius: 0.35rem;
   font-family: var(--sl-font-mono);
   font-size: 0.76rem;
+  white-space: nowrap;
   background: var(--dg-pill-bg);
   border: 1px solid var(--dg-pill-border);
   color: var(--dg-pill-text);
+}
+
+.dl-proto-badge--cyan {
+  background: var(--dg-cyan-bg);
+  border-color: var(--dg-cyan-stroke);
+  color: var(--dg-cyan-text);
+}
+
+.dl-proto-badge--emerald {
+  background: var(--dg-emerald-bg);
+  border-color: var(--dg-emerald-stroke);
+  color: var(--dg-emerald-text);
+}
+
+.dl-proto-badge--amber {
+  background: var(--dg-amber-bg);
+  border-color: var(--dg-amber-stroke);
+  color: var(--dg-amber-text);
+}
+
+.dl-proto-badge--rose {
+  background: var(--dg-rose-bg);
+  border-color: var(--dg-rose-stroke);
+  color: var(--dg-rose-text);
 }
 
 @media print {
