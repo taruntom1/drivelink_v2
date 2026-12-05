@@ -1,0 +1,148 @@
+---
+---
+
+<figure class="dl-diagram not-content">
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 780 310"
+    fill="none"
+    role="img"
+    aria-label="DriveLink dual-slot OTA firmware update lifecycle and rollback on 16 MiB ESP32-S3 flash: NVS (24 KiB at 0x9000) is preserved while ota_0 (4 MiB active) stages updates into ota_1 (4 MiB); state flow runs OTA BEGIN (size and SHA-256), OTA WRITE (chunks up to 512 bytes), OTA FINISH (SHA-256 and ESP-IDF header check), SYSTEM REBOOT into pending_confirm with ARM blocked, and host verification of running_elf_sha256 followed by OTA CONFIRM; any reset or crash before confirmation triggers automatic bootloader rollback to ota_0"
+  >
+    <defs>
+      <pattern id="ota-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1" fill="var(--dg-grid)" />
+      </pattern>
+      <marker id="ota-arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-cyan-stroke)" />
+      </marker>
+      <marker id="ota-arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-violet-stroke)" />
+      </marker>
+      <marker id="ota-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-amber-stroke)" />
+      </marker>
+      <marker id="ota-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-emerald-stroke)" />
+      </marker>
+      <marker id="ota-arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-rose-stroke)" />
+      </marker>
+    </defs>
+
+    <!-- Dot-grid canvas -->
+    <rect x="0" y="0" width="780" height="310" rx="10" fill="var(--dg-canvas)" />
+    <rect x="0" y="0" width="780" height="310" rx="10" fill="url(#ota-dots)" />
+
+    <!-- ================================================================ -->
+    <!-- Band 1: 16 MiB Flash Partition Map                               -->
+    <!-- ================================================================ -->
+    <text x="18" y="23" fill="var(--dg-muted)" font-size="10.5" font-weight="700" letter-spacing="0.08em">16 MiB FLASH PARTITION MAP (NVS PRESERVED)</text>
+    <text x="762" y="23" text-anchor="end" class="dg-mono" fill="var(--dg-muted)" font-size="9.5">CORE v10 FAMILY 0x09 · NO FACTORY SLOT</text>
+
+    <!-- Partition blocks (x=18..762, y=34..84, h=50) -->
+    <!-- Bootloader + table -->
+    <rect x="18" y="34" width="66" height="50" rx="7" fill="var(--dg-slate-bg)" stroke="var(--dg-slate-stroke)" stroke-width="1.2" />
+    <text x="51" y="55" text-anchor="middle" fill="var(--dg-slate-text)" font-size="9.5" font-weight="700">Boot</text>
+    <text x="51" y="71" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.2">0x0</text>
+
+    <!-- nvs -->
+    <rect x="88" y="34" width="90" height="50" rx="7" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.3" />
+    <text x="133" y="55" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.5" font-weight="700">nvs (24 KiB)</text>
+    <text x="133" y="71" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.2">0x9000 · kept</text>
+
+    <!-- otadata -->
+    <rect x="182" y="34" width="84" height="50" rx="7" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.2" />
+    <text x="224" y="55" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.5" font-weight="700">otadata</text>
+    <text x="224" y="71" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.2">0xF000 (8K)</text>
+
+    <!-- phy_init -->
+    <rect x="270" y="34" width="48" height="50" rx="7" fill="var(--dg-slate-bg)" stroke="var(--dg-slate-stroke)" stroke-width="1.2" />
+    <text x="294" y="55" text-anchor="middle" class="dg-mono" fill="var(--dg-slate-text)" font-size="9" font-weight="700">phy</text>
+    <text x="294" y="71" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8">4 KiB</text>
+
+    <!-- ota_0 (Active) -->
+    <rect x="322" y="34" width="218" height="50" rx="7" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.5" />
+    <text x="431" y="55" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.2" font-weight="700">ota_0 · 4 MiB (Active)</text>
+    <text x="431" y="71" text-anchor="middle" class="dg-mono" fill="var(--dg-emerald-text)" font-size="8.6">0x20000 · confirmed baseline</text>
+
+    <!-- ota_1 (Staging) -->
+    <rect x="544" y="34" width="218" height="50" rx="7" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1.5" stroke-dasharray="5 3" />
+    <text x="653" y="55" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.2" font-weight="700">ota_1 · 4 MiB (Staging)</text>
+    <text x="653" y="71" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="8.6">0x420000 · inactive target slot</text>
+
+    <!-- Divider -->
+    <line x1="16" y1="98" x2="764" y2="98" stroke="var(--dg-border)" stroke-width="1" />
+
+    <!-- ================================================================ -->
+    <!-- Band 2: OTA Update State Machine                                 -->
+    <!-- ================================================================ -->
+    <text x="18" y="116" fill="var(--dg-muted)" font-size="10.5" font-weight="700" letter-spacing="0.08em">OTA TRANSACTION &amp; CONFIRMATION LIFECYCLE</text>
+    <text x="762" y="116" text-anchor="end" class="dg-mono" fill="var(--dg-rose-text)" font-size="9">REQUIRES DISARMED · ARM BLOCKED</text>
+
+    <!-- Step 1: OTA BEGIN -->
+    <rect x="18" y="128" width="126" height="72" rx="9" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.4" />
+    <text x="81" y="148" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10" font-weight="700">1. OTA BEGIN</text>
+    <text x="81" y="166" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.6">size + SHA-256</text>
+    <text x="81" y="184" text-anchor="middle" fill="var(--dg-muted)" font-size="8.6">Erases inactive slot</text>
+
+    <path d="M 144 164 L 164 164" stroke="var(--dg-cyan-stroke)" stroke-width="1.7" marker-end="url(#ota-arr-cyan)" />
+
+    <!-- Step 2: OTA WRITE -->
+    <rect x="168" y="128" width="132" height="72" rx="9" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.4" />
+    <text x="234" y="148" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10" font-weight="700">2. OTA WRITE</text>
+    <text x="234" y="166" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.6">chunks ≤ 512 B</text>
+    <text x="234" y="184" text-anchor="middle" fill="var(--dg-muted)" font-size="8.6">Window 1..4 · retry ok</text>
+
+    <path d="M 300 164 L 320 164" stroke="var(--dg-violet-stroke)" stroke-width="1.7" marker-end="url(#ota-arr-violet)" />
+
+    <!-- Step 3: OTA FINISH -->
+    <rect x="324" y="128" width="132" height="72" rx="9" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.4" />
+    <text x="390" y="148" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10" font-weight="700">3. OTA FINISH</text>
+    <text x="390" y="166" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.6">SHA-256 + IDF hdr</text>
+    <text x="390" y="184" text-anchor="middle" fill="var(--dg-muted)" font-size="8.6">State Ready (no boot)</text>
+
+    <path d="M 456 164 L 476 164" stroke="var(--dg-amber-stroke)" stroke-width="1.7" marker-end="url(#ota-arr-amber)" />
+
+    <!-- Step 4: REBOOT -> pending_confirm -->
+    <rect x="480" y="128" width="138" height="72" rx="9" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1.5" />
+    <text x="549" y="148" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10" font-weight="700">4. REBOOT</text>
+    <text x="549" y="166" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="8.6" font-weight="600">pending_confirm</text>
+    <text x="549" y="184" text-anchor="middle" class="dg-mono" fill="var(--dg-rose-text)" font-size="8.5">ARM blocked</text>
+
+    <path d="M 618 164 L 638 164" stroke="var(--dg-emerald-stroke)" stroke-width="1.8" marker-end="url(#ota-arr-emerald)" />
+
+    <!-- Step 5: OTA CONFIRM -->
+    <rect x="642" y="128" width="120" height="72" rx="9" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.5" />
+    <text x="702" y="148" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10" font-weight="700">5. CONFIRM</text>
+    <text x="702" y="166" text-anchor="middle" fill="var(--dg-emerald-text)" font-size="8.6">Slot marked valid</text>
+    <text x="702" y="184" text-anchor="middle" fill="var(--dg-muted)" font-size="8.6">ARM re-enabled</text>
+
+    <!-- ================================================================ -->
+    <!-- Bottom: Verification Pill & Dashed Rollback Path                 -->
+    <!-- ================================================================ -->
+    <!-- Host verification note under step 4->5 -->
+    <rect x="572" y="212" width="190" height="26" rx="6" fill="var(--dg-emerald-bg)" fill-opacity="0.7" stroke="var(--dg-emerald-stroke)" stroke-width="1" />
+    <text x="667" y="228.5" text-anchor="middle" class="dg-mono" fill="var(--dg-emerald-text)" font-size="8.4" font-weight="600">Host verifies running_elf_sha256</text>
+
+    <!-- Dashed rose rollback connector from Step 4 -> Rollback Box -->
+    <path d="M 549 200 L 549 266 Q 549 272 543 272 L 352 272" stroke="var(--dg-rose-stroke)" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#ota-arr-rose)" />
+    <rect x="370" y="261" width="166" height="22" rx="5" fill="var(--dg-rose-bg)" stroke="var(--dg-rose-stroke)" stroke-width="1" />
+    <text x="453" y="275.5" text-anchor="middle" fill="var(--dg-rose-text)" font-size="8.6" font-weight="600">reset / crash before CONFIRM</text>
+
+    <!-- Rollback Box -->
+    <rect x="18" y="246" width="330" height="50" rx="9" fill="var(--dg-rose-bg)" fill-opacity="0.55" stroke="var(--dg-rose-stroke)" stroke-width="1.4" stroke-dasharray="5 3" />
+    <text x="32" y="267" fill="var(--dg-rose-text)" font-size="10.2" font-weight="700">Automatic Bootloader Rollback</text>
+    <text x="32" y="284" fill="var(--dg-text)" font-size="8.8">Reboots into confirmed baseline (ota_0); saved NVS layout intact.</text>
+  </svg>
+  <figcaption class="dl-diagram__caption">
+    <span><strong>Firmware updates never overwrite the active slot or NVS layout.</strong> The new image boots in <code class="dg-mono">pending_confirm</code> with <code class="dg-mono">ARM</code> blocked until the host verifies <code class="dg-mono">running_elf_sha256</code> and sends <code class="dg-mono">OTA CONFIRM</code>; any reset before then rolls back automatically.</span>
+    <div class="dl-diagram__legend" aria-hidden="true">
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--cyan"></span>NVS &amp; chunked upload</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--violet"></span>otadata &amp; SHA-256 verification</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--amber"></span>Staging slot &amp; pending_confirm</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--emerald"></span>Confirmed valid slot</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--rose"></span>Automatic rollback path</span>
+    </div>
+  </figcaption>
+</figure>

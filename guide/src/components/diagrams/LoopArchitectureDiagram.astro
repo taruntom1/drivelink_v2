@@ -1,0 +1,151 @@
+---
+---
+
+<figure class="dl-diagram not-content">
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 780 380"
+    fill="none"
+    role="img"
+    aria-label="ESP32-S3 dual-core runtime architecture: Core 1 runs the 1000 Hz priority 20 real-time control loop with feedback.quadrature PCNT 4x, controller.cascade_pid, and actuator.pwm_dir 25 kHz MCPWM; Core 0 runs the 100 Hz priority 10 non-RT sensor loop with imu.bno055 at 400 kHz I2C feeding lock-free cross-loop source snapshots; an independent 10 ms esp_timer Safety Monitor supervises heartbeats and the 200 ms watchdog and forces outputs low; bottom services handle UART0 RX/TX, Core Config task, and NVS A/B config storage"
+  >
+    <defs>
+      <pattern id="loop-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1" fill="var(--dg-grid)" />
+      </pattern>
+      <marker id="loop-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-emerald-stroke)" />
+      </marker>
+      <marker id="loop-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-amber-stroke)" />
+      </marker>
+      <marker id="loop-arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-cyan-stroke)" />
+      </marker>
+      <marker id="loop-arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-rose-stroke)" />
+      </marker>
+    </defs>
+
+    <!-- Dot-grid canvas -->
+    <rect x="0" y="0" width="780" height="380" rx="10" fill="var(--dg-canvas)" />
+    <rect x="0" y="0" width="780" height="380" rx="10" fill="url(#loop-dots)" />
+
+    <!-- Top header -->
+    <text x="20" y="23" fill="var(--dg-muted)" font-size="10.5" font-weight="700" letter-spacing="0.08em">ESP32-S3 DUAL-CORE EXECUTION MODEL</text>
+    <text x="760" y="23" text-anchor="end" class="dg-mono" fill="var(--dg-muted)" font-size="9.5">FACTORY LAYOUT · LOCK-FREE SNAPSHOTS</text>
+
+    <!-- ================================================================ -->
+    <!-- Core 1: control RT Loop                                          -->
+    <!-- ================================================================ -->
+    <rect x="16" y="34" width="748" height="118" rx="10" fill="var(--dg-emerald-bg)" fill-opacity="0.38" stroke="var(--dg-emerald-stroke)" stroke-width="1.3" />
+    <text x="30" y="54" fill="var(--dg-emerald-text)" font-size="10.5" font-weight="700" letter-spacing="0.08em">CORE 1 · CONTROL LOOP (REAL-TIME)</text>
+    <rect x="594" y="41" width="76" height="18" rx="9" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1" />
+    <text x="632" y="53.5" text-anchor="middle" class="dg-mono" fill="var(--dg-emerald-text)" font-size="9" font-weight="600">1000 Hz</text>
+    <rect x="678" y="41" width="72" height="18" rx="9" fill="var(--dg-pill-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1" />
+    <text x="714" y="53.5" text-anchor="middle" class="dg-mono" fill="var(--dg-pill-text)" font-size="9" font-weight="600">prio 20</text>
+
+    <!-- Module 1: feedback.quadrature -->
+    <rect x="30" y="68" width="206" height="72" rx="9" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.4" />
+    <text x="133" y="88" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.5" font-weight="700">feedback.quadrature</text>
+    <text x="133" y="106" text-anchor="middle" fill="var(--dg-emerald-text)" font-size="9.5">PCNT 4× hardware decoding</text>
+    <text x="133" y="123" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.6">position (rad) · velocity (rad/s)</text>
+
+    <!-- Arrow 1 -> 2 -->
+    <path d="M 236 104 L 272 104" stroke="var(--dg-emerald-stroke)" stroke-width="1.8" marker-end="url(#loop-arr-emerald)" />
+
+    <!-- Module 2: controller.cascade_pid -->
+    <rect x="276" y="68" width="228" height="72" rx="9" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.4" />
+    <text x="390" y="88" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.5" font-weight="700">controller.cascade_pid</text>
+    <text x="390" y="106" text-anchor="middle" fill="var(--dg-violet-text)" font-size="9.5">Pos PID → Vel PID → Duty</text>
+    <text x="390" y="123" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.6">velocity_sp · position_sp · duty_sp</text>
+
+    <!-- Arrow 2 -> 3 -->
+    <path d="M 504 104 L 540 104" stroke="var(--dg-amber-stroke)" stroke-width="1.8" marker-end="url(#loop-arr-amber)" />
+
+    <!-- Module 3: actuator.pwm_dir -->
+    <rect x="544" y="68" width="206" height="72" rx="9" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1.4" />
+    <text x="647" y="88" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.5" font-weight="700">actuator.pwm_dir</text>
+    <text x="647" y="106" text-anchor="middle" fill="var(--dg-amber-text)" font-size="9.5">MCPWM 25 kHz + DIR GPIO</text>
+    <text x="647" y="123" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.6">duty_limit cap · force-low gate</text>
+
+    <!-- ================================================================ -->
+    <!-- Inter-layer connectors (gap y=152..188)                          -->
+    <!-- ================================================================ -->
+    <!-- Cross-loop source snapshot upward to Core 1 -->
+    <path d="M 359 188 L 359 156" stroke="var(--dg-cyan-stroke)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#loop-arr-cyan)" />
+    <rect x="292" y="161" width="134" height="18" rx="5" fill="var(--dg-pill-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1" />
+    <text x="359" y="173.5" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.5">lock-free snapshot</text>
+
+    <!-- Safety monitor emergencyStop upward to actuator.pwm_dir -->
+    <path d="M 647 188 L 647 156" stroke="var(--dg-rose-stroke)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#loop-arr-rose)" />
+    <rect x="577" y="161" width="140" height="18" rx="5" fill="var(--dg-rose-bg)" stroke="var(--dg-rose-stroke)" stroke-width="1" />
+    <text x="647" y="173.5" text-anchor="middle" class="dg-mono" fill="var(--dg-rose-text)" font-size="8.5" font-weight="600">emergencyStop() low</text>
+
+    <!-- ================================================================ -->
+    <!-- Core 0: sensor Non-RT Loop (left)                                -->
+    <!-- ================================================================ -->
+    <rect x="16" y="188" width="456" height="104" rx="10" fill="var(--dg-violet-bg)" fill-opacity="0.34" stroke="var(--dg-violet-stroke)" stroke-width="1.3" />
+    <text x="30" y="208" fill="var(--dg-violet-text)" font-size="10.5" font-weight="700" letter-spacing="0.08em">CORE 0 · SENSOR LOOP (NON-RT)</text>
+    <rect x="314" y="195" width="70" height="18" rx="9" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1" />
+    <text x="349" y="207.5" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="9" font-weight="600">100 Hz</text>
+    <rect x="392" y="195" width="66" height="18" rx="9" fill="var(--dg-pill-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1" />
+    <text x="425" y="207.5" text-anchor="middle" class="dg-mono" fill="var(--dg-pill-text)" font-size="9" font-weight="600">prio 10</text>
+
+    <!-- imu.bno055 card -->
+    <rect x="30" y="220" width="194" height="60" rx="9" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.4" />
+    <text x="127" y="239" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.5" font-weight="700">imu.bno055</text>
+    <text x="127" y="255" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.8">I²C 400 kHz · addr 0x28</text>
+    <text x="127" y="270" text-anchor="middle" fill="var(--dg-muted)" font-size="8.8">Quat · gyro · accel (RT forbidden)</text>
+
+    <!-- Arrow imu -> source link -->
+    <path d="M 224 250 L 256 250" stroke="var(--dg-cyan-stroke)" stroke-width="1.6" marker-end="url(#loop-arr-cyan)" />
+
+    <!-- Cross-Loop Source Link card -->
+    <rect x="260" y="220" width="198" height="60" rx="9" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.4" />
+    <text x="359" y="239" text-anchor="middle" fill="var(--dg-text)" font-size="10.5" font-weight="700">Cross-Loop Source Link</text>
+    <text x="359" y="255" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="9">&lt;param&gt;.value + .age_us</text>
+    <text x="359" y="270" text-anchor="middle" fill="var(--dg-muted)" font-size="8.8">Triple-buffered atomic publish</text>
+
+    <!-- ================================================================ -->
+    <!-- Safety Monitor (middle-right)                                    -->
+    <!-- ================================================================ -->
+    <rect x="488" y="188" width="276" height="104" rx="10" fill="var(--dg-rose-bg)" fill-opacity="0.55" stroke="var(--dg-rose-stroke)" stroke-width="1.4" />
+    <text x="502" y="208" fill="var(--dg-rose-text)" font-size="10.5" font-weight="700" letter-spacing="0.08em">SAFETY MONITOR</text>
+    <rect x="640" y="195" width="112" height="18" rx="9" fill="var(--dg-pill-bg)" stroke="var(--dg-rose-stroke)" stroke-width="1" />
+    <text x="696" y="207.5" text-anchor="middle" class="dg-mono" fill="var(--dg-rose-text)" font-size="8.8" font-weight="600">10 ms esp_timer</text>
+
+    <text x="502" y="230" fill="var(--dg-text)" font-size="9.5">• Checks loop heartbeats (&gt;3×T + 5 ms)</text>
+    <text x="502" y="248" fill="var(--dg-text)" font-size="9.5">• Enforces cmd watchdog (200 ms default)</text>
+    <text x="502" y="266" fill="var(--dg-rose-text)" font-size="9.5">• Forces actuators low on stall or timeout</text>
+    <text x="502" y="282" fill="var(--dg-muted)" font-size="8.8">Runs independently of FreeRTOS loop tasks</text>
+
+    <!-- ================================================================ -->
+    <!-- Bottom Row: I/O, Config & Persistence                            -->
+    <!-- ================================================================ -->
+    <rect x="16" y="306" width="240" height="60" rx="9" fill="var(--dg-cyan-bg)" fill-opacity="0.65" stroke="var(--dg-cyan-stroke)" stroke-width="1.2" />
+    <text x="136" y="326" text-anchor="middle" fill="var(--dg-text)" font-size="11" font-weight="700">UART0 RX / TX Tasks</text>
+    <text x="136" y="343" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.8">921.6k · fast DISARM (0x03)</text>
+    <text x="136" y="357" text-anchor="middle" fill="var(--dg-muted)" font-size="8.8">Time ping (0x02) &amp; group mailboxes</text>
+
+    <rect x="270" y="306" width="240" height="60" rx="9" fill="var(--dg-slate-bg)" stroke="var(--dg-slate-stroke)" stroke-width="1.2" />
+    <text x="390" y="326" text-anchor="middle" fill="var(--dg-text)" font-size="11" font-weight="700">Core Config Task (prio 5)</text>
+    <text x="390" y="343" text-anchor="middle" fill="var(--dg-slate-text)" font-size="9">Atomic param batches · group swaps</text>
+    <text x="390" y="357" text-anchor="middle" fill="var(--dg-muted)" font-size="8.8">Descriptors · capture · OTA service</text>
+
+    <rect x="524" y="306" width="240" height="60" rx="9" fill="var(--dg-slate-bg)" stroke="var(--dg-slate-stroke)" stroke-width="1.2" />
+    <text x="644" y="326" text-anchor="middle" fill="var(--dg-text)" font-size="11" font-weight="700">NVS A/B Config Store</text>
+    <text x="644" y="343" text-anchor="middle" fill="var(--dg-slate-text)" font-size="9">Dual-slot atomic layout commits</text>
+    <text x="644" y="357" text-anchor="middle" fill="var(--dg-muted)" font-size="8.8">Crash counter · BNO055 calibration</text>
+  </svg>
+  <figcaption class="dl-diagram__caption">
+    <span><strong>Real-time motor control stays isolated on Core 1.</strong> Blocking I²C reads stay on Core 0 and publish lock-free <code class="dg-mono">.value</code>/<code class="dg-mono">.age_us</code> snapshots, while an independent 10 ms <code class="dg-mono">esp_timer</code> monitor supervises heartbeats and the command watchdog.</span>
+    <div class="dl-diagram__legend" aria-hidden="true">
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--emerald"></span>Core 1 RT control &amp; feedback</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--violet"></span>PID control &amp; Core 0 sensor loop</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--amber"></span>MCPWM motor actuator</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--rose"></span>Independent Safety Monitor</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--cyan"></span>Cross-loop snapshots &amp; UART0</span>
+    </div>
+  </figcaption>
+</figure>

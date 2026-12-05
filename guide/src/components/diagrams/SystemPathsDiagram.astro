@@ -1,0 +1,138 @@
+---
+---
+
+<figure class="dl-diagram not-content">
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 780 360"
+    fill="none"
+    role="img"
+    aria-label="Three DriveLink deployment paths sharing the same ESP32-S3 firmware: PC Bench over direct USB-UART at 921,600 baud, Pi Robot over LAN TCP port 47620 and mDNS through drivelink-agent to 3.3 V UART0, and ROS 2 Robot running ros2_control DriveLinkSystem and drivelink_diagnostics over local TCP port 47620 to drivelink-agent and ESP32-S3"
+  >
+    <defs>
+      <pattern id="paths-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1" fill="var(--dg-grid)" />
+      </pattern>
+      <marker id="paths-arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-cyan-stroke)" />
+      </marker>
+      <marker id="paths-arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-violet-stroke)" />
+      </marker>
+      <marker id="paths-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-amber-stroke)" />
+      </marker>
+    </defs>
+
+    <!-- Dot-grid canvas -->
+    <rect x="0" y="0" width="780" height="360" rx="10" fill="var(--dg-canvas)" />
+    <rect x="0" y="0" width="780" height="360" rx="10" fill="url(#paths-dots)" />
+
+    <!-- Top header -->
+    <text x="20" y="23" fill="var(--dg-muted)" font-size="10.5" font-weight="700" letter-spacing="0.08em">DRIVELINK DEPLOYMENT TOPOLOGIES</text>
+    <text x="760" y="23" text-anchor="end" class="dg-mono" fill="var(--dg-muted)" font-size="9.5">SAME ESP32-S3 FIRMWARE · CORE v10</text>
+
+    <!-- ================================================================ -->
+    <!-- Lane 1: PC Bench                                                 -->
+    <!-- ================================================================ -->
+    <rect x="16" y="34" width="748" height="96" rx="10" fill="var(--dg-slate-bg)" fill-opacity="0.45" stroke="var(--dg-border)" stroke-width="1" />
+    <rect x="28" y="43" width="96" height="20" rx="10" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1" />
+    <text x="76" y="56.5" text-anchor="middle" fill="var(--dg-cyan-text)" font-size="9.5" font-weight="700" letter-spacing="0.06em">1 · PC BENCH</text>
+    <text x="134" y="56.5" fill="var(--dg-muted)" font-size="10">Direct USB serial — bench bringup, PID tuning, calibration, and firmware updates</text>
+
+    <!-- PC Bench Left Card -->
+    <rect x="28" y="70" width="204" height="50" rx="9" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.4" />
+    <text x="130" y="90" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.5" font-weight="700">drivelink-gui / cli</text>
+    <text x="130" y="108" text-anchor="middle" fill="var(--dg-cyan-text)" font-size="9.5">Windows or Ubuntu PC</text>
+
+    <!-- PC Bench Connector -->
+    <path d="M 235 95 L 555 95" stroke="var(--dg-cyan-stroke)" stroke-width="1.8" marker-start="url(#paths-arr-cyan)" marker-end="url(#paths-arr-cyan)" />
+    <rect x="276" y="79" width="238" height="32" rx="7" fill="var(--dg-pill-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1" />
+    <text x="395" y="93" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="9.5" font-weight="600">USB-UART · 921,600 baud 8N1</text>
+    <text x="395" y="106" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.5">Binary framed wire protocol</text>
+
+    <!-- PC Bench Right Card -->
+    <rect x="558" y="70" width="194" height="50" rx="9" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1.4" />
+    <text x="655" y="90" text-anchor="middle" fill="var(--dg-text)" font-size="11.5" font-weight="700">ESP32-S3</text>
+    <text x="655" y="108" text-anchor="middle" fill="var(--dg-amber-text)" font-size="9.5">1 kHz RT control + 100 Hz sensor</text>
+
+    <!-- ================================================================ -->
+    <!-- Lane 2: Pi Robot                                                 -->
+    <!-- ================================================================ -->
+    <rect x="16" y="142" width="748" height="98" rx="10" fill="var(--dg-slate-bg)" fill-opacity="0.45" stroke="var(--dg-border)" stroke-width="1" />
+    <rect x="28" y="151" width="96" height="20" rx="10" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1" />
+    <text x="76" y="164.5" text-anchor="middle" fill="var(--dg-emerald-text)" font-size="9.5" font-weight="700" letter-spacing="0.06em">2 · PI ROBOT</text>
+    <text x="134" y="164.5" fill="var(--dg-muted)" font-size="10">Shared network access — token authentication, mDNS discovery, and exclusive control lease</text>
+
+    <!-- Pi Robot Node 1 -->
+    <rect x="28" y="179" width="152" height="50" rx="9" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.4" />
+    <text x="104" y="199" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.5" font-weight="700">drivelink-gui</text>
+    <text x="104" y="217" text-anchor="middle" fill="var(--dg-cyan-text)" font-size="9.5">PC (Observer / Lease)</text>
+
+    <!-- Pi Robot Connector 1 -->
+    <path d="M 183 204 L 323 204" stroke="var(--dg-cyan-stroke)" stroke-width="1.8" marker-start="url(#paths-arr-cyan)" marker-end="url(#paths-arr-cyan)" />
+    <rect x="193" y="185" width="120" height="38" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1" />
+    <text x="253" y="200.5" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="9" font-weight="600">LAN TCP :47620</text>
+    <text x="253" y="215" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.3">_drivelink._tcp</text>
+
+    <!-- Pi Robot Node 2 -->
+    <rect x="326" y="179" width="144" height="50" rx="9" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.4" />
+    <text x="398" y="199" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.5" font-weight="700">drivelink-agent</text>
+    <text x="398" y="217" text-anchor="middle" fill="var(--dg-emerald-text)" font-size="9.5">Raspberry Pi 5</text>
+
+    <!-- Pi Robot Connector 2 -->
+    <path d="M 473 204 L 593 204" stroke="var(--dg-amber-stroke)" stroke-width="1.8" marker-start="url(#paths-arr-amber)" marker-end="url(#paths-arr-amber)" />
+    <rect x="483" y="185" width="100" height="38" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1" />
+    <text x="533" y="200.5" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="9" font-weight="600">3.3 V UART0</text>
+    <text x="533" y="215" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.3">/dev/ttyAMA0</text>
+
+    <!-- Pi Robot Node 3 -->
+    <rect x="596" y="179" width="156" height="50" rx="9" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1.4" />
+    <text x="674" y="199" text-anchor="middle" fill="var(--dg-text)" font-size="11.5" font-weight="700">ESP32-S3</text>
+    <text x="674" y="217" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="9">GPIO 43/44 · 921.6k</text>
+
+    <!-- ================================================================ -->
+    <!-- Lane 3: ROS 2 Robot                                              -->
+    <!-- ================================================================ -->
+    <rect x="16" y="252" width="748" height="96" rx="10" fill="var(--dg-slate-bg)" fill-opacity="0.45" stroke="var(--dg-border)" stroke-width="1" />
+    <rect x="28" y="261" width="112" height="20" rx="10" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1" />
+    <text x="84" y="274.5" text-anchor="middle" fill="var(--dg-violet-text)" font-size="9.5" font-weight="700" letter-spacing="0.06em">3 · ROS 2 ROBOT</text>
+    <text x="150" y="274.5" fill="var(--dg-muted)" font-size="10">Onboard autonomy — DriveLinkSystem holds the control lease while diagnostics observes</text>
+
+    <!-- ROS 2 Node 1 -->
+    <rect x="28" y="288" width="212" height="50" rx="9" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.4" />
+    <text x="134" y="307.5" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.8" font-weight="700">ros2_control (DriveLinkSystem)</text>
+    <text x="134" y="325.5" text-anchor="middle" fill="var(--dg-violet-text)" font-size="9.2">+ drivelink_diagnostics observer</text>
+
+    <!-- ROS 2 Connector 1 -->
+    <path d="M 243 313 L 369 313" stroke="var(--dg-violet-stroke)" stroke-width="1.8" marker-start="url(#paths-arr-violet)" marker-end="url(#paths-arr-violet)" />
+    <rect x="253" y="294" width="106" height="38" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1" />
+    <text x="306" y="309.5" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.8" font-weight="600">Local TCP :47620</text>
+    <text x="306" y="324" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.2">127.0.0.1 + token</text>
+
+    <!-- ROS 2 Node 2 -->
+    <rect x="372" y="288" width="134" height="50" rx="9" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.4" />
+    <text x="439" y="308" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.2" font-weight="700">drivelink-agent</text>
+    <text x="439" y="326" text-anchor="middle" fill="var(--dg-emerald-text)" font-size="9.2">Lease &amp; fan-out</text>
+
+    <!-- ROS 2 Connector 2 -->
+    <path d="M 509 313 L 593 313" stroke="var(--dg-amber-stroke)" stroke-width="1.8" marker-start="url(#paths-arr-amber)" marker-end="url(#paths-arr-amber)" />
+    <rect x="519" y="296" width="64" height="34" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1" />
+    <text x="551" y="310.5" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="8.8" font-weight="600">UART0</text>
+    <text x="551" y="323" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.2">921.6k</text>
+
+    <!-- ROS 2 Node 3 -->
+    <rect x="596" y="288" width="156" height="50" rx="9" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1.4" />
+    <text x="674" y="308" text-anchor="middle" fill="var(--dg-text)" font-size="11.5" font-weight="700">ESP32-S3</text>
+    <text x="674" y="326" text-anchor="middle" fill="var(--dg-amber-text)" font-size="9.2">1 kHz RT + 100 Hz IMU</text>
+  </svg>
+  <figcaption class="dl-diagram__caption">
+    <span><strong>Start on a PC bench and scale to an autonomous robot without reflashing.</strong> Every path speaks the same binary protocol to the ESP32-S3; adding <code class="dg-mono">drivelink-agent</code> on a Raspberry Pi 5 unlocks LAN sharing and ROS 2 integration.</span>
+    <div class="dl-diagram__legend" aria-hidden="true">
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--cyan"></span>Desktop GUI / CLI / LAN link</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--emerald"></span>drivelink-agent (Pi 5)</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--violet"></span>ROS 2 control &amp; diagnostics</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--amber"></span>ESP32-S3 &amp; 3.3 V UART0</span>
+    </div>
+  </figcaption>
+</figure>
