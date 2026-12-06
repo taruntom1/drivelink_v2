@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "drivelink/protocol/aux_link/session.hpp"
@@ -113,7 +114,7 @@ TEST_CASE("Aux session: HELLO round trip, exact length and malformed input")
         bad[offset] = value;
         return al::decodeHello(bad.data(), n, untouched);
     };
-    CHECK_FALSE(corrupt(0, 2));                          // another link version
+    CHECK_FALSE(corrupt(0, 1));                          // previous link version
     CHECK_FALSE(corrupt(11, 3));                         // MCU kind
     CHECK_FALSE(corrupt(12, 17));                        // unique id too long
     CHECK_FALSE(corrupt(13 + 12, 0));                    // transport
@@ -197,7 +198,7 @@ TEST_CASE("Aux session: CONFIGURE request")
     }
     CHECK_FALSE(corrupt(4, 0));       // no channels
     CHECK_FALSE(corrupt(4, 17));      // too many channels
-    CHECK_FALSE(corrupt(5, 4));       // unknown class
+    CHECK_FALSE(corrupt(5, 5));       // unknown class
     CHECK_FALSE(corrupt(5 + 7 + 3, 0x02)); // reserved encoder flag
     CHECK(untouched.timeout_ms == 99);
 
@@ -210,6 +211,90 @@ TEST_CASE("Aux session: CONFIGURE request")
     bad = q;
     bad.channels[1].cls = static_cast<al::ChannelClass>(9);
     CHECK(al::encodeConfigureRequest(bad, buf.data(), buf.size()) == 0);
+}
+
+TEST_CASE("Aux session: closed-loop CONFIGURE record and mixed layout")
+{
+    auto q = sampleConfigure();
+    auto &closed = q.channels[q.count++];
+    closed.cls = al::ChannelClass::ClosedLoop;
+    closed.motor = {8, 9, 25000};
+    closed.encoder = {6, 7, true, 1000};
+    closed.control_hz = 1000;
+    closed.telemetry = al::Telemetry::Full;
+    std::array<uint8_t, al::kMaxConfigureBytes> buf{};
+    const size_t n = al::encodeConfigureRequest(q, buf.data(), buf.size());
+    REQUIRE(n == 37);
+    constexpr std::array<uint8_t, 15> expected{4, 8, 9, 0xA8, 0x61, 0, 0, 6, 7, 1, 0xE8, 3, 0xE8, 3, 1};
+    CHECK(std::equal(expected.begin(), expected.end(), buf.begin() + n - expected.size()));
+    al::ConfigureRequest got;
+    REQUIRE(al::decodeConfigureRequest(buf.data(), n, got));
+    REQUIRE(got.count == 4);
+    CHECK(got.channels[3].control_hz == 1000);
+    CHECK(got.channels[3].encoder.pullup);
+    CHECK(al::layoutOf(got).telemetryAt(3) == al::Telemetry::Full);
+    CHECK(al::layoutOf(got).stateFrameBytes() == 13 + 8 + 57);
+    CHECK_FALSE(al::decodeConfigureRequest(buf.data(), n - 1, got));
+    buf[n - 1] = 2;
+    CHECK_FALSE(al::decodeConfigureRequest(buf.data(), n, got));
+    CHECK(got.channels[3].telemetry == al::Telemetry::Full);
+
+    q.count = static_cast<uint8_t>(al::kMaxChannels);
+    q.channels.fill(closed);
+    CHECK(al::encodeConfigureRequest(q, buf.data(), buf.size()) == al::kMaxConfigureBytes);
+    CHECK(al::encodeConfigureRequest(q, buf.data(), buf.size() - 1) == 0);
+}
+
+TEST_CASE("Aux session: closed-loop parameter, reset and acknowledgement bodies")
+{
+    al::ClosedLoopParams set;
+    set.address = {0x8102, 3, 0x12345678};
+    set.vel = {1, 2, 3, 4};
+    set.pos = {5, 6, 7, 8};
+    set.duty_limit = 0.5F;
+    set.velocity_limit = 10;
+    set.motor_duty_cap = 0.75F;
+    set.counts_per_rev = 1440;
+    set.gear_ratio = 2;
+    set.velocity_cutoff = 25;
+    set.encoder_invert = true;
+    std::array<uint8_t, al::kClosedLoopParamsBytes + 1> buf{};
+    const size_t n = al::encodeClosedLoopParams(set, buf.data(), buf.size());
+    REQUIRE(n == 64);
+    constexpr std::array<uint8_t, 7> address{0x02, 0x81, 3, 0x78, 0x56, 0x34, 0x12};
+    CHECK(std::equal(address.begin(), address.end(), buf.begin()));
+    CHECK(buf[n - 1] == 2);
+    al::ClosedLoopParams got;
+    REQUIRE(al::decodeClosedLoopParams(buf.data(), n, got));
+    CHECK(got == set);
+    CHECK_FALSE(al::decodeClosedLoopParams(buf.data(), n - 1, got));
+    CHECK_FALSE(al::decodeClosedLoopParams(buf.data(), n + 1, got));
+    auto bad = buf;
+    bad[n - 1] = 0xFE;
+    CHECK_FALSE(al::decodeClosedLoopParams(bad.data(), n, got));
+    bad = buf;
+    bad[2] = 16;
+    CHECK_FALSE(al::decodeClosedLoopParams(bad.data(), n, got));
+    bad = buf;
+    bad[9] = 0x80;
+    bad[10] = 0x7F; // positive infinity in vel.kp
+    CHECK_FALSE(al::decodeClosedLoopParams(bad.data(), n, got));
+    CHECK(got == set);
+    set.gear_ratio = std::numeric_limits<float>::quiet_NaN();
+    CHECK(al::encodeClosedLoopParams(set, buf.data(), buf.size()) == 0);
+
+    REQUIRE(al::encodeClosedLoopAddress(set.address, buf.data(), buf.size()) == address.size());
+    CHECK(std::equal(address.begin(), address.end(), buf.begin()));
+    al::ClosedLoopAddress echoed;
+    CHECK(al::decodeClosedLoopAddress(buf.data(), address.size(), echoed));
+    CHECK(echoed == set.address);
+    CHECK_FALSE(al::decodeClosedLoopAddress(buf.data(), address.size() + 1, echoed));
+    buf[0] = 0;
+    buf[1] = 0;
+    CHECK_FALSE(al::decodeClosedLoopAddress(buf.data(), address.size(), echoed));
+    CHECK(echoed == set.address);
+    CHECK(al::msg::kSetClosedLoopParamsResponse == 0x85);
+    CHECK(al::msg::kResetIntegratorsResponse == 0x86);
 }
 
 TEST_CASE("Aux session: CONFIGURE response")

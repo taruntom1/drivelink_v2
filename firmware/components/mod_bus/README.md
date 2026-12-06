@@ -38,7 +38,7 @@ one loop.
   `Pending` exchange again each tick and starts no new one until it ends, so
   a bus may retire a finished transaction in `poll` (SPI's zero-timeout
   fetch). At most
-  `kMaxExchangeBytes` (176) either way.
+  `kMaxExchangeBytes` (276 for aux link v2) either way.
 - `exchangeTimeUs(tx_bytes, rx_bytes)` estimates one exchange for the
   node's automatic timeout. `setBudget()` supplies the node's worst packed
   lengths to the hardware bus. `checkedReply()` reports whether the cyclic

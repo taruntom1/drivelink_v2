@@ -51,10 +51,9 @@ It opts in to the core's end-of-tick hook, so in each tick of that loop:
    A mailbox frame goes in the same transfer when the previous command
    announced it (one tick ahead).
 
-Everything is bounded and allocation-free. The decoded HELLO (952 bytes),
-the CONFIGURE request (392) and the mailbox endpoint (about 2.1 KiB) live in
-the engine object (about 4.7 KiB, on the heap at start), never on the loop's
-stack.
+Everything is bounded and allocation-free during a tick. The engine owns
+the decoded HELLO, the CONFIGURE request and the mailbox endpoint. Its
+allocation is included in the node's RAM allowance when the layout starts.
 
 ## The session
 

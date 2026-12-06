@@ -36,6 +36,9 @@ TransferGeometry transferGeometry(Transport transport, const Layout &layout)
 {
     const size_t cmd = layout.commandFrameBytes();
     const size_t state = layout.stateFrameBytes();
+    if (cmd > kMaxCommandFrameBytes || state > kMaxStateFrameBytes) {
+        return {};
+    }
     TransferGeometry g;
     switch (transport) {
     case Transport::Spi: {

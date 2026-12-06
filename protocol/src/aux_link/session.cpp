@@ -50,6 +50,82 @@ size_t helloBytes(const Hello &h)
 /// Finish an encoder: the bytes written, or 0 if it ran out of room.
 size_t finish(const wire::Writer &w) { return w.ok() ? w.size() : 0U; }
 
+void writeMotor(wire::Writer &w, const MotorConfig &motor)
+{
+    w.appendU8(motor.pwm_pin);
+    w.appendU8(motor.dir_pin);
+    w.appendU32Le(motor.pwm_freq_hz);
+}
+
+MotorConfig readMotor(wire::Reader &r)
+{
+    return {r.readU8(), r.readU8(), r.readU32Le()};
+}
+
+void writeEncoder(wire::Writer &w, const EncoderConfig &encoder)
+{
+    w.appendU8(encoder.pin_a);
+    w.appendU8(encoder.pin_b);
+    w.appendU8(encoder.pullup ? kEncoderPullup : 0U);
+    w.appendU16Le(encoder.glitch_ns);
+}
+
+bool readEncoder(wire::Reader &r, EncoderConfig &encoder)
+{
+    encoder.pin_a = r.readU8();
+    encoder.pin_b = r.readU8();
+    const uint8_t flags = r.readU8();
+    encoder.pullup = (flags & kEncoderPullup) != 0U;
+    encoder.glitch_ns = r.readU16Le();
+    return r.ok() && (flags & ~kEncoderPullup) == 0U;
+}
+
+bool addressValid(const ClosedLoopAddress &address)
+{
+    return address.epoch != 0U && address.channel < kMaxChannels;
+}
+
+void writeAddress(wire::Writer &w, const ClosedLoopAddress &a)
+{
+    w.appendU16Le(a.epoch);
+    w.appendU8(a.channel);
+    w.appendU32Le(a.token);
+}
+
+ClosedLoopAddress readAddress(wire::Reader &r)
+{
+    return {r.readU16Le(), r.readU8(), r.readU32Le()};
+}
+
+void writeGains(wire::Writer &w, const ClosedLoopGains &gains)
+{
+    w.appendF32Le(gains.kp);
+    w.appendF32Le(gains.ki);
+    w.appendF32Le(gains.kd);
+    w.appendF32Le(gains.d_cutoff);
+}
+
+ClosedLoopGains readGains(wire::Reader &r)
+{
+    return {r.readF32Le(), r.readF32Le(), r.readF32Le(), r.readF32Le()};
+}
+
+bool inRange(float value, float min, float max) { return value >= min && value <= max; }
+
+bool gainsValid(const ClosedLoopGains &g)
+{
+    return inRange(g.kp, 0, 1000) && inRange(g.ki, 0, 1000) && inRange(g.kd, 0, 1000) &&
+           inRange(g.d_cutoff, 0, 5000);
+}
+
+bool paramsValid(const ClosedLoopParams &p)
+{
+    return addressValid(p.address) && gainsValid(p.vel) && gainsValid(p.pos) &&
+           inRange(p.duty_limit, 0, 1) && inRange(p.velocity_limit, 0.001F, 1000) &&
+           inRange(p.motor_duty_cap, 0, 1) && inRange(p.counts_per_rev, 1, 1000000) &&
+           inRange(p.gear_ratio, 0.001F, 10000) && inRange(p.velocity_cutoff, 0, 5000);
+}
+
 } // namespace
 
 size_t encodeHello(const Hello &h, uint8_t *out, size_t capacity)
@@ -141,7 +217,8 @@ Layout layoutOf(const ConfigureRequest &request)
 {
     Layout layout;
     for (size_t i = 0; i < request.count && i < kMaxChannels; ++i) {
-        layout.add(request.channels[i].cls);
+        const ChannelConfig &c = request.channels[i];
+        layout.add(c.cls, c.cls == ChannelClass::ClosedLoop ? c.telemetry : Telemetry::Basic);
     }
     return layout;
 }
@@ -173,19 +250,23 @@ size_t encodeConfigureRequest(const ConfigureRequest &request, uint8_t *out, siz
         w.appendU8(static_cast<uint8_t>(c.cls));
         switch (c.cls) {
         case ChannelClass::Motor:
-            w.appendU8(c.motor.pwm_pin);
-            w.appendU8(c.motor.dir_pin);
-            w.appendU32Le(c.motor.pwm_freq_hz);
+            writeMotor(w, c.motor);
             break;
         case ChannelClass::Encoder:
-            w.appendU8(c.encoder.pin_a);
-            w.appendU8(c.encoder.pin_b);
-            w.appendU8(c.encoder.pullup ? kEncoderPullup : 0U);
-            w.appendU16Le(c.encoder.glitch_ns);
+            writeEncoder(w, c.encoder);
             break;
         case ChannelClass::Servo:
             w.appendU8(c.servo.pwm_pin);
             w.appendU16Le(c.servo.pwm_freq_hz);
+            break;
+        case ChannelClass::ClosedLoop:
+            if (c.control_hz == 0U || !isTelemetry(c.telemetry)) {
+                return 0;
+            }
+            writeMotor(w, c.motor);
+            writeEncoder(w, c.encoder);
+            w.appendU16Le(c.control_hz);
+            w.appendU8(static_cast<uint8_t>(c.telemetry));
             break;
         default:
             return 0;
@@ -213,24 +294,27 @@ bool decodeConfigureRequest(const uint8_t *data, size_t len, ConfigureRequest &r
         c.cls = static_cast<ChannelClass>(cls);
         switch (c.cls) {
         case ChannelClass::Motor:
-            c.motor.pwm_pin = r.readU8();
-            c.motor.dir_pin = r.readU8();
-            c.motor.pwm_freq_hz = r.readU32Le();
+            c.motor = readMotor(r);
             break;
-        case ChannelClass::Encoder: {
-            c.encoder.pin_a = r.readU8();
-            c.encoder.pin_b = r.readU8();
-            const uint8_t flags = r.readU8();
-            if ((flags & ~kEncoderPullup) != 0U) {
+        case ChannelClass::Encoder:
+            if (!readEncoder(r, c.encoder)) {
                 return false;
             }
-            c.encoder.pullup = flags != 0U;
-            c.encoder.glitch_ns = r.readU16Le();
             break;
-        }
         case ChannelClass::Servo:
             c.servo.pwm_pin = r.readU8();
             c.servo.pwm_freq_hz = r.readU16Le();
+            break;
+        case ChannelClass::ClosedLoop:
+            c.motor = readMotor(r);
+            if (!readEncoder(r, c.encoder)) {
+                return false;
+            }
+            c.control_hz = r.readU16Le();
+            c.telemetry = static_cast<Telemetry>(r.readU8());
+            if (c.control_hz == 0U || !isTelemetry(c.telemetry)) {
+                return false;
+            }
             break;
         }
     }
@@ -278,6 +362,69 @@ bool decodeConfigureResponse(const uint8_t *data, size_t len, ConfigureResponse 
         return false;
     }
     response = s;
+    return true;
+}
+
+size_t encodeClosedLoopAddress(const ClosedLoopAddress &address, uint8_t *out, size_t capacity)
+{
+    if (out == nullptr || capacity < kClosedLoopAddressBytes || !addressValid(address)) {
+        return 0;
+    }
+    wire::Writer w(out, capacity);
+    writeAddress(w, address);
+    return finish(w);
+}
+
+bool decodeClosedLoopAddress(const uint8_t *data, size_t len, ClosedLoopAddress &address)
+{
+    wire::Reader r(data, len);
+    const ClosedLoopAddress a = readAddress(r);
+    if (!r.done() || !addressValid(a)) {
+        return false;
+    }
+    address = a;
+    return true;
+}
+
+size_t encodeClosedLoopParams(const ClosedLoopParams &params, uint8_t *out, size_t capacity)
+{
+    if (out == nullptr || capacity < kClosedLoopParamsBytes || !paramsValid(params)) {
+        return 0;
+    }
+    wire::Writer w(out, capacity);
+    writeAddress(w, params.address);
+    writeGains(w, params.vel);
+    writeGains(w, params.pos);
+    w.appendF32Le(params.duty_limit);
+    w.appendF32Le(params.velocity_limit);
+    w.appendF32Le(params.motor_duty_cap);
+    w.appendF32Le(params.counts_per_rev);
+    w.appendF32Le(params.gear_ratio);
+    w.appendF32Le(params.velocity_cutoff);
+    w.appendU8((params.motor_invert ? 1U : 0U) | (params.encoder_invert ? 2U : 0U));
+    return finish(w);
+}
+
+bool decodeClosedLoopParams(const uint8_t *data, size_t len, ClosedLoopParams &params)
+{
+    wire::Reader r(data, len);
+    ClosedLoopParams p;
+    p.address = readAddress(r);
+    p.vel = readGains(r);
+    p.pos = readGains(r);
+    p.duty_limit = r.readF32Le();
+    p.velocity_limit = r.readF32Le();
+    p.motor_duty_cap = r.readF32Le();
+    p.counts_per_rev = r.readF32Le();
+    p.gear_ratio = r.readF32Le();
+    p.velocity_cutoff = r.readF32Le();
+    const uint8_t flags = r.readU8();
+    p.motor_invert = (flags & 1U) != 0U;
+    p.encoder_invert = (flags & 2U) != 0U;
+    if (!r.done() || (flags & ~3U) != 0U || !paramsValid(p)) {
+        return false;
+    }
+    params = p;
     return true;
 }
 

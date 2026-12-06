@@ -147,7 +147,7 @@ tested in `protocol/test/`); this header brings them into `aux_common`:
 
 - **SPI:** cyclic frame zero-padded to `L = roundUp4(max(cmd, state))`; an
   announced mailbox frame follows at offset `L` (`L + 32` bytes total; max
-  176 bytes for 16 encoders).
+  276 bytes in v2).
 - **I2C:** cyclic frame concatenated directly with any announced mailbox frame
   (`cmd + 32` down, `state + 32` up).
 - `PreparedReply`: the framed TX bytes (`tx`), whether a mailbox reply is
@@ -164,7 +164,7 @@ Passive pull-model state machine driven by a target transport driver and a
 periodic timer:
 
 - `init(now)`: runs `checkBoard()`, checks the identity's frame limits
-  (`max_command_bytes` 13..77, `max_state_bytes` 13..141, else
+  (`max_command_bytes` 13..157, `max_state_bytes` 13..241, else
   `BoardError::FrameLimits`), reads the address straps once via `Hal` to
   compute `nodeId()`, resets state (every counter, wire and local, restarts)
   and prepares the initial empty cyclic reply. Refuses to start

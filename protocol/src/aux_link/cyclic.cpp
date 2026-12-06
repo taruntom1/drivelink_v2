@@ -14,7 +14,7 @@ uint16_t motorMask(const Layout &layout)
 {
     uint16_t mask = 0;
     for (size_t i = 0; i < layout.size(); ++i) {
-        if (layout.at(i) == ChannelClass::Motor) {
+        if (isMotorChannel(layout.at(i))) {
             mask = static_cast<uint16_t>(mask | (1U << i));
         }
     }
@@ -24,6 +24,38 @@ uint16_t motorMask(const Layout &layout)
 bool epochFits(const Layout &layout, uint16_t epoch)
 {
     return layout.empty() == (epoch == 0U);
+}
+
+bool commandValid(const ClosedLoopCommand &c)
+{
+    return static_cast<uint8_t>(c.mode) <= static_cast<uint8_t>(ControlMode::Position) && std::isfinite(c.setpoint);
+}
+
+bool finite(const PidTelemetry &t)
+{
+    return std::isfinite(t.error) && std::isfinite(t.p_term) && std::isfinite(t.i_term) &&
+           std::isfinite(t.d_term) && std::isfinite(t.integrator);
+}
+
+bool stateValid(const ClosedLoopState &s, Telemetry telemetry)
+{
+    return std::isfinite(s.position) && std::isfinite(s.velocity) && std::isfinite(s.duty) &&
+           std::isfinite(s.velocity_target) &&
+           (telemetry == Telemetry::Basic || (finite(s.vel) && finite(s.pos)));
+}
+
+void writePid(wire::Writer &w, const PidTelemetry &t)
+{
+    w.appendF32Le(t.error);
+    w.appendF32Le(t.p_term);
+    w.appendF32Le(t.i_term);
+    w.appendF32Le(t.d_term);
+    w.appendF32Le(t.integrator);
+}
+
+PidTelemetry readPid(wire::Reader &r)
+{
+    return {r.readF32Le(), r.readF32Le(), r.readF32Le(), r.readF32Le(), r.readF32Le()};
 }
 
 } // namespace
@@ -51,6 +83,14 @@ size_t encodeCommand(const Layout &layout, uint8_t node_id, uint8_t seq, const C
             w.appendU16Le(c.fallback_us);
             break;
         case ChannelClass::Encoder:
+            break;
+        case ChannelClass::ClosedLoop:
+            if (!commandValid(c.closed_loop)) {
+                return 0;
+            }
+            w.appendU8(static_cast<uint8_t>(c.closed_loop.mode));
+            w.appendF32Le(c.closed_loop.setpoint);
+            w.appendU32Le(c.closed_loop.counter);
             break;
         }
     }
@@ -94,6 +134,12 @@ FrameError decodeCommand(const Layout &layout, uint8_t node_id, const uint8_t *d
             break;
         case ChannelClass::Encoder:
             break;
+        case ChannelClass::ClosedLoop:
+            ch.closed_loop = {static_cast<ControlMode>(r.readU8()), r.readF32Le(), r.readU32Le()};
+            if (!commandValid(ch.closed_loop)) {
+                return FrameError::Malformed;
+            }
+            break;
         }
     }
     if (!r.done()) {
@@ -108,7 +154,7 @@ size_t encodeState(const Layout &layout, uint8_t node_id, uint8_t seq, const Cyc
                    size_t capacity)
 {
     const size_t payload = layout.statePayloadBytes();
-    if (out == nullptr || capacity < frameBytes(payload)) {
+    if (out == nullptr || capacity < frameBytes(payload) || frameBytes(payload) > kMaxStateFrameBytes) {
         return 0;
     }
     wire::Writer w(&out[kHeaderBytes], payload);
@@ -121,6 +167,22 @@ size_t encodeState(const Layout &layout, uint8_t node_id, uint8_t seq, const Cyc
             w.appendI32Le(state.channels[i].count);
             w.appendU32Le(state.channels[i].sample_offset_us);
         }
+        if (layout.at(i) == ChannelClass::ClosedLoop) {
+            const ClosedLoopState &s = state.channels[i].closed_loop;
+            const Telemetry telemetry = layout.telemetryAt(i);
+            if (!stateValid(s, telemetry)) {
+                return 0;
+            }
+            w.appendF32Le(s.position);
+            w.appendF32Le(s.velocity);
+            w.appendF32Le(s.duty);
+            w.appendF32Le(s.velocity_target);
+            w.appendU8(s.waiting_for_command ? 1U : 0U);
+            if (telemetry == Telemetry::Full) {
+                writePid(w, s.vel);
+                writePid(w, s.pos);
+            }
+        }
     }
     if (!w.ok() || w.size() != payload) {
         return 0;
@@ -132,6 +194,9 @@ FrameError decodeState(const Layout &layout, uint8_t node_id, const uint8_t *dat
                        CyclicState &state)
 {
     const size_t payload = layout.statePayloadBytes();
+    if (frameBytes(payload) > kMaxStateFrameBytes) {
+        return FrameError::Malformed;
+    }
     FrameHeader h;
     const FrameError error = checkFrame(data, len, payload, Kind::CyclicReply, node_id, h);
     if (error != FrameError::None) {
@@ -152,6 +217,23 @@ FrameError decodeState(const Layout &layout, uint8_t node_id, const uint8_t *dat
         if (layout.at(i) == ChannelClass::Encoder) {
             s.channels[i].count = r.readI32Le();
             s.channels[i].sample_offset_us = r.readU32Le();
+        }
+        if (layout.at(i) == ChannelClass::ClosedLoop) {
+            ClosedLoopState &ch = s.channels[i].closed_loop;
+            const Telemetry telemetry = layout.telemetryAt(i);
+            ch.position = r.readF32Le();
+            ch.velocity = r.readF32Le();
+            ch.duty = r.readF32Le();
+            ch.velocity_target = r.readF32Le();
+            const uint8_t flags = r.readU8();
+            ch.waiting_for_command = flags != 0U;
+            if (telemetry == Telemetry::Full) {
+                ch.vel = readPid(r);
+                ch.pos = readPid(r);
+            }
+            if (flags > 1U || !stateValid(ch, telemetry)) {
+                return FrameError::Malformed;
+            }
         }
     }
     if (!r.done()) {

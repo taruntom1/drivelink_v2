@@ -67,7 +67,7 @@ SlaveIdentity makeIdentity(link::McuKind mcu, uint16_t session_id = 0x4201)
     return id;
 }
 
-/// Transport-agnostic test master speaking aux link v1 over FakeBus.
+/// Transport-agnostic test master speaking the aux link over FakeBus.
 struct ConformanceMaster {
     FakeBus &bus;
     uint8_t node_id;

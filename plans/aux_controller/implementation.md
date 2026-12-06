@@ -1823,12 +1823,20 @@ the two-board digital probes.
 
 ### Phase 8 — Closed-loop motor
 
+Next: 8a is done. Plan and implement 8b after the 8a PR merges.
+
+- **Decisions (2026-12-06):** Split into 8a (wire), 8b (aux runtime
+  and timing) and 8c (DriveLink, host and powered bench). Bump the aux link
+  to v2 on both peers. Keep the existing core PARAM SET reply and have Tune,
+  Identify and testgen wait for the latest gains to be acknowledged. The
+  powered setup is unavailable. Retain the 8c powered gate and its pass
+  criteria in the hardware checklist. The unloaded 8a bench is approved
+  for the Phase 7 pins and disarmed layouts after verifying the bench state.
 - **Scope:**
   - the **closed-loop channel class** in `protocol/`: its CONFIGURE record,
     cyclic command (mode, active setpoint, command counter) and state (basic
     or full telemetry), and its mailbox messages (gains and limits with
-    acknowledgement, `reset_integrators`); the link stays v1, as nothing ships
-    before promote;
+    acknowledgement, `reset_integrators`); both peers move to aux link v2;
   - the **aux closed-loop channel** in `aux_controller/common/` on the Phase 3
     `cascade` and `velocity_estimator` libraries (`cascade::Cascade::step`
     with `fresh` from the command counter), run from its own timer at `control_hz`,
@@ -1841,10 +1849,8 @@ the two-board digital probes.
     it (`emergency_stop: true` in its YAML; a native test that a watchdog
     disarm sets its force bit), the
     command counter from input receipts, mailbox params with "params
-    pending" and resend after an aux reset, a param write answered only
-    after the aux acknowledges it (check first that the core can defer a
-    param reply; if not, the fallback: Tune and testgen wait while "params
-    pending" is set, a host change owned by this phase), the `telemetry`
+    pending" and resend after an aux reset, Tune, Identify and testgen
+    waiting while "params pending" is set, the `telemetry`
     levels; no feedback interface (design §13);
   - vdev support with CTest cases (the Tune page, identify and testgen on an
     aux controller by item name), an aux controller case in the agent and
@@ -1856,6 +1862,46 @@ the two-board digital probes.
 - **Gate:** `gen native fw fw-nolog host-win aux-native aux-s3`, plus `agent`
   and `ros` for their new cases (left to CI if the PC can't run `ros`), and
   the bench checks, which can't be deferred.
+
+#### 8a — Wire codecs
+
+Estimated 1,400–1,900 changed lines (code, tests and docs).
+
+- [x] Define the class and v2 framing in `protocol/aux_link`. Encode mixed
+  CONFIGURE and cyclic images, command freshness counters and basic/full
+  telemetry. Bound frames and account for packed SPI and I2C geometry. Add
+  wire round-trip, exact-byte, malformed and maximum-size tests.
+- [x] Encode the gain/limit and integrator-reset transactions with an epoch,
+  channel and operation token echoed on acknowledgement. Verify message
+  lengths, malformed fields and unchanged outputs on failed decode.
+  Update `docs/protocol/aux-link.md` and the relevant design sections.
+- [x] Guard the new class in existing endpoints until 8b, verify v1 refusal
+  and raw-I/O operation on v2. Run `gen native fw fw-nolog host-win
+  aux-native aux-s3`, and the Phase 7 disarmed steady test on SPI and
+  matched-rate I2C if the verified bare boards are available. Restore the
+  original images and layout. Exit with v2 documented, both targets built
+  and the old channels checked on each transport.
+
+The seven local software checks passed at `3c96d29`. The disarmed two-devkit
+SPI and I2C regression passed. The first I2C window lost two exchanges and
+the repeat at the same settings was clean. Both original images and the
+saved layout were restored. See the [bench log](../hardware-log.md).
+
+#### 8b — Aux runtime and timing
+
+Implement resource validation and the shared cascade and encoder estimator
+in aux common. Bind the S3 control timer and the DriveLink link engine.
+Verify the approved design's fresh-command and stop rules, gain
+acknowledgements and retries, reset and reversal in native SPI/I2C
+conformance. Exit with validated endpoints, the aux software and firmware
+gate passing, and both S3 profiles built.
+
+#### 8c — DriveLink and host integration
+
+Register the new controller, exercise the vdev plant and wait for applied
+gains from Tune, Identify and testgen. Verify descriptor parity, emergency
+force and the agent and ROS paths. Complete the Phase 8 software and
+powered bench gate above.
 
 ### Phase 9 — STM32F411 target
 

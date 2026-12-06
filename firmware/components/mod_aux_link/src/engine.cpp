@@ -32,6 +32,7 @@ AuxLinkEngine::AuxLinkEngine(mod_bus::Bus &bus, const EngineConfig &config)
 int AuxLinkEngine::addChannel(const link::ChannelConfig &config, uint16_t owner)
 {
     if (m_exchanges_started || m_configure.count >= link::kMaxChannels ||
+        config.cls == link::ChannelClass::ClosedLoop || // Runtime added in Phase 8b.
         !link::isChannelClass(static_cast<uint8_t>(config.cls))) {
         return -1;
     }
@@ -284,6 +285,7 @@ void AuxLinkEngine::startExchange(int64_t now_us)
                 command.channels[i].fallback_us = static_cast<uint16_t>(value >> 16U);
                 break;
             case link::ChannelClass::Encoder:
+            case link::ChannelClass::ClosedLoop:
                 break;
             }
         }

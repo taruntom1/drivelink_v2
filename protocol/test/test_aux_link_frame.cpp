@@ -36,7 +36,7 @@ TEST_CASE("Aux link frame: a frame without payload")
     std::array<uint8_t, al::kFrameOverhead> frame{};
     REQUIRE(al::encodeFrame(frame.data(), frame.size(), {al::Kind::CyclicRequest, 0, 0}, nullptr, 0) == 6);
     const uint16_t crc = drivelink::protocol::crc16Ccitt(frame.data(), 4);
-    CHECK(frame == std::array<uint8_t, 6>{0x01, 0x01, 0x00, 0x00, static_cast<uint8_t>(crc & 0xFF),
+    CHECK(frame == std::array<uint8_t, 6>{0x02, 0x01, 0x00, 0x00, static_cast<uint8_t>(crc & 0xFF),
                                           static_cast<uint8_t>(crc >> 8)});
 }
 
@@ -92,7 +92,7 @@ TEST_CASE("Aux link frame: malformed input is rejected in order")
     SUBCASE("version")
     {
         auto bad = good;
-        bad[0] = 2;
+        bad[0] = 1;
         CHECK(al::checkFrame(bad.data(), bad.size(), 2, al::Kind::CyclicReply, 4, got) == al::FrameError::Version);
     }
     SUBCASE("kind: the wrong direction, the wrong exchange, not a kind")

@@ -30,7 +30,7 @@ void IRAM_ATTR I2cSlave::drainRx()
     uint8_t tmp[kFifo];
     i2c_ll_read_rxfifo(m_hw, tmp, static_cast<uint8_t>(n));
     for (uint32_t i = 0; i < n; ++i) {
-        if (m_rx_n < kBuf) {
+        if (m_rx_n < kBufferBytes) {
             m_rx[m_rx_n++] = tmp[i];
         } else {
             m_rx_overflow.fetch_add(1, std::memory_order_relaxed);
@@ -140,8 +140,8 @@ void IRAM_ATTR I2cSlave::isr(void *arg)
 void I2cSlave::configure()
 {
     i2c_dev_t *hw = m_hw;
-    std::memcpy(m_tx.data(), m_staging.data(), kBuf);
-    m_tx_n = static_cast<uint32_t>(kBuf); // zeros past the reply: filler, never a stretch
+    std::memcpy(m_tx.data(), m_staging.data(), kBufferBytes);
+    m_tx_n = static_cast<uint32_t>(kBufferBytes); // zeros past the reply: filler, never a stretch
     m_reply_n = m_staging_n;
     i2c_ll_enable_controller_clock(hw, true);
     i2c_ll_set_source_clk(hw, I2C_CLK_SRC_DEFAULT);
@@ -179,9 +179,9 @@ void I2cSlave::configure()
 void I2cSlave::stageReply()
 {
     const drivelink::aux_common::PreparedReply reply = m_slave->preparedReply();
-    const size_t n = reply.tx.size() < kBuf ? reply.tx.size() : kBuf;
+    const size_t n = reply.tx.size() < kBufferBytes ? reply.tx.size() : kBufferBytes;
     std::memcpy(m_staging.data(), reply.tx.data(), n);
-    std::memset(m_staging.data() + n, 0, kBuf - n);
+    std::memset(m_staging.data() + n, 0, kBufferBytes - n);
     m_staging_n = static_cast<uint32_t>(n);
 }
 

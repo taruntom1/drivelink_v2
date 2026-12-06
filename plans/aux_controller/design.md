@@ -427,7 +427,7 @@ threshold remains 50 % and the diagnostic blocks ARM.
 | Link protocol | The frame, the two exchange kinds, the cyclic image, the mailbox fragment stream, the session (HELLO, CONFIGURE, START) and the watchdog semantics | `protocol/` (pure C++20, both ends) |
 | Channel model | Channel classes, their config records and their cyclic fields | `protocol/` (shared definitions) |
 
-The link protocol has its **own version byte** (aux link v1), independent of
+The link protocol has its **own version byte** (aux link v2), independent of
 core, time and diag, as those are of each other. Peers with different versions
 refuse each other: no backward compatibility, as everywhere in the repo. The
 firmware `VERSION` is compared too (§4.5).
@@ -989,15 +989,13 @@ it runs on SPI or I2C.
   counter change as the fresh command the cascade waits for, so the
   fresh-command rules run in step with DriveLink's receipts. The motor force
   bit and arm generation work as for raw-I/O motors (§4.4).
-- **Gains and limits** travel as mailbox messages when they change, are
-  applied at the aux's next control tick and are acknowledged; "params
-  pending" shows the gap. DriveLink answers the host's param write only after
-  the aux acknowledges it, so a Tune run started right after a gain change
-  steps with the new gains and the host needs no change. Phase 8 checks that
-  the core can defer a param reply; if not, the fallback is that Tune and
-  test generation wait while "params pending" is set (a host change in
-  Phase 8). After an aux reset or a reconfiguration all of them are sent
-  again before START.
+- **Gains and limits** travel as a complete mailbox snapshot when they
+  change. The aux applies it at the next control tick and acknowledges it;
+  "params pending" shows the gap. DriveLink answers the host when the local
+  param write completes. Tune, Identify and test generation wait for the
+  latest aux acknowledgement before starting. After an aux reset or a
+  reconfiguration DriveLink sends the snapshot again before START, and the
+  aux acknowledges that it has staged it for the configured epoch.
 - **Cyclic state, per closed-loop channel:** the basic signals, or the full
   set, as `telemetry` says; the level sets the frame layout, which is why it is
   `locked_while_armed`. Signals arrive at the bus rate: full rate on SPI with a
@@ -1078,9 +1076,9 @@ an aux-side high-rate capture (§13).
   next announced exchange, the same on every bus. Its reply past the cyclic
   frame fails DriveLink's mailbox CRC and the window resends; Phase 4b's and
   Phase 5's conformance cases check both sides.
-- The maximum cyclic frame length a transport allows (the link itself caps
-  a layout at 16 channels: a 77-byte command and a 141-byte state). The
-  mailbox frame is 32 bytes (Phase 1).
+- The maximum cyclic frame length a transport allows. The v2 link caps a
+  layout at 16 channels, a 157-byte command and a 241-byte state (room for
+  four full-telemetry channels). The mailbox frame is 32 bytes.
 - The pin budget of a board with both an SPI and an I2C aux bus (10 pins with
   one aux each).
 - How the GUI shows aux pin numbers (STM32 port/pin names).

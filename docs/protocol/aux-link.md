@@ -1,4 +1,4 @@
-# Aux link protocol v1
+# Aux link protocol v2
 
 The aux link connects DriveLink to an auxiliary controller ("aux") on the same
 board. It is **board-internal**: the host never sees it, and it has its own
@@ -9,7 +9,8 @@ the implementation is the pure C++20 library in
 [`protocol/include/drivelink/protocol/aux_link/`](../../protocol/include/drivelink/protocol/aux_link/),
 built into `drivelink::protocol` for DriveLink, the aux targets and vdev.
 
-All multi-byte fields are little-endian. "Malformed" below means the decoder
+All multi-byte fields are little-endian. Floats are IEEE-754 binary32.
+"Malformed" below means the decoder
 rejects the frame or message; it is never applied.
 
 ## Exchanges
@@ -57,7 +58,7 @@ VERSION u8 | KIND u8 | NODE_ID u8 | SEQ u8 | payload | CRC16 u16
 
 | Field | Meaning |
 |---|---|
-| `VERSION` | 1 |
+| `VERSION` | 2 |
 | `KIND` | `0x01` cyclic request, `0x81` cyclic reply, `0x02` mailbox request, `0x82` mailbox reply. Bit 7 marks a reply, so a frame looped back by a miswired bus is refused. |
 | `NODE_ID` | the aux's node id (I2C address or SPI CS slot), in both directions |
 | `SEQ` | a request: DriveLink's counter for that kind, +1 per exchange. A reply: the `SEQ` of the last good request of its kind. |
@@ -75,13 +76,19 @@ then the payload's own rules. A frame for another node id is refused.
 ### Layout
 
 The channel list agreed at CONFIGURE fixes both images: one field set per
-channel, in channel order. At most **16 channels** per aux.
+channel, in channel order. At most **16 channels** per aux. The command
+and state ceilings are 157 and 241 bytes, including the frame header and
+CRC. A board may advertise smaller ceilings in HELLO. For instance, an
+S3 on I2C advertises at most 160 state bytes to reserve 32 bytes in its
+192-byte buffer for the mailbox. SPI needs up to 276 bytes in a packed
+transfer (244 padded cyclic bytes plus 32 mailbox bytes).
 
 | Class | Value | Command fields | State fields |
 |---|---|---|---|
 | Motor (PWM/DIR) | 1 | `duty i16` | none |
 | Encoder (quadrature) | 2 | none | `count i32, sample_offset_us u32` |
 | Servo | 3 | `output_us u16, fallback_us u16` | none |
+| Closed-loop motor | 4 | `mode u8, setpoint f32, command_counter u32` | 17-byte basic or 57-byte full telemetry, as selected in CONFIGURE |
 
 Until START, and whenever a side has no configuration, the layout is
 **empty**: no channels, frames of 13 bytes each way. The empty image, and only
@@ -97,11 +104,14 @@ ARM_GEN u16 | FLAGS u8 | FORCE_MASK u16 | EPOCH u16 | channel fields
 |---|---|
 | `ARM_GEN` | DriveLink's arm generation |
 | `FLAGS` | bit 0: a mailbox exchange runs with the **next** cyclic exchange. Bit 1: DriveLink has a new session (see "Session"). Other bits reserved, 0. |
-| `FORCE_MASK` | bit *i*: motor channel *i* is forced (PWM low). A bit on a channel that is not a motor, or past the last channel, is malformed. |
+| `FORCE_MASK` | bit *i*: raw or closed-loop motor channel *i* is forced (PWM low). Bits on other channel classes or past the last channel are malformed. |
 | `EPOCH` | the configuration this command was built for |
 | `duty` | ±32767 is ±1.0 duty; -32768 is malformed |
 | `output_us` | the servo pulse to output now, 0 = no pulses |
 | `fallback_us` | the pulse to output after a watchdog trip, 0 = no pulses |
+| `mode` | Closed-loop command mode: 0 open loop, 1 velocity, 2 position. Other values are malformed. |
+| `setpoint` | Finite, in duty, rad/s or rad respectively. |
+| `command_counter` | Advances on a new receipt after the current arm or mode boundary; wraps at 32 bits. A repeated value holds the command without making it fresh. |
 
 ### State (aux → DriveLink)
 
@@ -117,6 +127,13 @@ SESSION_ID u16 | EPOCH u16 | STATUS u8 | FAULT_MASK u16 | channel fields
 | `FAULT_MASK` | bit *i*: channel *i* has a hardware fault. Bits past the last channel must be 0. |
 | `count` | the encoder count |
 | `sample_offset_us` | when the count was sampled, in µs after the start of the previous **cyclic** exchange: the one before the cyclic exchange carrying this reply. Mailbox exchanges between them don't count (on transports that send them separately). |
+
+Closed-loop basic state, in order, is `position f32` (rad), `velocity f32`
+(rad/s), `duty f32`, `velocity_target f32` (rad/s) and `flags u8`
+(bit 0 is waiting for a fresh command, other bits are reserved and zero).
+Full state appends velocity PID telemetry then position PID telemetry. Each
+PID supplies five f32 values in order: error, P term, I term, D term and
+integrator. All telemetry values must be finite.
 
 ### Watchdog
 
@@ -235,6 +252,8 @@ length. DriveLink has one request outstanding at a time.
 | CONFIGURE | `0x02` | CONFIGURE | `0x82` |
 | START | `0x03` | START | `0x83` |
 | COUNTERS | `0x04` | COUNTERS | `0x84` |
+| SET_CLOSED_LOOP_PARAMS | `0x05` | SET_CLOSED_LOOP_PARAMS | `0x85` |
+| RESET_INTEGRATORS | `0x06` | RESET_INTEGRATORS | `0x86` |
 | a known id with a body it refuses | | REJECTED: `request_id u8, reason u8` | `0xFE` |
 | any other id | | UNSUPPORTED: `request_id u8` | `0xFF` |
 
@@ -268,7 +287,7 @@ The request body is empty. The response:
 
 | Field | Meaning |
 |---|---|
-| `link_version u8` | the aux link version; anything but 1 is malformed |
+| `link_version u8` | the aux link version; anything but 2 is malformed |
 | `fw_major u16, fw_minor u16, fw_patch u16` | the repo `VERSION` it was built from |
 | `build_id u32` | its build identity |
 | `mcu u8` | 1 ESP32-S3, 2 STM32F411 |
@@ -276,7 +295,7 @@ The request body is empty. The response:
 | `transport u8` | 1 SPI, 2 I2C |
 | `program u8` | 0 app, 1 bootloader |
 | `max_channels u8` | the most channels it serves, at most 16 |
-| `max_command_bytes u16, max_state_bytes u16` | the longest cyclic frames it handles (13..77, 13..141); CONFIGURE refuses a layout past them |
+| `max_command_bytes u16, max_state_bytes u16` | the longest cyclic frames it handles (13..157, 13..241); CONFIGURE refuses a layout past them |
 | `pin_count u8` | at most 48, then that many pin entries |
 
 A pin entry: `code u8, flags u8, capability_count u8`, then up to 4
@@ -310,6 +329,7 @@ Each record is `class u8` and its body:
 | Motor (1) | `pwm_pin u8, dir_pin u8, pwm_freq_hz u32` |
 | Encoder (2) | `pin_a u8, pin_b u8, flags u8 (bit 0 pull-ups; others 0), glitch_ns u16` |
 | Servo (3) | `pwm_pin u8, pwm_freq_hz u16` |
+| Closed-loop motor (4) | Motor body, then Encoder body, then `control_hz u16, telemetry u8`. Rate must be nonzero. Telemetry 0 selects basic, 1 selects full. |
 
 The aux checks every record before it changes anything and answers
 `epoch u16, count u8`, then one result per channel:
@@ -362,6 +382,38 @@ buffer for `max(L_old, L_new) + 32` bytes so `L_new` is never truncated.
   answer was lost or late). A START after a newer accepted CONFIGURE applies
   that one.
 
+### SET_CLOSED_LOOP_PARAMS and RESET_INTEGRATORS
+
+Both requests start with `epoch u16, channel u8, token u32`. Epoch is
+nonzero and identifies the accepted configuration, channel is a zero-based
+index in it (0..15), and token is an opaque operation identifier. The aux
+checks that the addressed channel is closed loop. A successful response
+echoes those seven bytes under the corresponding response id. The aux
+treats a retry of the same operation and address as the same transaction.
+
+SET_CLOSED_LOOP_PARAMS carries one full snapshot after the address. The
+body is exactly 64 bytes including the address.
+
+| Fields after address, in order | Format and limits |
+|---|---|
+| Velocity gains, then position gains | Four f32 each: `kp, ki, kd` in 0..1000, `d_cutoff` in 0..5000 Hz |
+| `duty_limit, velocity_limit, motor_duty_cap` | f32: duty limits 0..1, velocity limit 0.001..1000 rad/s |
+| `counts_per_rev, gear_ratio, velocity_cutoff` | f32: 1..1000000 counts per motor revolution, 0.001..10000 motor revolutions per output revolution, 0..5000 Hz |
+| Flags | u8: bit 0 inverts motor direction, bit 1 inverts the encoder count, remaining bits reserved and zero |
+
+The initial snapshot is sent after CONFIGURE and before START. Its
+acknowledgement confirms the aux has staged it for that epoch; the channel
+starts with it installed. While running, the aux acknowledges a new
+snapshot after applying it at the control tick. After a reset or a new
+configuration, DriveLink sends the snapshot again before START.
+
+RESET_INTEGRATORS uses only the seven-byte address. In a running
+configuration the aux clears the two PID histories at a control tick and
+acknowledges the operation.
+
+The Phase 8a firmware recognizes the v2 wire class but refuses it at
+CONFIGURE until the closed-loop runtime is integrated in Phase 8b.
+
 ### COUNTERS
 
 The request body is empty. The response is eight `u32` counters since the
@@ -411,7 +463,7 @@ Checked by the [protocol tests](../../protocol/test/).
 
 | Frame | Bytes |
 |---|---|
-| Empty cyclic request, node 0, seq 0 | `01 01 00 00 00 00 00 00 00 00 00 03 63` |
-| Empty cyclic reply of a reset aux, session 0x0042 | `01 81 00 00 42 00 00 00 02 00 00 58 54` |
-| Cyclic request, node 0, seq 5, arm gen 2, a mailbox exchange with the next cyclic one, epoch 1; motor at duty -0.5, servo output and fallback 1500 µs | `01 01 00 05 02 00 01 00 00 01 00 00 C0 DC 05 DC 05 24 D3` |
-| Idle mailbox request, node 0, seq 1, acking `FSEQ` 7 | `01 02 00 01 00 07`, 24 bytes of `00`, `FC 0F` |
+| Empty cyclic request, node 0, seq 0 | `02 01 00 00 00 00 00 00 00 00 00 F9 1B` |
+| Empty cyclic reply of a reset aux, session 0x0042 | `02 81 00 00 42 00 00 00 02 00 00 A2 2C` |
+| Cyclic request, node 0, seq 5, arm gen 2, a mailbox exchange with the next cyclic one, epoch 1; motor at duty -0.5, servo output and fallback 1500 µs | `02 01 00 05 02 00 01 00 00 01 00 00 C0 DC 05 DC 05 02 E2` |
+| Idle mailbox request, node 0, seq 1, acking `FSEQ` 7 | `02 02 00 01 00 07`, 24 bytes of `00`, `DD 14` |

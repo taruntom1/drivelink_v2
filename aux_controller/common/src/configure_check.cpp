@@ -230,6 +230,8 @@ size_t pinsOf(const link::ChannelConfig &cfg, std::array<PinUse, kMaxPinsPerChan
     case ChannelClass::Servo:
         out[0] = {cfg.servo.pwm_pin, fn::kServoPwm, true};
         return 1;
+    case ChannelClass::ClosedLoop:
+        return 0; // Codecs only until the closed-loop runtime is available.
     }
     return 0;
 }
@@ -245,6 +247,8 @@ bool inLimits(const Limits &limits, const link::ChannelConfig &cfg)
                cfg.servo.pwm_freq_hz != 0U;
     case ChannelClass::Encoder:
         return cfg.encoder.glitch_ns <= limits.glitch_max_ns;
+    case ChannelClass::ClosedLoop:
+        return false;
     }
     return false;
 }
@@ -303,6 +307,8 @@ ConfigResult checkRecord(const Board &board, size_t index, const link::ChannelCo
     case ChannelClass::Encoder:
         result = resolveEncoder(board, *entries[0], *entries[1], alloc, out);
         break;
+    case ChannelClass::ClosedLoop:
+        return ConfigResult::UnknownClass;
     }
     if (result != ConfigResult::Ok) {
         return result;
@@ -319,7 +325,8 @@ link::Layout Plan::layout() const
 {
     link::Layout layout;
     for (size_t i = 0; i < count; ++i) {
-        layout.add(channels[i].config.cls);
+        const auto &cfg = channels[i].config;
+        layout.add(cfg.cls, cfg.cls == ChannelClass::ClosedLoop ? cfg.telemetry : link::Telemetry::Basic);
     }
     return layout;
 }
@@ -354,9 +361,9 @@ void checkFrameLimits(const link::ConfigureRequest &request, const FrameLimits &
     bool over = false;
     const size_t count = request.count <= link::kMaxChannels ? request.count : link::kMaxChannels;
     for (size_t i = 0; i < count; ++i) {
-        const ChannelClass cls = request.channels[i].cls;
-        command += link::commandFieldBytes(cls);
-        state += link::stateFieldBytes(cls);
+        const auto &cfg = request.channels[i];
+        command += link::commandFieldBytes(cfg.cls);
+        state += link::stateFieldBytes(cfg.cls, cfg.telemetry);
         over = over || command > limits.command_bytes || state > limits.state_bytes;
         if (over && response.results[i] == ConfigResult::Ok) {
             response.results[i] = ConfigResult::TooManyChannels;

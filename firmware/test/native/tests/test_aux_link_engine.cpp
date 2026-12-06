@@ -734,10 +734,10 @@ TEST_CASE("aux link engine: another firmware VERSION is a version mismatch")
 
 TEST_CASE("aux link engine: another link version, UNSUPPORTED and a malformed HELLO (scripted aux)")
 {
-    SUBCASE("link version 2")
+    SUBCASE("link version 1")
     {
         ScriptedAux aux([](uint8_t, std::vector<uint8_t> &body) {
-            body = helloBody(2);
+            body = helloBody(1);
             return link::msg::kHelloResponse;
         });
         AuxLinkEngine engine(aux, EngineConfig{0, kMajor, kMinor, kPatch});
@@ -748,7 +748,7 @@ TEST_CASE("aux link engine: another link version, UNSUPPORTED and a malformed HE
         }
         CHECK(engine.versionMismatch());
         CHECK_FALSE(engine.helloValid());
-        CHECK(engine.linkVersion() == 2U);
+        CHECK(engine.linkVersion() == 1U);
         CHECK(engine.state() == LinkState::Down);
     }
     SUBCASE("UNSUPPORTED")

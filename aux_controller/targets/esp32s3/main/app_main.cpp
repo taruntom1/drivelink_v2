@@ -3,6 +3,7 @@
 // task. At boot every channel pin is as at reset and the driver enable low;
 // nothing drives an output before DriveLink's CONFIGURE, START and a command.
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdint>
 #include <cstring>
@@ -69,9 +70,13 @@ ac::SlaveIdentity makeIdentity()
     id.session_id = aux_s3::nextSessionId(previous, esp_random());
     s_last_session = id.session_id;
     s_session_magic = kSessionMagic;
-    // The SPI and I2C drivers take any frame the link allows.
-    id.max_command_bytes = static_cast<uint16_t>(link::kMaxCommandFrameBytes);
-    id.max_state_bytes = static_cast<uint16_t>(link::kMaxStateFrameBytes);
+    // I2C also needs room in each direction for an announced mailbox frame.
+    constexpr size_t i2c_limit = aux_s3::I2cSlave::kBufferBytes - link::kMailboxFrameBytes;
+    const bool spi = board().board.transport == link::Transport::Spi;
+    id.max_command_bytes = static_cast<uint16_t>(spi ? link::kMaxCommandFrameBytes :
+        std::min(link::kMaxCommandFrameBytes, i2c_limit));
+    id.max_state_bytes = static_cast<uint16_t>(spi ? link::kMaxStateFrameBytes :
+        std::min(link::kMaxStateFrameBytes, i2c_limit));
     return id;
 }
 
