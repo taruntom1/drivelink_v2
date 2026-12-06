@@ -25,6 +25,19 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 11 | ROM recovery | planned | |
 | Promote | `aux_controller` → `main` | planned | |
 
+## Phase 7 interim handoff
+
+The [bench runner](../../docs/bench.md#auxiliary-controller-phase-7) and
+layout recovery are available on `aux_controller-phase-7`. On two bare
+devkits, Phase 5c passed with main and loop stack evidence, SPI passed its
+steady and protocol checks, and I2C reached cyclic on both straps and
+recovered from held-line faults. Request interruptions passed on both
+buses. DriveLink is disarmed in its original layout on Windows and COM5
+is back on production SPI. See the
+[measured results](../hardware-log.md) and the [remaining checks](implementation.md#phase-7--two-devkit-hil-first-bring-up).
+The 400 kHz I2C loss threshold, timed waveforms, motor and ROS checks
+remain open. Keep the phase in progress until the bench gate passes.
+
 ## Handoffs
 
 One short note per finished phase or sub-phase: what later phases can now

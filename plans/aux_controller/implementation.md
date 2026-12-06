@@ -1733,11 +1733,16 @@ machines and the CI wiring held. Fixed:
 
 ### Phase 7 — Two-devkit HIL (first bring-up)
 
-Next: Reconnect the main devkit's UART and native USB with its aux bus pins
-disconnected. Run the Phase 5c bare-board case on normal firmware before
-connecting the two-devkit harness. On 2026-12-05 the runner confirmed
-COM3's original disarmed loops-only layout and stopped before changes
-because COM4 was absent. Only COM5 remained enumerated at handoff.
+Next: Retest I2C at 400 kHz on the documented pull-up harness, including
+the absent-peer window that lost healthy exchanges at 0x29. Finish the
+timed fault, motor and physical ROS cases. Phase 5c passed with COM4
+stack evidence. SPI steady and the SPI MOSI and I2C SDA interruptions
+passed. Both I2C straps reached cyclic. I2C also recovered from held
+SDA, held SCL and aux reset. The WSL agent passed on both buses. The
+unloaded ROS check resolved the joint through the agent, but the ROS
+controller manager did not receive `/robot_description`. COM3 is
+back on Windows in the original disarmed layout, with COM5 back on
+the production SPI app.
 
 **Agreed plan (2026-12-05).** One PR into `aux_controller`, estimated at
 1,000–1,500 changed lines before bring-up fixes. Use a scripted runner with
@@ -1749,8 +1754,14 @@ unexpected losses over 10,000 exchanges at 1 kHz SPI and 100 Hz I2C.
   fixtures. Reuse Phase 5c layout recovery and the aux smoke's device helpers.
 - [x] Run the local gate (`gen`, `native`, `host-win`), build normal DriveLink
   firmware and both S3 aux variants, and validate any bring-up fixes by area.
-- [ ] Confirm wiring, approved outputs and equipment. Run the Phase 5c
-  bare-board smoke first, including COM4 stack evidence.
+- [x] Confirm GPIO isolation for Phase 5c and run the bare-board smoke
+  first. COM4 subsequently captured the required main and loop stacks
+  during a repeat with the harness isolated.
+- [x] Confirm the two-board harness. Run the SPI steady, reset, fault,
+  MOSI interruption and WSL agent checks on the production images.
+- [x] Confirm both I2C straps and collect the two-board I2C baseline,
+  request interruption, held-line and missing-response observations.
+- [ ] Stage the external I2C pull-ups, motor rig and waveform equipment.
 - [ ] Run the SPI and I2C matrix in the hardware checklist. Capture timing,
   diagnostics, wire faults and physical outputs, then run agent and ROS
   checks. Restore the original layout, rates and SPI aux build.
@@ -1759,8 +1770,13 @@ unexpected losses over 10,000 exchanges at 1 kHz SPI and 100 Hz I2C.
 
 The offline bench fixtures and `gen`, `native`, `host-win`, `fw` and
 `aux-s3` passed at `83365a6`. The Windows host suite includes the Phase 7
-fixtures. See the [hardware log](../hardware-log.md) for both read-only
-board observations.
+fixtures. On 2026-12-06, board runs exposed runner bugs in the pending/live
+SET batches, subscription reads, command streaming and restoration with
+a disarming fault latched. The fixes have 17 passing offline fixtures.
+The Windows gate passed at `f9def5d` and the final restoration change
+passed `gen`, `native` and both bench CTest fixture suites. See the
+[hardware log](../hardware-log.md) for measured results and the scope of
+the two-board digital probes.
 
 - Before attaching the aux, run the deferred [Phase 5c bare-board smoke](../hardware-checklist.md#spi-and-i2c-bare-board-smoke-phase-5c) and record
   loop timing and stack marks on normal firmware.

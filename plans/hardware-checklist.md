@@ -234,10 +234,10 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 
 ### SPI and I2C bare-board smoke (Phase 5c)
 
-- **Status.** Pending in Phase 7. On 2026-12-05 the operator authorized
-  flashing and output tests for that session. Windows initially enumerated
-  COM3 and COM5 and later saw only COM5. Isolate the DriveLink bus pins and
-  reconnect its UART and native USB console before this case.
+- **Status.** Passed on 2026-12-06 with the bus pins isolated and DriveLink
+  on normal firmware. On the COM4 repeat, the main and both loop stacks
+  had at least 2,180 bytes free in each layout. The saved layout and loop
+  rates were restored. See the [hardware log](hardware-log.md).
 - **Run.** On normal Phase 5c firmware, after approval for SPI GPIO10–13,
   I2C GPIO4–5 and BOOT0 GPIO14–15, use
   `python host/test/aux_bus_bench.py --cli <cli> --endpoint serial://COM3 --confirm-bare-board --report <path>`.
@@ -257,6 +257,14 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 
 ### Responding aux timing and recovery (Phase 7)
 
+- **Status.** Partial on two bare devkits on 2026-12-06. SPI passed
+  the nominal steady and protocol cases. I2C with internal pull-ups only
+  lost 1,627 of 10,268 exchanges at 400 kHz. Digital servo fallback passed
+  on SPI and in the slower 100 kHz I2C trial. Both request interruptions
+  passed. Held SDA and held SCL each returned to cyclic traffic after
+  release. The aux-in-reset abort trial also returned to cyclic with no
+  controller reopen. See the
+  [hardware log](hardware-log.md) for the completed and pending evidence.
 - **Run.** Use the directed [Phase 7 runner](../docs/bench.md#auxiliary-controller-phase-7)
   and keep each report, COM5 console log and required raw waveform. Verify
   the original layout and settings are restored after each case.
@@ -287,4 +295,11 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 
 ## Board state
 
-The latest [Servo Phase 5 (`S5-1`) run](hardware-log.md) on 2026-11-29 left bare device `1cdbd446ff38` on normal firmware `0.2.1+ged14cd5.dirty` (ELF `bbb4c82f22f4831a`, core v12, descriptor hash `320486486`) with UART at 921600 on GPIO43/44, a clean saved loops-only layout (`control` at 1000 Hz realtime, `sensor` at 100 Hz non-realtime; previously saved `imu.bno055` removed with user approval), disarmed, zero overruns, no active errors, and `bench-stall` refused (`1/9`). The aux controller's Phase 2 spike (2026-12-03) ran on this board and on a second devkit (`1cdbd446eba8`, COM5, CH343), then wrote this board's pre-spike flash back and checked the same build and layout. Since Phase 6 (2026-12-05) the COM5 devkit runs the S3 aux target's SPI build (`aux_controller/targets/esp32s3`, single-app partition table, nothing wired but USB). Verify the running build and saved layout before testing. See [bench ports and traps](../docs/bench.md) for COM3, COM4 and lending the CH343 to WSL.
+Phase 7 on 2026-12-06 left COM3 (`1cdbd446ff38`) on normal DriveLink
+`0.3.1+gb9fdadc` (build `841ff1adbe3fddf5`, core v12), disarmed
+with the original loops-only layout, control at 1,000 Hz and sensor at
+100 Hz. COM4 enumerated as its native USB console. COM5
+(`1cdbd446eba8`) was returned to the production SPI build
+`1d831bd5` at node 0. Both bus harnesses are connected. Both
+devkits are bare. See the [hardware log](hardware-log.md) and
+[bench ports](../docs/bench.md) for the restore evidence and port mapping.
