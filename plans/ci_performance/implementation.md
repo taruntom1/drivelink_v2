@@ -490,6 +490,29 @@ for hours.
 - **Exit criteria:** a new worktree at the same commit reports `reused` for every
   check that passed in another worktree.
 
+#### Detailed Phase 6 plan
+
+- **Files:**
+  - `tools/validate.py`
+  - `tools/tests/test_validate.py`
+  - `docs/development.md`
+  - `plans/ci_performance/implementation.md`
+  - `plans/ci_performance/status.md`
+- **Checklist:**
+  - [x] Verify `origin/main` is 0 commits ahead of `origin/ci-performance`, confirm Phase 5 post-merge push run `47654616722` passed across all 29 active jobs (with `images-build`/`images` skipped and all 18 warm `ccache` entries saved), and branch `ci-performance-phase-6` from `origin/ci-performance` (`ae333b2`).
+  - [x] Update `tools/validate.py` to store passed checks in `$(git rev-parse --git-common-dir)/drivelink-validate/passes.json` keyed by check name and input fingerprint (`_lock_file` on `passes.lock` using `msvcrt.locking` on Windows and `fcntl.flock` on POSIX, `_write_json_atomic` temp-file + `os.replace`, `SHARED_PASSES_MAX_PER_CHECK=64` LRU cap), keep per-worktree state (`warned`, `build_dir`) in `build/validate/state.json`, add `worktree` to `source_snapshot()`, report cross-worktree reuse with `status: "reused"`, originating `execution.source`, and `[from <worktree> @ <sha7>]` without claiming local stale logs, ignore corrupt `passes.json` files, and still respect `--force` and CI (`CI=True` disables shared passes).
+  - [x] Add `SharedPassesTest` (9 tests) and update `ReportTest`/`GitHubSummaryTest` in `tools/tests/test_validate.py`, and document `passes.json`, `passes.lock`, `execution.source.worktree`, and per-worktree `state.json` in `docs/development.md` ("Unchanged checks are skipped" and "JSON report (schema version 1)").
+  - [x] Run `python -m unittest tools/tests/test_validate.py` on both Windows and WSL Linux (`101` tests OK on both) plus `python tools/version.py --check`.
+  - [x] Run `python tools/validate.py full --skip guide` at `06f0f7e` (`16/17` checks passed, `0` warnings; `guide` left to CI since `node`/`npm` are not installed locally).
+  - [x] Verify in a second fresh temporary worktree at `06f0f7e` that `python tools/validate.py full --skip guide` reports `reused` for all `16` available checks (`from shared_passes_ci_performance @ 06f0f7e`) in `4 s`.
+  - [x] Open PR into `ci-performance`, confirm all CI jobs pass, and close out `plans/ci_performance/status.md`.
+- **Tests per step:**
+  - `tools/tests/test_validate.py`: `ReportTest` (shared `passes.json` persistence vs per-worktree `state.json`, `source.worktree` provenance) and `SharedPassesTest` (two-worktree reuse & provenance, `--force` refresh, changed fingerprint miss & prior-fingerprint retention, corrupt `passes.json` healing across malformed JSON/types, per-worktree `warned`/`build_dir` isolation & stale-log prevention, atomic write failure cleanup, 12-thread concurrent writes under `passes.lock`, `CI=True` opt-out, and per-check fingerprint pruning).
+- **Validation gate:** `python tools/version.py --check`, `python -m unittest tools/tests/test_validate.py` on Windows and WSL Linux, `python tools/validate.py full --skip guide`, and fresh temporary worktree verification at the same commit.
+- **Measurements:**
+  - **Before:** in a fresh worktree (`build/validate/state.json` absent), `0 / 16` checks were reused even when another worktree had already passed at the exact same commit (`Phase 5` full local run at `353977b` took `~16–35 min` across all `16` available checks; in this worktree at `06f0f7e`, running all `16` available checks took `2119.9 s` / `35.3 min`: `gen` `114.7 s`, `native` `11.4 s`, `host-win` `820.0 s`, `installer` `65.6 s`, `host-linux` `331.0 s`, `agent` `69.3 s`, `deb` `69.3 s`, `apt-repo` `3.2 s`, `ros` `127.6 s`, `ros-jazzy` `186.5 s`, `ros-deb` `79.2 s`, `ros-deb-install` `97.2 s`, `fw` `46.3 s`, `fw-nolog` `45.8 s`, `fw-hil-app` `38.8 s`, `fw-package` `13.8 s`).
+  - **After:** in a second fresh temporary worktree (`%TEMP%\drivelink-phase6-verify`) at `06f0f7e`, `python tools/validate.py full --skip guide` completed in **`4 s`** with **`16 / 16` checks `reused`** (`execution.source.worktree` = `shared_passes_ci_performance`, `execution.source.revision` = `06f0f7e3d14e94ee07de4e9c71acac24af2f0d47`, `duration_seconds: null`, `steps: null`); PR [#191](https://github.com/taruntom1/drivelink_v2/pull/191) run `47659621398` passed all `21` selected `amd64` jobs in `521 s` (`8.68 min` wall clock, `images-build`/`images` skipped).
+
 ### Phase 7 — Three concurrency levels
 
 **Goal:** a local `full` run overlaps independent builds (design §8.1).

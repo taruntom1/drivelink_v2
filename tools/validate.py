@@ -9,8 +9,9 @@
 
 Checks run one at a time, so a build never competes with another build or
 with a timing-sensitive test. Each check sets up its own toolchain. Logs and
-the summary go to build/validate/. A check that passed is not run again while
-the code it covers is unchanged (--force runs it anyway).
+the summary go to build/validate/. Passed checks are shared across worktrees in
+$(git rev-parse --git-common-dir)/drivelink-validate/passes.json, while
+per-worktree state stays in build/validate/state.json (--force runs anyway).
 
 No check flashes a board or opens a serial port. Hardware tests stay separate
 (firmware/CLAUDE.md, "Hardware-in-the-loop and smoke tests").
@@ -19,6 +20,7 @@ Standard library only. The guide is in docs/development.md ("Validation").
 """
 import argparse
 import base64
+import contextlib
 import dataclasses
 import datetime
 import functools
@@ -30,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -39,6 +42,11 @@ OUT = ROOT / 'build' / 'validate'  # ignored by .gitignore (build/)
 WINDOWS = os.name == 'nt'
 CI = bool(os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS'))
 GROUPS = bool(os.environ.get('GITHUB_ACTIONS'))
+SHARED_PASSES_DIR = 'drivelink-validate'
+SHARED_PASSES_FILE = 'passes.json'
+SHARED_PASSES_LOCK = 'passes.lock'
+SHARED_PASSES_MAX_PER_CHECK = 64
+_SHARED_PASSES_THREAD_LOCK = threading.Lock()
 
 # This machine's toolchains, documented in docs/development.md and host/README.md.
 # The windows-mingw preset and install_smoke.py name the same Qt compiler.
@@ -1166,30 +1174,215 @@ def revision():
 
 def source_snapshot():
     """Identify the invocation separately from a cached check's execution."""
+    worktree = str(ROOT.resolve())
     try:
         return {'revision': git('rev-parse', 'HEAD').decode().strip(),
-                'dirty': bool(git('status', '--porcelain'))}
+                'dirty': bool(git('status', '--porcelain')),
+                'worktree': worktree}
     except (OSError, subprocess.CalledProcessError):
-        return {'revision': None, 'dirty': None}
+        return {'revision': None, 'dirty': None, 'worktree': worktree}
 
 
 def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
-def write_report(report):
-    """Publish only complete reports, preserving the last one if writing fails."""
+def git_common_dir():
+    """Return the resolved git common directory for this repository, or None outside git."""
+    try:
+        raw = git('rev-parse', '--git-common-dir').decode('utf-8', 'surrogateescape').strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    if not raw:
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        path = ROOT / path
+    return path.resolve()
+
+
+def shared_passes_path():
+    """Return the cross-worktree passes.json path, or None in CI / outside git."""
+    if CI:
+        return None
+    common = git_common_dir()
+    if common is None:
+        return None
+    return common / SHARED_PASSES_DIR / SHARED_PASSES_FILE
+
+
+@contextlib.contextmanager
+def _lock_file(lock_path, timeout=30.0):
+    """Acquire an inter-thread and inter-process advisory lock on `lock_path`."""
+    deadline = time.monotonic() + timeout
+    if not _SHARED_PASSES_THREAD_LOCK.acquire(timeout=timeout):
+        raise TimeoutError(f'Timed out waiting for thread lock on {lock_path}')
+    fd = None
+    locked = False
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
+        if os.name == 'nt':
+            import msvcrt
+            if os.fstat(fd).st_size == 0:
+                os.write(fd, b'\n')
+            while True:
+                try:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    locked = True
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f'Timed out waiting for lock {lock_path}') from None
+                    time.sleep(0.02)
+        else:
+            import fcntl
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked = True
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f'Timed out waiting for lock {lock_path}') from None
+                    time.sleep(0.02)
+        yield
+    finally:
+        try:
+            if locked and fd is not None:
+                if os.name == 'nt':
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            if fd is not None:
+                os.close(fd)
+            _SHARED_PASSES_THREAD_LOCK.release()
+
+
+def _write_json_atomic(path, payload, *, prefix, indent=2):
+    """Write `payload` as JSON to `path` via a same-directory temp file and os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=OUT,
-                                         prefix='summary-', suffix='.tmp', delete=False) as stream:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                         prefix=prefix, suffix='.tmp', delete=False) as stream:
             temporary = Path(stream.name)
-            json.dump(report, stream, indent=2)
+            json.dump(payload, stream, indent=indent)
             stream.write('\n')
-        os.replace(temporary, OUT / 'summary.json')
+        os.replace(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+def _parse_shared_passes(text):
+    """Parse `passes.json` content, returning `{check: {fp: entry}}` or `{}` if corrupt."""
+    try:
+        doc = json.loads(text)
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    raw_passes = doc.get('passes')
+    if not isinstance(raw_passes, dict):
+        return {}
+    parsed = {}
+    for check_name, bucket in raw_passes.items():
+        if not isinstance(check_name, str) or not isinstance(bucket, dict):
+            continue
+        clean_bucket = {
+            fp: entry for fp, entry in bucket.items()
+            if isinstance(fp, str) and fp and isinstance(entry, dict)
+        }
+        if clean_bucket:
+            parsed[check_name] = clean_bucket
+    return parsed
+
+
+def load_shared_passes(path=None):
+    """Load shared pass entries from `passes.json`, ignoring missing or corrupt files."""
+    target = shared_passes_path() if path is None else path
+    if target is None or not target.is_file():
+        return {}
+    try:
+        with _lock_file(target.with_name(SHARED_PASSES_LOCK)):
+            if not target.is_file():
+                return {}
+            text = target.read_text(encoding='utf-8')
+    except (OSError, UnicodeDecodeError, TimeoutError):
+        return {}
+    return _parse_shared_passes(text)
+
+
+def lookup_shared_pass(passes, check_name, covered):
+    if not covered or not isinstance(passes, dict):
+        return None
+    bucket = passes.get(check_name)
+    if not isinstance(bucket, dict):
+        return None
+    entry = bucket.get(covered)
+    return entry if isinstance(entry, dict) else None
+
+
+def record_shared_pass(check_name, covered, entry, path=None):
+    """Persist one passed check under lock in `passes.json`."""
+    target = shared_passes_path() if path is None else path
+    if target is None or not covered:
+        return False
+    with _lock_file(target.with_name(SHARED_PASSES_LOCK)):
+        passes = {}
+        if target.is_file():
+            try:
+                passes = _parse_shared_passes(target.read_text(encoding='utf-8'))
+            except (OSError, UnicodeDecodeError):
+                passes = {}
+        bucket = dict(passes.get(check_name) or {})
+        bucket.pop(covered, None)
+        bucket[covered] = entry
+        while len(bucket) > SHARED_PASSES_MAX_PER_CHECK:
+            bucket.pop(next(iter(bucket)))
+        passes[check_name] = bucket
+        _write_json_atomic(target, {'version': 1, 'passes': passes}, prefix='passes-')
+    return True
+
+
+def load_worktree_state(state_file):
+    try:
+        loaded = json.loads(state_file.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def save_worktree_state(state_file, state):
+    _write_json_atomic(state_file, state, prefix='state-', indent=1)
+
+
+def format_reused_note(execution, current_worktree):
+    """Describe the originating worktree and revision when a pass comes from another worktree."""
+    if not isinstance(execution, dict):
+        return ''
+    source = execution.get('source')
+    if not isinstance(source, dict):
+        return ''
+    origin = source.get('worktree')
+    if not isinstance(origin, str) or not origin or origin == current_worktree:
+        return ''
+    rev = source.get('revision')
+    short_rev = rev[:7] if isinstance(rev, str) and rev else 'unknown'
+    dirty = '+dirty' if source.get('dirty') else ''
+    label = Path(origin).name or origin
+    return f'from {label} @ {short_rev}{dirty}'
+
+
+def write_report(report):
+    """Publish only complete reports, preserving the last one if writing fails."""
+    _write_json_atomic(OUT / 'summary.json', report, prefix='summary-')
 
 
 def format_duration(seconds):
@@ -1436,34 +1629,37 @@ def main(argv=None):
     verbose = args.verbose or GROUPS
     OUT.mkdir(parents=True, exist_ok=True)
     state_file = OUT / 'state.json'
-    try:
-        state = json.loads(state_file.read_text())
-    except (OSError, ValueError):
-        state = {}
+    state = load_worktree_state(state_file)
+    passes_file = shared_passes_path()
+    shared_passes = load_shared_passes(passes_file)
 
     # Decide every check's plan first, so missing tools are all reported at
     # once and not after ten minutes of other checks.
     work = []
     for check in (c for c in CHECKS if c.name in chosen):
         covered = fingerprint(check)
-        previous = state.get(check.name, {})
-        if (not args.force and covered and previous.get('result') == 'pass'
-                and previous.get('fingerprint') == covered):
-            work.append((check, None, covered, 'pass (unchanged)'))
-            continue
+        previous = state.get(check.name) if isinstance(state.get(check.name), dict) else {}
+        if not args.force and covered:
+            hit = lookup_shared_pass(shared_passes, check.name, covered)
+            if hit is not None:
+                work.append((check, None, covered, 'reused', hit, True))
+                continue
+            if previous.get('result') == 'pass' and previous.get('fingerprint') == covered:
+                work.append((check, None, covered, 'reused', previous, False))
+                continue
         try:
-            work.append((check, check.plan(str(args.jobs)), covered, None))
+            work.append((check, check.plan(str(args.jobs)), covered, None, None, False))
         except Unavailable as missing:
-            work.append((check, None, covered, f'UNAVAILABLE: {missing}'))
+            work.append((check, None, covered, f'UNAVAILABLE: {missing}', None, False))
 
     title = ' '.join(args.only) if args.only else args.mode
     summary = [f"DriveLink validation ({title}) at {revision()}, {time.strftime('%Y-%m-%d %H:%M')}"]
     print(summary[0], flush=True)
-    for check, _, _, result in work:
+    for check, _, _, result, _, _ in work:
         if result and result.startswith('UNAVAILABLE'):
             print(f"  {check.name} cannot run here ({result.partition(': ')[2]})", flush=True)
     bad = 0
-    for check, steps, covered, result in work:
+    for check, steps, covered, result, reused_entry, from_shared in work:
         record = records[check.name]
         record['input_fingerprint'] = covered
         detail, seconds = '', ''
@@ -1473,19 +1669,24 @@ def main(argv=None):
         elif result is None:
             print(f'  {check.name:<11} running...', flush=True)
             started = time.monotonic()
-            execution = {'source': report['source'], 'started_at': utc_now(),
+            exec_source = dict(report['source']) if isinstance(report.get('source'), dict) else {}
+            exec_source.setdefault('worktree', str(ROOT.resolve()))
+            execution = {'source': exec_source, 'started_at': utc_now(),
                          'finished_at': None}
-            entry = {'result': 'fail'}
+            previous = state.get(check.name) if isinstance(state.get(check.name), dict) else {}
+            state_entry = {
+                'warned': False,
+                'build_dir': str(check.build_dir) if check.build_dir else None,
+            }
             step_timings = []
             try:
-                retried = run_check(check, steps, state.get(check.name, {}), verbose, step_timings)
+                retried = run_check(check, steps, previous, verbose, step_timings)
                 result = 'pass (after one retry of a compiler crash)' if retried else 'pass'
-                entry = {'result': 'pass', 'fingerprint': covered}
                 record['status'] = 'passed'
                 record['compiler_crash_retried'] = retried
             except Failed as failure:
                 result, detail = f'FAIL: {failure}', failure.detail
-                entry['warned'] = failure.warned
+                state_entry['warned'] = bool(failure.warned)
                 record['status'] = 'failed'
                 record['failure_reason'] = str(failure)
                 record['diagnostic_excerpt'] = failure.detail or None
@@ -1500,18 +1701,35 @@ def main(argv=None):
             record['ccache'] = check_ccache_status(check.name, steps)
             if (OUT / f'{check.name}.log').is_file():
                 record['log_path'] = str((OUT / f'{check.name}.log').resolve())
-            if record['status'] == 'passed':
-                entry['execution'] = execution
-                entry['compiler_crash_retried'] = retried
-            state[check.name] = entry
-            state_file.write_text(json.dumps(state, indent=1))
-        elif result == 'pass (unchanged)':
-            previous = state.get(check.name, {})
+            if record['status'] == 'passed' and covered:
+                pass_entry = {
+                    'execution': execution,
+                    'compiler_crash_retried': retried,
+                    'log_path': record['log_path'],
+                }
+                if passes_file is not None:
+                    record_shared_pass(check.name, covered, pass_entry, path=passes_file)
+                    shared_passes.setdefault(check.name, {})[covered] = pass_entry
+                else:
+                    state_entry.update({'result': 'pass', 'fingerprint': covered, **pass_entry})
+            state[check.name] = state_entry
+            save_worktree_state(state_file, state)
+        elif result == 'reused':
             record['status'] = 'reused'
-            record['execution'] = previous.get('execution')
-            record['compiler_crash_retried'] = previous.get('compiler_crash_retried')
-            if (OUT / f'{check.name}.log').is_file():
+            execution = reused_entry.get('execution')
+            record['execution'] = execution if isinstance(execution, dict) else None
+            retried = reused_entry.get('compiler_crash_retried')
+            record['compiler_crash_retried'] = retried if isinstance(retried, bool) else None
+            if from_shared:
+                candidate = reused_entry.get('log_path')
+                if isinstance(candidate, str) and candidate and Path(candidate).is_file():
+                    record['log_path'] = candidate
+            elif (OUT / f'{check.name}.log').is_file():
                 record['log_path'] = str((OUT / f'{check.name}.log').resolve())
+            result = 'pass (unchanged)'
+            current_wt = (report['source'].get('worktree')
+                          if isinstance(report.get('source'), dict) else None) or str(ROOT.resolve())
+            seconds = format_reused_note(record['execution'], current_wt)
         elif result.startswith('UNAVAILABLE'):
             record['status'] = 'unavailable'
             record['failure_reason'] = result.partition(': ')[2]
