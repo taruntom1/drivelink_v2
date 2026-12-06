@@ -113,6 +113,11 @@ ARM_GEN u16 | FLAGS u8 | FORCE_MASK u16 | EPOCH u16 | channel fields
 | `setpoint` | Finite, in duty, rad/s or rad respectively. |
 | `command_counter` | Advances on a new receipt after the current arm or mode boundary; wraps at 32 bits. A repeated value holds the command without making it fresh. |
 
+The first frame with a changed arm generation or mode establishes the
+counter baseline. DriveLink repeats the boundary until a valid cyclic reply
+echoes its SEQ, then sends the latest post-boundary command. It sets the
+force bit during an arm boundary.
+
 ### State (aux → DriveLink)
 
 ```
@@ -404,8 +409,8 @@ body is exactly 64 bytes including the address.
 The initial snapshot is sent after CONFIGURE and before START. Its
 acknowledgement confirms the aux has staged it for that epoch; the channel
 starts with it installed. START returns REJECTED with WrongState if a
-closed-loop channel in that epoch is still missing its snapshot. While running, the aux acknowledges a new
-snapshot after applying it at the control tick. After a reset or a new
+closed-loop channel in that epoch is still missing its snapshot. While
+running, the aux acknowledges a new snapshot after applying it at the control tick. After a reset or a new
 configuration, DriveLink sends the snapshot again before START.
 
 RESET_INTEGRATORS uses only the seven-byte address. In a running

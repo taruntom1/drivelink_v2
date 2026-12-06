@@ -162,7 +162,9 @@ public:
     void setForced(size_t channel, bool forced);
 
     /// Closed-loop commands and mailbox operations belong to the node's loop.
-    /// The caller owns the command counter. Only setForced is cross-context.
+    /// The caller advances the counter only for a receipt after its latest
+    /// arm/mode transition. The engine serializes that boundary on the wire.
+    /// Only setForced is cross-context.
     void setClosedLoopCommand(size_t channel, const link::ClosedLoopCommand &command);
     /// The engine assigns the address and coalesces identical snapshots.
     bool setClosedLoopParams(size_t channel, const link::ClosedLoopParams &params);
@@ -257,6 +259,8 @@ private:
         bool packed = false;       ///< carried a mailbox frame
         bool ignore_reply = false; ///< the switch transfer: its reply is in the old layout
         uint32_t session = 0;      ///< m_session when sent
+        uint32_t control_boundary_revision = 0;
+        uint16_t control_boundary_mask = 0;
         link::Layout layout;
         int64_t start_us = 0;
         bool have_start = false;
@@ -279,6 +283,8 @@ private:
     void serviceControlRequests(int64_t now_us);
     void handleControlResponse(uint8_t id, const link::ClosedLoopAddress &address);
     bool isClosedLoop(size_t channel) const;
+    void beginControlBoundary(size_t channel, link::ControlMode mode, uint32_t counter);
+    void acknowledgeControlBoundaries();
     void enterRunning(int64_t now_us);
     void restartSession();
     void hold(int64_t now_us);
@@ -357,7 +363,15 @@ private:
     std::atomic<uint16_t> m_forced{0xFFFF}; ///< every motor forced until its owner releases it
     uint16_t m_motor_mask = 0;
     uint16_t m_closed_mask = 0;
-    std::array<link::ClosedLoopCommand, link::kMaxChannels> m_closed_commands{};
+    struct ClosedCommand {
+        link::ClosedLoopCommand latest;
+        link::ClosedLoopCommand boundary;
+        uint32_t mode_base = 0; ///< latest counter before changing to latest.mode
+    };
+    std::array<ClosedCommand, link::kMaxChannels> m_closed_commands{};
+    uint32_t m_control_boundary_revision = 0;
+    uint16_t m_control_boundary_mask = 0;
+    uint16_t m_closed_arm_sync_mask = 0;
     std::array<link::ClosedLoopParams, link::kMaxChannels> m_params{};
     uint16_t m_have_params = 0;
     uint16_t m_param_pending = 0;

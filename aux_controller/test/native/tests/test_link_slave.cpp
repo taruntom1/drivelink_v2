@@ -199,8 +199,10 @@ TEST_CASE("LinkSlave accepts only staged closed-loop starts and deduplicates app
         link::CyclicCommand cmd;
         cmd.force_mask = 1;
         (void)master.exchange(cmd, false);
-        cmd.force_mask = 0;
         cmd.arm_gen = 1;
+        cmd.channels[0].closed_loop.mode = link::ControlMode::Velocity;
+        (void)master.exchange(cmd, false);
+        cmd.force_mask = 0;
         cmd.channels[0].closed_loop = {link::ControlMode::Velocity, 1.0F, 1};
         auto integrator = [&] {
             const auto state = master.exchange(cmd, false);

@@ -989,6 +989,11 @@ it runs on SPI or I2C.
   counter change as the fresh command the cascade waits for, so the
   fresh-command rules run in step with DriveLink's receipts. The motor force
   bit and arm generation work as for raw-I/O motors (§4.4).
+  On a new arm generation or mode, the first command establishes a counter
+  baseline. DriveLink sends that boundary until a cyclic reply echoes its
+  SEQ, then forwards the latest post-boundary receipt. The arm boundary
+  carries force. This lets the aux distinguish new input from a
+  pre-transition counter it missed on the bus.
 - **Gains and limits** travel as a complete mailbox snapshot when they
   change. The aux applies it at the next control tick and acknowledges it;
   "params pending" shows the gap. DriveLink answers the host when the local

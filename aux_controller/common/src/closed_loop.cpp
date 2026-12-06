@@ -50,19 +50,23 @@ void ClosedLoop::setParams(const link::ClosedLoopParams &params)
 
 void ClosedLoop::accept(const link::ClosedLoopCommand &cmd, uint16_t arm_gen, bool permitted)
 {
+    const bool new_arm = arm_gen != m_arm_gen;
+    const bool new_mode = cmd.mode != m_mode;
     const bool changed = cmd.counter != m_counter;
     m_counter = cmd.counter;
-    if (arm_gen != m_arm_gen || !permitted) {
+    if (new_arm || !permitted) {
         force();
     }
     m_arm_gen = arm_gen;
     m_permitted = permitted;
-    if (cmd.mode != m_mode) {
+    if (new_mode) {
         m_mode = cmd.mode;
         m_cascade.modeChanged();
         m_fresh = false;
     }
-    if (permitted && changed) {
+    // An earlier setpoint could have been lost in transit. The boundary
+    // establishes a counter baseline even when the aux has never seen it.
+    if (permitted && changed && !new_arm && !new_mode) {
         m_setpoint = cmd.setpoint;
         m_fresh = true;
     }

@@ -151,7 +151,8 @@ sample. Output still needs a new command counter after recovery.
 After force, disarm, a new arm generation, an encoder fault or a watchdog
 trip, the cascade resets and holds PWM low until the channel can be released
 and a fresh command arrives. While released, a mode change runs the shared
-cascade's bumpless holding step. The bank applies motor inversion and its
+cascade's bumpless holding step. The first frame with a new arm generation
+or mode records the counter baseline. The bank applies motor inversion and its
 duty cap before sending the result through the shared reversal path. Duty
 telemetry is the cascade output before the motor cap, inversion and reversal,
 as for the local controller.

@@ -131,6 +131,51 @@ TEST_CASE("aux conformance (DriveLink): closed-loop gains, telemetry, force and 
     }
 }
 
+TEST_CASE("aux conformance (DriveLink): a lost setpoint cannot cross an arm or mode boundary")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        const auto config = transport == link::Transport::Spi
+                                ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01)
+                                : aux_test::closedLoop(1, 2, 3, 4);
+        Rig rig(boardFor(transport), {config});
+        REQUIRE(rig.engine.setClosedLoopParams(0, aux_test::closedLoopParams()));
+        REQUIRE(rig.toCyclic());
+        rig.engine.setArmed(true);
+        rig.engine.setForced(0, false);
+        rig.engine.setClosedLoopCommand(0, {link::ControlMode::OpenLoop, 0.25F, 1});
+        REQUIRE(rig.tickUntil([&] { return rig.engine.reading(0).closed_loop.duty == 0.25F; }));
+
+        rig.engine.setClosedLoopCommand(0, {link::ControlMode::OpenLoop, 0.75F, 2});
+        rig.bus.injectNext({aux_test::BusFault::Kind::DropRequest});
+        rig.tick();
+        rig.engine.setArmed(false);
+        rig.engine.setArmed(true);
+        rig.bus.injectNext({aux_test::BusFault::Kind::DropRequest}); // Lose the first forced boundary too.
+        for (int i = 0; i < 12; ++i) {
+            rig.tick();
+        }
+        CHECK_FALSE(rig.hal.enable);
+        CHECK(rig.engine.reading(0).closed_loop.waiting_for_command);
+        rig.engine.setClosedLoopCommand(0, {link::ControlMode::OpenLoop, 0.5F, 3});
+        REQUIRE(rig.tickUntil([&] { return rig.engine.reading(0).closed_loop.duty == 0.5F; }));
+
+        rig.engine.setClosedLoopCommand(0, {link::ControlMode::OpenLoop, 0.75F, 4});
+        rig.bus.injectNext({aux_test::BusFault::Kind::DropRequest});
+        rig.tick();
+        rig.engine.setClosedLoopCommand(0, {link::ControlMode::Velocity, 1.5F, 4});
+        rig.bus.injectNext({aux_test::BusFault::Kind::DropRequest});
+        for (int i = 0; i < 12; ++i) {
+            rig.tick();
+        }
+        CHECK(rig.engine.reading(0).closed_loop.waiting_for_command);
+        CHECK(rig.engine.reading(0).closed_loop.duty == 0.5F);
+        rig.engine.setClosedLoopCommand(0, {link::ControlMode::Velocity, 1.5F, 5});
+        REQUIRE(rig.tickUntil([&] { return !rig.engine.reading(0).closed_loop.waiting_for_command; }));
+        CHECK(rig.engine.reading(0).closed_loop.velocity_target == 1.5F);
+    }
+}
+
 TEST_CASE("aux conformance (DriveLink): the largest HELLO in fragments")
 {
     for (const link::Transport transport : kTransports) {

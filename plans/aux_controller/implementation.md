@@ -1908,6 +1908,10 @@ gate passing, and both S3 profiles built.
     regression on both buses with the jumper harness in place, unloaded
     outputs and the driver supply off. Restore both images and the saved
     layout afterwards. Phase 8c retains the powered gate.
+  - A lost cyclic frame can hide a pre-transition counter from the aux.
+    Continue with the acknowledged boundary frame for arm and mode changes.
+    Use the existing cyclic SEQ echo and hold the latest post-boundary input
+    until acknowledgement. The arm boundary carries the force bit.
 
   **Implementation checklist** (estimated 2400–3300 changed lines)
 
@@ -1922,6 +1926,8 @@ gate passing, and both S3 profiles built.
   - [x] Connect the S3 timer and timing counters. Verify multiple rates
     and timing boundaries with native tests. Update the common, node,
     target and wire references for the behavior implemented.
+  - [x] Verify command freshness when a pre-transition setpoint or boundary
+    frame is lost on either transport.
   - [ ] Pass zero-warning `gen native fw fw-nolog host-win aux-native aux-s3`
     including both S3 builds. Run the disarmed two-devkit SPI and I2C
     regressions, restore the boards and layout, and log the results.

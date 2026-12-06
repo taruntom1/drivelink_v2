@@ -107,9 +107,41 @@ bool AuxLinkEngine::isClosedLoop(size_t channel) const
 
 void AuxLinkEngine::setClosedLoopCommand(size_t channel, const link::ClosedLoopCommand &command)
 {
-    if (isClosedLoop(channel) && std::isfinite(command.setpoint) &&
-        static_cast<uint8_t>(command.mode) <= static_cast<uint8_t>(link::ControlMode::Position)) {
-        m_closed_commands[channel] = command;
+    if (!isClosedLoop(channel) || !std::isfinite(command.setpoint) ||
+        static_cast<uint8_t>(command.mode) > static_cast<uint8_t>(link::ControlMode::Position)) {
+        return;
+    }
+    auto &slot = m_closed_commands[channel];
+    if (command.mode != slot.latest.mode) {
+        slot.mode_base = slot.latest.counter;
+        if ((m_control_boundary_mask & (1U << channel)) == 0U) {
+            beginControlBoundary(channel, command.mode, slot.mode_base);
+        }
+    }
+    slot.latest = command;
+}
+
+void AuxLinkEngine::beginControlBoundary(size_t channel, link::ControlMode mode, uint32_t counter)
+{
+    m_closed_commands[channel].boundary = {mode, 0.0F, counter};
+    m_control_boundary_mask = static_cast<uint16_t>(m_control_boundary_mask | (1U << channel));
+    ++m_control_boundary_revision;
+}
+
+void AuxLinkEngine::acknowledgeControlBoundaries()
+{
+    if (m_prev.control_boundary_mask == 0U || m_prev.control_boundary_revision != m_control_boundary_revision ||
+        m_prev.session != m_session || m_prev.arm_gen != m_arm_gen) {
+        return;
+    }
+    const uint16_t done = m_prev.control_boundary_mask;
+    m_control_boundary_mask = static_cast<uint16_t>(m_control_boundary_mask & ~done);
+    m_closed_arm_sync_mask = static_cast<uint16_t>(m_closed_arm_sync_mask & ~done);
+    for (size_t i = 0; i < m_configure.count; ++i) {
+        const auto &slot = m_closed_commands[i];
+        if ((done & (1U << i)) != 0U && slot.boundary.mode != slot.latest.mode) {
+            beginControlBoundary(i, slot.latest.mode, slot.mode_base);
+        }
     }
 }
 
@@ -195,6 +227,13 @@ void AuxLinkEngine::setArmed(bool armed)
 {
     if (armed && !m_armed) {
         ++m_arm_gen;
+        m_closed_arm_sync_mask = m_closed_mask;
+        for (size_t i = 0; i < m_configure.count; ++i) {
+            if (isClosedLoop(i)) {
+                const auto &command = m_closed_commands[i].latest;
+                beginControlBoundary(i, command.mode, command.counter);
+            }
+        }
     }
     m_armed = armed;
 }
@@ -340,8 +379,11 @@ void AuxLinkEngine::startExchange(int64_t now_us)
     command.flags = request.flags;
     command.epoch = request.epoch;
     if (!request.layout.empty()) {
+        request.control_boundary_revision = m_control_boundary_revision;
+        request.control_boundary_mask = m_control_boundary_mask;
         const uint16_t forced = m_forced.load(std::memory_order_relaxed);
-        command.force_mask = static_cast<uint16_t>((forced & m_motor_mask) | (m_armed ? 0U : m_closed_mask));
+        command.force_mask = static_cast<uint16_t>((forced & m_motor_mask) |
+                                                   (m_armed ? m_closed_arm_sync_mask : m_closed_mask));
         for (size_t i = 0; i < request.layout.size(); ++i) {
             const uint32_t value = m_commands[i].load(std::memory_order_relaxed);
             switch (request.layout.at(i)) {
@@ -356,9 +398,16 @@ void AuxLinkEngine::startExchange(int64_t now_us)
                 break;
             case link::ChannelClass::Encoder:
                 break;
-            case link::ChannelClass::ClosedLoop:
-                command.channels[i].closed_loop = m_closed_commands[i];
+            case link::ChannelClass::ClosedLoop: {
+                const auto &slot = m_closed_commands[i];
+                auto &wire = command.channels[i].closed_loop;
+                wire = (m_control_boundary_mask & (1U << i)) != 0U ? slot.boundary : slot.latest;
+                if (wire.mode == slot.boundary.mode && wire.counter == slot.mode_base) {
+                    // The owner has no receipt for its latest mode yet.
+                    wire.counter = slot.boundary.counter;
+                }
                 break;
+            }
             }
         }
     }
@@ -508,6 +557,8 @@ void AuxLinkEngine::handleState(const link::CyclicState &state, link::Image imag
         // Tripped after a command with the current arm generation: frames
         // stopped reaching it (a cut request direction, a stalled loop).
         lostWhileArmed();
+    } else {
+        acknowledgeControlBoundaries();
     }
     good();
     m_good_since_switch = true;
