@@ -15,8 +15,8 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 | 1 | Builds that stay incremental | merged | [#181](https://github.com/taruntom1/drivelink_v2/pull/181) |
 | 2 | ccache everywhere, locally | merged | [#182](https://github.com/taruntom1/drivelink_v2/pull/182) |
 | 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | merged | [#183](https://github.com/taruntom1/drivelink_v2/pull/183) |
-| 4 | Compiler and FetchContent caches in CI | in review | [#186](https://github.com/taruntom1/drivelink_v2/pull/186) |
-| 5 | Prebuilt CI images | planned | |
+| 4 | Compiler and FetchContent caches in CI | merged | [#186](https://github.com/taruntom1/drivelink_v2/pull/186) |
+| 5 | Prebuilt CI images | in review | [#189](https://github.com/taruntom1/drivelink_v2/pull/189) |
 | 6 | Passes shared across worktrees | planned | |
 | 7 | Three concurrency levels | planned | |
 | Promote | `ci-performance` → `main` | planned | |
@@ -126,3 +126,20 @@ See Continuity in the [implementation plan](implementation.md#continuity).
   - PR runs only restore caches without writing them, so warm hit rates and warm CI build wall-clock reductions are verified on the post-merge second push run and the Phase 5 PR.
   - Locally on this Windows PC, `guide` was skipped because `node`/`npm` are not installed (`guide-preview` passed in CI).
 - **Deviations from the design:** none.
+
+### Phase 5 — Prebuilt CI images ([#189](https://github.com/taruntom1/drivelink_v2/pull/189))
+
+- **Available to later phases:**
+  - `tools/ci.Dockerfile` builds `ubuntu:<RELEASE>` + `tools/setup_linux.sh <PROFILE>`, while `tools/ros.Dockerfile` serves the `ros` and `ros-deb` profiles (`lyrical`, `jazzy`).
+  - `tools/validate.py --ci-images [--owner OWNER] [--jobs-json JSON] [--check-ghcr]` computes content-hashed `ghcr.io/<owner>/drivelink-ci:<profile>-<base>-<hash>` refs (CRLF-normalized SHA-256 over `tools/setup_linux.sh` and the relevant Dockerfile) and inspects GHCR manifests anonymously or with `GHCR_TOKEN` ([CI docs](../../docs/development.md#ci-githubworkflowsciyml-and-githubworkflowsdocsyml)).
+  - `.github/workflows/ci.yml` runs `images-build` (`packages: write`, parallel native `amd64` on `ubuntu-latest` and `arm64` on `ubuntu-24.04-arm`) and `images` (`docker buildx imagetools create`) only when `changes.outputs.build_images == 'true'`; the 7 profiled jobs (`native-tests`, `apt-repo`, `host-linux-tests`, `agent`, `linux-package`, `ros`, `ros-deb`) depend on `[changes, images]`, pull `container: ${{ needs.changes.outputs.image-... }}`, and run `sh tools/setup_linux.sh --check <profile>`.
+- **Measured effect:**
+  - Across the `10` `amd64` profiled container cells in PR [#189](https://github.com/taruntom1/drivelink_v2/pull/189) (`47640770451`), prebuilt container pull + `setup_linux.sh --check` dropped from `355 s` (`5.92 job-min`, `47636118266`) to **`163 s` (`2.72 job-min`)** (**54% reduction**; every profile pulled faster than stock pull + bootstrap + `setup_linux.sh`, including `host` 26.04 with Qt 6.10 at `18–22 s` vs `46–50 s`).
+  - Restoring Phase 4's `47636118266` caches (`32` entries, `1416.64 MiB` / `1.485 GB` of `10 GB`), `47640770451` achieved `93.30%`–`100.0%` `ccache -s` hit rates across all `14` compiling `amd64` cells (`host-windows-tests` `94.34%` in `451 s` vs `1066 s`, `host-windows-package` `93.51%` in `132 s` vs `480 s`, `host-linux-tests` `94.78%` in `344 s` vs `645 s`, `agent` `100.0%` in `79 s` vs `200 s`, `ros` `100.0%` in `117–125 s` vs `233–326 s`, `firmware*` `99.64%`–`99.68%` in `91–101 s`), cutting non-image job-minutes to **`35.30`** (`9.18 min` wall clock including the one-time image builds).
+  - Run `47644602471` (`353977b`) verified that editing `tools/setup_linux.sh` rotates the `<hash>`, builds/publishes new tags, and runs all profiled jobs inside them.
+- **Known limits:**
+  - Locally on this Windows PC, `guide` was skipped because `node`/`npm` are not installed (`guide-preview` passed in CI).
+  - `espressif/idf:v5.5.2` (`~50–75 s` container pull across 3 jobs) and clean install containers (`linux-install`, `apt-install`) remain on stock images by design (§6).
+- **Deviations from the design:**
+  - `guide-preview` stays on stock `runs-on: ubuntu-24.04` instead of a prebuilt `guide` container: measured on `47626219925` (`0 s` pull, `1 s` `setup-node` from toolcache, `0.05 s` `setup_linux.sh guide`), pulling a container would be slower (design §11).
+  - Image publishing splits into `images-build` (parallel native `amd64`/`arm64` builds) + `images` (`docker buildx imagetools create`) instead of a single job with QEMU emulation, avoiding slow/flaky QEMU builds on Ubuntu 26.04.

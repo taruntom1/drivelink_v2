@@ -24,7 +24,8 @@
 #         then run: npm --prefix guide ci).
 #
 # Packages already installed are skipped; nothing is removed or upgraded.
-# ci.yml holds no package list.
+# ci.yml holds no package list; tools/ci.Dockerfile and tools/ros.Dockerfile
+# hash this file to tag prebuilt GHCR CI images.
 set -eu
 
 check=0
