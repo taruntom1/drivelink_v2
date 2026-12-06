@@ -381,6 +381,23 @@ class CcacheEnvTest(unittest.TestCase):
                 deb_steps = validate.plan_deb('4')
         self.assertEqual(deb_steps[0].env['CMAKE_CXX_COMPILER_LAUNCHER'], '/usr/bin/ccache')
 
+    def test_wsl_plans_use_per_worktree_src_symlink_and_basedir(self):
+        probe = (['wsl.exe'], {'WSL_UTF8': '1'}, '/home/user', '/home/user/.cache/drivelink/wt-1234', '/usr/bin/ccache')
+        with mock.patch.object(validate, 'WINDOWS', True), \
+                mock.patch.object(validate, 'linux_probe', return_value=probe), \
+                mock.patch.dict(sys.modules, {'version': mock.Mock(full=mock.Mock(return_value='0.3.2'))}):
+            host_steps = validate.plan_host_linux('4')
+            agent_steps = validate.plan_agent('4')
+            deb_steps = validate.plan_deb('4')
+            ros_steps = validate.plan_ros('4')
+        for steps in (host_steps, agent_steps, deb_steps, ros_steps):
+            self.assertEqual(steps[0].env['CCACHE_BASEDIR'], '/home/user/.cache/drivelink/wt-1234')
+            self.assertIn('CCACHE_BASEDIR', steps[0].env['WSLENV'].split(':'))
+        self.assertIn('/home/user/.cache/drivelink/wt-1234/src/host/superbuild', host_steps[0].argv)
+        self.assertIn('/home/user/.cache/drivelink/wt-1234/src/host/superbuild', agent_steps[0].argv)
+        self.assertEqual(deb_steps[0].env['DRIVELINK_SOURCE_DIR'], '/home/user/.cache/drivelink/wt-1234/src')
+        self.assertIn('/home/user/.cache/drivelink/wt-1234/src', ros_steps[0].argv)
+
 
 class RunTest(unittest.TestCase):
     def setUp(self):

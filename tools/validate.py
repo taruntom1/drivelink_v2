@@ -436,8 +436,10 @@ def linux_packages_hint(profile):
 
 
 def linux_probe(profile='host'):
-    """Native Linux: None. Windows: (wsl, env, $HOME, $PWD, ccache) for the WSL distro.
+    """Native Linux: None. Windows: (wsl, env, $HOME, wt_cache, ccache) for WSL.
 
+    Creates ~/.cache/drivelink/<worktree_key>/src -> <wsl checkout> so CMake
+    and ccache see identical relative paths across different worktrees.
     `profile` is the tools/setup_linux.sh profile the check needs.
     """
     hint = linux_packages_hint(profile)
@@ -452,38 +454,42 @@ def linux_probe(profile='host'):
     wsl = ['wsl.exe', *(['-d', distro] if distro else [])]
     env = dict(os.environ, WSL_UTF8='1')
     need('wsl.exe')
+    wk = worktree_key()
     probe = subprocess.run(
         [*wsl, '--cd', str(ROOT), '--exec', 'sh', '-c',
          f'sh tools/setup_linux.sh --check {profile} >/dev/null && '
-         'printf "%s\\n%s\\n%s\\n" "$HOME" "$PWD" "$(command -v ccache || true)"'],
+         f'wt="$HOME/.cache/drivelink/{wk}" && '
+         'mkdir -p "$wt" && ln -sfn "$PWD" "$wt/src" && '
+         'printf "%s\\n%s\\n%s\\n" "$HOME" "$wt" "$(command -v ccache || true)"'],
         env=env, capture_output=True, text=True, errors='replace')
     lines = probe.stdout.splitlines()
     home = lines[0].strip() if lines else ''
-    wsl_root = lines[1].strip() if len(lines) > 1 else ''
+    wt_cache = lines[1].strip() if len(lines) > 1 else ''
     wsl_ccache = lines[2].strip() if len(lines) > 2 else ''
-    if probe.returncode != 0 or not home.startswith('/') or not wsl_root.startswith('/'):
+    if probe.returncode != 0 or not home.startswith('/') or not wt_cache.startswith('/'):
         raise Unavailable(f'WSL: {hint}')
-    return wsl, env, home, wsl_root, wsl_ccache
+    return wsl, env, home, wt_cache, wsl_ccache
 
 
 def plan_host_linux(jobs):
     probe = linux_probe()
     if probe is None:
         return plan_host('linux', 'linux', jobs, env=ccache_env())
-    # From Windows the Linux build runs in WSL. Its build directory is on the
-    # Linux filesystem (no rename locks) and outside /tmp, which WSL keeps in
-    # RAM and loses whenever the idle VM stops.
-    wsl, env, home, wsl_root, wsl_ccache = probe
-    env = wsl_cache_env(env, home, basedir=wsl_root, ccache=wsl_ccache)
-    build = f'{home}/.cache/drivelink/{worktree_key()}/host-linux'
+    # From Windows the Linux build runs in WSL. Both the `src` symlink and the
+    # build dir live under ~/.cache/drivelink/<worktree_key>/ (Linux fs, outside
+    # /tmp), so CCACHE_BASEDIR shares hits across worktrees with no rename locks.
+    wsl, env, home, wt_cache, wsl_ccache = probe
+    env = wsl_cache_env(env, home, basedir=wt_cache, ccache=wsl_ccache)
+    src = f'{wt_cache}/src'
+    build = f'{wt_cache}/host-linux'
     deps = env['DRIVELINK_DEPS_CACHE']
 
     def inside(title, cwd, *command):
         return Step(title, [*wsl, '--cd', str(cwd), '--exec', *command], env=env)
     superbuild = ROOT / 'host/superbuild'
     return [
-        inside('configure', superbuild, 'cmake', '--preset', 'linux', '-B', build,
-               f'-DFETCHCONTENT_BASE_DIR={deps}'),
+        inside('configure', superbuild, 'cmake', '--preset', 'linux', '-S', f'{src}/host/superbuild',
+               '-B', build, f'-DFETCHCONTENT_BASE_DIR={deps}'),
         inside('build', superbuild, 'cmake', '--build', build, '--parallel', jobs),
         inside('test', superbuild, 'ctest', '--test-dir', build, '--output-on-failure',
                '--parallel', ctest_jobs(jobs), '-E', '^host-integration$', '-LE', 'agent'),
@@ -511,16 +517,17 @@ def plan_agent(jobs):
             Step('test', [*test[:1], '--test-dir', str(build), *test[1:]], superbuild, env),
         ]
     # As host-linux: the WSL build directory is on the Linux filesystem.
-    wsl, env, home, wsl_root, wsl_ccache = probe
-    env = wsl_cache_env(env, home, basedir=wsl_root, ccache=wsl_ccache)
-    build = f'{home}/.cache/drivelink/{worktree_key()}/agent'
+    wsl, env, home, wt_cache, wsl_ccache = probe
+    env = wsl_cache_env(env, home, basedir=wt_cache, ccache=wsl_ccache)
+    src = f'{wt_cache}/src'
+    build = f'{wt_cache}/agent'
     deps = env['DRIVELINK_DEPS_CACHE']
 
     def inside(title, *command):
         return Step(title, [*wsl, '--cd', str(superbuild), '--exec', *command], env=env)
     return [
-        inside('configure', 'cmake', '--preset', 'linux-no-gui', '-B', build,
-               f'-DFETCHCONTENT_BASE_DIR={deps}'),
+        inside('configure', 'cmake', '--preset', 'linux-no-gui', '-S', f'{src}/host/superbuild',
+               '-B', build, f'-DFETCHCONTENT_BASE_DIR={deps}'),
         inside('build', 'cmake', '--build', build, '--parallel', jobs),
         inside('test', *test[:1], '--test-dir', build, *test[1:]),
     ]
@@ -541,13 +548,14 @@ def plan_deb(jobs):
         return [Step(title, ['python3', 'tools/package_linux.py', '--jobs', jobs], env=ccache_env())]
     # WSL's git cannot read a Windows worktree: pass this checkout's version.
     # The stage needs a Linux filesystem (dpkg-deb checks file modes).
-    wsl, env, home, wsl_root, wsl_ccache = probe
-    env = wsl_cache_env(env, home, basedir=wsl_root, ccache=wsl_ccache)
+    wsl, env, home, wt_cache, wsl_ccache = probe
+    env = wsl_cache_env(env, home, basedir=wt_cache, ccache=wsl_ccache)
     sys.path.insert(0, str(ROOT / 'tools'))
     import version
     env = dict(env, DRIVELINK_VERSION_FULL=version.full(),
-               WSLENV=':'.join(filter(None, [env.get('WSLENV'), 'DRIVELINK_VERSION_FULL'])))
-    build = f'{home}/.cache/drivelink/{worktree_key()}/linux-release'
+               DRIVELINK_SOURCE_DIR=f'{wt_cache}/src',
+               WSLENV=':'.join(filter(None, [env.get('WSLENV'), 'DRIVELINK_VERSION_FULL', 'DRIVELINK_SOURCE_DIR'])))
+    build = f'{wt_cache}/linux-release'
     return [Step(title, [*wsl, '--cd', str(ROOT), '--exec', 'python3', 'tools/package_linux.py',
                          '--jobs', jobs, '--build-dir', build], env=env)]
 
@@ -565,8 +573,8 @@ def plan_apt_repo(jobs):
         wrap, env = [], None
     else:
         # The repository is written on the Linux filesystem (pool copies, file modes).
-        wsl, env, home, _, _ = probe
-        out = f'{home}/.cache/drivelink/{worktree_key()}/apt-repo'
+        wsl, env, home, wt_cache, _ = probe
+        out = f'{wt_cache}/apt-repo'
         wrap = [*wsl, '--cd', str(ROOT), '--exec']
     key = f'{out}-key.asc'
     tool = [*wrap, 'python3', 'tools/apt_repo.py']
@@ -598,13 +606,16 @@ def plan_ros(jobs):
     probe = linux_probe('ros')
     if probe is None:
         build, wrap, env = (ROOT / 'build/ros').as_posix(), [], ccache_env()
+        argv_prefix = [*wrap, 'sh', 'tools/ros_check.sh']
     else:
-        wsl, env, home, wsl_root, wsl_ccache = probe
-        env = wsl_cache_env(env, home, basedir=wsl_root, ccache=wsl_ccache)
-        build = f'{home}/.cache/drivelink/{worktree_key()}/ros'
-        wrap = [*wsl, '--cd', str(ROOT), '--exec']
+        wsl, env, home, wt_cache, wsl_ccache = probe
+        env = wsl_cache_env(env, home, basedir=wt_cache, ccache=wsl_ccache)
+        build = f'{wt_cache}/ros'
+        src = f'{wt_cache}/src'
+        argv_prefix = [*wsl, '--exec', 'sh', '-c',
+                       'cd "$1" && shift && exec sh tools/ros_check.sh "$@"', '--', src]
     env = dict(version_env(env), DRIVELINK_JOBS=jobs)
-    return [Step(title, [*wrap, 'sh', 'tools/ros_check.sh', phase, build], env=env, warning_free=True)
+    return [Step(title, [*argv_prefix, phase, build], env=env, warning_free=True)
             for title, phase in ROS_PHASES]
 
 
