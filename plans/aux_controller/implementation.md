@@ -1823,7 +1823,7 @@ the two-board digital probes.
 
 ### Phase 8 — Closed-loop motor
 
-  Next: Implement Phase 8c.
+  Next: Complete the Phase 8c powered bench gate before merge.
 
 - **Decisions (2026-12-06):** Split into 8a (wire), 8b (aux runtime
   and timing) and 8c (DriveLink, host and powered bench). Bump the aux link
@@ -1938,7 +1938,7 @@ gate passing, and both S3 profiles built.
 
 #### 8c — DriveLink and host integration
 
-Next: Run the software gate and the approved disarmed bench.
+Next: Run the powered SPI and I2C bench checks when the equipment is available.
 
 **Decisions (2026-12-06).** Reconfigure the control rate and telemetry while
 disarmed. Tune, Identify and CLI testgen use a read-only `params_ready`
@@ -1965,15 +1965,17 @@ both images and the saved layout.
   and the GUI Tune and Identify start paths. Verify delayed acknowledgement,
   timeout and cancellation with the vdev host and GUI tests. Update the
   firmware, host and vdev references.
-- [ ] Pass `gen native fw fw-nolog host-win aux-native aux-s3 agent ros`
+- [x] Pass `gen native fw fw-nolog host-win aux-native aux-s3 agent ros`
   with zero warnings. With operator approval verify disarmed SPI and I2C
   operation and restore the two images and saved layout. Retain the powered
   [bench criteria](../hardware-checklist.md#closed-loop-motor-phase-8c) until
   the hardware results are recorded.
 
-Exit the software review with the new type operational through firmware,
-vdev, Tune, Identify, testgen, the agent and ROS. Powered SPI/I2C evidence
-is the remaining gate if the software goes into draft review first.
+The nine software checks passed at `42a01ca`. The disarmed smoke passed
+on SPI at 10 MHz / 1 kHz and I2C at 100 kHz / 25 Hz, including a live
+change from basic to full telemetry. Both images and the saved layout
+were restored. The [hardware log](../hardware-log.md) records the run.
+The powered checklist remains a gate for merge.
 
 ### Phase 9 — STM32F411 target
 

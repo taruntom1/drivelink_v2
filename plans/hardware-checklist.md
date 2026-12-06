@@ -302,9 +302,11 @@ original outcomes and criteria separately from the Phase 7 and 12 gates.
 
 ### Closed-loop motor (Phase 8c)
 
-The motor, encoder, driver, current-limited supply and hardware cutoff
-are unavailable as of 2026-12-06. Phase 8c records the powered result here
-when the equipment is available.
+The 2026-12-07 disarmed smoke passed on SPI and I2C. The motor, encoder,
+driver, current-limited supply and hardware cutoff are still needed for
+the powered checks below. They remain required before the Phase 8c PR
+can merge. Capture DriveLink stack high-water marks and aux timing under
+load during the powered run.
 
 | Check | Pass evidence |
 |---|---|
@@ -330,3 +332,7 @@ COM4 console was absent after the run. See the [hardware log](hardware-log.md).
 Phase 8b verified both original flash images after its two-bus regression.
 COM3 returned to the saved disarmed layout and COM5 to the original SPI
 image. See the [hardware log](hardware-log.md).
+
+Phase 8c verified both original flash images after the disarmed closed-loop
+smoke. COM3 returned to the saved disarmed loops-only layout at 1,000/100 Hz.
+COM5 returned to its original SPI image. The harness remained bare.

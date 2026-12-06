@@ -21,7 +21,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 7 | Two-devkit HIL (first bring-up) | merged | [#185](https://github.com/taruntom1/drivelink_v2/pull/185) |
 | 8a | Closed-loop wire codecs | merged | [#188](https://github.com/taruntom1/drivelink_v2/pull/188) |
 | 8b | Closed-loop aux runtime and S3 timing | merged | [#190](https://github.com/taruntom1/drivelink_v2/pull/190) |
-| 8c | DriveLink and host integration, powered bench | in progress | |
+| 8c | DriveLink and host integration, powered bench | in review | |
 | 9 | STM32F411 target | planned | |
 | 10 | Aux bootloader and updates (the next core version) | planned | |
 | 11 | ROM recovery | planned | |
@@ -387,6 +387,16 @@ seven-check gate passed at `f53ed67`, and the disarmed two-devkit
 regression passed on both buses. S3 timing under load
 and powered motion checks remain in Phase 8c. See the
 [bench log](../hardware-log.md).
+
+**Phase 8c (DriveLink and host integration).** The
+[`controller.aux_cascade_pid`](../../firmware/components/mod_aux_link/README.md#closed-loop-controller)
+type runs on hardware and vdev. It uses the core emergency-stop list,
+acknowledges gain snapshots and can change rate and telemetry while
+disarmed. Tune, Identify and CLI testgen wait for gains by descriptor name.
+Native, vdev, agent and ROS tests passed. The disarmed smoke restored both
+original images and the saved layout after clean steady SPI and I2C windows.
+The [powered gate](../hardware-checklist.md#closed-loop-motor-phase-8c)
+remains open before merge.
 
 ## Notes for later phases
 
