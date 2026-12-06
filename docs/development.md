@@ -228,7 +228,8 @@ One script holds the list of checks and their commands. CI calls it with `--only
 - **One check at a time.** Checks never run concurrently against each other (`--jobs` caps CMake builds; `idf.py` has no job option for Ninja). Within `host-win` and `host-linux`, CTest runs isolated unit/GUI suites with up to 2 parallel workers on Windows and 4 on Linux while `host-concurrency` (`RUN_SERIAL`) and the separate `host-integration` step run alone.
 - **Unchanged checks are skipped.** A check that passed shows as `pass (unchanged)` until a file in its scoped inputs changes. `--force` runs it anyway.
   - A change under `plans/`, `.claude/`, `.agents/` or `.github/` reruns nothing. A change under `docs/` or to a `.md` file reruns `gen` (and `guide` when under `guide/`). Code changes rerun only the checks whose input paths cover the edited subsystem (`gen` always covers the whole checkout).
-  - The state is `build/validate/state.json`. Toolchain changes are not seen: use `--force` after one.
+  - Passed checks are shared across worktrees in `$(git rev-parse --git-common-dir)/drivelink-validate/passes.json` (keyed by check name and input fingerprint, with atomic writes and file locking on `passes.lock`). Matching passes from any worktree report as `reused` with the originating worktree and revision in `execution.source` (and `[from <worktree> @ <sha7>]` in the console summary when reused from another worktree). Corrupt cache files are ignored and healed on the next pass; `--force` still runs the check anyway.
+  - Per-worktree state (`warned` flag and build directory) stays in `build/validate/state.json`. Toolchain changes are not seen: use `--force` after one.
 - **Build directories and caches** stay warm between runs. The WSL builds live in `~/.cache/drivelink/<worktree>/` inside the distro (on the Linux filesystem, outside `/tmp`, which WSL loses when idle), alongside a `src` symlink to the Windows checkout so `CCACHE_BASEDIR` matches across worktrees, and share `~/.cache/drivelink/ccache` and `~/.cache/drivelink/deps-<hash>` across worktrees. Docker checks (`ros-jazzy`, `ros-deb`, `ros-deb-install`) mount persistent cache volumes for `ccache`, `FetchContent` sources and apt package archives while still running install checks in clean `ros:<distro>` containers. Delete `~/.cache/drivelink/<worktree>` when a worktree is gone.
 - **ccache.** `tools/validate.py` sets `CMAKE_C_COMPILER_LAUNCHER`, `CMAKE_CXX_COMPILER_LAUNCHER`, `CCACHE_DIR`, `CCACHE_BASEDIR`, `CCACHE_NOHASHDIR=1`, `CCACHE_COMPILERCHECK=content`, and `CCACHE_MAXSIZE` (`5G` locally) for every CMake check (`native`, `host-win`, `installer`, `host-linux`, `agent`, `deb`, and native Linux `ros`) so worktrees share cached objects (`%LOCALAPPDATA%/drivelink/ccache` on Windows, `~/.cache/drivelink/ccache` in WSL/Linux). On Windows, `validate.py` looks only at `%LOCALAPPDATA%/drivelink/tools/ccache-<ver>/ccache.exe` (installed by `tools/setup_windows.py ccache`) and never uses Strawberry's `ccache` on `PATH`; on Windows IDF checks, the IDF export enables ccache. Docker checks (`ros-jazzy`, `ros-deb`, `ros-deb-install`) use `ccache` inside persistent Docker volumes. Missing `ccache` never fails a check: the run proceeds and reports `ccache: off` (`CCACHE_DISABLE=1` opts out everywhere). Cached objects replay their warnings, so the warning scan still sees them.
 - **Warnings.** The scan sees only the files compiled in that run. After a run that found warnings, the next run deletes that app's build directory and compiles everything. So fix the warning; a rerun never makes it go away. CI always builds from clean.
@@ -273,7 +274,7 @@ On every pull request, CI runs the path-filtered jobs whose inputs the PR touche
 ### JSON report (schema version 1)
 
 - Top-level fields: `schema_version`, UTC `started_at`/`finished_at`, `source`
-  (`revision`: full Git SHA, `dirty`: boolean; both null if unknown), `request`
+  (`revision`: full Git SHA, `dirty`: boolean, `worktree`: resolved checkout path; revision/dirty null if unknown), `request`
   (`mode`, `only`, `skip`, `force`, `fail_fast`), `status` (`passed`/`failed`),
   `full_gate_passed`, `hardware_status` (always `not_run`), `omitted_checks`,
   and `checks` in validator order, for checks supported on the current OS.
@@ -285,8 +286,8 @@ On every pull request, CI runs the path-filtered jobs whose inputs the PR touche
   `execution` and `compiler_crash_retried`, and `ccache` (`"on"`, `"off"`, or `null`
   when ccache does not apply or no steps executed). Inapplicable/unknown values are null;
   fingerprints are null in CI. Unavailable/unexecuted checks never point to stale logs.
-- `execution` records the actual attempt's `source` and UTC start/end timestamps.
-  A reused check retains its original execution; its duration is null because no
+- `execution` records the actual attempt's `source` (including originating `worktree`, `revision`, and `dirty`) and UTC start/end timestamps.
+  A reused check retains its original execution (including across worktrees via `passes.json`); its duration is null because no
   test ran now. Old cache entries reuse as before but have null execution/retry
   provenance. Missing log files produce null paths. The top-level source always
   identifies the current invocation, not the cached execution.

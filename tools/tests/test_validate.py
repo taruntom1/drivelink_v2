@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -582,7 +583,8 @@ class ReportTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.out = Path(folder.name)
-        self.source = {'revision': 'a' * 40, 'dirty': False}
+        self.shared_passes = self.out / 'shared' / 'passes.json'
+        self.source = {'revision': 'a' * 40, 'dirty': False, 'worktree': str(self.out / 'wt')}
         self.checks = [validate.Check(name, '', mock.Mock(return_value=[
             validate.Step('step-a', ['x']),
             validate.Step('step-b', ['y']),
@@ -591,6 +593,7 @@ class ReportTest(unittest.TestCase):
             'OUT': self.out, 'WINDOWS': False, 'GROUPS': False,
             'CHECKS': self.checks, 'revision': mock.Mock(return_value='aaaaaaa'),
             'source_snapshot': mock.Mock(side_effect=lambda: dict(self.source)),
+            'shared_passes_path': mock.Mock(return_value=self.shared_passes),
             'fingerprint': mock.Mock(return_value='input-hash'),
             'run_check': mock.Mock(side_effect=self.execute),
         }
@@ -624,6 +627,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(report['hardware_status'], 'not_run')
         self.assertLessEqual(report['started_at'], report['finished_at'])
         state = json.loads((self.out / 'state.json').read_text())
+        shared = json.loads(self.shared_passes.read_text())['passes']
         for record in report['checks']:
             self.assertEqual(record['status'], 'passed')
             self.assertEqual(record['input_fingerprint'], 'input-hash')
@@ -631,7 +635,8 @@ class ReportTest(unittest.TestCase):
             self.assertTrue(Path(record['log_path']).is_absolute())
             self.assertTrue(Path(record['log_path']).is_file())
             self.assertEqual(record['execution']['source'], self.source)
-            self.assertEqual(state[record['name']]['execution'], record['execution'])
+            self.assertEqual(shared[record['name']]['input-hash']['execution'], record['execution'])
+            self.assertEqual(state[record['name']], {'warned': False, 'build_dir': None})
             self.assertFalse(record['compiler_crash_retried'])
             self.assertEqual(record['steps'], [
                 {'title': 'step-a', 'duration_seconds': 0.1},
@@ -657,7 +662,7 @@ class ReportTest(unittest.TestCase):
 
     def test_reuse_keeps_original_provenance_separate_from_current_revision(self):
         _, original = self.run_main()
-        self.source = {'revision': 'b' * 40, 'dirty': True}
+        self.source = {'revision': 'b' * 40, 'dirty': True, 'worktree': str(self.out / 'wt')}
         validate.run_check.reset_mock()
         _, reused = self.run_main()
         self.assertEqual(reused['source'], self.source)
@@ -781,6 +786,196 @@ class ReportTest(unittest.TestCase):
             self.assertGreaterEqual(item['duration_seconds'], 0)
 
 
+class SharedPassesTest(unittest.TestCase):
+    """Cross-worktree pass sharing in <git-common-dir>/drivelink-validate/passes.json."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.base = Path(folder.name)
+        self.wt1 = self.base / 'wt1'
+        self.wt1.mkdir()
+        self.git(self.wt1, 'init', '-q')
+        (self.wt1 / '.gitignore').write_text('build/\n', encoding='utf-8')
+        (self.wt1 / 'a.cpp').write_text('v1\n', encoding='utf-8')
+        self.git(self.wt1, 'add', '.')
+        self.git(self.wt1, 'commit', '-q', '-m', 'init')
+        self.sha = subprocess.run(
+            ['git', 'rev-parse', 'HEAD'], cwd=self.wt1, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        self.wt2 = self.base / 'wt2'
+        self.git(self.wt1, 'worktree', 'add', '-q', '--detach', str(self.wt2), 'HEAD')
+        self.addCleanup(
+            lambda: subprocess.run(
+                ['git', 'worktree', 'remove', '--force', str(self.wt2)],
+                cwd=self.wt1, capture_output=True,
+            )
+        )
+
+    @staticmethod
+    def git(cwd, *args):
+        subprocess.run(
+            ['git', '-c', 'user.name=test', '-c', 'user.email=test@example.com', *args],
+            cwd=cwd, check=True, capture_output=True,
+        )
+
+    def run_in_worktree(self, root, *args, check_fn=None, checks=None):
+        out = root / 'build' / 'validate'
+        if checks is None:
+            checks = [validate.Check('gen', '', mock.Mock(return_value=[validate.Step('s1', ['x'])]),
+                                     build_dir=root / 'build/demo')]
+
+        def default_run(check, steps, previous, verbose, timings=None):
+            (out / f'{check.name}.log').write_text(f'ok from {root.name}', encoding='utf-8')
+            if timings is not None:
+                timings.append({'title': 's1', 'duration_seconds': 0.1})
+            return False
+
+        stdout = ReportTest.Output()
+        runner = check_fn or default_run
+        with mock.patch.object(validate, 'ROOT', root), \
+                mock.patch.object(validate, 'OUT', out), \
+                mock.patch.object(validate, 'CI', False), \
+                mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'GROUPS', False), \
+                mock.patch.object(validate, 'CHECKS', checks), \
+                mock.patch.object(validate, 'run_check', side_effect=runner) as run_mock, \
+                mock.patch('sys.stdout', stdout):
+            code = validate.main(list(args) or ['--only', 'gen'])
+        report = json.loads((out / 'summary.json').read_text(encoding='utf-8'))
+        return code, report, stdout.getvalue(), run_mock
+
+    def test_shared_pass_reused_across_two_git_worktrees_with_provenance(self):
+        code1, rep1, _, run1 = self.run_in_worktree(self.wt1)
+        self.assertEqual(code1, 0)
+        self.assertEqual(run1.call_count, 1)
+        passes_file = (self.wt1 / '.git' / 'drivelink-validate' / 'passes.json').resolve()
+        self.assertTrue(passes_file.is_file())
+        self.assertEqual(rep1['checks'][0]['status'], 'passed')
+        self.assertEqual(rep1['checks'][0]['execution']['source']['worktree'], str(self.wt1.resolve()))
+
+        code2, rep2, out2, run2 = self.run_in_worktree(self.wt2)
+        self.assertEqual(code2, 0)
+        run2.assert_not_called()
+        rec2 = rep2['checks'][0]
+        self.assertEqual(rec2['status'], 'reused')
+        self.assertIsNone(rec2['duration_seconds'])
+        self.assertIsNone(rec2['steps'])
+        self.assertEqual(rep2['source']['worktree'], str(self.wt2.resolve()))
+        self.assertEqual(rec2['execution']['source']['worktree'], str(self.wt1.resolve()))
+        self.assertEqual(rec2['execution']['source']['revision'], self.sha)
+        self.assertFalse(rec2['execution']['source']['dirty'])
+        self.assertIn('pass (unchanged)', out2)
+        self.assertIn(f'[from {self.wt1.name} @ {self.sha[:7]}]', out2)
+
+    def test_force_ignores_shared_pass_and_refreshes_provenance(self):
+        self.run_in_worktree(self.wt1)
+        code, rep, _, run_mock = self.run_in_worktree(self.wt2, '--only', 'gen', '--force')
+        self.assertEqual(code, 0)
+        self.assertEqual(run_mock.call_count, 1)
+        rec = rep['checks'][0]
+        self.assertEqual(rec['status'], 'passed')
+        self.assertEqual(rec['execution']['source']['worktree'], str(self.wt2.resolve()))
+
+    def test_changed_fingerprint_misses_and_keeps_previous_fingerprint(self):
+        self.run_in_worktree(self.wt1)
+        (self.wt2 / 'a.cpp').write_text('v2\n', encoding='utf-8')
+        code, rep_miss, _, run_miss = self.run_in_worktree(self.wt2)
+        self.assertEqual(code, 0)
+        self.assertEqual(run_miss.call_count, 1)
+        self.assertEqual(rep_miss['checks'][0]['status'], 'passed')
+
+        passes_file = (self.wt1 / '.git' / 'drivelink-validate' / 'passes.json').resolve()
+        buckets = json.loads(passes_file.read_text(encoding='utf-8'))['passes']['gen']
+        self.assertEqual(len(buckets), 2)
+
+        # Reverting returns to the first fingerprint and reuses wt1's pass.
+        (self.wt2 / 'a.cpp').write_text('v1\n', encoding='utf-8')
+        code, rep_hit, _, run_hit = self.run_in_worktree(self.wt2)
+        self.assertEqual(code, 0)
+        run_hit.assert_not_called()
+        self.assertEqual(rep_hit['checks'][0]['status'], 'reused')
+        self.assertEqual(rep_hit['checks'][0]['execution']['source']['worktree'], str(self.wt1.resolve()))
+
+    def test_corrupt_passes_file_is_ignored_and_healed_on_next_pass(self):
+        passes_file = (self.wt1 / '.git' / 'drivelink-validate' / 'passes.json').resolve()
+        passes_file.parent.mkdir(parents=True, exist_ok=True)
+        for bad in ('{not valid json', '[]', json.dumps({'passes': []}), json.dumps({'passes': {'gen': 'bad'}})):
+            with self.subTest(bad=bad):
+                passes_file.write_text(bad, encoding='utf-8')
+                code, rep, _, run_mock = self.run_in_worktree(self.wt2)
+                self.assertEqual(code, 0)
+                self.assertEqual(run_mock.call_count, 1)
+                self.assertEqual(rep['checks'][0]['status'], 'passed')
+                healed = json.loads(passes_file.read_text(encoding='utf-8'))
+                self.assertIn('gen', healed['passes'])
+
+    def test_per_worktree_state_isolates_warned_and_avoids_stale_log(self):
+        def fail_warned(check, steps, previous, verbose, timings=None):
+            (self.wt2 / 'build/validate/gen.log').write_text('local warning failure', encoding='utf-8')
+            if timings is not None:
+                timings.append({'title': 's1', 'duration_seconds': 0.1})
+            raise validate.Failed('warned', 'x: warning: bad', warned=True)
+
+        code_fail, _, _, _ = self.run_in_worktree(self.wt2, check_fn=fail_warned)
+        self.assertEqual(code_fail, 1)
+
+        code_ok, rep1, _, _ = self.run_in_worktree(self.wt1)
+        self.assertEqual(code_ok, 0)
+        Path(rep1['checks'][0]['log_path']).unlink()
+
+        code_reuse, rep2, _, run_reuse = self.run_in_worktree(self.wt2)
+        self.assertEqual(code_reuse, 0)
+        run_reuse.assert_not_called()
+        self.assertEqual(rep2['checks'][0]['status'], 'reused')
+        self.assertIsNone(rep2['checks'][0]['log_path'])
+        state2 = json.loads((self.wt2 / 'build/validate/state.json').read_text(encoding='utf-8'))
+        self.assertTrue(state2['gen']['warned'])
+        self.assertEqual(state2['gen']['build_dir'], str(self.wt2 / 'build/demo'))
+
+    def test_atomic_write_failure_preserves_existing_passes_and_cleans_temp(self):
+        self.run_in_worktree(self.wt1)
+        passes_file = (self.wt1 / '.git' / 'drivelink-validate' / 'passes.json').resolve()
+        previous = passes_file.read_bytes()
+        with mock.patch.object(validate.os, 'replace', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                validate.record_shared_pass('gen', 'new-fp', {'execution': {}}, path=passes_file)
+        self.assertEqual(passes_file.read_bytes(), previous)
+        self.assertEqual(list(passes_file.parent.glob('passes-*.tmp')), [])
+
+    def test_concurrent_shared_pass_writes_keep_all_entries(self):
+        passes_file = (self.wt1 / '.git' / 'drivelink-validate' / 'passes.json').resolve()
+        errors = []
+
+        def worker(idx):
+            try:
+                validate.record_shared_pass('gen', f'fp-{idx}', {'idx': idx}, path=passes_file)
+            except BaseException as exc:  # pragma: no cover
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(12)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(errors, [])
+        loaded = validate.load_shared_passes(passes_file)
+        self.assertEqual(set(loaded['gen']), {f'fp-{i}' for i in range(12)})
+
+    def test_ci_disables_shared_passes_path(self):
+        with mock.patch.object(validate, 'CI', True):
+            self.assertIsNone(validate.shared_passes_path())
+
+    def test_prunes_oldest_fingerprints_per_check(self):
+        passes_file = (self.wt1 / '.git' / 'drivelink-validate' / 'passes.json').resolve()
+        with mock.patch.object(validate, 'SHARED_PASSES_MAX_PER_CHECK', 3):
+            for i in range(5):
+                validate.record_shared_pass('gen', f'fp-{i}', {'idx': i}, path=passes_file)
+        loaded = validate.load_shared_passes(passes_file)
+        self.assertEqual(list(loaded['gen']), ['fp-2', 'fp-3', 'fp-4'])
+
+
 class GitHubSummaryTest(unittest.TestCase):
     def test_format_duration_handles_none_seconds_minutes_and_rounding(self):
         self.assertEqual(validate.format_duration(None), '-')
@@ -875,6 +1070,7 @@ class GitHubSummaryTest(unittest.TestCase):
                     mock.patch.object(validate, 'CHECKS', checks), \
                     mock.patch.object(validate, 'revision', return_value='aaaaaaa'), \
                     mock.patch.object(validate, 'source_snapshot', return_value={'revision': 'a' * 40, 'dirty': False}), \
+                    mock.patch.object(validate, 'shared_passes_path', return_value=None), \
                     mock.patch.object(validate, 'fingerprint', return_value=None), \
                     mock.patch.object(validate, 'run_check', side_effect=fake_run_check), \
                     mock.patch.object(sys, 'stdout', ReportTest.Output()), \
