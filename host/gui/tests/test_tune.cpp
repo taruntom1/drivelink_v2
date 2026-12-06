@@ -1190,9 +1190,11 @@ private slots:
                 {type,drive,aux::kPinA},{type,drive,aux::kPinB}}};
             const std::array<uint32_t,8> values{{2,uint32_t(busType)<<8|bus,8,uint32_t(nodeType)<<8|node,1,2,3,4}};
             client.set(setup,values);
-            const std::array<Ref,2> live{{{5,0,1},{nodeType,node,4}}};
-            const std::array<uint32_t,2> rates{{50,500}};
-            client.set(live,rates);
+            const std::array<Ref,1> loopRate{{{5,0,1}}};
+            const std::array<Ref,1> nodeTimeout{{{nodeType,node,4}}};
+            const std::array<uint32_t,1> rate{{50}}, timeout{{500}};
+            client.set(loopRate,rate);
+            client.set(nodeTimeout,timeout);
             client.system(5);
             client.system(8);
         }
@@ -1255,7 +1257,8 @@ private slots:
         identify.startStep();
         QVERIFY2(waitFor([&]{return identify.phase()==IdentifyView::Phase::Running;}),qPrintable(toasts.join("; ")));
         QVERIFY2(waitFor([&]{return !tune.identifying();},15000),qPrintable(toasts.join("; ")));
-        QVERIFY(identify.current());
+        identify.waitFit();
+        QVERIFY2(identify.current(),qPrintable(toasts.join("; ")));
         c.disarm();
         QVERIFY(waitFor([&]{return c.armState()==0;}));
     }

@@ -115,13 +115,39 @@ public:
         // motorOpen already initialized both sides of a closed-loop channel.
         return resolved.config.cls == link::ChannelClass::ClosedLoop || open(channel, link::ChannelClass::Encoder);
     }
-    int32_t encoderRead(uint8_t channel) override { return m_channels[channel].count.load(); }
+    int32_t encoderRead(uint8_t channel) override
+    {
+        const auto &c = m_channels[channel];
+        if (c.cls.load() != static_cast<uint8_t>(link::ChannelClass::ClosedLoop) || m_sample_span == 0U) {
+            return c.count.load();
+        }
+        const auto offset = std::min(ac::sinceUs(m_sample_us, m_sample_start), m_sample_span);
+        const int64_t delta = static_cast<int64_t>(c.end_count) - c.start_count;
+        return static_cast<int32_t>(c.start_count + delta * offset / m_sample_span);
+    }
     void encoderClose(uint8_t channel) override { close(channel); }
     bool servoOpen(uint8_t channel, const ac::ResolvedChannel &) override { return open(channel, link::ChannelClass::Servo); }
     void servoWrite(uint8_t channel, uint16_t pulse_us) override { m_channels[channel].pulse.store(pulse_us); }
     void servoClose(uint8_t channel) override { close(channel); }
     void setDriverEnable(bool on) override { m_enable.store(on); }
     uint8_t readStraps() override { return 0; }
+
+    // The plant runs on the desktop clock. Spread its measured count change
+    // over the virtual sample interval so a slow bus does not look like an
+    // encoder that jumps once per exchange and then stalls.
+    void sampleWindow(ac::TimeUs start, ac::TimeUs end)
+    {
+        m_sample_start = start;
+        m_sample_span = ac::sinceUs(end, start);
+        for (auto &c : m_channels) {
+            if (c.cls.load() == static_cast<uint8_t>(link::ChannelClass::ClosedLoop)) {
+                c.start_count = c.end_count;
+                c.end_count = c.count.load();
+            }
+        }
+    }
+
+    void sampleAt(ac::TimeUs now) { m_sample_us = now; }
 
     bool state(uint8_t channel, SimChannelState &out) const
     {
@@ -148,8 +174,11 @@ public:
             c.reverse.store(false);
             c.pulse.store(0);
             c.count.store(0);
+            c.start_count = 0;
+            c.end_count = 0;
         }
         m_enable.store(false);
+        m_sample_span = 0;
     }
 
     bool setCount(uint8_t channel, int32_t count)
@@ -169,12 +198,15 @@ private:
         std::atomic<bool> reverse{false};
         std::atomic<uint16_t> pulse{0};
         std::atomic<int32_t> count{0};
+        int32_t start_count = 0; // sample window belongs to the bus loop
+        int32_t end_count = 0;
     };
 
     bool open(uint8_t channel, link::ChannelClass cls)
     {
         Channel &c = m_channels[channel];
         c.cls.store(static_cast<uint8_t>(cls));
+        c.start_count = c.end_count = c.count.load();
         c.open.store(true);
         c.magnitude.store(0);
         c.pulse.store(0);
@@ -185,6 +217,9 @@ private:
 
     std::array<Channel, link::kMaxChannels> m_channels{};
     std::atomic<bool> m_enable{false};
+    ac::TimeUs m_sample_start = 0;
+    ac::TimeUs m_sample_us = 0;
+    uint32_t m_sample_span = 0;
 };
 
 /// One simulated aux and its node's last exchange. Allocated at attach; the
@@ -209,15 +244,21 @@ struct SimNode {
         if (!ac::hasElapsed(now, serviced_us, 0)) {
             return;
         }
+        auto deadline = slave->channels().nextControlDeadline(serviced_us);
+        if (deadline) {
+            hal.sampleWindow(serviced_us, now);
+        }
         for (unsigned i = 0; i < kMaxControlDeadlinesPerPoll; ++i) {
-            const auto deadline = slave->channels().nextControlDeadline(serviced_us);
             if (!deadline || !ac::hasElapsed(now, *deadline, 0)) {
                 break;
             }
             serviced_us = *deadline;
+            hal.sampleAt(serviced_us);
             (void)slave->poll(serviced_us);
+            deadline = slave->channels().nextControlDeadline(serviced_us);
         }
         serviced_us = now;
+        hal.sampleAt(now);
         (void)slave->poll(now);
     }
 };

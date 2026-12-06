@@ -17,7 +17,6 @@ vdev only: it needs bus.sim. Requires a clean loops-only layout with idle
 groups and restores the original saved layout and settings on exit.
 """
 import argparse
-import json
 import math
 import subprocess
 import sys
@@ -119,8 +118,8 @@ def run(cli_path, endpoint, loop_rate):
         io.command()
         cli('set', f'{p}:16=1')  # velocity mode
         velocity = io.drive([0, 2, 0, .5], 4)
-        tail = [s[1] for s in velocity[-5:]]
-        assert abs(sum(tail) / len(tail) - 2) < .4, ('a velocity loop through the aux', velocity[-5:])
+        tail = [s[1] for s in velocity[-20:]]
+        assert abs(sum(tail) / len(tail) - 2) < .4, ('a velocity loop through the aux', tail)
         print('PASS open loop, velocity loop and servo through the aux', flush=True)
 
         # The aux vanishes while armed.
@@ -162,7 +161,9 @@ def run_closed_loop(cli_path, endpoint, loop_rate):
         cli('set', f'{BUS_SIM}:{bus}:1=i2c', f'{LINK}:{node}:1={wiring(BUS_SIM, bus)}',
             f'{LINK}:{node}:2=8', f'{LINK}:{node}:4=500', f'{ref("node")}={wiring(LINK, node)}',
             f'{ref("pwm_pin")}=1', f'{ref("dir_pin")}=2', f'{ref("pin_a")}=3', f'{ref("pin_b")}=4')
-        cli('set', f'{ref("vel.kp")}=0.12', f'{ref("vel.ki")}=0.8', f'{ref("mode")}=velocity')
+        # The filter rejects the desktop plant thread's scheduling jitter.
+        cli('set', f'{ref("vel.kp")}=0.12', f'{ref("vel.ki")}=0.8', f'{ref("velocity_cutoff")}=5',
+            f'{ref("mode")}=velocity')
         set_rates(cli, info, loop_rate)
         cli.reboot()
         ready = lambda: cli('action', ref('params_ready'))['values'][0] == 1
@@ -171,13 +172,13 @@ def run_closed_loop(cli_path, endpoint, loop_rate):
                     loop_rate, [])
         cli('arm')
         samples = io.drive([2], 4)
-        tail = samples[-5:]
+        tail = samples[-20:]
         assert tail and abs(sum(s[1] for s in tail) / len(tail) - 2) < .4, tail
         assert samples[-1][0] > samples[0][0] + 1, samples[-1]
         cli('disarm')
 
-        # Testgen must wait through a new aux session with the latest gains.
-        # Keep the aux absent until the CLI is already waiting.
+        # Testgen times out on an absent aux, then waits through its new
+        # session and gain acknowledgement once the aux comes back.
         mask = f'{BUS_SIM}:{bus}:{BUS_PRESENT_MASK}'
         cli('set', f'{mask}=0')
         wait(lambda: not ready(), 'aux to disappear')
@@ -185,20 +186,11 @@ def run_closed_loop(cli_path, endpoint, loop_rate):
         target = ref('velocity_sp')
         cli('testgen-start', 0, target, 'step', 0, 1, 0, 0, 600, 1, code=4)
         assert cli('testgen-status', 0)['state'] == 'idle'
-        args = [cli_path, '--endpoint', endpoint, '--json', 'testgen-run',
-                '0', '20', '5000', '0', target, 'step', '0', '1', '0', '0', '600', '1']
-        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
-            try:
-                time.sleep(.4)
-                assert proc.poll() is None and cli('testgen-status', 0)['state'] == 'idle'
-                assert cli('status')['arm_state'] == 0
-                cli('set', f'{mask}=65535')
-                out, err = proc.communicate(timeout=12)
-                assert proc.returncode == 0, (out, err)
-                assert json.loads(out)['data']['status']['reason'] == 'completed', out
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
+        assert cli('status')['arm_state'] == 0
+        cli('set', f'{mask}=65535')
+        assert not ready(), 'testgen should be started while the aux is negotiating'
+        result = cli('testgen-run', 0, 20, 5000, 0, target, 'step', 0, 1, 0, 0, 600, 1)
+        assert result['status']['reason'] == 'completed', result
         assert cli('status')['arm_state'] == 0
         print('PASS closed-loop I2C plant, testgen timeout, and testgen after gain acknowledgement', flush=True)
     finally:

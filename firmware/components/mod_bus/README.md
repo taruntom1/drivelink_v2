@@ -124,5 +124,7 @@ with `NoFactory`.
   `present_mask` changes nor exchanges allocate in the loop.
 - The simulated aux supports 125–1000 Hz control rates. It services
   expired control deadlines on the simulated clock between transfers,
-  including on ticks with dropped transfers. It bounds the work after a
-  scheduler stall and counts the remaining deadlines as missed.
+  including on ticks with dropped transfers. It interpolates closed-loop
+  encoder counts across each elapsed interval to sample the plant at its
+  control deadlines. It bounds the work after a scheduler stall and counts
+  the remaining deadlines as missed.
