@@ -12,7 +12,7 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 | Phase | Scope | State | PR |
 |---|---|---|---|
 | 0 | Baseline, timings and timeouts | merged | [#180](https://github.com/taruntom1/drivelink_v2/pull/180) |
-| 1 | Builds that stay incremental | in progress | |
+| 1 | Builds that stay incremental | in review | [#181](https://github.com/taruntom1/drivelink_v2/pull/181) |
 | 2 | ccache everywhere, locally | planned | |
 | 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | planned | |
 | 4 | Compiler and FetchContent caches in CI | planned | |
@@ -60,4 +60,18 @@ See Continuity in the [implementation plan](implementation.md#continuity).
   - Step `kind` (`build` / `test`) is deferred to Phase 7.
   - The `ci-performance` push trigger (in `.github/workflows/ci.yml`, `CLAUDE.md`, `docs/development.md`) is temporary and must be removed in the promote PR.
   - Locally on this Windows PC, `guide` was skipped because `node`/`npm` are not installed (`guide-preview` runs in CI).
+- **Deviations from the design:** none.
+
+### Phase 1 — Builds that stay incremental ([#181](https://github.com/taruntom1/drivelink_v2/pull/181))
+
+- **Available to later phases:**
+  - `drivelink::agent::buildVersion()` ([`host/agent/src/version.hpp`](../../host/agent/src/version.hpp)) and `drivelink::vdev::buildId()` / `drivelink::vdev::version()` ([`host/vdev/src/build_info.hpp`](../../host/vdev/src/build_info.hpp)) are generated via `file(CONFIGURE)` into single TUs (`agent_version.cpp`, `vdev_build_info.cpp`), matching `drivelink_version.hpp` in `host/gui/CMakeLists.txt`.
+  - Compiler flag sets (`DEFINES`) for `drivelink_agent_core`, `agent_tests`, `drivelink-agent`, and `drivelink-vdev` no longer change per commit, so ccache (Phases 2 and 4) can hit on every non-version TU across commits.
+- **Measured effect:**
+  - Empty-commit incremental rebuild on `linux` (WSL) dropped from `18` compiles / `43` steps / `81.4 s` to `3` compiles (`agent_version.cpp`, `vdev_build_info.cpp`, `app_settings.cpp`) / `28` steps / `24.7 s`.
+  - Empty-commit incremental rebuild on `windows-mingw` dropped from `4` compiles / `25` steps / `294.9 s` to `2` compiles (`vdev_build_info.cpp`, `app_settings.cpp`) / `23` steps / `239.4 s`.
+  - No-change reconfigure rebuilds execute `0` compiles and `0` links (`0.89 s` Windows, `4.74 s` Linux).
+- **Known limits:**
+  - Qt 6's `qt6_import_qml_plugins` rewrites `*_conf.cmake` at configure time, causing `ninja -n` to report `80` speculative `AUTOMOC`/QML steps even with no code changes (`restat = 1` prunes them during `cmake --build`).
+  - `windows-mingw` commit-only rebuilds still spend `~239 s` linking `drivelink-gui.exe` and `6` `gui_*_tests.exe` targets in Debug mode because `app_settings.cpp` updates `libdrivelink_gui_backend.a`.
 - **Deviations from the design:** none.
