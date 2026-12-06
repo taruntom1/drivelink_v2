@@ -14,8 +14,8 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 | 0 | Baseline, timings and timeouts | merged | [#180](https://github.com/taruntom1/drivelink_v2/pull/180) |
 | 1 | Builds that stay incremental | merged | [#181](https://github.com/taruntom1/drivelink_v2/pull/181) |
 | 2 | ccache everywhere, locally | merged | [#182](https://github.com/taruntom1/drivelink_v2/pull/182) |
-| 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | in review | [#183](https://github.com/taruntom1/drivelink_v2/pull/183) |
-| 4 | Compiler and FetchContent caches in CI | planned | |
+| 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | merged | [#183](https://github.com/taruntom1/drivelink_v2/pull/183) |
+| 4 | Compiler and FetchContent caches in CI | in review | [#186](https://github.com/taruntom1/drivelink_v2/pull/186) |
 | 5 | Prebuilt CI images | planned | |
 | 6 | Passes shared across worktrees | planned | |
 | 7 | Three concurrency levels | planned | |
@@ -110,5 +110,19 @@ See Continuity in the [implementation plan](implementation.md#continuity).
   - Throwaway plans-only PR [#184](https://github.com/taruntom1/drivelink_v2/pull/184) (`47620997020`, closed and branch deleted): `1` job ran (`Select the jobs to run`, `6 s`), `17` skipped, `10 s` wall (`0.10` job-min).
 - **Known limits:**
   - The push-to-`ci-performance` full run (`29` jobs across `amd64` and `arm64`) is triggered when PR #183 merges into `ci-performance`.
+  - Locally on this Windows PC, `guide` was skipped because `node`/`npm` are not installed (`guide-preview` passed in CI).
+- **Deviations from the design:** none.
+
+### Phase 4 — Compiler and FetchContent caches in CI ([#186](https://github.com/taruntom1/drivelink_v2/pull/186))
+
+- **Available to later phases:**
+  - Composite action [`.github/actions/ccache/action.yml`](../../.github/actions/ccache/action.yml) installs the pinned Windows `ccache` via `tools/setup_windows.py ccache`, exports `CCACHE_DIR`, `CCACHE_BASEDIR`, `CCACHE_NOHASHDIR=1`, `CCACHE_COMPILERCHECK=content`, `CCACHE_MAXSIZE`, and optional `IDF_CCACHE_ENABLE=1`, restores `ccache-<job>-<os>-<arch>-<toolchain-hash>-<run_id>-<attempt>` with prefix fallback, prints `ccache -s` and runs `ccache -z`, and disables ccache (`CCACHE_DISABLE=1`) on `refs/tags/v*` release builds ([CI docs](../../docs/development.md#ci-githubworkflowsciyml-and-githubworkflowsdocsyml)).
+  - `tools/validate.py --deps-key` prints `deps_cache_key()`, emitted by the `changes` job (`deps_key`) and wired via step-level `DRIVELINK_DEPS_CACHE` (normalized to POSIX slashes on Windows in `plan_host()` and `tools/package_win.py`) across all `7` FetchContent CI jobs (`host-windows-tests`, `host-windows-package`, `host-linux-tests`, `agent`, `ros`, `linux-package`, `ros-deb`).
+  - All `10` compiling CI jobs (`18` matrix cells) print `ccache -c` / `ccache -s` to `$GITHUB_STEP_SUMMARY` and save caches via `actions/cache/save@v4` only on pushes to `main` or `ci-performance` (temporary for `ci-performance`; removed in the promote PR).
+- **Measured effect:**
+  - PR [#186](https://github.com/taruntom1/drivelink_v2/pull/186) cold-cache `amd64`-only run (`47632792754` at `c1f3965`): `21` jobs passed, `11.90 min` wall (`714 s` vs `17.58 min` Phase 3 PR `47620972451` and `18.07 min` Phase 3 push `47626219925`), `64.72` job-min (vs `68.80`), `host-windows-tests` `698 s` (vs `1043 s` / `1066 s`).
+  - Measured `ccache -s` across all `14` compiling `amd64` cells showed `100.0%` cacheable calls and `0.61%`–`16.74%` usage of per-job `CCACHE_MAXSIZE` (`400M`–`600M`), totaling `~484 MB` (`~575 MB` projected across all `18` cells including `arm64`, or `~1.3 GB` including `windows-qt`, `node-cache`, and FetchContent caches; `8.5 GB` theoretical max across all `18` caps), well within the `10 GB` repo limit.
+- **Known limits:**
+  - PR runs only restore caches without writing them, so warm hit rates and warm CI build wall-clock reductions are verified on the post-merge second push run and the Phase 5 PR.
   - Locally on this Windows PC, `guide` was skipped because `node`/`npm` are not installed (`guide-preview` passed in CI).
 - **Deviations from the design:** none.

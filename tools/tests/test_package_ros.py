@@ -1,4 +1,5 @@
 """Checks of Bloom's packaging metadata postprocessing and caching helpers."""
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -56,3 +57,10 @@ class PackageRosTest(unittest.TestCase):
             self.assertEqual(call.call_args_list[0].args, ('apt-get', 'update', '-qq'))
             self.assertEqual(call.call_args_list[1].args,
                              ('apt-get', '-y', '--no-install-recommends', 'satisfy', 'cmake'))
+
+    def test_main_treats_empty_deps_cache_env_as_none(self):
+        with mock.patch.object(package_ros, 'build_packages') as build_packages, \
+                mock.patch.dict(os.environ, {'DRIVELINK_DEPS_CACHE': ''}, clear=False), \
+                mock.patch.object(sys, 'argv', ['package_ros.py']):
+            self.assertEqual(package_ros.main(), 0)
+        self.assertIsNone(build_packages.call_args.args[2])

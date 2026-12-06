@@ -1,8 +1,11 @@
 """Hardware-free checks of the Windows packaging helpers (no builds, no ISCC)."""
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import package_win
@@ -109,6 +112,31 @@ class OutputNameTest(unittest.TestCase):
     def test_name_matches_the_script_pattern(self):
         script = package_win.SCRIPT.read_text(encoding='utf-8')
         self.assertIn('OutputBaseFilename=DriveLink-{#AppVersion}-setup', script)
+
+
+class BuildDepsCacheTest(unittest.TestCase):
+    def test_build_passes_fetchcontent_base_dir_when_set(self):
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            if str(argv[0]).endswith('g++.exe'):
+                return subprocess.CompletedProcess(argv, 0, stdout='13.1.0\n', stderr='')
+            return subprocess.CompletedProcess(argv, 0, stdout='', stderr='')
+
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            with mock.patch.object(package_win, 'run', side_effect=fake_run), \
+                    mock.patch.dict(os.environ, {'DRIVELINK_DEPS_CACHE': r'D:\a\_temp\drivelink-deps',
+                                                 'PATH': ''}, clear=False):
+                package_win.build(out, 4)
+            self.assertIn('-DFETCHCONTENT_BASE_DIR=D:/a/_temp/drivelink-deps', calls[1])
+
+            calls.clear()
+            with mock.patch.object(package_win, 'run', side_effect=fake_run), \
+                    mock.patch.dict(os.environ, {'DRIVELINK_DEPS_CACHE': '', 'PATH': ''}, clear=False):
+                package_win.build(out, 4)
+            self.assertFalse(any(str(arg).startswith('-DFETCHCONTENT_BASE_DIR=') for arg in calls[1]))
 
 
 if __name__ == '__main__':

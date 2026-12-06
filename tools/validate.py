@@ -374,7 +374,8 @@ def plan_host(preset, configure_preset, jobs, env=None, ctest_cap=4):
     configure = ['cmake', '--preset', configure_preset]
     deps = (env if env is not None else os.environ).get('DRIVELINK_DEPS_CACHE')
     if deps:
-        configure.append(f'-DFETCHCONTENT_BASE_DIR={deps}')
+        deps_arg = deps.replace('\\', '/') if WINDOWS else deps
+        configure.append(f'-DFETCHCONTENT_BASE_DIR={deps_arg}')
     return [
         Step('configure', configure, superbuild, env),
         Step('build', ['cmake', '--build', '--preset', preset, '--parallel', jobs], superbuild, env),
@@ -1189,6 +1190,8 @@ def main(argv=None):
                         help='compile jobs for the CMake builds (default: all CPUs)')
     parser.add_argument('-v', '--verbose', action='store_true', help='show the command output')
     parser.add_argument('--list', action='store_true', help='list the checks and exit')
+    parser.add_argument('--deps-key', action='store_true',
+                        help='print the FetchContent cache key and exit')
     parser.add_argument('--affected', nargs='?', const='', metavar='REV',
                         help='print (JSON) the checks, CI jobs, and matrices the commits since the merge '
                              'base with REV touch, and exit; without REV, all of them')
@@ -1199,6 +1202,10 @@ def main(argv=None):
 
     if args.affected is not None:
         return print_affected(args.affected or None, all_arches=args.all_arches)
+
+    if args.deps_key:
+        print(deps_cache_key())
+        return 0
 
     if args.list:
         for check in CHECKS:
