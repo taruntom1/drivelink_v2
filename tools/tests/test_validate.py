@@ -1144,11 +1144,26 @@ class CiJobsTest(unittest.TestCase):
                     self.assertEqual(needs - {'changes'}, set(validate.CI_JOBS[job].needs))
 
     def test_each_job_is_gated_on_its_flag(self):
+        transitive_descendants = {'linux-install', 'apt-install', 'guide-preview'}
         for job, spec in self.filtered.items():
             with self.subTest(job):
                 flag = f"fromJSON(needs.changes.outputs.run).jobs['{job}']"
-                if job in self.PROFILED_IMAGE_JOBS:
+                if job == 'apt-repo':
+                    self.assertEqual(
+                        spec.get('if'),
+                        "always() && !failure() && !cancelled() && "
+                        "needs.linux-package.result == 'success' && needs.ros-deb.result == 'success' && "
+                        + flag,
+                    )
+                elif job in self.PROFILED_IMAGE_JOBS:
                     self.assertEqual(spec.get('if'), f'always() && !failure() && !cancelled() && {flag}')
+                elif job in transitive_descendants:
+                    self.assertEqual(
+                        spec.get('if'),
+                        "always() && !contains(needs.*.result, 'failure') && "
+                        "!contains(needs.*.result, 'cancelled') && "
+                        "!contains(needs.*.result, 'skipped') && " + flag,
+                    )
                 else:
                     self.assertEqual(spec.get('if'), flag)
 
@@ -1620,7 +1635,8 @@ class CiImagesTest(unittest.TestCase):
         self.assertFalse(payload['build_images'])
 
     def test_workflow_uses_prebuilt_images_and_keeps_stock_jobs_clean(self):
-        ci = WorkflowCacheTest.parse_yaml_subset((validate.ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        raw_text = (validate.ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        ci = WorkflowCacheTest.parse_yaml_subset(raw_text)
         jobs = ci['jobs']
 
         changes = jobs['changes']
@@ -1657,6 +1673,54 @@ class CiImagesTest(unittest.TestCase):
         for job in self.STOCK_RUNNER_JOBS:
             self.assertNotIn('container', jobs[job], job)
             self.assertNotIn('images', str(jobs[job].get('needs', '')), job)
+
+        # Compute transitive descendants of `images` from ci.yml `needs:` (stdlib only).
+        needs_map = {}
+        current = None
+        collecting = False
+        buf = []
+        for raw in raw_text.splitlines():
+            stripped = raw.strip()
+            if not stripped or stripped.startswith('#'):
+                continue
+            indent = len(raw) - len(raw.lstrip(' '))
+            if indent == 2 and stripped.endswith(':'):
+                current = stripped[:-1]
+                needs_map[current] = []
+                collecting = False
+            elif current and indent == 4 and stripped.startswith('needs:'):
+                val = stripped.partition(':')[2].strip()
+                if val.startswith('[') and ']' not in val:
+                    collecting = True
+                    buf = [val.lstrip('[')]
+                elif val.startswith('['):
+                    needs_map[current] = [x.strip() for x in val[1:-1].split(',') if x.strip()]
+                elif val:
+                    needs_map[current] = [val]
+            elif current and collecting:
+                buf.append(stripped)
+                if ']' in stripped:
+                    joined = ' '.join(buf).rstrip(']')
+                    needs_map[current] = [x.strip() for x in joined.split(',') if x.strip()]
+                    collecting = False
+
+        descendants = set()
+        frontier = {'images'}
+        while frontier:
+            nxt = {job for job, deps in needs_map.items() if set(deps) & frontier and job not in descendants}
+            descendants |= nxt
+            frontier = nxt
+        self.assertEqual(
+            descendants,
+            self.PROFILED_JOBS | {'linux-install', 'apt-install', 'guide-preview',
+                                  'release', 'apt-publish', 'guide-deploy'},
+        )
+        for job in descendants:
+            self.assertIn('always()', str(jobs[job].get('if', '')), job)
+        for tag_job in ('release', 'apt-publish', 'guide-deploy'):
+            cond = str(jobs[tag_job].get('if', ''))
+            for result in ('failure', 'cancelled', 'skipped'):
+                self.assertIn(f"!contains(needs.*.result, '{result}')", cond, tag_job)
 
 
 if __name__ == '__main__':

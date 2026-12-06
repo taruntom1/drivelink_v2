@@ -633,7 +633,7 @@ jobs:
   linux-install:
     name: Linux packages installed in a clean container (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
     needs: [changes, linux-package]
-    if: fromJSON(needs.changes.outputs.run).jobs['linux-install']
+    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && fromJSON(needs.changes.outputs.run).jobs['linux-install']
     runs-on: ${{ matrix.runner }}
     container: ubuntu:${{ matrix.release }}
     timeout-minutes: 10
@@ -749,7 +749,7 @@ jobs:
   apt-repo:
     name: apt repository (throwaway key)
     needs: [changes, images, linux-package, ros-deb]
-    if: always() && !failure() && !cancelled() && fromJSON(needs.changes.outputs.run).jobs['apt-repo']
+    if: always() && !failure() && !cancelled() && needs.linux-package.result == 'success' && needs.ros-deb.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['apt-repo']
     runs-on: ubuntu-latest
     container: ${{ needs.changes.outputs.image-base }}
     timeout-minutes: 10
@@ -788,7 +788,7 @@ jobs:
   apt-install:
     name: apt install from the repository (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
     needs: [changes, apt-repo]
-    if: fromJSON(needs.changes.outputs.run).jobs['apt-install']
+    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && fromJSON(needs.changes.outputs.run).jobs['apt-install']
     runs-on: ${{ matrix.runner }}
     container: ros:${{ matrix.distro }}
     timeout-minutes: 10
@@ -941,7 +941,7 @@ jobs:
   guide-preview:
     name: User guide preview and apt repository
     needs: [changes, host-linux-tests, firmware-package, apt-repo]
-    if: fromJSON(needs.changes.outputs.run).jobs['guide-preview']
+    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && fromJSON(needs.changes.outputs.run).jobs['guide-preview']
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -990,7 +990,7 @@ jobs:
   # Release with the firmware, the Windows installer and the Linux .deb.
   release:
     name: GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && startsWith(github.ref, 'refs/tags/v')
     needs: [host-windows-tests, host-windows-package, host-linux-tests, agent, linux-package,
             linux-install, apt-install, firmware, firmware-package, native-tests, guide-preview]
     runs-on: ubuntu-latest
@@ -1037,7 +1037,7 @@ jobs:
   # The apt-repo environment admits tags, and only the signing step reads its key.
   apt-publish:
     name: Assemble the release guide and signed apt repository
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && startsWith(github.ref, 'refs/tags/v')
     needs: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1108,7 +1108,7 @@ jobs:
 
   guide-deploy:
     name: Deploy the release guide and apt repository
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && startsWith(github.ref, 'refs/tags/v')
     needs: apt-publish
     runs-on: ubuntu-latest
     timeout-minutes: 10
