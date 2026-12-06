@@ -1422,6 +1422,8 @@ class WorkflowCacheTest(unittest.TestCase):
         deps_restore_jobs = set()
         deps_save_jobs = set()
         for job, spec in self.jobs.items():
+            for key, val in spec.get('env', {}).items():
+                self.assertNotIn('runner.', str(val), f'{job} job-level env {key} cannot reference runner.*')
             steps = spec.get('steps', [])
             if not isinstance(steps, list):
                 continue
@@ -1435,7 +1437,8 @@ class WorkflowCacheTest(unittest.TestCase):
                 self.assertEqual(saves[0].get('uses'), 'actions/cache/save@v4', job)
                 self.assertIn("steps.deps-cache.outputs.cache-hit != 'true'", saves[0].get('if', ''), job)
                 self.assertIn(self.PUSH_SAVE_GATE, saves[0].get('if', ''), job)
-                env_val = spec.get('env', {}).get('DRIVELINK_DEPS_CACHE', '')
+                validate_step = next(s for s in steps if 'validate.py --only' in s.get('run', ''))
+                env_val = validate_step.get('env', {}).get('DRIVELINK_DEPS_CACHE', '')
                 self.assertIn("!startsWith(github.ref, 'refs/tags/v')", env_val, job)
                 deps_restore_jobs.add(job)
                 deps_save_jobs.add(job)

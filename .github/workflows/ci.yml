@@ -64,7 +64,6 @@ jobs:
     timeout-minutes: 55
     env:
       CMAKE_PREFIX_PATH: C:/Qt/6.12.0/mingw_64
-      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     defaults:
       run:
         shell: pwsh
@@ -90,6 +89,8 @@ jobs:
           key: deps-windows-2025-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Build (warnings are errors), test (GUI offscreen), check the installed packages
         timeout-minutes: 45
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: python tools/validate.py --only host-win
       - name: Upload validation diagnostics
         if: always()
@@ -131,7 +132,6 @@ jobs:
     timeout-minutes: 35
     env:
       CMAKE_PREFIX_PATH: C:/Qt/6.12.0/mingw_64
-      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     defaults:
       run:
         shell: pwsh
@@ -163,6 +163,8 @@ jobs:
           }
       - name: Release build, staged smoke with Qt off PATH, Inno Setup installer
         timeout-minutes: 30
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: python tools/validate.py --only installer
       - name: Upload the installer
         uses: actions/upload-artifact@v4
@@ -209,8 +211,6 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 35
-    env:
-      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     steps:
       # actions/checkout needs git to keep a repository; every other package
       # comes from tools/setup_linux.sh.
@@ -237,6 +237,8 @@ jobs:
           path: ${{ runner.temp }}/drivelink-deps
           key: deps-ubuntu-26.04-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Build (warnings are errors), test against TCP and PTY vdev and the GUI offscreen, check the installed packages
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: python3 tools/validate.py --only host-linux
       - name: Render guide screenshots
         run: |
@@ -296,8 +298,6 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 15
-    env:
-      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
@@ -322,6 +322,8 @@ jobs:
           path: ${{ runner.temp }}/drivelink-deps
           key: deps-ubuntu-26.04-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Build without the GUI (warnings are errors), unit and integration tests
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: python3 tools/validate.py --only agent
       - name: Upload validation diagnostics
         if: always()
@@ -377,8 +379,6 @@ jobs:
       fail-fast: false
       matrix:
         distro: [lyrical, jazzy]
-    env:
-      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
@@ -403,6 +403,8 @@ jobs:
           path: ${{ runner.temp }}/drivelink-deps
           key: deps-ros-${{ matrix.distro }}-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Superbuild programs, colcon build (warnings are errors) and tests
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: python3 tools/validate.py --only ros
       - name: Upload validation diagnostics
         if: always()
@@ -456,8 +458,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['linux-package'] }}
-    env:
-      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
@@ -482,6 +482,8 @@ jobs:
           path: ${{ runner.temp }}/drivelink-deps
           key: deps-ubuntu-${{ matrix.release }}-${{ matrix.arch }}-${{ needs.changes.outputs.deps_key }}
       - name: Release build, staged smoke, .deb packages
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: |
           # The checkout belongs to another user than the container's; the
           # version (VERSION+g<sha>) needs git.
@@ -574,8 +576,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['ros-deb'] }}
-    env:
-      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
@@ -600,6 +600,8 @@ jobs:
           path: ${{ runner.temp }}/drivelink-deps
           key: deps-ros-deb-${{ needs.changes.outputs.deps_key }}
       - name: Build the ROS packages
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           python3 tools/validate.py --only ros-deb
