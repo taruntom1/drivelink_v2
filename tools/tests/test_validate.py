@@ -363,6 +363,41 @@ class CcacheEnvTest(unittest.TestCase):
         self.assertFalse(any(arg.startswith('-DFETCHCONTENT_BASE_DIR=') for arg in agent_plain[0].argv))
         self.assertEqual(validate.check_ccache_status('agent', agent_plain), 'off')
 
+    def test_plan_host_normalizes_windows_deps_cache_to_posix(self):
+        with mock.patch.object(validate, 'WINDOWS', True):
+            steps = validate.plan_host('windows-mingw', 'windows-mingw', '4',
+                                       env={'DRIVELINK_DEPS_CACHE': r'D:\a\_temp\drivelink-deps'})
+        self.assertIn('-DFETCHCONTENT_BASE_DIR=D:/a/_temp/drivelink-deps', steps[0].argv)
+
+    def test_deps_cache_key_rotates_and_cli_prints_without_writing_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            cmake_dir = root / 'host' / 'cmake'
+            cmake_dir.mkdir(parents=True)
+            deps = cmake_dir / 'Dependencies.cmake'
+            json_cmake = cmake_dir / 'Json.cmake'
+            deps.write_text('asio v1', encoding='utf-8')
+            json_cmake.write_text('json v1', encoding='utf-8')
+            with mock.patch.object(validate, 'ROOT', root):
+                k1 = validate.deps_cache_key()
+                self.assertRegex(k1, r'^[0-9a-f]{12}$')
+                deps.write_text('asio v2', encoding='utf-8')
+                k2 = validate.deps_cache_key()
+                self.assertNotEqual(k1, k2)
+                json_cmake.write_text('json v2', encoding='utf-8')
+                k3 = validate.deps_cache_key()
+                self.assertNotEqual(k2, k3)
+
+            out_dir = root / 'out'
+            stdout = ReportTest.Output()
+            with mock.patch.object(validate, 'ROOT', root), \
+                    mock.patch.object(validate, 'OUT', out_dir), \
+                    mock.patch('sys.stdout', stdout):
+                code = validate.main(['--deps-key'])
+            self.assertEqual(code, 0)
+            self.assertEqual(stdout.getvalue().strip(), k3)
+            self.assertFalse((out_dir / 'summary.json').exists())
+
     def test_installer_and_deb_plans_propagate_ccache_env(self):
         with mock.patch.object(validate, 'plan_host_win'), \
                 mock.patch.object(validate.shutil, 'which', return_value='C:/ISCC.exe'), \
@@ -1203,6 +1238,210 @@ class WorkflowTimeoutsTest(unittest.TestCase):
             with self.subTest(job=job):
                 self.assertIsNotNone(timeout, f'{job} is missing job-level timeout-minutes')
                 self.assertGreater(timeout, 0)
+
+
+class WorkflowCacheTest(unittest.TestCase):
+    """Enforce CI compiler and FetchContent cache wiring and save gates (stdlib only)."""
+    EXPECTED_CCACHE_JOBS = {
+        'host-windows-tests', 'host-windows-package', 'host-linux-tests', 'agent',
+        'ros', 'linux-package', 'ros-deb', 'firmware', 'firmware-package', 'native-tests',
+    }
+    EXPECTED_DEPS_JOBS = {
+        'host-windows-tests', 'host-windows-package', 'host-linux-tests', 'agent',
+        'ros', 'linux-package', 'ros-deb',
+    }
+    PUSH_SAVE_GATE = ("github.event_name == 'push' && "
+                      "(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')")
+
+    @staticmethod
+    def parse_yaml_subset(text):
+        """Parse indentation-based YAML mappings, lists of mappings, and block scalars."""
+        root = {}
+        stack = [(-1, root, None, None)]
+        block = None
+
+        def unquote(val):
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                return val[1:-1]
+            return val
+
+        for raw in text.splitlines():
+            if block is not None:
+                stripped = raw.strip()
+                indent = len(raw) - len(raw.lstrip(' '))
+                if stripped and indent <= block[0]:
+                    block[1][block[2]] = '\n'.join(block[3])
+                    block = None
+                else:
+                    block[3].append(raw)
+                    continue
+
+            stripped = raw.strip()
+            if not stripped or stripped.startswith('#'):
+                continue
+            indent = len(raw) - len(raw.lstrip(' '))
+            while len(stack) > 1 and stack[-1][0] >= indent:
+                stack.pop()
+            parent = stack[-1][1]
+
+            if stripped.startswith('- '):
+                if isinstance(parent, dict) and not parent and stack[-1][2] is not None:
+                    new_list = []
+                    stack[-1][2][stack[-1][3]] = new_list
+                    stack[-1] = (stack[-1][0], new_list, stack[-1][2], stack[-1][3])
+                    parent = new_list
+                rest = stripped[2:].strip()
+                if rest.startswith('{') or ':' not in rest:
+                    if isinstance(parent, list):
+                        parent.append(rest)
+                    continue
+                item = {}
+                if isinstance(parent, list):
+                    parent.append(item)
+                key, _, val = rest.partition(':')
+                key, val = key.strip(), val.strip()
+                if val in ('|', '|-', '>', '>-'):
+                    item[key] = ''
+                    block = (indent, item, key, [])
+                elif val == '':
+                    child = {}
+                    item[key] = child
+                    stack.append((indent + 1, item, None, None))
+                    stack.append((indent + 2, child, item, key))
+                else:
+                    item[key] = unquote(val)
+                    stack.append((indent + 1, item, None, None))
+                continue
+
+            if ':' in stripped and isinstance(parent, dict):
+                key, _, val = stripped.partition(':')
+                key, val = key.strip(), val.strip()
+                if val in ('|', '|-', '>', '>-'):
+                    parent[key] = ''
+                    block = (indent, parent, key, [])
+                elif val == '':
+                    child = {}
+                    parent[key] = child
+                    stack.append((indent, child, parent, key))
+                else:
+                    parent[key] = unquote(val)
+
+        if block is not None:
+            block[1][block[2]] = '\n'.join(block[3])
+        return root
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ci = cls.parse_yaml_subset((validate.ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        cls.action = cls.parse_yaml_subset(
+            (validate.ROOT / '.github/actions/ccache/action.yml').read_text(encoding='utf-8'))
+        cls.jobs = cls.ci['jobs']
+
+    def test_compiling_jobs_use_ccache_action_and_push_only_save(self):
+        ccache_jobs = set()
+        save_ccache_jobs = set()
+        for job, spec in self.jobs.items():
+            steps = spec.get('steps', [])
+            if not isinstance(steps, list):
+                continue
+            uses_ccache = [s for s in steps if s.get('uses') == './.github/actions/ccache']
+            saves = [s for s in steps if s.get('uses') == 'actions/cache/save@v4']
+            for save in saves:
+                self.assertIn(self.PUSH_SAVE_GATE, save.get('if', ''),
+                              f'{job} save step {save.get("name")} must only run on pushes to main/ci-performance')
+            if uses_ccache:
+                self.assertEqual(len(uses_ccache), 1, job)
+                ccache_jobs.add(job)
+                ccache_saves = [s for s in saves if s.get('name') == 'Save compiler cache']
+                self.assertEqual(len(ccache_saves), 1, job)
+                self.assertEqual(ccache_saves[0].get('if'), self.PUSH_SAVE_GATE, job)
+                save_ccache_jobs.add(job)
+                stats_steps = [s for s in steps if s.get('name') == 'Compiler cache stats']
+                self.assertEqual(len(stats_steps), 1, job)
+                self.assertIn("always() && !startsWith(github.ref, 'refs/tags/v')", stats_steps[0].get('if', ''), job)
+                self.assertIn('GITHUB_STEP_SUMMARY', stats_steps[0].get('run', ''), job)
+                self.assertIn(' -s', stats_steps[0].get('run', ''), job)
+            else:
+                self.assertEqual(saves, [], f'non-compiling job {job} should not save caches')
+
+        self.assertEqual(ccache_jobs, self.EXPECTED_CCACHE_JOBS)
+        self.assertEqual(save_ccache_jobs, self.EXPECTED_CCACHE_JOBS)
+
+    def test_ccache_keys_are_distinct_and_idf_sets_flag(self):
+        seen_tuples = {}
+        for job in self.EXPECTED_CCACHE_JOBS:
+            step = next(s for s in self.jobs[job]['steps'] if s.get('uses') == './.github/actions/ccache')
+            inputs = step['with']
+            for field in ('job', 'os', 'arch', 'toolchain', 'max-size'):
+                self.assertTrue(inputs.get(field), f'{job} missing ccache input {field}')
+            key_tuple = (inputs['job'], inputs['os'], inputs['arch'], inputs['toolchain'])
+            self.assertNotIn(key_tuple, seen_tuples, f'{job} collides with {seen_tuples.get(key_tuple)}')
+            seen_tuples[key_tuple] = job
+            if job in ('firmware', 'firmware-package'):
+                self.assertEqual(inputs.get('idf'), 'true', job)
+            else:
+                self.assertNotEqual(inputs.get('idf'), 'true', job)
+
+        win_test_tc = next(s for s in self.jobs['host-windows-tests']['steps']
+                           if s.get('uses') == './.github/actions/ccache')['with']['toolchain']
+        win_pkg_tc = next(s for s in self.jobs['host-windows-package']['steps']
+                          if s.get('uses') == './.github/actions/ccache')['with']['toolchain']
+        self.assertNotEqual(win_test_tc, win_pkg_tc)
+        linux_test_tc = next(s for s in self.jobs['host-linux-tests']['steps']
+                             if s.get('uses') == './.github/actions/ccache')['with']['toolchain']
+        linux_pkg_tc = next(s for s in self.jobs['linux-package']['steps']
+                            if s.get('uses') == './.github/actions/ccache')['with']['toolchain']
+        self.assertNotEqual(linux_test_tc, linux_pkg_tc)
+
+    def test_ccache_action_exports_settings_and_disables_on_tags(self):
+        steps = self.action['runs']['steps']
+        tag_steps = [s for s in steps if "startsWith(github.ref, 'refs/tags/v')" in s.get('if', '')
+                     and not s['if'].lstrip('${{ ').startswith('!')]
+        self.assertEqual(len(tag_steps), 2)
+        for step in tag_steps:
+            self.assertIn('CCACHE_DISABLE=1', step['run'])
+
+        win_install = next(s for s in steps if 'setup_windows.py ccache' in s.get('run', ''))
+        self.assertIn("!startsWith(github.ref, 'refs/tags/v')", win_install['if'])
+        self.assertIn("runner.os == 'Windows'", win_install['if'])
+
+        restore = next(s for s in steps if s.get('uses') == 'actions/cache/restore@v4')
+        self.assertIn("!startsWith(github.ref, 'refs/tags/v')", restore['if'])
+
+        config_text = '\n'.join(s.get('run', '') for s in steps if str(s.get('id', '')).startswith('config-'))
+        for var in ('CCACHE_DIR', 'CCACHE_BASEDIR', 'CCACHE_NOHASHDIR', 'CCACHE_COMPILERCHECK',
+                    'CCACHE_MAXSIZE', 'DRIVELINK_CCACHE_BIN', 'IDF_CCACHE_ENABLE'):
+            self.assertIn(var, config_text)
+
+    def test_fetchcontent_cache_wired_with_deps_key_and_tag_guard(self):
+        changes = self.jobs['changes']
+        self.assertIn('deps_key', changes['outputs'])
+        changes_run = '\n'.join(s.get('run', '') for s in changes['steps'])
+        self.assertIn('tools/validate.py --deps-key', changes_run)
+
+        deps_restore_jobs = set()
+        deps_save_jobs = set()
+        for job, spec in self.jobs.items():
+            steps = spec.get('steps', [])
+            if not isinstance(steps, list):
+                continue
+            restores = [s for s in steps if s.get('name') == 'Restore FetchContent cache']
+            saves = [s for s in steps if s.get('name') == 'Save FetchContent cache']
+            if restores or saves:
+                self.assertEqual(len(restores), 1, job)
+                self.assertEqual(len(saves), 1, job)
+                self.assertEqual(restores[0].get('uses'), 'actions/cache/restore@v4', job)
+                self.assertIn("!startsWith(github.ref, 'refs/tags/v')", restores[0].get('if', ''), job)
+                self.assertEqual(saves[0].get('uses'), 'actions/cache/save@v4', job)
+                self.assertIn("steps.deps-cache.outputs.cache-hit != 'true'", saves[0].get('if', ''), job)
+                self.assertIn(self.PUSH_SAVE_GATE, saves[0].get('if', ''), job)
+                env_val = spec.get('env', {}).get('DRIVELINK_DEPS_CACHE', '')
+                self.assertIn("!startsWith(github.ref, 'refs/tags/v')", env_val, job)
+                deps_restore_jobs.add(job)
+                deps_save_jobs.add(job)
+
+        self.assertEqual(deps_restore_jobs, self.EXPECTED_DEPS_JOBS)
+        self.assertEqual(deps_save_jobs, self.EXPECTED_DEPS_JOBS)
 
 
 if __name__ == '__main__':

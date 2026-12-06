@@ -128,7 +128,11 @@ def build(out, jobs):
     if found != '13.1.0':
         raise Unavailable(f'the release build needs Qt MinGW GCC 13.1.0, found {found!r}')
     log = out / 'build.log'
-    for argv in (['cmake', '--preset', PRESET],
+    configure = ['cmake', '--preset', PRESET]
+    deps_cache = os.environ.get('DRIVELINK_DEPS_CACHE')
+    if deps_cache:
+        configure.append(f'-DFETCHCONTENT_BASE_DIR={Path(deps_cache).as_posix()}')
+    for argv in (configure,
                  ['cmake', '--build', '--preset', PRESET, '--parallel', str(jobs)]):
         if run(argv, env=env, cwd=SUPERBUILD, log=log).returncode != 0:
             tail = '\n'.join(log.read_text(encoding='utf-8', errors='replace').splitlines()[-15:])

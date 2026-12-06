@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       run: ${{ steps.select.outputs.run }}
+      deps_key: ${{ steps.select.outputs.deps_key }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,6 +52,7 @@ jobs:
             run=$(python3 tools/validate.py --affected)
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "deps_key=$(python3 tools/validate.py --deps-key)" >> "$GITHUB_OUTPUT"
 
   # Tests and packages are separate jobs: a test failure does not hide the
   # package's result, and each finishes sooner.
@@ -62,12 +64,30 @@ jobs:
     timeout-minutes: 55
     env:
       CMAKE_PREFIX_PATH: C:/Qt/6.12.0/mingw_64
+      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/windows-qt
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: host-windows-tests
+          os: windows-2025
+          arch: amd64
+          toolchain: qt-mingw-debug
+          toolchain-file: .github/actions/windows-qt/action.yml
+          max-size: 600M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-windows-2025-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Build (warnings are errors), test (GUI offscreen), check the installed packages
         timeout-minutes: 45
         run: python tools/validate.py --only host-win
@@ -77,6 +97,31 @@ jobs:
         with:
           name: host-windows-tests-validation
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          if ($env:DRIVELINK_CCACHE_BIN -and (Test-Path $env:DRIVELINK_CCACHE_BIN)) {
+            & $env:DRIVELINK_CCACHE_BIN -c
+            $stats = & $env:DRIVELINK_CCACHE_BIN -s
+            $stats | ForEach-Object { Write-Host $_ }
+            if ($env:GITHUB_STEP_SUMMARY) {
+              @('### Compiler cache (`ccache -s`)', '', '```', ($stats -join "`n"), '```', '') |
+                Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
+          }
+      # ci-performance cache saving is temporary; removed by promote PR.
+      - name: Save compiler cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-windows-2025-amd64-${{ needs.changes.outputs.deps_key }}
 
   host-windows-package:
     name: Host Windows package (installer)
@@ -86,12 +131,30 @@ jobs:
     timeout-minutes: 35
     env:
       CMAKE_PREFIX_PATH: C:/Qt/6.12.0/mingw_64
+      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/windows-qt
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: host-windows-package
+          os: windows-2025
+          arch: amd64
+          toolchain: qt-mingw-release
+          toolchain-file: .github/actions/windows-qt/action.yml
+          max-size: 500M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-windows-2025-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Install Inno Setup 6 when the runner lacks it
         run: |
           $ErrorActionPreference = 'Stop'
@@ -113,6 +176,31 @@ jobs:
         with:
           name: host-windows-package-validation
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          if ($env:DRIVELINK_CCACHE_BIN -and (Test-Path $env:DRIVELINK_CCACHE_BIN)) {
+            & $env:DRIVELINK_CCACHE_BIN -c
+            $stats = & $env:DRIVELINK_CCACHE_BIN -s
+            $stats | ForEach-Object { Write-Host $_ }
+            if ($env:GITHUB_STEP_SUMMARY) {
+              @('### Compiler cache (`ccache -s`)', '', '```', ($stats -join "`n"), '```', '') |
+                Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
+          }
+      # ci-performance cache saving is temporary; removed by promote PR.
+      - name: Save compiler cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-windows-2025-amd64-${{ needs.changes.outputs.deps_key }}
 
   host-linux-tests:
     name: Host Linux tests (Ubuntu 26.04)
@@ -121,6 +209,8 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 35
+    env:
+      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     steps:
       # actions/checkout needs git to keep a repository; every other package
       # comes from tools/setup_linux.sh.
@@ -129,6 +219,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install the host packages (compilers, CMake, Ninja, Qt 6.10)
         run: sh tools/setup_linux.sh host
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: host-linux-tests
+          os: ubuntu-26.04
+          arch: amd64
+          toolchain: host-debug
+          toolchain-file: tools/setup_linux.sh
+          max-size: 600M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-26.04-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Build (warnings are errors), test against TCP and PTY vdev and the GUI offscreen, check the installed packages
         run: python3 tools/validate.py --only host-linux
       - name: Render guide screenshots
@@ -149,6 +256,38 @@ jobs:
           name: guide-screenshots
           path: build/guide-screenshots/
           if-no-files-found: error
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      # ci-performance cache saving is temporary; removed by promote PR.
+      - name: Save compiler cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-26.04-amd64-${{ needs.changes.outputs.deps_key }}
 
   agent:
     name: drivelink-agent build and tests (Ubuntu 26.04)
@@ -157,12 +296,31 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 15
+    env:
+      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
       - name: Install the agent packages (compilers, CMake, Ninja, Python 3)
         run: sh tools/setup_linux.sh agent
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: agent
+          os: ubuntu-26.04
+          arch: amd64
+          toolchain: agent-debug
+          toolchain-file: tools/setup_linux.sh
+          max-size: 400M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-26.04-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Build without the GUI (warnings are errors), unit and integration tests
         run: python3 tools/validate.py --only agent
       - name: Upload validation diagnostics
@@ -171,6 +329,38 @@ jobs:
         with:
           name: agent-validation
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      # ci-performance cache saving is temporary; removed by promote PR.
+      - name: Save compiler cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-26.04-amd64-${{ needs.changes.outputs.deps_key }}
 
   # H4a: drivelink_hardware with colcon on both ROS distributions. The images
   # carry ROS and its apt source; setup_linux.sh ros adds ros2_control,
@@ -187,12 +377,31 @@ jobs:
       fail-fast: false
       matrix:
         distro: [lyrical, jazzy]
+    env:
+      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
       - name: Install the ROS packages (ros2_control, ros2_controllers, colcon)
         run: sh tools/setup_linux.sh ros
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: ros-${{ matrix.distro }}
+          os: ros-${{ matrix.distro }}
+          arch: amd64
+          toolchain: ros-relwithdebinfo
+          toolchain-file: tools/setup_linux.sh
+          max-size: 500M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ros-${{ matrix.distro }}-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Superbuild programs, colcon build (warnings are errors) and tests
         run: python3 tools/validate.py --only ros
       - name: Upload validation diagnostics
@@ -201,6 +410,38 @@ jobs:
         with:
           name: ros-${{ matrix.distro }}-validation
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      # ci-performance cache saving is temporary; removed by promote PR.
+      - name: Save compiler cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ros-${{ matrix.distro }}-amd64-${{ needs.changes.outputs.deps_key }}
 
   # H3c: drivelink-cli and drivelink-agent for Ubuntu 26.04 and 24.04, the
   # GUI's drivelink for 26.04 only (24.04's Qt 6.4 is below the 6.10 floor),
@@ -215,12 +456,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['linux-package'] }}
+    env:
+      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
       - name: Install the build packages (Qt 6.10 only where the GUI is built)
         run: sh tools/setup_linux.sh ${{ matrix.profile }}
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: linux-package-${{ matrix.release }}
+          os: ubuntu-${{ matrix.release }}
+          arch: ${{ matrix.arch }}
+          toolchain: ${{ matrix.profile }}-release
+          toolchain-file: tools/setup_linux.sh
+          max-size: 500M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-${{ matrix.release }}-${{ matrix.arch }}-${{ needs.changes.outputs.deps_key }}
       - name: Release build, staged smoke, .deb packages
         run: |
           # The checkout belongs to another user than the container's; the
@@ -239,6 +499,38 @@ jobs:
         with:
           name: linux-package-validation-${{ matrix.release }}-${{ matrix.arch }}
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      # ci-performance cache saving is temporary; removed by promote PR.
+      - name: Save compiler cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-${{ matrix.release }}-${{ matrix.arch }}-${{ needs.changes.outputs.deps_key }}
 
   linux-install:
     name: Linux packages installed in a clean container (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
@@ -282,12 +574,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['ros-deb'] }}
+    env:
+      DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
       - name: Install the Bloom toolchain
         run: sh tools/setup_linux.sh ros-deb
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: ros-deb-${{ matrix.distro }}
+          os: ros-${{ matrix.distro }}
+          arch: ${{ matrix.arch }}
+          toolchain: ros-deb-release
+          toolchain-file: tools/setup_linux.sh
+          max-size: 400M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ros-deb-${{ needs.changes.outputs.deps_key }}
       - name: Build the ROS packages
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -303,6 +614,38 @@ jobs:
         with:
           name: ros-deb-${{ matrix.distro }}-${{ matrix.arch }}-validation
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      # ci-performance cache saving is temporary; removed by promote PR.
+      - name: Save compiler cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ros-deb-${{ needs.changes.outputs.deps_key }}
 
   # The apt repository from every release's packages, signed with a
   # throwaway key and checked by apt; apt-install installs from it in clean
@@ -393,6 +736,16 @@ jobs:
             check: fw-hil-app
     steps:
       - uses: actions/checkout@v4
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: firmware-${{ matrix.check }}
+          os: idf-v5.5.2
+          arch: amd64
+          toolchain: idf-v5.5.2-${{ matrix.check }}
+          max-size: 500M
+          idf: 'true'
 
       - name: Build (zero warnings)
         shell: bash
@@ -403,6 +756,32 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . "$IDF_PATH/export.sh"
           python3 tools/validate.py --only ${{ matrix.check }}
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      # ci-performance cache saving is temporary; removed by promote PR.
+      - name: Save compiler cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
 
   firmware-package:
     name: Firmware package (ESP32-S3)
@@ -413,6 +792,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: firmware-package
+          os: idf-v5.5.2
+          arch: amd64
+          toolchain: idf-v5.5.2-fw-package
+          max-size: 500M
+          idf: 'true'
       - name: Reconfigure, build (zero warnings), package
         shell: bash
         run: |
@@ -428,6 +817,32 @@ jobs:
           name: drivelink-firmware
           path: build/firmware/drivelink-firmware-*/
           if-no-files-found: error
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      # ci-performance cache saving is temporary; removed by promote PR.
+      - name: Save compiler cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
 
   guide-preview:
     name: User guide preview and apt repository
@@ -629,6 +1044,42 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install the native toolchain and PyYAML
         run: sh tools/setup_linux.sh base
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: native-tests
+          os: ubuntu-26.04
+          arch: amd64
+          toolchain: base-native
+          toolchain-file: tools/setup_linux.sh
+          max-size: 400M
 
       - name: Generated files, generator tests, Python frame reference, native tests
         run: python3 tools/validate.py --only gen native
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      # ci-performance cache saving is temporary; removed by promote PR.
+      - name: Save compiler cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}

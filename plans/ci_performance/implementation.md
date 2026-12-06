@@ -374,6 +374,40 @@ for hours.
   - Host Windows tests take about 7 min or less;
   - PR wall clock is about 7–9 min.
 
+#### Detailed Phase 4 plan
+
+- **Files:**
+  - `.github/actions/ccache/action.yml` (new)
+  - `.github/workflows/ci.yml`
+  - `tools/validate.py`
+  - `tools/package_win.py`
+  - `tools/package_ros.py`
+  - `tools/tests/test_validate.py`
+  - `tools/tests/test_package_win.py`
+  - `tools/tests/test_package_ros.py`
+  - `docs/development.md`
+  - `plans/ci_performance/implementation.md`
+  - `plans/ci_performance/status.md`
+- **Checklist:**
+  - [x] Verify `origin/main` is 0 commits ahead of `origin/ci-performance`, confirm Phase 3 post-merge push run `47626219925` passed across all 29 jobs (`amd64` + `arm64`), and branch `ci-performance-phase-4` from `origin/ci-performance` (`4dbb701`).
+  - [x] Add `tools/validate.py --deps-key` printing `deps_cache_key()`, normalize `DRIVELINK_DEPS_CACHE` to POSIX slashes on Windows in `plan_host()`, wire `DRIVELINK_DEPS_CACHE` into `tools/package_win.py`, and treat empty `DRIVELINK_DEPS_CACHE` as `None` in `tools/package_ros.py`.
+  - [x] Create `.github/actions/ccache/action.yml` (pinned Windows `ccache` via `tools/setup_windows.py ccache`, `CCACHE_*` settings, optional `IDF_CCACHE_ENABLE=1`, `actions/cache/restore@v4` with prefix fallback, `ccache -s` + `-z`, and `CCACHE_DISABLE=1` / no cache restore on `refs/tags/v*`).
+  - [x] Wire `.github/actions/ccache`, post-build `ccache -c` / `ccache -s` summary output, and push-only `actions/cache/save@v4` (`main` or `ci-performance`, never PRs or tags) into all 10 compiling CI jobs, plus `DRIVELINK_DEPS_CACHE` restore/push-save (keyed by `changes.outputs.deps_key`) into the 7 FetchContent CI jobs in `.github/workflows/ci.yml`.
+  - [x] Add unit tests in `tools/tests/test_validate.py` (`--deps-key`, POSIX `DRIVELINK_DEPS_CACHE`, stdlib-only `WorkflowCacheTest`), `tools/tests/test_package_win.py`, and `tools/tests/test_package_ros.py`, and document CI ccache and FetchContent caching in `docs/development.md`.
+  - [x] Run `python tools/version.py --check` and `python tools/validate.py full --skip guide` (0 warnings across all 16 available local checks; `guide` left to CI).
+  - [ ] Open PR into `ci-performance`, inspect Phase 4 CI `ccache -s` cache sizes and `gh cache list` against the 10 GB repo budget (tune `CCACHE_MAXSIZE` or `arm64` caches if projected total exceeds ~9 GB), record before/after timings, and close out `plans/ci_performance/status.md`.
+- **Tests per step:**
+  - `tools/tests/test_validate.py`: `CcacheEnvTest` (`test_plan_host_normalizes_windows_deps_cache_to_posix`, `test_deps_cache_key_rotates_and_cli_prints_without_writing_report`) and stdlib-only `WorkflowCacheTest` verifying the 10 compiling jobs, push-only `actions/cache/save@v4` gating, distinct `(job, os, arch, toolchain)` keys (Debug vs Release), `idf: 'true'` on firmware jobs, `.github/actions/ccache` env/tag-disable rules, and `DRIVELINK_DEPS_CACHE` wiring across the 7 FetchContent jobs.
+  - `tools/tests/test_package_win.py`: `BuildDepsCacheTest` verifying `-DFETCHCONTENT_BASE_DIR` forwarding when `DRIVELINK_DEPS_CACHE` is set.
+  - `tools/tests/test_package_ros.py`: `PackageRosTest.test_main_treats_empty_deps_cache_env_as_none`.
+- **Validation gate:** `python tools/version.py --check`, `python tools/validate.py --deps-key`, `python tools/validate.py --only gen` during iteration, followed by `python tools/validate.py full --skip guide` before PR.
+- **Measurements:**
+  - **Before:**
+    - Phase 3 PR [#183](https://github.com/taruntom1/drivelink_v2/pull/183) `amd64`-only run (`47620972451`): `21` jobs ran, `17.58 min` wall (`1055 s`), `68.80` job-min, `host-windows-tests` `1043 s`.
+    - Phase 3 post-merge push run on `ci-performance` (`47626219925`): `29` jobs ran (`amd64` + `arm64`, 3 tag-only skipped), `18.07 min` wall (`1084 s`), `84.88` job-min, `host-windows-tests` `1066 s`.
+    - Existing repo caches before Phase 4: `windows-qt` (`457.43 MiB`) and `node-cache` (`54.61 MiB`).
+  - **After:** *(to be filled from Phase 4 PR CI run)*
+
 ### Phase 5 — Prebuilt CI images
 
 **Goal:** jobs start with their toolchain already installed (design §6).
