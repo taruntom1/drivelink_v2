@@ -19,7 +19,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 5c | SPI and I2C buses on the device | merged | [#165](https://github.com/taruntom1/drivelink_v2/pull/165) |
 | 6 | ESP32-S3 aux target | merged | [#167](https://github.com/taruntom1/drivelink_v2/pull/167), review follow-up [#168](https://github.com/taruntom1/drivelink_v2/pull/168) |
 | 7 | Two-devkit HIL (first bring-up) | merged | [#185](https://github.com/taruntom1/drivelink_v2/pull/185) |
-| 8a | Closed-loop wire codecs | in progress | |
+| 8a | Closed-loop wire codecs | in review | |
 | 8b | Closed-loop aux runtime and S3 timing | planned | |
 | 8c | DriveLink and host integration, powered bench | planned | |
 | 9 | STM32F411 target | planned | |
@@ -364,10 +364,25 @@ I2C retest with external pull-ups and powered actuator checks remain
 in the equipment-dependent follow-up. See the
 [test results](../hardware-log.md) and [follow-up criteria](../hardware-checklist.md#aux-equipment-dependent-follow-up).
 
+**Phase 8a (closed-loop wire codecs).** Both peers build aux link v2.
+The [wire contract](../../docs/protocol/aux-link.md) defines the closed-loop
+CONFIGURE record, basic and full cyclic images, and gain and integrator-reset
+mailbox transactions. The [common firmware](../../aux_controller/common/README.md)
+refuses CONFIGURE for the class until 8b implements it. The protocol
+ceilings are 157 command and 241 state bytes. The S3 I2C profile advertises
+a 160-byte state ceiling so packed replies fit its buffer. The disarmed
+regression covered the existing channels on both buses, with a clean I2C
+retry after two lost replies. See the [bench log](../hardware-log.md).
+
 ## Notes for later phases
 
 - Nothing in the repo may be named `aux` (with or without an extension):
   Windows reserves the name and Git for Windows refuses the path.
+- Phases 8b and 8c: for one closed-loop channel at 100 kHz, the I2C budget
+  estimates 10.78 ms for a packed basic exchange and 14.38 ms for full.
+  Either exceeds the bus's half-period allowance at the Phase 7 jumper
+  rate of 50 Hz. Choose the bus loop rate with the packed telemetry geometry
+  and the measured harness capability. The aux control timer is independent.
 - 2026-12-02: the plan was redone for the transport-agnostic design (SPI and
   I2C built and tested together) and closed-loop aux motors. Every phase is
   still planned; nothing from the old SPI-only plan was implemented.

@@ -1823,7 +1823,7 @@ the two-board digital probes.
 
 ### Phase 8 — Closed-loop motor
 
-Next: 8a, run the local validation gate and unloaded SPI/I2C regression.
+Next: 8a is done. Plan and implement 8b after the 8a PR merges.
 
 - **Decisions (2026-12-06):** Split into 8a (wire), 8b (aux runtime
   and timing) and 8c (DriveLink, host and powered bench). Bump the aux link
@@ -1875,12 +1875,17 @@ Estimated 1,400–1,900 changed lines (code, tests and docs).
   channel and operation token echoed on acknowledgement. Verify message
   lengths, malformed fields and unchanged outputs on failed decode.
   Update `docs/protocol/aux-link.md` and the relevant design sections.
-- [ ] Guard the new class in existing endpoints until 8b, verify v1 refusal
+- [x] Guard the new class in existing endpoints until 8b, verify v1 refusal
   and raw-I/O operation on v2. Run `gen native fw fw-nolog host-win
   aux-native aux-s3`, and the Phase 7 disarmed steady test on SPI and
   matched-rate I2C if the verified bare boards are available. Restore the
   original images and layout. Exit with v2 documented, both targets built
   and the old channels checked on each transport.
+
+The seven local software checks passed at `3c96d29`. The disarmed two-devkit
+SPI and I2C regression passed. The first I2C window lost two exchanges and
+the repeat at the same settings was clean. Both original images and the
+saved layout were restored. See the [bench log](../hardware-log.md).
 
 #### 8b — Aux runtime and timing
 

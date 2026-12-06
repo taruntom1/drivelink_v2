@@ -322,3 +322,7 @@ with the original loops-only layout, control at 1,000 Hz and sensor at
 `1d831bd5` at node 0. Both bus harnesses are connected. Both
 devkits are bare. See the [hardware log](hardware-log.md) and
 [bench ports](../docs/bench.md) for the restore evidence and port mapping.
+
+Phase 8a restored both of those firmware images and the saved loops-only
+layout, with DriveLink disarmed. COM3 and COM5 enumerated and the native
+COM4 console was absent after the run. See the [hardware log](hardware-log.md).
