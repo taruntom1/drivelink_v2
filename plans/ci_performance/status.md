@@ -14,7 +14,7 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 | 0 | Baseline, timings and timeouts | merged | [#180](https://github.com/taruntom1/drivelink_v2/pull/180) |
 | 1 | Builds that stay incremental | merged | [#181](https://github.com/taruntom1/drivelink_v2/pull/181) |
 | 2 | ccache everywhere, locally | merged | [#182](https://github.com/taruntom1/drivelink_v2/pull/182) |
-| 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | in progress | |
+| 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | in review | [#183](https://github.com/taruntom1/drivelink_v2/pull/183) |
 | 4 | Compiler and FetchContent caches in CI | planned | |
 | 5 | Prebuilt CI images | planned | |
 | 6 | Passes shared across worktrees | planned | |
@@ -95,3 +95,20 @@ See Continuity in the [implementation plan](implementation.md#continuity).
   - On this Windows PC, `guide` was skipped locally because `node`/`npm` are not installed (left to CI).
 - **Deviations from the design:**
   - Inside WSL, `linux_probe()` creates a per-worktree `~/.cache/drivelink/<worktree_key>/src` symlink pointing to the Windows checkout and sets `CCACHE_BASEDIR` to `~/.cache/drivelink/<worktree_key>/` instead of `/mnt/.../<worktree>`. Because the WSL build directory sits on the Linux filesystem outside the Windows worktree, pointing `CCACHE_BASEDIR` at `/mnt/...` left the distinct worktree folder name in relative paths (`28.70%` hit rate in initial testing); unifying `src` and the build dir under `<worktree_key>` raised WSL cross-worktree hits to `94.14%` ([design §5.2](design.md#52-how-it-is-switched-on)).
+
+### Phase 3 — CI job selection ([#183](https://github.com/taruntom1/drivelink_v2/pull/183))
+
+- **Available to later phases:**
+  - `tools/validate.py --affected [REV] [--all-arches]` prints a single JSON object `{checks, jobs, arches, matrices}` driven by `CI_JOBS`, `CI_ARCHES`, `PR_ARCHES`, `CI_MATRICES`, `SELECTS_ALL`, and `check_pathspec` ([CI docs](../../docs/development.md#ci-githubworkflowsciyml-and-githubworkflowsdocsyml)).
+  - `.github/workflows/ci.yml` runs the `changes` job on every `pull_request` (`opened`, `synchronize`, `reopened`, `labeled`), `push`, `v*` tag, and `workflow_dispatch`; PRs run only affected jobs and `amd64` matrix cells unless labelled `ci:full` (which passes `--all-arches` to include `arm64`), while pushes, tags, `workflow_dispatch`, changes under `.github/` or `tools/validate.py`, and git errors fail open to every job on both architectures.
+  - `tools/apt_repo.py build --complete [ARCH ...]` (fed via `DRIVELINK_APT_ARCHES` in `plan_apt_repo()`) verifies either the 13 `amd64` packages on PRs or all 26 `amd64`+`arm64` packages on pushes/tags/`ci:full` ([apt repo docs](../../packaging/apt/README.md#how-it-is-built-and-published)).
+  - The `firmware` CI matrix keeps `fw-nolog` and `fw-hil-app` while `firmware-package` serves as the zero-warning main firmware build (`fw` stays in `tools/validate.py` for local iteration).
+- **Measured effect:**
+  - Baseline full push runs on `ci-performance`: `29` jobs ran (`79.10`–`88.68` job-min, `14.10`–`18.77` min wall; `8` `arm64` cells = `11.63`–`14.47` job-min; `idf.py build (firmware)` = `2.15`–`2.50` job-min).
+  - PR [#183](https://github.com/taruntom1/drivelink_v2/pull/183) `amd64`-only run (`47620972451`): `21` jobs ran (`0` `arm64` cells, `0` `fw` job), `68.80` job-min (`17.58` min wall).
+  - PR [#183](https://github.com/taruntom1/drivelink_v2/pull/183) `ci:full` run (`47622489709`): `29` jobs ran (added all `8` `arm64` cells = `13.32` job-min, `0` `fw` job), `82.02` job-min (`17.33` min wall).
+  - Throwaway plans-only PR [#184](https://github.com/taruntom1/drivelink_v2/pull/184) (`47620997020`, closed and branch deleted): `1` job ran (`Select the jobs to run`, `6 s`), `17` skipped, `10 s` wall (`0.10` job-min).
+- **Known limits:**
+  - The push-to-`ci-performance` full run (`29` jobs across `amd64` and `arm64`) is triggered when PR #183 merges into `ci-performance`.
+  - Locally on this Windows PC, `guide` was skipped because `node`/`npm` are not installed (`guide-preview` passed in CI).
+- **Deviations from the design:** none.
