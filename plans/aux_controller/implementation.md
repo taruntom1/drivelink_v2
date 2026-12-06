@@ -1823,7 +1823,7 @@ the two-board digital probes.
 
 ### Phase 8 — Closed-loop motor
 
-  Next: Implement the approved 8b plan.
+  Next: 8b is done. Plan 8c after the 8b PR merges.
 
 - **Decisions (2026-12-06):** Split into 8a (wire), 8b (aux runtime
   and timing) and 8c (DriveLink, host and powered bench). Bump the aux link
@@ -1889,7 +1889,7 @@ saved layout were restored. See the [bench log](../hardware-log.md).
 
 #### 8b — Aux runtime and timing
 
-  Next: Run the software gate and the disarmed two-devkit bench regression.
+  Next: Phase 8b is done (in review).
 
 Implement resource validation and the shared cascade and encoder estimator
 in aux common. Bind the S3 control timer and the DriveLink link engine.
@@ -1928,9 +1928,13 @@ gate passing, and both S3 profiles built.
     target and wire references for the behavior implemented.
   - [x] Verify command freshness when a pre-transition setpoint or boundary
     frame is lost on either transport.
-  - [ ] Pass zero-warning `gen native fw fw-nolog host-win aux-native aux-s3`
+  - [x] Pass zero-warning `gen native fw fw-nolog host-win aux-native aux-s3`
     including both S3 builds. Run the disarmed two-devkit SPI and I2C
     regressions, restore the boards and layout, and log the results.
+
+  The seven local checks passed at `f53ed67`. The first I2C window had
+  three losses and the repeat passed on the same firmware. Both images
+  and the saved layout were restored. See the [hardware log](../hardware-log.md).
 
 #### 8c — DriveLink and host integration
 
@@ -1938,6 +1942,12 @@ Register the new controller, exercise the vdev plant and wait for applied
 gains from Tune, Identify and testgen. Verify descriptor parity, emergency
 force and the agent and ROS paths. Complete the Phase 8 software and
 powered bench gate above.
+
+  Bind the module's active-mode input receipt to the link engine's command
+  counter. Advance it on a receipt after the latest ARM or mode boundary.
+  Use the engine's parameter acknowledgement and reset APIs. In vdev, give
+  the simulated closed-loop motor and encoder the same channel index and
+  service the aux's control timer independently of bus transfers.
 
 ### Phase 9 — STM32F411 target
 

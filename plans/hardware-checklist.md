@@ -326,3 +326,7 @@ devkits are bare. See the [hardware log](hardware-log.md) and
 Phase 8a restored both of those firmware images and the saved loops-only
 layout, with DriveLink disarmed. COM3 and COM5 enumerated and the native
 COM4 console was absent after the run. See the [hardware log](hardware-log.md).
+
+Phase 8b verified both original flash images after its two-bus regression.
+COM3 returned to the saved disarmed layout and COM5 to the original SPI
+image. See the [hardware log](hardware-log.md).
