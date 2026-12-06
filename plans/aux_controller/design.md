@@ -679,7 +679,8 @@ so identical boards can share one bus without separate builds. DriveLink's
   `BusRecovered`, and holds `BusFault` until the bus has reopened with both
   lines released. This sequence gives SCL time to pulse on S3, where the
   IDF 5.5.2 task-side clear proceeds to a register reset without a
-  pulse-completion check. Verify the waveform in Phase 7.
+  pulse-completion check. Phase 7 verifies the recovery diagnostics.
+  Phase 12 captures the waveform with the digital fixture.
   The aux slave releases the bus itself when SCL stays low past a timeout
   (a timer on the F411, whose I2C has no hardware timeout) and resets its I2C
   peripheral. Phase 2: a line held low 100 ms cost three master resets and

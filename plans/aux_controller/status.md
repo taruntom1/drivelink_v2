@@ -23,6 +23,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 9 | STM32F411 target | planned | |
 | 10 | Aux bootloader and updates (the next core version) | planned | |
 | 11 | ROM recovery | planned | |
+| 12 | Three-microcontroller HIL | planned | |
 | Promote | `aux_controller` → `main` | planned | |
 
 ## Phase 7 interim handoff
@@ -35,8 +36,11 @@ recovered from held-line faults. Request interruptions passed on both
 buses. DriveLink is disarmed in its original layout on Windows and COM5
 is back on production SPI. See the
 [measured results](../hardware-log.md) and the [remaining checks](implementation.md#phase-7--two-devkit-hil-first-bring-up).
-The 400 kHz I2C loss threshold, timed waveforms, motor and ROS checks
-remain open. Keep the phase in progress until the bench gate passes.
+The Phase 7 gate now uses two bare S3s and jumpers. Its remaining checks
+are the 100 kHz / 50 Hz I2C steady window and both absent-peer windows,
+and unloaded SPI ROS. Phase 12 after ROM recovery uses the STM32H723
+for digital timing and controlled faults. External pull-ups and powered
+actuator checks are in the equipment-dependent follow-up.
 
 ## Handoffs
 
@@ -314,9 +318,10 @@ follow I2C aborts and open-drain bus clears. An absent address cannot hold
 the window open, and any valid reply cancels re-creation. The overload
 condition is sampled while armed and clears after a second of in-budget
 ticks. The bench smoke isolates each transport and saves a recovery record.
-The seven-check gate passed at `f71b205`. Phase 7 verifies the clear pulses,
-held lines and recovery evidence on the board. Review of IDF 5.5.2 found
-that the S3 fallback resets peripheral registers on transfer errors, so the
+The seven-check gate passed at `f71b205`. Phase 7 verifies held lines
+and recovery diagnostics. Phase 12 captures clear pulses at the pins.
+Review of IDF 5.5.2 found that the S3 fallback resets peripheral
+registers on transfer errors, so the
 cause of the zero reads observed in Phase 2 remains unproven.
 
 **Phase 6 (ESP32-S3 aux target).** The aux firmware runs on an S3:

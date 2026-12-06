@@ -60,7 +60,7 @@ The work is planned in `plans/aux_controller/`: `design.md` (what), `implementat
 ## 4. Check
 
 1. Run the phase's local gate, as "Validation and CI" in `implementation.md` defines it: the rows of the [checks before a PR](../../../docs/development.md#checks-before-a-pr) table for the areas the PR touches (the aux rows included), with `python tools/validate.py --only ...`, zero warnings; `full` when the PR adds or changes a check, a toolchain or the CI workflow. Read `build/validate/summary.json` for the result. Fix failures; never claim a check passed without its result. Name in the PR what the PC couldn't run and left to CI. On PRs into `aux_controller`, CI runs only the jobs `--affected` picks (once Phase 0 is merged); every job that runs must pass.
-2. Bench work: follow `docs/bench.md`, ask before driving outputs, restore the configuration. In Phases 2, 7, 8, 9 and 11 every bench check must run before the PR; stop and tell the user if hardware blocks one. In other phases, a missing board or a blocker makes a check deferred, recorded in `plans/hardware-checklist.md` with its pass criteria and moved into a named later phase. Log actual runs in `plans/hardware-log.md`.
+2. Bench work: follow `docs/bench.md`, ask before driving outputs, restore the configuration. Phases 2, 8, 9 and 11 require their bench checks before the PR. Phase 7 requires its two-devkit gate, and Phase 12 requires its third-board fixture gate. If a required check is blocked, report the blocker. Record deferred checks and their pass criteria in `plans/hardware-checklist.md`, with the named later phase or equipment-dependent follow-up. Log actual runs in `plans/hardware-log.md`.
 
 ## 5. Record and finish
 

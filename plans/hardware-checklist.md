@@ -255,7 +255,7 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
   rates are restored, disarmed. Record loop timings and stack marks above
   1 KiB free.
 
-### Responding aux timing and recovery (Phase 7)
+### Two-devkit HIL (Phase 7)
 
 - **Status.** Partial on two bare devkits on 2026-12-06. SPI passed
   the nominal steady and protocol cases. I2C with internal pull-ups only
@@ -265,33 +265,43 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
   release. The aux-in-reset abort trial also returned to cyclic with no
   controller reopen. See the
   [hardware log](hardware-log.md) for the completed and pending evidence.
-- **Run.** Use the directed [Phase 7 runner](../docs/bench.md#auxiliary-controller-phase-7)
-  and keep each report, COM5 console log and required raw waveform. Verify
-  the original layout and settings are restored after each case.
-- **Verify.** On both transports measure loop timing with a responding aux
-  using cyclic and packed mailbox exchanges. Trigger `AuxReset` and
-  `ConfigRejectReason` and compare tick runtimes with a matching baseline.
-  Scope I2C with SDA held low while SCL is high, with a target that releases
-  SDA during the clear pulses, and with SCL held low throughout an attempt.
-  Check bounded waits, the STOP waveform, and re-opening after release.
-  Repeat with a transfer abort that leaves both lines high. Use an absent
-  second address to exercise the reply deadline, and verify that healthy
-  frames on either address suppress re-creation.
-- **Pass.** The records arrive within the planned loop budget and rate cap.
-  I2C reports the stuck condition and recovery, valid frames resume, and
-  the bus can return to cyclic. Record observed recovery times and counts.
+- **Run.** Use the [bench procedure](../docs/bench.md#auxiliary-controller-phase-7)
+  and retain the device reports, COM5 console logs and digital pad evidence.
+  Restore the original layout and settings after each case.
 
-### Device, output and host matrix (Phase 7)
+| Check | Status | Pass evidence |
+|---|---|---|
+| Steady cyclic | SPI passed. I2C jumper-only window pending. | Run at least 10,000 clean exchanges with zero unexpected losses and loop overruns. SPI node 0 uses 10 MHz / 1 kHz. I2C uses matching master and aux clock settings at 100 kHz / 50 Hz. Record aux service time and more than 1 KiB free on both aux stacks. |
+| Reset and CONFIGURE refusal | Passed on both buses | Disarmed reset recovers cyclic with different session IDs. Reserved pin refusal reports the rejected channel and reason and blocks ARM. Device-side ticks stay in budget against the matching HELLO baseline, with at most one record per code per second. |
+| Armed link loss, request interruption and watchdog | Protocol passed on both buses. The I2C armed aux-reset case passed at 100 kHz / 50 Hz. | Fault disarms DriveLink, LinkLost clears, fault acknowledgement succeeds, and LinkDown blocks ARM while the link is down. Verify the aux watchdog latch and record its reported automatic timeout. |
+| Unloaded output pins | SPI and matched-rate I2C servo pad checks passed. SPI motor-pad watchdog check passed. | Observe commanded pulses, servo stop and park after DISARM and watchdog, and SPI PWM and enable held low until explicit re-arm and a fresh command. |
+| I2C held SDA, held SCL and missing response | Protocol passed | Held lines report clear attempts; reopening after release returns to cyclic. The aux-in-reset test reports aborts and resumes without a bus clear or reopen. |
+| I2C straps and absent peer | Both straps reached cyclic. Clean absent-peer windows pending. | Repeat the single-aux baseline on the matched jumper-only profile at each strap. Require absent-address aborts, zero healthy-node losses in the window, zero reopens and a return to steady cyclic traffic. |
+| WSL agent and unloaded ROS | Agent passed on both buses. Unloaded SPI ROS pending. | Discovery and link state agree with the direct session. With all actuator pins unloaded, publish finite stationary joint state from the aux-backed cascade joint, exercise controller activation and a zero velocity command, and verify disarm on teardown. Return COM3 to Windows. |
 
-| Check | SPI | I2C | Pass |
-|---|---|---|---|
-| Steady cyclic | Node 0 at 1 kHz | 0x28 at 100 Hz | 10,000 good exchanges with zero unexpected losses or loop overruns per bus. COM5 reports both stacks above 1 KiB. |
-| Disarmed reset, CONFIGURE refusal | Yes | Yes | Disarmed reset recovers cyclic and records distinct session IDs. Reserved pin refusal blocks ARM and records the rejected channel and reason. Device tick captures stay within the loop period alongside a matching baseline. |
-| Servo fallback | Both modes | Both modes | Physical pulses match command and park widths, or stop in stop-PWM mode. |
-| Armed cut, request cut, watchdog | Yes | Yes | Aux trips and outputs go safe. DriveLink faults and disarms, LinkLost clears after disarm, acknowledgement succeeds and LinkDown blocks ARM until recovery. SPI shows at most one stale reply after a trip and motor output stays off until explicit re-arm. |
-| Motor and reversal | Yes | | Correct encoder polarity at low duty, velocity tracking under cascade, and at least one PWM period of zero before DIR changes when the aux misses the zero command. |
-| Straps and absent peer | | 0x28 and 0x29 | The configured strap address reaches cyclic. An absent peer aborts within the reply deadline and a healthy reply suppresses re-creation. |
-| WSL agent and ROS | Agent and real joint | Agent | Discovery and link state agree with the direct session. The ROS joint publishes state, tracks commands, and disarms on teardown. COM3 returns to Windows. |
+### Three-microcontroller digital fixture (Phase 12)
+
+Use the two S3 endpoints and an STM32H723 fixture. Qualify the fixture on
+clean baseline traffic at each chosen clock before using its timestamps
+or injected faults. Keep the raw digital traces and measured resolution.
+
+| Check | Pass evidence |
+|---|---|
+| Wire timing and watchdog | Decode cyclic and packed transfers on both buses, measure I2C HELLO duration, and time the last valid request to safe outputs and the watchdog flag. SPI may show one stale reply after the watchdog trip. |
+| PWM and reversal | Measure unloaded servo command, stop and park timing on both buses. On SPI, verify the aux missed the selected zero-duty frame, then capture at least one full PWM period at zero before DIR changes. Capture enable and the watchdog-forced interval through explicit re-arm. |
+| I2C recovery waveforms | Capture SDA held, SDA released during clear, SCL held, and an abort with both lines high. Verify bounded waits, at most nine clear clocks, STOP when the lines permit it, and resumed cyclic traffic. Record clear/reopen counts and recovery times. |
+| Malformed peer reply | With each strap, show a malformed completed reply and a healthy reply in the same recreation window. Verify the healthy reply suppresses reopens and retains cyclic traffic. |
+
+### Aux equipment-dependent follow-up
+
+These checks need equipment beyond the digital fixture. Preserve their
+original outcomes and criteria separately from the Phase 7 and 12 gates.
+
+| Check | Needs | Pass evidence |
+|---|---|---|
+| Nominal 400 kHz I2C | External pull-ups and the normal harness | At 400 kHz and 100 Hz, record 10,000 clean exchanges with zero overruns, a clean absent-peer window for each strap, and nominal armed reset and unloaded servo fallback. Rerun any timed fixture case whose result depends on the nominal rate. |
+| Powered motor and physical ROS | Motor, encoder, driver, current-limited supply and hardware cutoff | Check encoder polarity at low duty, then SPI cascade velocity tracking. Run the physical ROS command check for state, motion tracking and disarm on teardown. |
+| Powered servo | Servo and its supply | Verify physical stop and park response under power on both buses. |
 
 ## Board state
 
