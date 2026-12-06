@@ -17,7 +17,7 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 | 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | merged | [#183](https://github.com/taruntom1/drivelink_v2/pull/183) |
 | 4 | Compiler and FetchContent caches in CI | merged | [#186](https://github.com/taruntom1/drivelink_v2/pull/186) |
 | 5 | Prebuilt CI images | merged | [#189](https://github.com/taruntom1/drivelink_v2/pull/189) |
-| 6 | Passes shared across worktrees | in progress | |
+| 6 | Passes shared across worktrees | in review | [#191](https://github.com/taruntom1/drivelink_v2/pull/191) |
 | 7 | Three concurrency levels | planned | |
 | Promote | `ci-performance` → `main` | planned | |
 
@@ -143,3 +143,19 @@ See Continuity in the [implementation plan](implementation.md#continuity).
 - **Deviations from the design:**
   - `guide-preview` stays on stock `runs-on: ubuntu-24.04` instead of a prebuilt `guide` container: measured on `47626219925` (`0 s` pull, `1 s` `setup-node` from toolcache, `0.05 s` `setup_linux.sh guide`), pulling a container would be slower (design §11).
   - Image publishing splits into `images-build` (parallel native `amd64`/`arm64` builds) + `images` (`docker buildx imagetools create`) instead of a single job with QEMU emulation, avoiding slow/flaky QEMU builds on Ubuntu 26.04.
+
+### Phase 6 — Passes shared across worktrees ([#191](https://github.com/taruntom1/drivelink_v2/pull/191))
+
+- **Available to later phases:**
+  - `tools/validate.py` exports `SHARED_PASSES_DIR` (`drivelink-validate`), `SHARED_PASSES_FILE` (`passes.json`), `SHARED_PASSES_LOCK` (`passes.lock`), `SHARED_PASSES_MAX_PER_CHECK` (`64`), `git_common_dir()`, `shared_passes_path()`, `_lock_file()`, `_write_json_atomic()`, `load_shared_passes()`, `lookup_shared_pass()`, `record_shared_pass()`, `load_worktree_state()`, `save_worktree_state()`, and `format_reused_note()` ([validation docs](../../docs/development.md#validation-toolsvalidatepy)).
+  - Passed checks are persisted in `$(git rev-parse --git-common-dir)/drivelink-validate/passes.json` under `passes.<check>.<fingerprint>` (atomic writes via `_write_json_atomic` + advisory file and thread locking via `_lock_file` on `passes.lock`), while `build/validate/state.json` keeps only per-worktree state (`warned`, `build_dir`).
+  - `source_snapshot()` and `execution.source` now include `worktree` (resolved checkout path); matching passes from another worktree report `status: "reused"` with the originating `execution.source` and `[from <worktree> @ <sha7>]` in the console summary, without claiming stale local logs.
+- **Measured effect:**
+  - Post-merge Phase 5 push run `47654616722` on `ci-performance` passed across all `29` active jobs (`images-build`/`images` skipped) and saved all `18` warm `ccache` entries.
+  - Local `validate.py full --skip guide` at `06f0f7e` passed all `16` available checks (`0` warnings) in `2119.9 s` (`35.3 min`); in a second fresh temporary worktree at `06f0f7e`, `python tools/validate.py full --skip guide` completed in **`4 s`** with **`16 / 16` checks `reused`** (vs `0 / 16` before Phase 6), preserving `execution.source.worktree` = `shared_passes_ci_performance` and `execution.source.revision` = `06f0f7e3d14e94ee07de4e9c71acac24af2f0d47`.
+  - PR [#191](https://github.com/taruntom1/drivelink_v2/pull/191) CI run (`47659621398`) passed all `21` selected jobs in **`521 s` (`8.68 min`)** wall clock (`images-build`/`images` skipped).
+- **Known limits:**
+  - Shared passes are keyed by input fingerprint (`--force` is still required after a toolchain update or when a `reused` check's originating log file in another worktree has since been removed).
+  - Locally on this Windows PC, `guide` was skipped because `node`/`npm` are not installed (`guide-preview` passed in CI).
+  - `CI` disables `shared_passes_path()` (`None`) because CI runners do not share worktrees and `fingerprint()` returns `None` under `CI`.
+- **Deviations from the design:** none.
