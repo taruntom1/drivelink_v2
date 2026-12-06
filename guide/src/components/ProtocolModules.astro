@@ -1,0 +1,182 @@
+---
+import generated from '../data/generated.json';
+
+export interface Props {
+  /** Optional allowlist of module type names (e.g. ['controller.cascade_pid']). Defaults to all types. */
+  types?: string[];
+}
+
+const { types: filterTypes } = Astro.props;
+
+const allTypes = generated.protocol.types;
+const moduleTypes = filterTypes
+  ? allTypes.filter((entry) => filterTypes.includes(entry.type))
+  : allTypes;
+
+function slugify(label: string): string {
+  return label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'module';
+}
+
+type ModuleEntry = (typeof allTypes)[number];
+type ItemRow = ModuleEntry['params'][number];
+
+interface ItemSection {
+  key: 'params' | 'signals' | 'inputs';
+  title: string;
+  items: ItemRow[];
+}
+
+function itemSections(mod: ModuleEntry): ItemSection[] {
+  const sections: ItemSection[] = [
+    { key: 'params', title: 'Params', items: mod.params },
+    { key: 'signals', title: 'Signals', items: mod.signals },
+    { key: 'inputs', title: 'Inputs', items: mod.inputs },
+  ];
+  return sections.filter((section) => section.items.length > 0);
+}
+---
+
+<div class="dl-proto-modules">
+  {
+    moduleTypes.map((mod) => {
+      const modSlug = slugify(mod.type);
+      const sections = itemSections(mod);
+      const hasActionDesc = mod.actions.some((action) => Boolean(action.description));
+      return (
+        <section class="dl-proto-module" aria-labelledby={modSlug}>
+          <h2 id={modSlug}>{mod.type}</h2>
+          <div class="dl-proto-meta">
+            <span class="dl-proto-badge dl-proto-badge--cyan">Type ID {mod.typeIdHex}</span>
+            {mod.loops.length > 0 ? (
+              mod.loops.map((loopKind) => (
+                <span
+                  class={`dl-proto-badge ${
+                    loopKind === 'realtime' ? 'dl-proto-badge--amber' : 'dl-proto-badge--emerald'
+                  }`}
+                >
+                  loop: {loopKind}
+                </span>
+              ))
+            ) : (
+              <span class="dl-proto-badge">built-in (config task)</span>
+            )}
+          </div>
+          {mod.description && <p>{mod.description}</p>}
+
+          {sections.map((section) => {
+            const hasRange = section.items.some((item) => Boolean(item.range));
+            const hasDefault = section.items.some((item) => Boolean(item.default));
+            const hasFlags = section.items.some((item) => item.flags.length > 0);
+            const hasDesc = section.items.some((item) => Boolean(item.description));
+            return (
+              <>
+                <h3 id={`${modSlug}-${section.key}`}>{section.title}</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Id</th>
+                      <th scope="col">Name</th>
+                      <th scope="col">Type</th>
+                      <th scope="col">Unit</th>
+                      {hasRange && <th scope="col">Range</th>}
+                      {hasDefault && <th scope="col">Default</th>}
+                      {hasFlags && <th scope="col">Flags</th>}
+                      {hasDesc && <th scope="col">Description</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {section.items.map((item) => (
+                      <tr>
+                        <td>
+                          <code>{item.idHex}</code>
+                        </td>
+                        <td>
+                          <code>{item.name}</code>
+                        </td>
+                        <td>{item.typeDisplay}</td>
+                        <td>{item.unit || '—'}</td>
+                        {hasRange && <td>{item.range || '—'}</td>}
+                        {hasDefault && <td>{item.default || '—'}</td>}
+                        {hasFlags && (
+                          <td>
+                            {item.flags.length > 0 ? (
+                              <span class="dl-proto-flags">
+                                {item.flags.map((flag) => (
+                                  <span class="dl-proto-badge">{flag}</span>
+                                ))}
+                              </span>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        )}
+                        {hasDesc && <td>{item.description || '—'}</td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            );
+          })}
+
+          {mod.actions.length > 0 && (
+            <>
+              <h3 id={`${modSlug}-actions`}>Actions</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Id</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Runs in</th>
+                    <th scope="col">Args</th>
+                    <th scope="col">Results</th>
+                    <th scope="col">Blob</th>
+                    {hasActionDesc && <th scope="col">Description</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {mod.actions.map((action) => (
+                    <tr>
+                      <td>
+                        <code>{action.idHex}</code>
+                      </td>
+                      <td>
+                        <code>{action.name}</code>
+                      </td>
+                      <td>
+                        <code>{action.runsIn}</code>
+                      </td>
+                      <td>{action.argsDisplay}</td>
+                      <td>{action.resultsDisplay}</td>
+                      <td>
+                        <code>{action.blob}</code>
+                      </td>
+                      {hasActionDesc && <td>{action.description || '—'}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+
+          {mod.retired.length > 0 && (
+            <>
+              <h3 id={`${modSlug}-retired`}>Retired IDs</h3>
+              <p>These IDs are never reused.</p>
+              <ul>
+                {mod.retired.map((item) => (
+                  <li>
+                    <code>{item.idHex}</code> <s>{item.name}</s>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      );
+    })
+  }
+</div>

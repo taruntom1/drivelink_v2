@@ -61,16 +61,19 @@ class CommandTest(unittest.TestCase):
             checked = [' '.join(step.argv[1:]) for step in validate.plan_gen('1') if 'gen_notices' in step.argv[1]]
         self.assertEqual(written, checked)
 
-    def test_guide_creates_its_environment_once(self):
+    def test_guide_installs_npm_dependencies_once(self):
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.object(dev, 'VENV_PYTHON', Path(folder) / 'python'):
+                mock.patch.object(validate, 'need_yaml'), \
+                mock.patch.object(validate, 'need'), \
+                mock.patch.object(dev, 'GUIDE_NODE_MODULES', Path(folder) / 'node_modules'):
             dev.guide(dev.arguments(['guide', 'build']))
-            self.assertEqual([call.args[0][1:3] for call in self.run_mock.call_args_list],
-                             [['-m', 'venv'], ['-m', 'pip'], ['tools/guide.py', 'build']])
+            self.assertEqual([call.args[0] for call in self.run_mock.call_args_list],
+                             [['npm', '--prefix', 'guide', 'ci'], [dev.sys.executable, 'tools/guide.py', 'build']])
             self.run_mock.reset_mock()
-            dev.VENV_PYTHON.touch()
+            dev.GUIDE_NODE_MODULES.mkdir()
             dev.guide(dev.arguments(['guide', 'serve']))
-            self.assertEqual([call.args[0][1:] for call in self.run_mock.call_args_list], [['tools/guide.py', 'serve']])
+            self.assertEqual([call.args[0] for call in self.run_mock.call_args_list],
+                             [[dev.sys.executable, 'tools/guide.py', 'serve']])
 
     def test_errors_are_messages(self):
         for error, code in ((validate.Unavailable('x'), 2), (dev.ToolError('x'), 1)):

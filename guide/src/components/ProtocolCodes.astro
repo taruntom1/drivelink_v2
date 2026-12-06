@@ -1,0 +1,154 @@
+---
+import generated from '../data/generated.json';
+
+export type ProtocolCodesSection = 'result' | 'detail' | 'diag' | 'all';
+
+export interface Props {
+  /** Which table(s) to render. Defaults to 'all' (includes section headings). */
+  section?: ProtocolCodesSection;
+}
+
+const { section = 'all' } = Astro.props;
+const { results, details, diagnostics } = generated.protocol;
+
+const showResult = section === 'all' || section === 'result';
+const showDetail = section === 'all' || section === 'detail';
+const showDiag = section === 'all' || section === 'diag';
+const includeHeadings = section === 'all';
+---
+
+{
+  showResult && (
+    <>
+      {includeHeadings && <h2 id="request-result">Request result</h2>}
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Code</th>
+            <th scope="col">Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {results.map((entry) => (
+            <tr>
+              <td>
+                <code>{entry.code}</code>
+              </td>
+              <td>
+                <code>{entry.name}</code>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  )
+}
+
+{
+  showDetail && (
+    <>
+      {includeHeadings && <h2 id="request-detail">Request detail</h2>}
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Code</th>
+            <th scope="col">Detail</th>
+          </tr>
+        </thead>
+        <tbody>
+          {details.map((entry) => (
+            <tr>
+              <td>
+                <code>{entry.code}</code>
+              </td>
+              <td>
+                <code>{entry.name}</code>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  )
+}
+
+{
+  showDiag && (
+    <>
+      {includeHeadings && <h2 id="diagnostic-codes">Diagnostic codes</h2>}
+      <table class="dl-proto-table--diag">
+        <thead>
+          <tr>
+            <th scope="col">Source</th>
+            <th scope="col">Code</th>
+            <th scope="col">Name</th>
+            <th scope="col">Severity</th>
+            <th scope="col">Kind</th>
+            <th scope="col">Clears</th>
+            <th scope="col">Safety</th>
+            <th scope="col">arg0</th>
+            <th scope="col">arg1</th>
+            <th scope="col">Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          {diagnostics.map((entry) => (
+            <tr>
+              <td>
+                <code>{entry.source}</code> ({entry.sourceIdHex})
+              </td>
+              <td>
+                <code>{entry.codeHex}</code>
+              </td>
+              <td>
+                {entry.retired ? (
+                  <>
+                    <s>
+                      <code>{entry.name}</code>
+                    </s>{' '}
+                    (retired)
+                  </>
+                ) : (
+                  <code>{entry.name}</code>
+                )}
+              </td>
+              <td>
+                <span
+                  class={`dl-proto-badge ${
+                    entry.severity === 'error'
+                      ? 'dl-proto-badge--rose'
+                      : 'dl-proto-badge--amber'
+                  }`}
+                >
+                  {entry.severity}
+                </span>
+              </td>
+              <td>
+                <code>{entry.kind}</code>
+              </td>
+              <td>{entry.clears ? 'yes' : 'no'}</td>
+              <td>
+                {entry.blocksArm || entry.disarms ? (
+                  <span class="dl-proto-flags">
+                    {entry.blocksArm && (
+                      <span class="dl-proto-badge dl-proto-badge--amber">blocks_arm</span>
+                    )}
+                    {entry.disarms && (
+                      <span class="dl-proto-badge dl-proto-badge--rose">disarms</span>
+                    )}
+                  </span>
+                ) : (
+                  '—'
+                )}
+              </td>
+              <td>{entry.arg0}</td>
+              <td>{entry.arg1}</td>
+              <td>{entry.description}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  )
+}

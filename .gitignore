@@ -97,3 +97,12 @@ build_bench/
 build_xip/
 build_debug/
 build_ota/
+
+# Astro Starlight guide (generated / local staging)
+guide/node_modules/
+guide/dist/
+guide/.astro/
+guide/public/flash/
+guide/public/images/screenshots/
+guide/public/esp-web-tools/
+guide/public/third-party/

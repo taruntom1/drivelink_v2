@@ -1,0 +1,112 @@
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'guide/**'
+      - 'protocol/defs/**'
+      - 'tools/guide.py'
+      - 'VERSION'
+      - '.github/workflows/docs.yml'
+  pull_request:
+    paths:
+      - 'guide/**'
+      - 'protocol/defs/**'
+      - 'tools/guide.py'
+      - 'VERSION'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and check user guide
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact_name: ${{ steps.pages-artifact.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: guide/package-lock.json
+      - name: Install guide Python dependencies
+        run: sudo sh tools/setup_linux.sh guide
+      - name: Run guide unit tests
+        run: python3 -m unittest discover -s guide/tests
+      - name: Fetch existing gh-pages snapshot (if present)
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: gh-pages
+          path: build/gh-pages
+          fetch-depth: 1
+      - name: Prepare generated guide data and vendor assets
+        run: |
+          if [ -d build/gh-pages ]; then
+            python3 tools/guide.py prepare --from-published build/gh-pages
+          else
+            python3 tools/guide.py prepare
+          fi
+      - name: Install Astro and Starlight dependencies
+        working-directory: guide
+        run: npm ci
+      - name: Build Astro guide and Pagefind search index
+        working-directory: guide
+        env:
+          ASTRO_TELEMETRY_DISABLED: '1'
+        run: npm run build
+      - name: Audit built HTML, links, SVG IDs and Pagefind index
+        run: python3 tools/guide.py check --site guide/dist
+      - name: Stage Pages output while preserving the signed apt repository
+        if: github.event_name != 'pull_request'
+        run: |
+          set -eu
+          rm -rf build/pages build/apt-preserved
+          if [ -e build/gh-pages/dists ] || [ -e build/gh-pages/pool ] || [ -e build/gh-pages/drivelink-archive-keyring.asc ]; then
+            mkdir -p build/apt-preserved
+            cp -a build/gh-pages/dists build/apt-preserved/
+            cp -a build/gh-pages/pool build/apt-preserved/
+            cp -a build/gh-pages/drivelink-archive-keyring.asc build/apt-preserved/
+            python3 tools/guide.py combine --site guide/dist --apt build/apt-preserved --out build/pages
+            python3 tools/apt_repo.py verify --repo build/pages --key build/apt-preserved/drivelink-archive-keyring.asc
+          else
+            echo "No existing signed apt repository on gh-pages; staging guide only."
+            cp -a guide/dist build/pages
+          fi
+      - name: Name this attempt's Pages artifact
+        if: github.event_name != 'pull_request'
+        id: pages-artifact
+        run: echo "name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          name: ${{ steps.pages-artifact.outputs.name }}
+          path: build/pages
+          include-hidden-files: true
+
+  deploy:
+    name: Deploy user guide to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}

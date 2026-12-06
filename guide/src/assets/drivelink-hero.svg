@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 380" width="480" height="380" fill="none" role="img" aria-label="DriveLink ESP32-S3 motion controller connected to a motor, quadrature encoder, BNO055 IMU, and live host telemetry plot">
+  <defs>
+    <pattern id="dl-hero-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#233044"/>
+    </pattern>
+    <linearGradient id="dl-hero-bg" x1="0" y1="0" x2="480" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f1520"/>
+      <stop offset="100%" stop-color="#0b0f17"/>
+    </linearGradient>
+    <linearGradient id="dl-hero-chip" x1="152" y1="74" x2="328" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#142747"/>
+      <stop offset="100%" stop-color="#101a2d"/>
+    </linearGradient>
+    <linearGradient id="dl-hero-trace-fill" x1="0" y1="258" x2="0" y2="346" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0.0"/>
+    </linearGradient>
+    <marker id="dl-hero-arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 2 L 8 5 L 1 8 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="dl-hero-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 2 L 8 5 L 1 8 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="dl-hero-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 2 L 8 5 L 1 8 z" fill="#34d399"/>
+    </marker>
+    <marker id="dl-hero-arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 2 L 8 5 L 1 8 z" fill="#a78bfa"/>
+    </marker>
+  </defs>
+
+  <!-- Outer technical frame -->
+  <rect x="6" y="6" width="468" height="368" rx="16" fill="url(#dl-hero-bg)" stroke="#2b3a50" stroke-width="1.5"/>
+  <rect x="14" y="14" width="452" height="352" rx="11" fill="url(#dl-hero-dots)"/>
+
+  <!-- Top telemetry header strip -->
+  <rect x="24" y="24" width="432" height="32" rx="8" fill="#131b27" stroke="#263447" stroke-width="1"/>
+  <circle cx="40" cy="40" r="4.5" fill="#34d399"/>
+  <text x="52" y="44" fill="#eef2f6" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="700">DriveLink Runtime</text>
+  <rect x="178" y="30" width="90" height="20" rx="10" fill="#132a4f" stroke="#3b7be8" stroke-width="1"/>
+  <text x="223" y="43.5" text-anchor="middle" fill="#9bc0ff" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" font-weight="600">CORE v12</text>
+  <rect x="276" y="30" width="84" height="20" rx="10" fill="#0d2a1f" stroke="#34d399" stroke-width="1"/>
+  <text x="318" y="43.5" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" font-weight="600">1000 Hz RT</text>
+  <text x="444" y="43.5" text-anchor="end" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.5">921.6k 8N1</text>
+
+  <!-- Left column: Host / Agent / ROS 2 stack -->
+  <rect x="22" y="76" width="98" height="128" rx="10" fill="#111a28" stroke="#38bdf8" stroke-width="1.3"/>
+  <text x="71" y="95" text-anchor="middle" fill="#7dd3fc" font-family="Inter, system-ui, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.06em">HOST STACK</text>
+  <rect x="30" y="105" width="82" height="24" rx="6" fill="#0f2538" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1"/>
+  <text x="71" y="120.5" text-anchor="middle" fill="#e2e8f0" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="600">Desktop GUI</text>
+  <rect x="30" y="136" width="82" height="24" rx="6" fill="#211838" stroke="#a78bfa" stroke-opacity="0.6" stroke-width="1"/>
+  <text x="71" y="151.5" text-anchor="middle" fill="#ddd6fe" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="600">ROS 2 / CLI</text>
+  <rect x="30" y="167" width="82" height="26" rx="6" fill="#171f2c" stroke="#64748b" stroke-width="1"/>
+  <text x="71" y="183.5" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9">agent :47620</text>
+
+  <!-- Center: ESP32-S3 Controller Node -->
+  <rect x="152" y="74" width="176" height="132" rx="12" fill="url(#dl-hero-chip)" stroke="#3b7be8" stroke-width="1.8"/>
+  <text x="240" y="94" text-anchor="middle" fill="#9bc0ff" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" font-weight="700" letter-spacing="0.06em">ESP32-S3</text>
+  <text x="240" y="110" text-anchor="middle" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="700">Self-Describing Core</text>
+
+  <!-- Core 1 RT Loop -->
+  <rect x="162" y="120" width="156" height="24" rx="6" fill="#0d2a1f" stroke="#34d399" stroke-width="1"/>
+  <text x="170" y="135.5" fill="#6ee7b7" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.2" font-weight="600">Core 1 · control</text>
+  <text x="310" y="135.5" text-anchor="end" fill="#a7f3d0" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8">1 kHz</text>
+
+  <!-- Core 0 Sensor Loop -->
+  <rect x="162" y="150" width="156" height="24" rx="6" fill="#211838" stroke="#a78bfa" stroke-width="1"/>
+  <text x="170" y="165.5" fill="#c4b5fd" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.2" font-weight="600">Core 0 · sensor</text>
+  <text x="310" y="165.5" text-anchor="end" fill="#ddd6fe" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8">100 Hz</text>
+
+  <!-- Safety Monitor bar -->
+  <rect x="162" y="180" width="156" height="18" rx="5" fill="#361419" stroke="#fb7185" stroke-width="1"/>
+  <text x="240" y="192.5" text-anchor="middle" fill="#fda4af" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8" font-weight="600">SAFETY · WDT 200 ms</text>
+
+  <!-- Right Top: Motor + Encoder -->
+  <rect x="358" y="76" width="100" height="58" rx="10" fill="#261c0c" stroke="#fbbf24" stroke-width="1.3"/>
+  <text x="408" y="95" text-anchor="middle" fill="#fcd34d" font-family="Inter, system-ui, sans-serif" font-size="10.5" font-weight="700">Motor + Enc</text>
+  <text x="408" y="111" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8">PWM 25 kHz</text>
+  <text x="408" y="124" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8">PCNT 4× Quad</text>
+
+  <!-- Right Bottom: BNO055 IMU -->
+  <rect x="358" y="148" width="100" height="56" rx="10" fill="#1e1732" stroke="#a78bfa" stroke-width="1.3"/>
+  <text x="408" y="167" text-anchor="middle" fill="#c4b5fd" font-family="Inter, system-ui, sans-serif" font-size="10.5" font-weight="700">BNO055 IMU</text>
+  <text x="408" y="183" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8">I²C 400 kHz</text>
+  <text x="408" y="196" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.4">0x28 · Quat/Gyro</text>
+
+  <!-- Orthogonal connectors -->
+  <!-- Host <-> ESP32-S3 -->
+  <path d="M 124 138 L 148 138" stroke="#38bdf8" stroke-width="1.8" marker-start="url(#dl-hero-arr-cyan)" marker-end="url(#dl-hero-arr-cyan)"/>
+  <rect x="122" y="118" width="28" height="14" rx="4" fill="#131b27" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="0.9"/>
+  <text x="136" y="128" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8">UART</text>
+
+  <!-- ESP32-S3 -> Motor PWM (top) -->
+  <path d="M 328 96 L 354 96" stroke="#fbbf24" stroke-width="1.6" marker-end="url(#dl-hero-arr-amber)"/>
+  <!-- Encoder -> ESP32-S3 Feedback (below) -->
+  <path d="M 358 118 L 332 118" stroke="#34d399" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#dl-hero-arr-emerald)"/>
+
+  <!-- BNO055 <-> ESP32-S3 -->
+  <path d="M 354 176 L 332 176" stroke="#a78bfa" stroke-width="1.6" marker-start="url(#dl-hero-arr-violet)" marker-end="url(#dl-hero-arr-violet)"/>
+
+  <!-- Bottom panel: Closed-loop step response telemetry plot -->
+  <rect x="24" y="224" width="432" height="132" rx="10" fill="#101722" stroke="#263447" stroke-width="1.2"/>
+  <text x="38" y="244" fill="#94a3b8" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="700" letter-spacing="0.06em">LIVE CASCADE PID STEP TELEMETRY</text>
+
+  <!-- Legend pills -->
+  <circle cx="290" cy="240" r="3.5" fill="#38bdf8"/>
+  <text x="298" y="243.5" fill="#cbd5e1" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9">vel_sp</text>
+  <circle cx="348" cy="240" r="3.5" fill="#34d399"/>
+  <text x="356" y="243.5" fill="#cbd5e1" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9">vel</text>
+  <circle cx="390" cy="240" r="3.5" fill="#fbbf24"/>
+  <text x="398" y="243.5" fill="#cbd5e1" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9">duty</text>
+
+  <!-- Plot grid -->
+  <line x1="38" y1="264" x2="442" y2="264" stroke="#1e293b" stroke-width="1"/>
+  <line x1="38" y1="290" x2="442" y2="290" stroke="#1e293b" stroke-width="1"/>
+  <line x1="38" y1="316" x2="442" y2="316" stroke="#1e293b" stroke-width="1"/>
+  <line x1="38" y1="342" x2="442" y2="342" stroke="#334155" stroke-width="1"/>
+
+  <!-- Duty trace (subtle amber pulse during acceleration) -->
+  <path d="M 38 340 L 116 340 L 122 276 Q 134 282 152 308 T 218 320 L 348 320 L 354 338 L 442 338" stroke="#fbbf24" stroke-opacity="0.7" stroke-width="1.4" stroke-dasharray="4 3"/>
+
+  <!-- Target velocity_sp step (cyan dashed) -->
+  <path d="M 38 340 L 118 340 L 118 272 L 350 272 L 350 340 L 442 340" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 3"/>
+
+  <!-- Measured velocity closed-loop curve + area fill (emerald solid) -->
+  <path d="M 38 340 L 118 340 C 134 340 140 264 166 268 C 186 271 200 273 226 272 L 350 272 C 366 272 374 342 400 340 L 442 340 L 442 342 L 38 342 Z" fill="url(#dl-hero-trace-fill)"/>
+  <path d="M 38 340 L 118 340 C 134 340 140 264 166 268 C 186 271 200 273 226 272 L 350 272 C 366 272 374 342 400 340 L 442 340" stroke="#34d399" stroke-width="2.4" stroke-linecap="round"/>
+
+  <!-- Settled sample highlight dot -->
+  <circle cx="246" cy="272" r="4" fill="#0f1520" stroke="#34d399" stroke-width="2"/>
+  <rect x="256" y="256" width="84" height="17" rx="4" fill="#0d2a1f" stroke="#34d399" stroke-width="0.9"/>
+  <text x="298" y="267.5" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8">4.00 rad/s</text>
+</svg>

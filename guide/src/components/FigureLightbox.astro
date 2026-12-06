@@ -1,0 +1,36 @@
+---
+---
+
+<dialog
+  class="dl-lightbox not-content"
+  aria-modal="true"
+  aria-label="Enlarged figure"
+>
+  <button
+    type="button"
+    class="dl-lightbox__close"
+    aria-label="Close enlarged figure"
+  >
+    <svg
+      viewBox="0 0 20 20"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M5 5l10 10M15 5L5 15" />
+    </svg>
+  </button>
+  <div class="dl-lightbox__stage" data-zoomed="false" data-dragging="false">
+    <div class="dl-lightbox__media"></div>
+  </div>
+  <div class="dl-lightbox__caption" hidden></div>
+</dialog>
+
+<script>
+  import '../scripts/figure-lightbox';
+</script>
