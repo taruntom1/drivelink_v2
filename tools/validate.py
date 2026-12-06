@@ -374,7 +374,8 @@ def plan_host(preset, configure_preset, jobs, env=None, ctest_cap=4):
     configure = ['cmake', '--preset', configure_preset]
     deps = (env if env is not None else os.environ).get('DRIVELINK_DEPS_CACHE')
     if deps:
-        configure.append(f'-DFETCHCONTENT_BASE_DIR={Path(deps).as_posix() if WINDOWS else deps}')
+        deps_arg = deps.replace('\\', '/') if WINDOWS else deps
+        configure.append(f'-DFETCHCONTENT_BASE_DIR={deps_arg}')
     return [
         Step('configure', configure, superbuild, env),
         Step('build', ['cmake', '--build', '--preset', preset, '--parallel', jobs], superbuild, env),

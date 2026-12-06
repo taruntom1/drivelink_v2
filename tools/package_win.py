@@ -131,7 +131,8 @@ def build(out, jobs):
     configure = ['cmake', '--preset', PRESET]
     deps_cache = os.environ.get('DRIVELINK_DEPS_CACHE')
     if deps_cache:
-        configure.append(f'-DFETCHCONTENT_BASE_DIR={Path(deps_cache).as_posix()}')
+        deps_arg = deps_cache.replace('\\', '/')
+        configure.append(f'-DFETCHCONTENT_BASE_DIR={deps_arg}')
     for argv in (configure,
                  ['cmake', '--build', '--preset', PRESET, '--parallel', str(jobs)]):
         if run(argv, env=env, cwd=SUPERBUILD, log=log).returncode != 0:
