@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # ci-performance: every job on each merged phase PR (temporary; removed by promote PR).
+    branches: [main, ci-performance]
     # A v<VERSION> tag also publishes a GitHub Release (job release).
     tags: ['v*']
   pull_request:
@@ -22,6 +23,7 @@ jobs:
   host-windows-tests:
     name: Host Windows tests (Qt MinGW 13.1)
     runs-on: windows-2025
+    timeout-minutes: 55
     env:
       CMAKE_PREFIX_PATH: C:/Qt/6.12.0/mingw_64
     defaults:
@@ -43,6 +45,7 @@ jobs:
   host-windows-package:
     name: Host Windows package (installer)
     runs-on: windows-2025
+    timeout-minutes: 35
     env:
       CMAKE_PREFIX_PATH: C:/Qt/6.12.0/mingw_64
     defaults:
@@ -77,6 +80,7 @@ jobs:
     name: Host Linux tests (Ubuntu 26.04)
     runs-on: ubuntu-latest
     container: ubuntu:26.04
+    timeout-minutes: 35
     steps:
       # actions/checkout needs git to keep a repository; every other package
       # comes from tools/setup_linux.sh.
@@ -110,6 +114,7 @@ jobs:
     name: drivelink-agent build and tests (Ubuntu 26.04)
     runs-on: ubuntu-latest
     container: ubuntu:26.04
+    timeout-minutes: 15
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
@@ -133,6 +138,7 @@ jobs:
     name: ROS 2 ${{ matrix.distro }} (drivelink_hardware)
     runs-on: ubuntu-latest
     container: ros:${{ matrix.distro }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -159,6 +165,7 @@ jobs:
     name: Linux packages (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     container: ubuntu:${{ matrix.release }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -197,6 +204,7 @@ jobs:
     needs: linux-package
     runs-on: ${{ matrix.runner }}
     container: ubuntu:${{ matrix.release }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -231,6 +239,7 @@ jobs:
     name: ROS packages (${{ matrix.distro }}, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     container: ros:${{ matrix.distro }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -269,6 +278,7 @@ jobs:
     needs: [linux-package, ros-deb]
     runs-on: ubuntu-latest
     container: ubuntu:26.04
+    timeout-minutes: 10
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
@@ -307,6 +317,7 @@ jobs:
     needs: apt-repo
     runs-on: ${{ matrix.runner }}
     container: ros:${{ matrix.distro }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -337,6 +348,7 @@ jobs:
     name: idf.py build (${{ matrix.name }})
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.2
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -364,6 +376,7 @@ jobs:
     name: Firmware package (ESP32-S3)
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.2
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Reconfigure, build (zero warnings), package
@@ -386,6 +399,7 @@ jobs:
     name: User guide preview and apt repository
     needs: [host-linux-tests, firmware-package, apt-repo]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -436,6 +450,7 @@ jobs:
     needs: [host-windows-tests, host-windows-package, host-linux-tests, agent, linux-package,
             linux-install, apt-install, firmware, firmware-package, native-tests, guide-preview]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -481,6 +496,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: release
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     environment: apt-repo
     outputs:
       artifact_name: ${{ steps.pages-artifact.outputs.name }}
@@ -551,6 +567,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: apt-publish
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write
@@ -568,6 +585,7 @@ jobs:
     name: Native unit tests
     runs-on: ubuntu-latest
     container: ubuntu:26.04
+    timeout-minutes: 10
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
