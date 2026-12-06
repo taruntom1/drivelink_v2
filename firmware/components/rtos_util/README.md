@@ -17,12 +17,13 @@ Owns one task with a cooperative stop and a real join, so a task is never delete
 
 ## TaskTimer ([`task_timer.hpp`](include/task_timer.hpp))
 
-A periodic `esp_timer` with task dispatch and `skip_unhandled_events` whose callback only notifies a `StoppableTask`. The woken task's `ulTaskNotifyTake(pdTRUE, timeout)` count is the number of periods elapsed since it last woke, plus one for a stop request. Not copyable or movable; the destructor calls `destroy()`.
+An `esp_timer` with task dispatch and `skip_unhandled_events` whose callback only notifies a `StoppableTask`. A periodic timer wakes the task repeatedly. A one-shot timer schedules a wake for a deadline the task owns. The destructor calls `destroy()`.
 
 | Call | Contract |
 |---|---|
 | `create(task, name)` | Creates the stopped timer; `task` and `name` must outlive it. `ESP_ERR_INVALID_STATE` if already created. |
 | `start(period_us)`, `setPeriod(period_us)` | `start` fires every `period_us`, restarting with the new period if running; 0 is `ESP_ERR_INVALID_ARG`. `setPeriod` restarts a running timer or stores the period for the next `start`; on error the old period stays. |
+| `startOnce(delay_us)` | Replaces any scheduled wake with a single wake after `delay_us`. Returns errors without logging. `periodUs()` returns 0 in one-shot mode. |
 | `stop()` | Stops firing. Idempotent; does not wait for an in-flight callback, which only notifies. |
 | `destroy()` | Stops, waits out an in-flight callback, then deletes the timer, so nothing touches the task afterwards. Idempotent, also when `create()` never ran or failed. |
 

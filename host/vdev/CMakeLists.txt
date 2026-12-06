@@ -12,8 +12,6 @@ add_library(drivelink_native_core STATIC ${SOURCES}
   ${COMPONENTS}/mod_mock/src/modules.cpp
   ${COMPONENTS}/mod_imu_bno055/src/state.cpp
   ${COMPONENTS}/mod_motor/src/controller.cpp
-  ${COMPONENTS}/velocity_estimator/src/velocity_estimator.cpp
-  ${COMPONENTS}/cascade/src/cascade.cpp
   ${COMPONENTS}/core_os/backend/native/src/realtime_native.cpp
     ${COMPONENTS}/core_os/backend/native/src/core_os_native.cpp
   ${COMPONENTS}/core_os/backend/native/src/periodic_timer_native.cpp
@@ -38,6 +36,7 @@ endif()
 if(NOT TARGET drivelink_aux_common)
   add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../../aux_controller/common aux_common)
 endif()
+target_link_libraries(drivelink_native_core PUBLIC drivelink_motor_control)
 add_executable(drivelink-vdev
   src/main.cpp
   src/servo_hw_sim.cpp

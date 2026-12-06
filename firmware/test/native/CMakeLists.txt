@@ -59,8 +59,6 @@ set(CORE_SOURCES
     ${COMPONENTS_DIR}/core/src/source_service.cpp
     ${COMPONENTS_DIR}/mod_mock/src/modules.cpp
     ${COMPONENTS_DIR}/mod_motor/src/controller.cpp
-    ${COMPONENTS_DIR}/velocity_estimator/src/velocity_estimator.cpp
-    ${COMPONENTS_DIR}/cascade/src/cascade.cpp
     ${COMPONENTS_DIR}/mod_motor/src/pwm_dir.cpp
     ${COMPONENTS_DIR}/mod_motor/src/quadrature.cpp
     ${COMPONENTS_DIR}/mod_servo/src/servo_pwm.cpp

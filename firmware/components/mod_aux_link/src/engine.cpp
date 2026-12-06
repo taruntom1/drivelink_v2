@@ -2,6 +2,7 @@
 
 #include "core_os/atomics.hpp"
 
+#include <cmath>
 #include <cstring>
 #include <limits>
 
@@ -31,9 +32,9 @@ AuxLinkEngine::AuxLinkEngine(mod_bus::Bus &bus, const EngineConfig &config)
 
 int AuxLinkEngine::addChannel(const link::ChannelConfig &config, uint16_t owner)
 {
-    if (m_exchanges_started || m_configure.count >= link::kMaxChannels ||
-        config.cls == link::ChannelClass::ClosedLoop || // Runtime added in Phase 8b.
-        !link::isChannelClass(static_cast<uint8_t>(config.cls))) {
+    const bool closed = config.cls == link::ChannelClass::ClosedLoop;
+    if (m_exchanges_started || (closed && config.control_hz == 0U) ||
+        !m_target_layout.add(config.cls, closed ? config.telemetry : link::Telemetry::Basic)) {
         return -1;
     }
     const size_t index = m_configure.count;
@@ -41,9 +42,12 @@ int AuxLinkEngine::addChannel(const link::ChannelConfig &config, uint16_t owner)
     m_configure.count = static_cast<uint8_t>(index + 1U);
     m_owners[index] = owner;
     m_results[index] = link::ConfigResult::Ok;
-    m_target_layout.add(config.cls);
-    if (config.cls == link::ChannelClass::Motor) {
+    if (link::isMotorChannel(config.cls)) {
         m_motor_mask = static_cast<uint16_t>(m_motor_mask | (1U << index));
+    }
+    if (closed) {
+        m_closed_mask = static_cast<uint16_t>(m_closed_mask | (1U << index));
+        m_param_pending = m_closed_mask;
     }
     recomputeTimeout(); // the exchange time grows with the layout
     return static_cast<int>(index);
@@ -96,6 +100,94 @@ void AuxLinkEngine::setForced(size_t channel, bool forced)
     }
 }
 
+bool AuxLinkEngine::isClosedLoop(size_t channel) const
+{
+    return channel < m_configure.count && (m_closed_mask & (1U << channel)) != 0U;
+}
+
+void AuxLinkEngine::setClosedLoopCommand(size_t channel, const link::ClosedLoopCommand &command)
+{
+    if (!isClosedLoop(channel) || !std::isfinite(command.setpoint) ||
+        static_cast<uint8_t>(command.mode) > static_cast<uint8_t>(link::ControlMode::Position)) {
+        return;
+    }
+    auto &slot = m_closed_commands[channel];
+    if (command.mode != slot.latest.mode) {
+        slot.mode_base = slot.latest.counter;
+        if ((m_control_boundary_mask & (1U << channel)) == 0U) {
+            beginControlBoundary(channel, command.mode, slot.mode_base);
+        }
+    }
+    slot.latest = command;
+}
+
+void AuxLinkEngine::beginControlBoundary(size_t channel, link::ControlMode mode, uint32_t counter)
+{
+    m_closed_commands[channel].boundary = {mode, 0.0F, counter};
+    m_control_boundary_mask = static_cast<uint16_t>(m_control_boundary_mask | (1U << channel));
+    ++m_control_boundary_revision;
+}
+
+void AuxLinkEngine::acknowledgeControlBoundaries()
+{
+    if (m_prev.control_boundary_mask == 0U || m_prev.control_boundary_revision != m_control_boundary_revision ||
+        m_prev.session != m_session || m_prev.arm_gen != m_arm_gen) {
+        return;
+    }
+    const uint16_t done = m_prev.control_boundary_mask;
+    m_control_boundary_mask = static_cast<uint16_t>(m_control_boundary_mask & ~done);
+    m_closed_arm_sync_mask = static_cast<uint16_t>(m_closed_arm_sync_mask & ~done);
+    for (size_t i = 0; i < m_configure.count; ++i) {
+        const auto &slot = m_closed_commands[i];
+        if ((done & (1U << i)) != 0U && slot.boundary.mode != slot.latest.mode) {
+            beginControlBoundary(i, slot.latest.mode, slot.mode_base);
+        }
+    }
+}
+
+bool AuxLinkEngine::setClosedLoopParams(size_t channel, const link::ClosedLoopParams &params)
+{
+    if (!isClosedLoop(channel)) {
+        return false;
+    }
+    const auto bit = static_cast<uint16_t>(1U << channel);
+    link::ClosedLoopParams snapshot = params;
+    snapshot.address = {0, static_cast<uint8_t>(channel), m_params[channel].address.token};
+    if ((m_have_params & bit) != 0U && snapshot == m_params[channel]) {
+        return true;
+    }
+    std::array<uint8_t, link::kClosedLoopParamsBytes> bytes{};
+    snapshot.address.epoch = 1; // range-check with the codec before accepting the snapshot
+    if (link::encodeClosedLoopParams(snapshot, bytes.data(), bytes.size()) == 0U) {
+        return false;
+    }
+    snapshot.address.epoch = 0;
+    snapshot.address.token = ++m_next_control_token;
+    m_params[channel] = snapshot;
+    m_have_params = static_cast<uint16_t>(m_have_params | bit);
+    m_param_pending = static_cast<uint16_t>(m_param_pending | bit);
+    return true;
+}
+
+bool AuxLinkEngine::closedLoopParamsPending(size_t channel) const
+{
+    return isClosedLoop(channel) && (m_param_pending & (1U << channel)) != 0U;
+}
+
+bool AuxLinkEngine::requestResetIntegrators(size_t channel)
+{
+    if (!isClosedLoop(channel) || state() != LinkState::Cyclic || resetIntegratorsPending(channel)) {
+        return false;
+    }
+    m_reset_pending = static_cast<uint16_t>(m_reset_pending | (1U << channel));
+    return true;
+}
+
+bool AuxLinkEngine::resetIntegratorsPending(size_t channel) const
+{
+    return isClosedLoop(channel) && (m_reset_pending & (1U << channel)) != 0U;
+}
+
 // ---- Timing and arming ----------------------------------------------------------
 
 void AuxLinkEngine::setTiming(uint32_t period_us, uint16_t timeout_param_ms)
@@ -135,6 +227,13 @@ void AuxLinkEngine::setArmed(bool armed)
 {
     if (armed && !m_armed) {
         ++m_arm_gen;
+        m_closed_arm_sync_mask = m_closed_mask;
+        for (size_t i = 0; i < m_configure.count; ++i) {
+            if (isClosedLoop(i)) {
+                const auto &command = m_closed_commands[i].latest;
+                beginControlBoundary(i, command.mode, command.counter);
+            }
+        }
     }
     m_armed = armed;
 }
@@ -196,10 +295,19 @@ void AuxLinkEngine::poll(int64_t now_us)
             lostWhileArmed();
             restartSession();
         } else if (!m_armed && m_configure.count > 0U && m_good_since_switch &&
-                   m_configure.timeout_ms != m_effective_ms) {
+                   m_configure.timeout_ms != m_effective_ms && m_awaiting == 0U && !m_mailbox.sending()) {
             // A new effective timeout reaches the aux only by a new
             // CONFIGURE, which runs only while disarmed.
             sendConfigure();
+        } else if (m_good_since_switch) {
+            serviceControlRequests(now_us);
+        }
+        break;
+    case Phase::StageParams:
+        if (m_armed) {
+            hold(now_us);
+        } else {
+            serviceControlRequests(now_us);
         }
         break;
     case Phase::AwaitDisarm:
@@ -271,7 +379,11 @@ void AuxLinkEngine::startExchange(int64_t now_us)
     command.flags = request.flags;
     command.epoch = request.epoch;
     if (!request.layout.empty()) {
-        command.force_mask = static_cast<uint16_t>(m_forced.load(std::memory_order_relaxed) & m_motor_mask);
+        request.control_boundary_revision = m_control_boundary_revision;
+        request.control_boundary_mask = m_control_boundary_mask;
+        const uint16_t forced = m_forced.load(std::memory_order_relaxed);
+        command.force_mask = static_cast<uint16_t>((forced & m_motor_mask) |
+                                                   (m_armed ? m_closed_arm_sync_mask : m_closed_mask));
         for (size_t i = 0; i < request.layout.size(); ++i) {
             const uint32_t value = m_commands[i].load(std::memory_order_relaxed);
             switch (request.layout.at(i)) {
@@ -285,8 +397,17 @@ void AuxLinkEngine::startExchange(int64_t now_us)
                 command.channels[i].fallback_us = static_cast<uint16_t>(value >> 16U);
                 break;
             case link::ChannelClass::Encoder:
-            case link::ChannelClass::ClosedLoop:
                 break;
+            case link::ChannelClass::ClosedLoop: {
+                const auto &slot = m_closed_commands[i];
+                auto &wire = command.channels[i].closed_loop;
+                wire = (m_control_boundary_mask & (1U << i)) != 0U ? slot.boundary : slot.latest;
+                if (wire.mode == slot.boundary.mode && wire.counter == slot.mode_base) {
+                    // The owner has no receipt for its latest mode yet.
+                    wire.counter = slot.boundary.counter;
+                }
+                break;
+            }
             }
         }
     }
@@ -436,6 +557,8 @@ void AuxLinkEngine::handleState(const link::CyclicState &state, link::Image imag
         // Tripped after a command with the current arm generation: frames
         // stopped reaching it (a cut request direction, a stalled loop).
         lostWhileArmed();
+    } else {
+        acknowledgeControlBoundaries();
     }
     good();
     m_good_since_switch = true;
@@ -448,6 +571,9 @@ void AuxLinkEngine::handleState(const link::CyclicState &state, link::Image imag
         if (m_wire_layout.at(i) == link::ChannelClass::Encoder) {
             reading.count = state.channels[i].count;
             reading.sample_us = base_us + state.channels[i].sample_offset_us;
+        } else if (m_wire_layout.at(i) == link::ChannelClass::ClosedLoop) {
+            reading.closed_loop = state.channels[i].closed_loop;
+            reading.sample_us = base_us; // closed-loop telemetry has no sample offset on the wire
         }
         reading.fresh = true;
     }
@@ -516,6 +642,13 @@ void AuxLinkEngine::handleMessage(int64_t now_us)
         return; // a late answer to a request already answered or given up
     }
     if (id == link::msg::responseTo(request)) {
+        if (request == link::msg::kSetClosedLoopParamsRequest || request == link::msg::kResetIntegratorsRequest) {
+            link::ClosedLoopAddress address;
+            if (link::decodeClosedLoopAddress(body, len, address) && address == m_control_address) {
+                handleControlResponse(request, address);
+            }
+            return;
+        }
         m_awaiting = 0;
         m_attempts = 0;
         m_stall = 0;
@@ -602,10 +735,78 @@ void AuxLinkEngine::handleConfigure(const uint8_t *body, size_t len, int64_t now
             }
         }
     }
+    if (m_closed_mask != 0U) {
+        m_phase = Phase::StageParams;
+    } else {
+        sendStart();
+    }
+}
+
+void AuxLinkEngine::sendStart()
+{
     const link::StartRequest start{m_pending_epoch};
     const size_t n = link::encodeStartRequest(start, m_request_buf.data(), m_request_buf.size());
     m_phase = Phase::Start;
     sendRequest(link::msg::kStartRequest, n);
+}
+
+void AuxLinkEngine::serviceControlRequests(int64_t now_us)
+{
+    if (m_awaiting != 0U || m_mailbox.sending()) {
+        return;
+    }
+    const bool staging = m_phase == Phase::StageParams;
+    if (staging && m_param_pending == 0U) {
+        sendStart();
+        return;
+    }
+    const uint16_t available = static_cast<uint16_t>(m_have_params & m_param_pending);
+    const uint16_t pending = staging ? available : static_cast<uint16_t>(available | m_reset_pending);
+    if (pending == 0U) {
+        return;
+    }
+    for (size_t j = 0; j < link::kMaxChannels; ++j) {
+        const auto channel = static_cast<uint8_t>((m_next_control_channel + j) % link::kMaxChannels);
+        const uint16_t bit = static_cast<uint16_t>(1U << channel);
+        if ((pending & bit) == 0U) {
+            continue;
+        }
+        const uint16_t epoch = staging ? m_pending_epoch : m_wire_epoch;
+        size_t n = 0;
+        uint8_t id = 0;
+        if (!staging && (m_reset_pending & bit) != 0U) {
+            m_control_address = {epoch, channel, ++m_next_control_token};
+            id = link::msg::kResetIntegratorsRequest;
+            n = link::encodeClosedLoopAddress(m_control_address, m_request_buf.data(), m_request_buf.size());
+        } else {
+            link::ClosedLoopParams request = m_params[channel];
+            request.address.epoch = epoch;
+            m_control_address = request.address;
+            id = link::msg::kSetClosedLoopParamsRequest;
+            n = link::encodeClosedLoopParams(request, m_request_buf.data(), m_request_buf.size());
+        }
+        if (n == 0U) {
+            hold(now_us);
+            return;
+        }
+        m_next_control_channel = static_cast<uint8_t>((channel + 1U) % link::kMaxChannels);
+        sendRequest(id, n);
+        return;
+    }
+}
+
+void AuxLinkEngine::handleControlResponse(uint8_t id, const link::ClosedLoopAddress &address)
+{
+    m_awaiting = 0;
+    m_attempts = 0;
+    m_stall = 0;
+    const auto clear = static_cast<uint16_t>(~(1U << address.channel));
+    if (id == link::msg::kResetIntegratorsRequest) {
+        m_reset_pending = static_cast<uint16_t>(m_reset_pending & clear);
+    } else if (m_params[address.channel].address.token == address.token) {
+        // A newer snapshot may already be waiting while this one was in flight.
+        m_param_pending = static_cast<uint16_t>(m_param_pending & clear);
+    }
 }
 
 void AuxLinkEngine::handleStart(const uint8_t *body, size_t len, int64_t now_us)
@@ -625,6 +826,8 @@ void AuxLinkEngine::handleStart(const uint8_t *body, size_t len, int64_t now_us)
 
 void AuxLinkEngine::sendConfigure()
 {
+    m_param_pending = m_closed_mask;
+    m_reset_pending = 0;
     m_pending_epoch = nextEpoch();
     m_configure.epoch = m_pending_epoch;
     m_configure.timeout_ms = m_effective_ms;
@@ -695,6 +898,8 @@ void AuxLinkEngine::clearFaults()
     // A fault the aux reported belongs to its session: with the link down
     // there is no channel to be faulty, only LinkDown.
     m_fault_mask.store(0, std::memory_order_relaxed);
+    m_param_pending = m_closed_mask;
+    m_reset_pending = 0;
     for (ChannelReading &reading : m_readings) {
         reading.fault = false;
     }

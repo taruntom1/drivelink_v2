@@ -61,6 +61,106 @@ struct Fixture {
 
 } // namespace
 
+TEST_CASE("closed loop: control ticks, fresh commands, reversal and watchdog share the motor path")
+{
+    FakeHal hal;
+    ChannelBank bank(hal);
+    Plan plan;
+    REQUIRE(checkConfigure(stmBoard(), request({closedLoop(0x08, 0x10, 0x00, 0x01)}), plan).accepted());
+    const std::array params{closedLoopParams()};
+    bank.start(plan, 0, params);
+    CHECK(hal.take() == Log{"motorOpen 0", "encoderOpen 0"});
+    CHECK(bank.nextControlDeadline(0) == 1000U);
+
+    link::CyclicCommand cmd;
+    cmd.arm_gen = 1;
+    cmd.channels[0].closed_loop = {link::ControlMode::OpenLoop, 0.5F, 0};
+    bank.feed(500, cmd.arm_gen);
+    bank.apply(cmd, 500);
+    bank.serviceControl(1000);
+    CHECK(hal.take().empty());
+
+    cmd.channels[0].closed_loop.counter = 1;
+    bank.apply(cmd, 1100);
+    bank.serviceControl(1999);
+    CHECK(hal.take().empty());
+    bank.serviceControl(2000);
+    CHECK(hal.take() == Log{"enable 1", "motorWrite 0 16384 f"});
+    cmd.channels[0].closed_loop = {link::ControlMode::OpenLoop, -0.5F, 2};
+    bank.apply(cmd, 2100);
+    bank.serviceControl(3000);
+    CHECK(hal.take() == Log{"motorWrite 0 0 f"});
+    bank.poll(3049);
+    CHECK(hal.take().empty());
+    bank.poll(3050);
+    CHECK(hal.take() == Log{"motorWrite 0 16384 r"});
+
+    bank.poll(20500);
+    CHECK(hal.take() == Log{"motorWrite 0 0 r", "enable 0"});
+    CHECK(bank.watchdogTripped());
+    bank.feed(20600, cmd.arm_gen);
+    bank.apply(cmd, 20600);
+    bank.serviceControl(20600);
+    CHECK(hal.take().empty());
+    CHECK(bank.controlTiming().missed == 16U);
+    CHECK(bank.controlTiming().max_lateness_us == 16600U);
+    ++cmd.arm_gen;
+    bank.feed(20700, cmd.arm_gen);
+    bank.apply(cmd, 20700);
+    bank.serviceControl(21000);
+    CHECK(hal.take().empty());
+    cmd.channels[0].closed_loop.counter = 3;
+    bank.apply(cmd, 21500);
+    bank.serviceControl(22000);
+    CHECK(hal.take() == Log{"enable 1", "motorWrite 0 16384 r"});
+}
+
+TEST_CASE("closed loop: fault and force invalidate the command and an encoder open rolls back PWM")
+{
+    FakeHal hal;
+    ChannelBank bank(hal);
+    Plan plan;
+    REQUIRE(checkConfigure(stmBoard(), request({closedLoop(0x08, 0x10, 0x00, 0x01)}), plan).accepted());
+    const std::array params{closedLoopParams()};
+    hal.fail_encoder_open[0] = true;
+    bank.start(plan, 0, params);
+    CHECK(hal.take() == Log{"motorOpen 0", "encoderOpen 0", "motorClose 0"});
+    CHECK(bank.faultMask() == 1U);
+    bank.stop();
+    CHECK(hal.take().empty());
+
+    hal.fail_encoder_open[0] = false;
+    bank.start(plan, 0, params);
+    hal.take();
+    link::CyclicCommand cmd;
+    cmd.channels[0].closed_loop = {link::ControlMode::OpenLoop, 0.5F, 1};
+    bank.apply(cmd, 500);
+    bank.serviceControl(1000);
+    CHECK(hal.take() == Log{"enable 1", "motorWrite 0 16384 f"});
+    cmd.force_mask = 1;
+    bank.apply(cmd, 1100);
+    CHECK(hal.take() == Log{"motorWrite 0 0 f", "enable 0"});
+    cmd.force_mask = 0;
+    bank.apply(cmd, 1500);
+    bank.serviceControl(2000);
+    CHECK(hal.take().empty());
+    cmd.channels[0].closed_loop.counter = 2;
+    bank.apply(cmd, 2100);
+    bank.serviceControl(3000);
+    CHECK(hal.take() == Log{"enable 1", "motorWrite 0 16384 f"});
+
+    hal.fail_sample[0] = true;
+    bank.serviceControl(4000);
+    CHECK(hal.take() == Log{"motorWrite 0 0 f", "enable 0"});
+    CHECK(bank.faultMask() == 1U);
+    hal.fail_sample[0] = false;
+    bank.serviceControl(5000);
+    CHECK(bank.faultMask() == 0U);
+    bank.apply(cmd, 5100);
+    bank.serviceControl(6000);
+    CHECK(hal.take().empty());
+}
+
 TEST_CASE("channels: start opens every channel with its output off")
 {
     Fixture f;
@@ -354,7 +454,7 @@ TEST_CASE("channels: a channel that fails to open holds its fault bit and stays 
     CHECK_FALSE(f.bank.anyMotorReleased());
     link::CyclicState state;
     state.channels[2].count = 5;
-    f.bank.readEncoders(state);
+    f.bank.readState(state);
     CHECK(state.channels[2].count == 0);
 
     f.bank.stop();
@@ -371,7 +471,7 @@ TEST_CASE("channels: encoders read their counts")
     f.hal.counts[2] = -123456;
     link::CyclicState state;
     state.channels[0].count = 7; // not an encoder: untouched
-    f.bank.readEncoders(state);
+    f.bank.readState(state);
     CHECK(state.channels[2].count == -123456);
     CHECK(state.channels[0].count == 7);
 }

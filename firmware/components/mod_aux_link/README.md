@@ -92,6 +92,21 @@ allocation is included in the node's RAM allowance when the layout starts.
 - **Commands.** Per-channel atomic slots (duty, servo output and fallback,
   force bits), written from any context; every motor starts forced. The arm
   generation steps at every arm.
+- **Closed loop.** The owning loop supplies the mode, setpoint and command
+  counter through `setClosedLoopCommand()`. The engine sends the existing
+  force bit when disarmed or forced. An arm or mode change sends a counter
+  baseline until the expected cyclic reply echoes it. An arm boundary stays
+  forced during this exchange. The engine then sends the latest input, so
+  the first fresh receipt survives loss or delay of the boundary frame.
+  `reading(channel).closed_loop` holds
+  the latest basic or full telemetry. Its timestamp uses the exchange start
+  because closed-loop telemetry carries no per-sample offset.
+- **Gains and actions.** `setClosedLoopParams()` queues a complete snapshot.
+  The engine stages all initial snapshots between CONFIGURE and START,
+  including after an aux reboot. `closedLoopParamsPending()` remains set
+  until the latest snapshot is acknowledged. The engine retries with the
+  same token. `requestResetIntegrators()` queues one action per cyclic
+  channel. A session loss cancels pending actions and restages gains.
 
 The channel attach API the aux types use: an aux instance gets the
 node through its `node` ref and `queryInterface(kNodeInterface)`

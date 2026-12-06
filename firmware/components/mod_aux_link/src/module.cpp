@@ -255,7 +255,7 @@ core::Instance *make(const core::InstanceConfig &) { return new AuxLinkNode(); }
 } // namespace
 
 // Engine, node/lifetime, optional NRST, and a per-node I2C transfer/handle.
-constexpr size_t kLinkRamBytes = 6144;
+constexpr size_t kLinkRamBytes = 9U * 1024U;
 static_assert(sizeof(AuxLinkNode) + sizeof(AuxLinkEngine) + 768U <= kLinkRamBytes);
 const core::ModuleType kAuxLinkType{d::kDesc, make, kLinkRamBytes};
 

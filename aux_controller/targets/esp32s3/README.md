@@ -19,8 +19,9 @@ tests its pure parts. Build and flash commands:
 | `sdkconfig.defaults`, `sdkconfig.board_i2c` | The configuration; the I2C fragment picks the I2C board |
 
 The project adds `protocol/`, `aux_controller/common/` (an IDF component
-under ESP-IDF) and the firmware's `motor_hal`, `rotary_encoder_hal`,
-`servo_hal` and `rtos_util` components; nothing of DriveLink's core.
+under ESP-IDF), the shared `cascade`, `pid` and `velocity_estimator` libraries,
+and the firmware's `motor_hal`, `rotary_encoder_hal`, `servo_hal` and
+`rtos_util` components.
 
 ## Board files
 
@@ -50,7 +51,8 @@ switch), the straps, the enable and the RGB LED pins 38 and 48. The
 strapping pins 0, 3, 45 and 46 are flagged unsafe at reset: CONFIGURE refuses
 outputs on them. Pools: 6 MCPWM operators (each motor its own timer and
 frequency), 8 LEDC channels on 4 frequencies, 4 PCNT units. Limits: motor PWM
-5..100 kHz, servo 50..333 Hz, glitch filter up to 12787 ns.
+5..100 kHz, servo 50..333 Hz, glitch filter up to 12787 ns and closed-loop
+control 125..1000 Hz per channel.
 
 ## Rules
 
@@ -62,6 +64,12 @@ frequency), 8 LEDC channels on 4 frequencies, 4 PCNT units. Limits: motor PWM
   its interrupt-task state under one spinlock: the I2C interrupt runs on the
   link task's core, the GPIO interrupts (SPI's NSS edges) on core 0, where
   `app_main` installs their service.
+- **Control timer.** A one-shot `esp_timer` wakes the same link task at the
+  earliest closed-loop deadline. It runs independently of the bus, with its
+  own measured interval per channel. The task samples due channels after
+  handling completed transfers and checking the watchdog. If programming the
+  one-shot fails, the periodic poll still serves overdue channels and the
+  task tries programming the next deadline again.
 - **Outputs off until commanded.** At boot every channel pin is as at reset
   and `S3Hal::init` drives the driver enable low; until then (the ROM, the
   bootloader, early `app_main`) the enable pin floats, so the board needs a
@@ -149,3 +157,6 @@ the version. With `CONFIG_AUX_S3_STATS_LOG` a task prints every
   `leftover`, `write_only`, `other_stops`, `touched_stops`, `tx_empty`,
   `rx_overflow`), the HAL's write errors and refused opens, and both tasks'
   free stack.
+- `aux control:` completed and missed control ticks across the channels and
+  maximum deadline lateness in µs for the current configuration.
+  `timer_errors` counts wake timer errors since the task started.

@@ -42,6 +42,8 @@ struct Limits {
     uint16_t servo_freq_min_hz = 0;
     uint16_t servo_freq_max_hz = 0;
     uint16_t glitch_max_ns = 0;
+    uint16_t control_min_hz = 0;
+    uint16_t control_max_hz = 0; ///< zero if the target has no control timer
 };
 
 struct Board {

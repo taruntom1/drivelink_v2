@@ -41,6 +41,10 @@ BoardError LinkSlave::init(TimeUs now)
     m_wire_epoch = 0;
     m_pending_switch = false;
     m_has_staged_plan = false;
+    m_staged_param_mask = 0;
+    m_control_id = 0;
+    m_completed_params.fill({});
+    m_completed_resets.fill({});
     m_last_cyc_seq = 0;
     m_last_mbx_seq = 0;
     m_prev_cyclic_start = 0;
@@ -157,10 +161,12 @@ bool LinkSlave::poll(TimeUs now)
         return false;
     }
     const bool was_tripped = m_bank.watchdogTripped();
+    const uint16_t old_faults = m_bank.faultMask();
     m_bank.poll(now);
-    if (m_bank.watchdogTripped() != was_tripped) {
-        // Watchdog just tripped: refresh cyclic state (STATUS bit 0) while
-        // preserving any already-prepared packed mailbox reply.
+    const bool completed = serviceControl(now);
+    if (completed || m_bank.watchdogTripped() != was_tripped || m_bank.faultMask() != old_faults) {
+        // Keep the already-prepared mailbox fragment. The next exchange
+        // collects it before preparing one for the response just queued.
         buildCyclicReply(now);
         rebuildPreparedTransfer();
         return true;
@@ -282,6 +288,8 @@ LinkSlave::CyclicOutcome LinkSlave::processCyclic(std::span<const uint8_t> rx, T
         m_mailbox.reset();
         m_last_mbx_seq = 0;
         m_has_staged_plan = false;
+        m_staged_param_mask = 0;
+        m_control_id = 0;
         out.reset_mailbox = true;
         if (m_active_epoch != 0U) {
             // DriveLink started a new session (it rebooted) while this aux
@@ -337,7 +345,7 @@ void LinkSlave::processMailbox(std::span<const uint8_t> rx, TimeUs now)
 
 void LinkSlave::dispatchMailbox(TimeUs now)
 {
-    if (!m_mailbox.hasMessage() || m_mailbox.sending()) {
+    if (!m_mailbox.hasMessage() || m_mailbox.sending() || m_control_id != 0U) {
         return;
     }
     const uint8_t id = m_mailbox.messageId();
@@ -357,6 +365,10 @@ void LinkSlave::dispatchMailbox(TimeUs now)
         break;
     case link::msg::kStartRequest:
         handleStart(body, len, now);
+        break;
+    case link::msg::kSetClosedLoopParamsRequest:
+    case link::msg::kResetIntegratorsRequest:
+        handleControlRequest(id, body, len);
         break;
     case link::msg::kCountersRequest:
         if (!link::decodeEmptyRequest(body, len)) {
@@ -409,6 +421,7 @@ void LinkSlave::handleConfigure(const uint8_t *body, size_t len)
     // Only an accepted CONFIGURE holds a plan for START; any other answer
     // drops the one held.
     m_has_staged_plan = false;
+    m_staged_param_mask = 0;
     if (!link::decodeConfigureRequest(body, len, m_scratch_configure) || !configureNodeValid(m_scratch_configure)) {
         sendRejected(link::msg::kConfigureRequest, link::RejectReason::Malformed);
         return;
@@ -454,11 +467,21 @@ void LinkSlave::handleStart(const uint8_t *body, size_t len, TimeUs now)
         // A newly accepted CONFIGURE always wins over an earlier START.
         if (m_staged_plan.epoch != req.epoch) {
             resp.result = link::StartResult::EpochMismatch;
+        } else if (!haveStagedParams()) {
+            sendRejected(link::msg::kStartRequest, link::RejectReason::WrongState);
+            return;
         } else {
-            m_bank.start(m_staged_plan, now);
+            m_bank.start(m_staged_plan, now, m_staged_params);
             m_active_layout = m_staged_plan.layout();
             m_active_epoch = m_staged_plan.epoch;
             m_has_staged_plan = false;
+            m_completed_params.fill({});
+            m_completed_resets.fill({});
+            for (uint8_t i = 0; i < m_staged_plan.count; ++i) {
+                if ((m_staged_param_mask & (1U << i)) != 0U) {
+                    m_completed_params[i] = m_staged_params[i].address;
+                }
+            }
             m_pending_switch = true;
             resp.result = link::StartResult::Ok;
         }
@@ -474,6 +497,80 @@ void LinkSlave::handleStart(const uint8_t *body, size_t len, TimeUs now)
     if (n > 0U) {
         (void)m_mailbox.send(link::msg::kStartResponse, m_resp_buf.data(), n);
     }
+}
+
+bool LinkSlave::haveStagedParams() const
+{
+    for (uint8_t i = 0; i < m_staged_plan.count; ++i) {
+        if (m_staged_plan.channels[i].config.cls == link::ChannelClass::ClosedLoop &&
+            (m_staged_param_mask & (1U << i)) == 0U) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void LinkSlave::handleControlRequest(uint8_t id, const uint8_t *body, size_t len)
+{
+    const bool gains = id == link::msg::kSetClosedLoopParamsRequest;
+    link::ClosedLoopParams request;
+    const bool valid = gains ? link::decodeClosedLoopParams(body, len, request)
+                             : link::decodeClosedLoopAddress(body, len, request.address);
+    if (!valid) {
+        sendRejected(id, link::RejectReason::Malformed);
+        return;
+    }
+    const auto &address = request.address;
+    const uint8_t channel = address.channel;
+    const auto bit = static_cast<uint16_t>(1U << channel);
+    if (gains && m_has_staged_plan && address.epoch == m_staged_plan.epoch && channel < m_staged_plan.count &&
+        m_staged_plan.channels[channel].config.cls == link::ChannelClass::ClosedLoop) {
+        if ((m_staged_param_mask & bit) == 0U || m_staged_params[channel].address != address) {
+            m_staged_params[channel] = request;
+            m_staged_param_mask = static_cast<uint16_t>(m_staged_param_mask | bit);
+        }
+        acknowledgeControl(id, address);
+        return;
+    }
+    if (address.epoch != m_active_epoch || channel >= m_active_layout.size() ||
+        m_active_layout.at(channel) != link::ChannelClass::ClosedLoop) {
+        sendRejected(id, link::RejectReason::WrongState);
+        return;
+    }
+    const auto &completed = gains ? m_completed_params[channel] : m_completed_resets[channel];
+    if (completed == address) {
+        acknowledgeControl(id, address);
+    } else if (m_pending_switch) {
+        sendRejected(id, link::RejectReason::WrongState);
+    } else {
+        m_control_request = request;
+        m_control_id = id;
+    }
+}
+
+void LinkSlave::acknowledgeControl(uint8_t id, const link::ClosedLoopAddress &address)
+{
+    const size_t n = link::encodeClosedLoopAddress(address, m_resp_buf.data(), m_resp_buf.size());
+    (void)m_mailbox.send(link::msg::responseTo(id), m_resp_buf.data(), n);
+}
+
+bool LinkSlave::serviceControl(TimeUs now)
+{
+    if (m_control_id == 0U) {
+        (void)m_bank.serviceControl(now);
+        return false;
+    }
+    const bool gains = m_control_id == link::msg::kSetClosedLoopParamsRequest;
+    const auto &address = m_control_request.address;
+    const ChannelBank::ControlUpdate update{address.channel, gains ? &m_control_request : nullptr};
+    if (!m_bank.serviceControl(now, &update)) {
+        return false;
+    }
+    auto &completed = gains ? m_completed_params : m_completed_resets;
+    completed[address.channel] = address;
+    acknowledgeControl(m_control_id, address);
+    m_control_id = 0;
+    return true;
 }
 
 void LinkSlave::handleCounters()
@@ -511,6 +608,8 @@ void LinkSlave::dropConfig()
     m_wire_epoch = 0;
     m_pending_switch = false;
     m_has_staged_plan = false;
+    m_staged_param_mask = 0;
+    m_control_id = 0;
 }
 
 void LinkSlave::buildCyclicReply(TimeUs now)
@@ -536,7 +635,7 @@ void LinkSlave::buildCyclicReply(TimeUs now)
     // them until it switches (docs/protocol/aux-link.md, START).
     if (!m_pending_switch && m_wire_epoch != 0U) {
         state.fault_mask = m_bank.faultMask();
-        m_bank.readEncoders(state);
+        m_bank.readState(state);
         const uint32_t offset = m_have_prev_cyclic_start ? sinceUs(now, m_prev_cyclic_start) : 0U;
         for (size_t i = 0; i < m_wire_layout.size(); ++i) {
             if (m_wire_layout.at(i) == link::ChannelClass::Encoder) {

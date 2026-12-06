@@ -65,7 +65,7 @@ inline Board stmBoard()
     b.driver_enable_pin = 0x20;
     b.pins = kStmPins;
     b.max_channels = 8;
-    b.limits = {1000, 40000, 40, 400, 1000};
+    b.limits = {1000, 40000, 40, 400, 1000, 125, 1000};
     return b;
 }
 
@@ -102,7 +102,7 @@ inline Board espBoard()
     b.pins = kEspPins;
     b.pools = kEspPools;
     b.max_channels = 16;
-    b.limits = {1000, 40000, 40, 400, 1000};
+    b.limits = {1000, 40000, 40, 400, 1000, 125, 1000};
     return b;
 }
 
@@ -120,6 +120,31 @@ inline link::ChannelConfig encoder(uint8_t a, uint8_t b, uint16_t glitch_ns = 0)
     c.cls = link::ChannelClass::Encoder;
     c.encoder = {a, b, false, glitch_ns};
     return c;
+}
+
+inline link::ChannelConfig closedLoop(uint8_t pwm, uint8_t dir, uint8_t a, uint8_t b, uint16_t hz = 1000,
+                                     link::Telemetry telemetry = link::Telemetry::Basic)
+{
+    auto c = motor(pwm, dir);
+    c.cls = link::ChannelClass::ClosedLoop;
+    c.encoder = {a, b, false, 0};
+    c.control_hz = hz;
+    c.telemetry = telemetry;
+    return c;
+}
+
+inline link::ClosedLoopParams closedLoopParams(uint16_t epoch = 1, uint8_t channel = 0, uint32_t token = 1)
+{
+    link::ClosedLoopParams p;
+    p.address = {epoch, channel, token};
+    p.vel.kp = 0.5F;
+    p.pos.kp = 1.0F;
+    p.duty_limit = 1.0F;
+    p.velocity_limit = 10.0F;
+    p.motor_duty_cap = 1.0F;
+    p.counts_per_rev = 1000.0F;
+    p.gear_ratio = 1.0F;
+    return p;
 }
 
 inline link::ChannelConfig servo(uint8_t pwm, uint16_t freq = 50)

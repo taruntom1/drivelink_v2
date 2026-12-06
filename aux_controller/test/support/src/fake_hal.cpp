@@ -22,7 +22,7 @@ void FakeHal::motorClose(uint8_t channel) { record(ch("motorClose", channel)); }
 bool FakeHal::encoderOpen(uint8_t channel, const ResolvedChannel & /*resolved*/)
 {
     record(ch("encoderOpen", channel));
-    return !fail_open[channel];
+    return !fail_open[channel] && !fail_encoder_open[channel];
 }
 
 int32_t FakeHal::encoderRead(uint8_t channel) { return counts[channel]; }

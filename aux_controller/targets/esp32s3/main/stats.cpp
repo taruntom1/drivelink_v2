@@ -53,6 +53,9 @@ void StatsPrinter::print()
            c.mailbox_errors, c.mailbox_duplicates, c.watchdog_trips, s.stats.unexpected_packed,
            s.stats.mailbox_out_of_order, s.stats.mailbox_dropped, s.active_epoch, s.wire_epoch,
            s.pending_switch ? 1 : 0, s.watchdog_tripped ? 1 : 0, s.wakes, s.max_service_us);
+    printf("aux control: ticks=%" PRIu32 " missed=%" PRIu32 " max_lateness_us=%" PRIu32
+           " timer_errors=%" PRIu32 "\n",
+           s.control.ticks, s.control.missed, s.control.max_lateness_us, s.timer_errors);
     printf("aux driver:");
     for (const NamedCounter &n : m_transport.counters()) {
         printf(" %s=%" PRIu32, n.name, n.value->load(std::memory_order_relaxed));

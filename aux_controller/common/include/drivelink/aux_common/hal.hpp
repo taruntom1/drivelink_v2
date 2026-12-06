@@ -38,6 +38,13 @@ public:
 
     virtual bool encoderOpen(uint8_t channel, const ResolvedChannel &resolved) = 0;
     virtual int32_t encoderRead(uint8_t channel) = 0;
+    /// A current sample for feedback control. Targets that can detect a
+    /// failed read return false, so the closed-loop motor stops immediately.
+    virtual bool encoderSample(uint8_t channel, int32_t &count)
+    {
+        count = encoderRead(channel);
+        return true;
+    }
     virtual void encoderClose(uint8_t channel) = 0;
 
     virtual bool servoOpen(uint8_t channel, const ResolvedChannel &resolved) = 0;

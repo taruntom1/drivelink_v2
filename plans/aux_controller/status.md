@@ -19,8 +19,8 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 5c | SPI and I2C buses on the device | merged | [#165](https://github.com/taruntom1/drivelink_v2/pull/165) |
 | 6 | ESP32-S3 aux target | merged | [#167](https://github.com/taruntom1/drivelink_v2/pull/167), review follow-up [#168](https://github.com/taruntom1/drivelink_v2/pull/168) |
 | 7 | Two-devkit HIL (first bring-up) | merged | [#185](https://github.com/taruntom1/drivelink_v2/pull/185) |
-| 8a | Closed-loop wire codecs | in review | [#188](https://github.com/taruntom1/drivelink_v2/pull/188) |
-| 8b | Closed-loop aux runtime and S3 timing | planned | |
+| 8a | Closed-loop wire codecs | merged | [#188](https://github.com/taruntom1/drivelink_v2/pull/188) |
+| 8b | Closed-loop aux runtime and S3 timing | in review | [#190](https://github.com/taruntom1/drivelink_v2/pull/190) |
 | 8c | DriveLink and host integration, powered bench | planned | |
 | 9 | STM32F411 target | planned | |
 | 10 | Aux bootloader and updates (the next core version) | planned | |
@@ -373,6 +373,20 @@ ceilings are 157 command and 241 state bytes. The S3 I2C profile advertises
 a 160-byte state ceiling so packed replies fit its buffer. The disarmed
 regression covered the existing channels on both buses, with a clean I2C
 retry after two lost replies. See the [bench log](../hardware-log.md).
+
+**Phase 8b (closed-loop runtime and timing).** The
+[aux runtime](../../aux_controller/common/README.md#closed-loop-channels)
+resolves each motor and encoder together and runs the shared controller.
+The [S3 target](../../aux_controller/targets/esp32s3/README.md) serves
+independent 125–1000 Hz control rates and reports missed ticks and lateness.
+The [link engine](../../firmware/components/mod_aux_link/README.md#the-session)
+handles initial gains, live acknowledgements and resets, telemetry and
+arm/mode boundaries acknowledged by the cyclic SEQ echo. Native SPI and
+I2C conformance covered lost boundary frames and session recovery. The
+seven-check gate passed at `f53ed67`, and the disarmed two-devkit
+regression passed on both buses. S3 timing under load
+and powered motion checks remain in Phase 8c. See the
+[bench log](../hardware-log.md).
 
 ## Notes for later phases
 

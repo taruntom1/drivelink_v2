@@ -119,10 +119,8 @@ public:
     void onCyclic(std::span<const uint8_t> rx, TimeUs exchange_start, bool have_start, TimeUs now);
     void onMailbox(std::span<const uint8_t> rx, TimeUs now);
 
-    /// Poll the watchdog and due motor reversals. When the watchdog latch sets
-    /// (STATUS bit 0 changes), rebuilds the prepared cyclic reply (keeping any
-    /// prepared packed mailbox reply, without a new outgoing fragment) and
-    /// returns true; otherwise false.
+    /// Poll the watchdog, due reversals and control ticks. A watchdog, fault
+    /// or mailbox completion can require reloading the prepared reply.
     bool poll(TimeUs now);
 
     /// Framed TX bytes and needed RX capacity for SPI/I2C targets. The storage
@@ -148,6 +146,10 @@ private:
     void handleHello();
     void handleConfigure(const uint8_t *body, size_t len);
     void handleStart(const uint8_t *body, size_t len, TimeUs now);
+    void handleControlRequest(uint8_t id, const uint8_t *body, size_t len);
+    void acknowledgeControl(uint8_t id, const link::ClosedLoopAddress &address);
+    bool serviceControl(TimeUs now);
+    bool haveStagedParams() const;
     void handleCounters();
     void sendRejected(uint8_t request_id, link::RejectReason reason);
     void sendUnsupported(uint8_t request_id);
@@ -176,6 +178,15 @@ private:
 
     Plan m_staged_plan;
     bool m_has_staged_plan = false;
+    std::array<link::ClosedLoopParams, link::kMaxChannels> m_staged_params{};
+    uint16_t m_staged_param_mask = 0;
+
+    // The peer has one request in flight. Remember the last completion of
+    // each kind per channel so a retransmission has no second effect.
+    std::array<link::ClosedLoopAddress, link::kMaxChannels> m_completed_params{};
+    std::array<link::ClosedLoopAddress, link::kMaxChannels> m_completed_resets{};
+    link::ClosedLoopParams m_control_request;
+    uint8_t m_control_id = 0;
 
     // Sequence numbers of the last valid request of each kind.
     uint8_t m_last_cyc_seq = 0;

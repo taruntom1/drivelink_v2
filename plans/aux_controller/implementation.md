@@ -1823,7 +1823,7 @@ the two-board digital probes.
 
 ### Phase 8 — Closed-loop motor
 
-Next: 8a is done. Plan and implement 8b after the 8a PR merges.
+  Next: 8b is done. Plan 8c after the 8b PR merges.
 
 - **Decisions (2026-12-06):** Split into 8a (wire), 8b (aux runtime
   and timing) and 8c (DriveLink, host and powered bench). Bump the aux link
@@ -1889,6 +1889,8 @@ saved layout were restored. See the [bench log](../hardware-log.md).
 
 #### 8b — Aux runtime and timing
 
+  Next: Phase 8b is done (in review).
+
 Implement resource validation and the shared cascade and encoder estimator
 in aux common. Bind the S3 control timer and the DriveLink link engine.
 Verify the approved design's fresh-command and stop rules, gain
@@ -1896,12 +1898,56 @@ acknowledgements and retries, reset and reversal in native SPI/I2C
 conformance. Exit with validated endpoints, the aux software and firmware
 gate passing, and both S3 profiles built.
 
+  **Decisions (2026-12-06)**
+
+  - Independent per-channel rates, initially 125–1000 Hz on S3. A timer
+    wakes the existing link task at the earliest deadline. The task keeps
+    sole ownership of the link and HAL. Preserve the existing wire messages,
+    watchdog, reversal and force rules.
+  - Approved flashing COM3 and COM5 and running the disarmed Phase 7
+    regression on both buses with the jumper harness in place, unloaded
+    outputs and the driver supply off. Restore both images and the saved
+    layout afterwards. Phase 8c retains the powered gate.
+  - A lost cyclic frame can hide a pre-transition counter from the aux.
+    Continue with the acknowledged boundary frame for arm and mode changes.
+    Use the existing cyclic SEQ echo and hold the latest post-boundary input
+    until acknowledgement. The arm boundary carries the force bit.
+
+  **Implementation checklist** (estimated 2400–3300 changed lines)
+
+  - [x] In aux common, validate motor and encoder resources atomically, run
+    the shared cascade and estimator on measured control intervals, and use
+    the existing output safety path. Cover allocation, rate, freshness,
+    reversal, force and watchdog behavior with the native fake HAL.
+  - [x] Connect gain staging, live gains and reset transactions to
+    `LinkSlave` and `AuxLinkEngine`. Check acknowledgements, duplicate
+    requests, reconfiguration, session reset and basic/full telemetry in
+    native SPI and I2C conformance.
+  - [x] Connect the S3 timer and timing counters. Verify multiple rates
+    and timing boundaries with native tests. Update the common, node,
+    target and wire references for the behavior implemented.
+  - [x] Verify command freshness when a pre-transition setpoint or boundary
+    frame is lost on either transport.
+  - [x] Pass zero-warning `gen native fw fw-nolog host-win aux-native aux-s3`
+    including both S3 builds. Run the disarmed two-devkit SPI and I2C
+    regressions, restore the boards and layout, and log the results.
+
+  The seven local checks passed at `f53ed67`. The first I2C window had
+  three losses and the repeat passed on the same firmware. Both images
+  and the saved layout were restored. See the [hardware log](../hardware-log.md).
+
 #### 8c — DriveLink and host integration
 
 Register the new controller, exercise the vdev plant and wait for applied
 gains from Tune, Identify and testgen. Verify descriptor parity, emergency
 force and the agent and ROS paths. Complete the Phase 8 software and
 powered bench gate above.
+
+  Bind the module's active-mode input receipt to the link engine's command
+  counter. Advance it on a receipt after the latest ARM or mode boundary.
+  Use the engine's parameter acknowledgement and reset APIs. In vdev, give
+  the simulated closed-loop motor and encoder the same channel index and
+  service the aux's control timer independently of bus transfers.
 
 ### Phase 9 — STM32F411 target
 

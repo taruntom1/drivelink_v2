@@ -67,6 +67,42 @@ TEST_CASE("s3 boards: both devkit boards pass the board checks and the S3 pin po
     checkS3Board(aux_s3::devkit::devkitI2c());
 }
 
+TEST_CASE("s3 control scheduler: mixed rates stay on their deadlines across clock wrap")
+{
+    const S3Board s = aux_s3::devkit::devkitSpi();
+    const auto req = request({closedLoop(1, 2, 6, 7, 1000), closedLoop(8, 9, 17, 18, 125)});
+    Plan plan;
+    REQUIRE(checkConfigure(s.board, req, plan).accepted());
+    const std::array params{closedLoopParams(), closedLoopParams(1, 1)};
+    FakeHal hal;
+    ChannelBank bank(hal);
+    constexpr TimeUs start = 0xFFFF'FF00U;
+    bank.start(plan, start, params);
+    CHECK(bank.nextControlDeadline(start) == start + 1000U);
+    for (uint32_t step = 1; step <= 7; ++step) {
+        CHECK(bank.nextControlDeadline(start + (step - 1U) * 1000U) == start + step * 1000U);
+        bank.serviceControl(start + step * 1000U);
+        CHECK(bank.controlTiming().ticks == step);
+    }
+    bank.serviceControl(start + 8350U);
+    CHECK(bank.controlTiming().ticks == 9U);
+    CHECK(bank.controlTiming().missed == 0U);
+    CHECK(bank.controlTiming().max_lateness_us == 350U);
+    CHECK(bank.nextControlDeadline(start + 8350U) == start + 9000U);
+
+    // A late sample spans the real elapsed time. Neither channel replays
+    // imaginary steps, and each next deadline stays on its own period.
+    hal.counts = {4, 8};
+    bank.serviceControl(start + 16500U);
+    CHECK(bank.controlTiming().ticks == 11U);
+    CHECK(bank.controlTiming().missed == 7U);
+    CHECK(bank.nextControlDeadline(start + 16500U) == start + 17000U);
+    link::CyclicState state;
+    bank.readState(state);
+    CHECK(state.channels[0].closed_loop.velocity == doctest::Approx(3.083772F));
+    CHECK(state.channels[1].closed_loop.velocity == doctest::Approx(6.167544F));
+}
+
 TEST_CASE("s3 boards: transport pins match the slave driver pins")
 {
     const S3Board spi = aux_s3::devkit::devkitSpi();
