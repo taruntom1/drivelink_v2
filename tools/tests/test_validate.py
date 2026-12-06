@@ -1144,26 +1144,14 @@ class CiJobsTest(unittest.TestCase):
                     self.assertEqual(needs - {'changes'}, set(validate.CI_JOBS[job].needs))
 
     def test_each_job_is_gated_on_its_flag(self):
-        transitive_descendants = {'linux-install', 'apt-install', 'guide-preview'}
+        descendants = self.PROFILED_IMAGE_JOBS | {'linux-install', 'apt-install', 'guide-preview'}
         for job, spec in self.filtered.items():
             with self.subTest(job):
                 flag = f"fromJSON(needs.changes.outputs.run).jobs['{job}']"
-                if job == 'apt-repo':
-                    self.assertEqual(
-                        spec.get('if'),
-                        "always() && !failure() && !cancelled() && "
-                        "needs.linux-package.result == 'success' && needs.ros-deb.result == 'success' && "
-                        + flag,
-                    )
-                elif job in self.PROFILED_IMAGE_JOBS:
-                    self.assertEqual(spec.get('if'), f'always() && !failure() && !cancelled() && {flag}')
-                elif job in transitive_descendants:
-                    self.assertEqual(
-                        spec.get('if'),
-                        "always() && !contains(needs.*.result, 'failure') && "
-                        "!contains(needs.*.result, 'cancelled') && "
-                        "!contains(needs.*.result, 'skipped') && " + flag,
-                    )
+                if job in descendants:
+                    direct = [n for n in self.needs(spec) if n not in ('changes', 'images')]
+                    checks = ''.join(f"needs.{n}.result == 'success' && " for n in direct)
+                    self.assertEqual(spec.get('if'), f'always() && !failure() && !cancelled() && {checks}{flag}')
                 else:
                     self.assertEqual(spec.get('if'), flag)
 
@@ -1716,11 +1704,12 @@ class CiImagesTest(unittest.TestCase):
                                   'release', 'apt-publish', 'guide-deploy'},
         )
         for job in descendants:
-            self.assertIn('always()', str(jobs[job].get('if', '')), job)
-        for tag_job in ('release', 'apt-publish', 'guide-deploy'):
-            cond = str(jobs[tag_job].get('if', ''))
-            for result in ('failure', 'cancelled', 'skipped'):
-                self.assertIn(f"!contains(needs.*.result, '{result}')", cond, tag_job)
+            cond = str(jobs[job].get('if', ''))
+            self.assertIn('always() && !failure() && !cancelled()', cond, job)
+            self.assertNotIn("contains(needs.*.result, 'skipped')", cond, job)
+            for dep in needs_map[job]:
+                if dep not in ('changes', 'images'):
+                    self.assertIn(f"needs.{dep}.result == 'success'", cond, (job, dep))
 
 
 if __name__ == '__main__':
