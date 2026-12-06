@@ -63,7 +63,7 @@ inline constexpr std::array kPools{
 /// motor_hal: 5..100 kHz (DriveLink's range; a 10 MHz timer leaves 100 duty
 /// steps at 100 kHz). servo_hal: 50..333 Hz. PCNT glitch filter: up to 1023
 /// APB cycles of 12.5 ns.
-inline constexpr drivelink::aux_common::Limits kLimits{5000, 100000, 50, 333, 12787};
+inline constexpr drivelink::aux_common::Limits kLimits{5000, 100000, 50, 333, 12787, 125, 1000};
 
 inline constexpr uint8_t kDriverEnablePin = 14;
 inline constexpr std::array<uint8_t, 4> kSpiPins{10, 11, 12, 13};

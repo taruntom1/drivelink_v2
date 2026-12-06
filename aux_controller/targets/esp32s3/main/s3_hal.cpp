@@ -140,17 +140,25 @@ bool S3Hal::encoderOpen(uint8_t channel, const ac::ResolvedChannel &resolved)
 
 int32_t S3Hal::encoderRead(uint8_t channel)
 {
+    int32_t count = 0;
+    (void)encoderSample(channel, count);
+    return count; // raw encoder telemetry repeats the last successful count
+}
+
+bool S3Hal::encoderSample(uint8_t channel, int32_t &count)
+{
     if (channel >= kChannels || !m_encoders[channel].encoder) {
-        return 0;
+        return false;
     }
     EncoderSlot &slot = m_encoders[channel];
-    int32_t count = 0;
-    const esp_err_t err = slot.encoder->readCount(count);
+    int32_t next = 0;
+    const esp_err_t err = slot.encoder->readCount(next);
     countError(err);
     if (err == ESP_OK) {
-        slot.last = count;
+        slot.last = next;
     }
-    return slot.last; // a failed read repeats the last count
+    count = slot.last;
+    return err == ESP_OK;
 }
 
 void S3Hal::encoderClose(uint8_t channel)

@@ -41,6 +41,7 @@ public:
 
     bool encoderOpen(uint8_t channel, const drivelink::aux_common::ResolvedChannel &resolved) override;
     int32_t encoderRead(uint8_t channel) override;
+    bool encoderSample(uint8_t channel, int32_t &count) override;
     void encoderClose(uint8_t channel) override;
 
     bool servoOpen(uint8_t channel, const drivelink::aux_common::ResolvedChannel &resolved) override;
@@ -50,8 +51,8 @@ public:
     void setDriverEnable(bool on) override;
     uint8_t readStraps() override;
 
-    /// Driver errors on writes and reads (the channel keeps running; aux
-    /// common has no runtime fault path for them), and refused opens.
+    /// Driver errors on writes and reads, and refused opens. Failed
+    /// closed-loop encoder samples also reach the bank's feedback fault path.
     const std::atomic<uint32_t> &writeErrors() const { return m_write_errors; }
     const std::atomic<uint32_t> &openFailures() const { return m_open_failures; }
 

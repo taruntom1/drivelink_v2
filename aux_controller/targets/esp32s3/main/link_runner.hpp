@@ -2,10 +2,10 @@
 
 // The link task: the one context that calls LinkSlave, its Hal and the slave
 // driver (aux_common's "one context at a time"). It sleeps on a task
-// notification; the driver's interrupts and a periodic esp_timer
-// (CONFIG_AUX_S3_POLL_HZ) wake it. On every wake it services the driver
+// notification; the driver interrupts, periodic poll timer and next
+// closed-loop deadline wake it. On every wake it services the driver
 // (finished transfers to LinkSlave, the next reply loaded) and runs
-// LinkSlave::poll() (the watchdog and due motor reversals). It is on the
+// LinkSlave::poll() (the watchdog, reversals and due control ticks). It is on the
 // task watchdog: a hung link task resets the aux, and every output goes back
 // to its reset state.
 //
@@ -13,12 +13,13 @@
 // task reads under a spinlock.
 
 #include <cstdint>
+#include <optional>
 
 #include "drivelink/aux_common/link_slave.hpp"
 #include "esp_err.h"
-#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "stoppable_task.hpp"
+#include "task_timer.hpp"
 #include "transport.hpp"
 
 namespace aux_s3 {
@@ -28,12 +29,14 @@ public:
     struct Snapshot {
         drivelink::protocol::aux_link::Counters counters;
         drivelink::aux_common::SlaveStats stats;
+        drivelink::aux_common::ChannelBank::ControlTiming control;
         uint16_t active_epoch = 0;
         uint16_t wire_epoch = 0;
         bool pending_switch = false;
         bool watchdog_tripped = false;
         uint32_t wakes = 0;
         uint32_t max_service_us = 0; ///< longest service + poll since the last snapshot
+        uint32_t timer_errors = 0;
         bool transport_started = false;
     };
 
@@ -56,13 +59,16 @@ public:
 private:
     void body();
     void takeSnapshot(uint32_t max_service_us);
-    static void onTimer(void *arg);
+    void scheduleControl(drivelink::aux_common::TimeUs now);
 
     drivelink::aux_common::LinkSlave &m_slave;
     Transport &m_transport;
     Wake m_wake;
-    esp_timer_handle_t m_timer = nullptr;
     rtos_util::StoppableTask m_task;
+    rtos_util::TaskTimer m_poll_timer;
+    rtos_util::TaskTimer m_control_timer;
+    std::optional<drivelink::aux_common::TimeUs> m_control_deadline;
+    uint32_t m_timer_errors = 0;
 
     mutable portMUX_TYPE m_snapshot_lock = portMUX_INITIALIZER_UNLOCKED;
     Snapshot m_snapshot;

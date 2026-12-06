@@ -3,7 +3,7 @@
 The target-independent part of the aux controller firmware
 ([design](../../plans/aux_controller/design.md) §7): pure C++20, namespace
 `drivelink::aux_common`, CMake target `drivelink_aux_common` (on
-`drivelink_protocol`). Every aux target builds it; the native tests are in
+`drivelink_protocol`, `cascade` and `velocity_estimator`). Every aux target builds it. The native tests are in
 [`../test/native/`](../test/native/) (the `aux-native` check) and the shared
 test harness (`FakeBus`, `FakeHal`, test boards) is in
 [`../test/support/`](../test/support/README.md).
@@ -15,9 +15,9 @@ test harness (`FakeBus`, `FakeHal`, test boards) is in
   ([time.hpp](include/drivelink/aux_common/time.hpp)); spans compare across
   its wrap, and a `now` slightly older than the time it is compared with
   reads as "not yet" (a span of 2^31 µs or more is negative).
-- Every call is bounded. Calls that only write outputs (`ChannelBank::poll`,
-  `LinkSlave::poll`, `preparedReply`) may run in an interrupt; calls that
-  can open or close channels through `Hal` (`ChannelBank::start`/`stop`, and
+- Every call is bounded. The target must allow timer calls to read feedback
+  and write outputs. Calls that can open or close channels through `Hal`
+  (`ChannelBank::start`/`stop`, and
   `LinkSlave::init`, `onTransfer`, `onCyclic`, `onMailbox`, which apply
   START and drop configurations) run where the target's `Hal` open and close
   are allowed (a task on ESP-IDF). One context calls an object at a time;
@@ -57,13 +57,13 @@ every record and, when all are Ok, fills a `Plan` with the resource behind
 each pin. Per record, in order:
 
 1. channel index below `max_channels` (`TooManyChannels`);
-2. the board has a pin for the class's main function (`UnknownClass`);
+2. the board serves the class and has a pin for its main function (`UnknownClass`);
 3. each pin: reserved (`PinConflict`), not in the table (`NoSuchPin`), used by
    an earlier accepted record or twice in this one (`PinConflict`);
 4. an output (motor PWM and DIR, servo PWM) on a pin unsafe at reset
    (`UnsafePin`);
 5. each pin serves its function (`PinFunction`);
-6. the frequency or glitch filter within `limits` (`OutOfRange`);
+6. the PWM frequency, glitch filter and control rate within `limits` (`OutOfRange`);
 7. a peripheral: `PeripheralBusy` or `FrequencyConflict`.
 
 Peripheral rules: a fixed unit's channels share one frequency; a channel of
@@ -81,6 +81,8 @@ Pool units are numbered from 0 in the order taken; `freq_slot` names the
 pool frequency a PWM channel shares. Units are picked greedily in record
 order and each pin's capabilities in table order, so a request a smarter
 search could fit may be refused; a refused record takes nothing.
+Closed-loop records resolve PWM, DIR, A and B in that order. The PWM and
+encoder units are reserved together only when both resolve.
 
 ## HAL ([hal.hpp](include/drivelink/aux_common/hal.hpp))
 
@@ -110,8 +112,9 @@ command for another epoch does not (it drives nothing either).
 
 `start(plan)` opens the plan's channels (closing the old ones), `stop()`
 drops the configuration, `feed()` and `apply()` take a valid command,
-`poll()` runs the watchdog and finishes reversals, `readEncoders()` fills
-the state's counts. Safety rules (ask before changing one):
+`poll()` runs the watchdog and finishes reversals. `readState()` fills
+encoder counts and the latest closed-loop telemetry. Safety rules (ask
+before changing one):
 
 - **Off until commanded.** After START a motor needs a clear force bit (and
   after a trip a newer generation), a servo a nonzero output pulse.
@@ -136,6 +139,28 @@ the state's counts. Safety rules (ask before changing one):
   until the next START; it never toggles. A faulted encoder reads 0.
 - `anyMotorReleased()`: the session refuses CONFIGURE and START while it
   holds.
+
+### Closed-loop channels
+
+START opens the motor and encoder at the same channel index. If the encoder
+open fails, the bank closes the motor and latches the channel's fault bit
+until the next START. `Hal::encoderSample()` can report a runtime read
+failure. The bank stops the motor and sets its fault bit until a successful
+sample. Output still needs a new command counter after recovery.
+
+After force, disarm, a new arm generation, an encoder fault or a watchdog
+trip, the cascade resets and holds PWM low until the channel can be released
+and a fresh command arrives. While released, a mode change runs the shared
+cascade's bumpless holding step. The bank applies motor inversion and its
+duty cap before sending the result through the shared reversal path. Duty
+telemetry is the cascade output before the motor cap, inversion and reversal,
+as for the local controller.
+
+Call `serviceControl(now)` after checking the watchdog. It steps each due
+channel once with the measured interval, counts missed deadlines, and gives
+the target the next wake time through `nextControlDeadline(now)`.
+Late wakes sample once and advance to the next period on the original
+schedule. Raw encoder channels still sample as part of preparing a reply.
 
 ## Transfer framing ([transfer.hpp](include/drivelink/aux_common/transfer.hpp))
 
@@ -177,10 +202,16 @@ periodic timer:
 - `onCyclic(...)` / `onMailbox(...)`, `cyclicReply()` / `mailboxReply()`:
   separate-frame entry points for transports that do not pack mailbox frames
   into the cyclic transfer (future UART / CAN).
-- `poll(now)`: runs `ChannelBank::poll(now)`; when the watchdog latch sets
-  (STATUS bit 0 changes), rebuilds the prepared cyclic reply (keeping any
-  prepared packed mailbox reply, without taking a new fragment) and returns
-  `true` so an idle transport driver can reload.
+- `poll(now)`: checks the watchdog and due reversals, then serves due
+  closed-loop control ticks. A watchdog change, a feedback fault change or a
+  completed control request refreshes the prepared cyclic reply while keeping
+  the packed mailbox fragment already prepared. It returns `true` so an idle
+  transport driver can reload.
+- **Closed-loop mailbox.** An accepted CONFIGURE holds the initial snapshots
+  for its closed-loop channels, and START requires all of them. Live gains
+  and resets acknowledge after the addressed channel's due tick. The latest
+  completion per operation and channel covers retries without a second
+  update or reset. A dropped session clears in-flight operations.
 - **Session & deferred START switch:** serves `HELLO`, `CONFIGURE` (through
   `configureNodeValid()`, `checkConfigure()` and `checkFrameLimits()` against
   the identity's frame limits), `START`, `COUNTERS`, `REJECTED` and

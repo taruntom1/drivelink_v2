@@ -403,7 +403,8 @@ body is exactly 64 bytes including the address.
 
 The initial snapshot is sent after CONFIGURE and before START. Its
 acknowledgement confirms the aux has staged it for that epoch; the channel
-starts with it installed. While running, the aux acknowledges a new
+starts with it installed. START returns REJECTED with WrongState if a
+closed-loop channel in that epoch is still missing its snapshot. While running, the aux acknowledges a new
 snapshot after applying it at the control tick. After a reset or a new
 configuration, DriveLink sends the snapshot again before START.
 
@@ -411,8 +412,8 @@ RESET_INTEGRATORS uses only the seven-byte address. In a running
 configuration the aux clears the two PID histories at a control tick and
 acknowledges the operation.
 
-The Phase 8a firmware recognizes the v2 wire class but refuses it at
-CONFIGURE until the closed-loop runtime is integrated in Phase 8b.
+Unknown epochs and addresses outside their closed-loop channels are
+REJECTED with WrongState. A malformed body is REJECTED with Malformed.
 
 ### COUNTERS
 

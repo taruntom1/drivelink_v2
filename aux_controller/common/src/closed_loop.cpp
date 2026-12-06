@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
+#include <limits>
 
 namespace drivelink::aux_common {
 namespace {
@@ -16,7 +18,13 @@ void setGains(pid::Kernel &pid, const link::ClosedLoopGains &gains)
 
 link::PidTelemetry telemetry(const pid::Kernel &pid)
 {
-    return {pid.error, pid.p, pid.i, pid.d, pid.i};
+    // The wire accepts any finite setpoint. A saturated PID may still
+    // overflow a diagnostic term while its limited output stays finite.
+    const auto finite = [](float term) {
+        constexpr float max = std::numeric_limits<float>::max();
+        return std::isnan(term) ? 0.0F : std::clamp(term, -max, max);
+    };
+    return {finite(pid.error), finite(pid.p), finite(pid.i), finite(pid.d), finite(pid.i)};
 }
 
 } // namespace

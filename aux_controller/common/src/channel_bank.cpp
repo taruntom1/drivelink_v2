@@ -26,6 +26,7 @@ void ChannelBank::start(const Plan &plan, TimeUs now, std::span<const link::Clos
 {
     closeAll();
     m_fault_mask = 0;
+    m_control_timing = {};
     m_count = plan.count <= link::kMaxChannels ? plan.count : static_cast<uint8_t>(link::kMaxChannels);
     for (uint8_t i = 0; i < m_count; ++i) {
         const ResolvedChannel &resolved = plan.channels[i];

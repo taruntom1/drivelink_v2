@@ -1889,7 +1889,7 @@ saved layout were restored. See the [bench log](../hardware-log.md).
 
 #### 8b — Aux runtime and timing
 
-  Next: Bind the S3 timer, validate mixed rates and document the interfaces.
+  Next: Run the software gate and the disarmed two-devkit bench regression.
 
 Implement resource validation and the shared cascade and encoder estimator
 in aux common. Bind the S3 control timer and the DriveLink link engine.
@@ -1919,7 +1919,7 @@ gate passing, and both S3 profiles built.
     `LinkSlave` and `AuxLinkEngine`. Check acknowledgements, duplicate
     requests, reconfiguration, session reset and basic/full telemetry in
     native SPI and I2C conformance.
-  - [ ] Connect the S3 timer and timing counters. Verify multiple rates
+  - [x] Connect the S3 timer and timing counters. Verify multiple rates
     and timing boundaries with native tests. Update the common, node,
     target and wire references for the behavior implemented.
   - [ ] Pass zero-warning `gen native fw fw-nolog host-win aux-native aux-s3`
