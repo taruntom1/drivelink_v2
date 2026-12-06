@@ -1823,7 +1823,7 @@ the two-board digital probes.
 
 ### Phase 8 — Closed-loop motor
 
-Next: 8a, define and test the v2 link codecs.
+Next: 8a, run the local validation gate and unloaded SPI/I2C regression.
 
 - **Decisions (2026-12-06):** Split into 8a (wire), 8b (aux runtime
   and timing) and 8c (DriveLink, host and powered bench). Bump the aux link
@@ -1867,11 +1867,11 @@ Next: 8a, define and test the v2 link codecs.
 
 Estimated 1,400–1,900 changed lines (code, tests and docs).
 
-- [ ] Define the class and v2 framing in `protocol/aux_link`. Encode mixed
+- [x] Define the class and v2 framing in `protocol/aux_link`. Encode mixed
   CONFIGURE and cyclic images, command freshness counters and basic/full
   telemetry. Bound frames and account for packed SPI and I2C geometry. Add
   wire round-trip, exact-byte, malformed and maximum-size tests.
-- [ ] Encode the gain/limit and integrator-reset transactions with an epoch,
+- [x] Encode the gain/limit and integrator-reset transactions with an epoch,
   channel and operation token echoed on acknowledgement. Verify message
   lengths, malformed fields and unchanged outputs on failed decode.
   Update `docs/protocol/aux-link.md` and the relevant design sections.

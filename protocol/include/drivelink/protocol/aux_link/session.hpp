@@ -21,11 +21,15 @@ inline constexpr uint8_t kHelloRequest = 0x01;
 inline constexpr uint8_t kConfigureRequest = 0x02;
 inline constexpr uint8_t kStartRequest = 0x03;
 inline constexpr uint8_t kCountersRequest = 0x04;
+inline constexpr uint8_t kSetClosedLoopParamsRequest = 0x05;
+inline constexpr uint8_t kResetIntegratorsRequest = 0x06;
 inline constexpr uint8_t kResponseBit = 0x80;
 inline constexpr uint8_t kHelloResponse = kHelloRequest | kResponseBit;
 inline constexpr uint8_t kConfigureResponse = kConfigureRequest | kResponseBit;
 inline constexpr uint8_t kStartResponse = kStartRequest | kResponseBit;
 inline constexpr uint8_t kCountersResponse = kCountersRequest | kResponseBit;
+inline constexpr uint8_t kSetClosedLoopParamsResponse = kSetClosedLoopParamsRequest | kResponseBit;
+inline constexpr uint8_t kResetIntegratorsResponse = kResetIntegratorsRequest | kResponseBit;
 /// The answer to a request id the aux does not know. Body: that id.
 inline constexpr uint8_t kUnsupported = 0xFF;
 /// The answer to a known request it refuses. Body: the id and a RejectReason.
@@ -143,7 +147,8 @@ struct ConfigureResponse {
     bool accepted() const;
 };
 
-inline constexpr size_t kMaxConfigureBytes = 5 + kMaxChannels * 7U;
+inline constexpr size_t kMaxConfigureBytes = 5 + kMaxChannels * (1U + configBodyBytes(ChannelClass::ClosedLoop));
+static_assert(kMaxConfigureBytes <= kMaxMessageBytes);
 
 size_t encodeConfigureRequest(const ConfigureRequest &request, uint8_t *out, size_t capacity);
 /// False on a wrong length, epoch 0, a count of 0 or past kMaxChannels, an
@@ -151,6 +156,49 @@ size_t encodeConfigureRequest(const ConfigureRequest &request, uint8_t *out, siz
 bool decodeConfigureRequest(const uint8_t *data, size_t len, ConfigureRequest &request);
 size_t encodeConfigureResponse(const ConfigureResponse &response, uint8_t *out, size_t capacity);
 bool decodeConfigureResponse(const uint8_t *data, size_t len, ConfigureResponse &response);
+
+// ---- Closed-loop mailboxes --------------------------------------------------
+
+/// Reset request body and successful response body for either operation.
+/// The response echoes the address, including the request's opaque token.
+struct ClosedLoopAddress {
+    uint16_t epoch = 0;
+    uint8_t channel = 0;
+    uint32_t token = 0;
+    bool operator==(const ClosedLoopAddress &) const = default;
+};
+
+struct ClosedLoopGains {
+    float kp = 0;
+    float ki = 0;
+    float kd = 0;
+    float d_cutoff = 0;
+    bool operator==(const ClosedLoopGains &) const = default;
+};
+
+/// One complete parameter snapshot for the control tick to apply atomically.
+struct ClosedLoopParams {
+    ClosedLoopAddress address;
+    ClosedLoopGains vel;
+    ClosedLoopGains pos;
+    float duty_limit = 0;
+    float velocity_limit = 0;
+    float motor_duty_cap = 0;
+    float counts_per_rev = 0;
+    float gear_ratio = 0;
+    float velocity_cutoff = 0;
+    bool motor_invert = false;
+    bool encoder_invert = false;
+    bool operator==(const ClosedLoopParams &) const = default;
+};
+
+inline constexpr size_t kClosedLoopAddressBytes = 7;
+inline constexpr size_t kClosedLoopParamsBytes = kClosedLoopAddressBytes + 14U * 4U + 1U;
+
+size_t encodeClosedLoopAddress(const ClosedLoopAddress &address, uint8_t *out, size_t capacity);
+bool decodeClosedLoopAddress(const uint8_t *data, size_t len, ClosedLoopAddress &address);
+size_t encodeClosedLoopParams(const ClosedLoopParams &params, uint8_t *out, size_t capacity);
+bool decodeClosedLoopParams(const uint8_t *data, size_t len, ClosedLoopParams &params);
 
 // ---- START -----------------------------------------------------------------
 

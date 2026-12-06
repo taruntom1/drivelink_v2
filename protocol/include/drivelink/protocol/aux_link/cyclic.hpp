@@ -6,10 +6,10 @@
 ///
 /// - Command payload: arm_gen u16 | flags u8 | force_mask u16 | epoch u16,
 ///   then per channel: motor duty i16; encoder nothing; servo output_us u16,
-///   fallback_us u16.
+///   fallback_us u16; closed loop mode, setpoint and command counter.
 /// - State payload: session_id u16 | epoch u16 | status u8 | fault_mask u16,
 ///   then per channel: encoder count i32, sample_offset_us u32; motor and
-///   servo nothing.
+///   servo nothing; closed loop basic or full telemetry.
 /// - The empty image (no channels) carries epoch 0, and only it does. Each
 ///   side decodes with its own layout and, failing that, as the empty image.
 ///   What a side does on an empty image is a one-time transition of its
@@ -75,11 +75,21 @@ constexpr float dutyFromWire(int16_t value)
     return static_cast<float>(value) / static_cast<float>(kDutyFullScale);
 }
 
+/// Matches the values of the local cascade controller's mode param.
+enum class ControlMode : uint8_t { OpenLoop = 0, Velocity = 1, Position = 2 };
+
+struct ClosedLoopCommand {
+    ControlMode mode = ControlMode::OpenLoop;
+    float setpoint = 0; ///< duty, rad/s or rad, according to mode
+    uint32_t counter = 0; ///< changes only on a fresh command receipt
+};
+
 /// One channel's command fields; only those of its class are encoded.
 struct ChannelCommand {
     int16_t duty = 0;         ///< motor
     uint16_t output_us = 0;   ///< servo: pulse to output now, 0 = no pulses
     uint16_t fallback_us = 0; ///< servo: pulse after a watchdog trip, 0 = no pulses
+    ClosedLoopCommand closed_loop;
 };
 
 struct CyclicCommand {
@@ -90,6 +100,24 @@ struct CyclicCommand {
     std::array<ChannelCommand, kMaxChannels> channels{};
 };
 
+struct PidTelemetry {
+    float error = 0;
+    float p_term = 0;
+    float i_term = 0;
+    float d_term = 0;
+    float integrator = 0;
+};
+
+struct ClosedLoopState {
+    float position = 0;
+    float velocity = 0;
+    float duty = 0;
+    float velocity_target = 0;
+    bool waiting_for_command = false;
+    PidTelemetry vel;
+    PidTelemetry pos;
+};
+
 /// One channel's state fields; only those of its class are encoded.
 struct ChannelState {
     int32_t count = 0; ///< encoder
@@ -97,6 +125,7 @@ struct ChannelState {
     /// previous **cyclic** exchange (the one before the exchange carrying
     /// this reply); mailbox exchanges between them don't count.
     uint32_t sample_offset_us = 0;
+    ClosedLoopState closed_loop;
 };
 
 struct CyclicState {

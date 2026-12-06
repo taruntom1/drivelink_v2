@@ -300,6 +300,18 @@ original outcomes and criteria separately from the Phase 7 and 12 gates.
 | Powered motor and physical ROS | Motor, encoder, driver, current-limited supply and hardware cutoff | Check encoder polarity at low duty, then SPI cascade velocity tracking. Run the physical ROS command check for state, motion tracking and disarm on teardown. |
 | Powered servo | Servo and its supply | Verify physical stop and park response under power on both buses. |
 
+### Closed-loop motor (Phase 8c)
+
+The motor, encoder, driver, current-limited supply and hardware cutoff
+are unavailable as of 2026-12-06. Phase 8c records the powered result here
+when the equipment is available.
+
+| Check | Pass evidence |
+|---|---|
+| Step and mode changes on SPI and I2C | Record both transports' closed-loop velocity and position responses and compare with the local cascade using the same motor and limits. Show bounded duty and a fresh command after each mode switch. |
+| Live gains, watchdog and link loss | Confirm a new run uses the acknowledged gains. Record PWM and driver enable going low after watchdog and link loss while moving, with outputs held off until explicit re-arm and a fresh command. |
+| Tune and ROS | Discover the controller by descriptor names, record a Tune run and commanded ROS tracking, then show disarmed teardown. |
+
 ## Board state
 
 Phase 7 on 2026-12-06 left COM3 (`1cdbd446ff38`) on normal DriveLink

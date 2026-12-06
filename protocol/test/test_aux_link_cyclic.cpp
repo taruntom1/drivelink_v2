@@ -12,7 +12,7 @@ namespace al = drivelink::protocol::aux_link;
 
 namespace {
 
-/// Motor, encoder, servo, encoder: every class and two field sets in a row.
+/// Motor, encoder, servo, encoder: every raw class and two field sets in a row.
 al::Layout mixedLayout()
 {
     al::Layout layout;
@@ -69,12 +69,85 @@ TEST_CASE("Aux layout: lengths follow the channel list")
         REQUIRE(full.add(al::ChannelClass::Servo));
     }
     CHECK_FALSE(full.add(al::ChannelClass::Motor));
-    CHECK(full.commandFrameBytes() == al::kMaxCommandFrameBytes);
+    CHECK(full.commandFrameBytes() == 77);
     CHECK_FALSE(empty.add(static_cast<al::ChannelClass>(0)));
-    CHECK_FALSE(empty.add(static_cast<al::ChannelClass>(4)));
+    CHECK_FALSE(empty.add(static_cast<al::ChannelClass>(5)));
     CHECK(empty.empty());
     CHECK(layout == mixedLayout());
     CHECK_FALSE(layout == empty);
+}
+
+TEST_CASE("Aux closed-loop cyclic: mixed raw, basic and full fields")
+{
+    al::Layout layout;
+    REQUIRE(layout.add(al::ChannelClass::ClosedLoop));
+    REQUIRE(layout.add(al::ChannelClass::Encoder));
+    REQUIRE(layout.add(al::ChannelClass::ClosedLoop, al::Telemetry::Full));
+    REQUIRE(layout.add(al::ChannelClass::Servo));
+    CHECK_FALSE(layout.add(al::ChannelClass::Motor, al::Telemetry::Full));
+    al::Layout basic = layout;
+    basic.clear();
+    REQUIRE(basic.add(al::ChannelClass::ClosedLoop));
+    REQUIRE(basic.add(al::ChannelClass::Encoder));
+    REQUIRE(basic.add(al::ChannelClass::ClosedLoop));
+    REQUIRE(basic.add(al::ChannelClass::Servo));
+    CHECK(basic != layout);
+
+    al::CyclicCommand command;
+    command.epoch = 1;
+    command.force_mask = 0b0101;
+    command.channels[0].closed_loop = {al::ControlMode::Velocity, -2.5F, 0x12345678};
+    command.channels[2].closed_loop = {al::ControlMode::Position, 1.25F, UINT32_MAX};
+    command.channels[3].output_us = 1500;
+    std::array<uint8_t, al::kMaxCommandFrameBytes> buf{};
+    const size_t n = al::encodeCommand(layout, 0, 5, command, buf.data(), buf.size());
+    REQUIRE(n == 13 + 9 + 9 + 4);
+    constexpr std::array<uint8_t, 9> field{1, 0, 0, 0x20, 0xC0, 0x78, 0x56, 0x34, 0x12};
+    const size_t offset = al::kHeaderBytes + al::kCommandHeaderBytes;
+    CHECK(std::equal(field.begin(), field.end(), buf.begin() + offset));
+
+    al::FrameHeader header;
+    al::CyclicCommand got;
+    REQUIRE(al::decodeCommand(layout, 0, buf.data(), n, header, got) == al::FrameError::None);
+    CHECK(got.force_mask == 0b0101);
+    CHECK(got.channels[0].closed_loop.setpoint == -2.5F);
+    CHECK(got.channels[2].closed_loop.mode == al::ControlMode::Position);
+    CHECK(got.channels[2].closed_loop.counter == UINT32_MAX);
+    CHECK(got.channels[3].output_us == 1500);
+    CHECK(al::decodeCommand(layout, 0, buf.data(), n - 1, header, got) == al::FrameError::Short);
+    buf[offset] = 3;
+    REQUIRE(al::sealFrame(buf.data(), buf.size(), {al::Kind::CyclicRequest, 0, 5}, layout.commandPayloadBytes()) == n);
+    CHECK(al::decodeCommand(layout, 0, buf.data(), n, header, got) == al::FrameError::Malformed);
+    CHECK(got.channels[0].closed_loop.mode == al::ControlMode::Velocity);
+    command.channels[0].closed_loop.setpoint = std::numeric_limits<float>::infinity();
+    CHECK(al::encodeCommand(layout, 0, 5, command, buf.data(), buf.size()) == 0);
+
+    al::CyclicState state;
+    state.epoch = 1;
+    state.channels[0].closed_loop.position = 1.5F;
+    state.channels[0].closed_loop.waiting_for_command = true;
+    state.channels[0].closed_loop.pos.integrator = 25;
+    state.channels[1].count = -80;
+    state.channels[2].closed_loop.duty = -0.5F;
+    state.channels[2].closed_loop.vel = {1, 2, 3, 4, 5};
+    state.channels[2].closed_loop.pos = {-1, -2, -3, -4, -5};
+    std::array<uint8_t, al::kMaxStateFrameBytes> reply{};
+    const size_t m = al::encodeState(layout, 0, 5, state, reply.data(), reply.size());
+    REQUIRE(m == 13 + 17 + 8 + 57);
+    al::CyclicState reading;
+    REQUIRE(al::decodeState(layout, 0, reply.data(), m, header, reading) == al::FrameError::None);
+    CHECK(reading.channels[0].closed_loop.position == 1.5F);
+    CHECK(reading.channels[0].closed_loop.waiting_for_command);
+    CHECK(reading.channels[0].closed_loop.pos.integrator == 0);
+    CHECK(reading.channels[1].count == -80);
+    CHECK(reading.channels[2].closed_loop.duty == -0.5F);
+    CHECK(reading.channels[2].closed_loop.vel.integrator == 5);
+    CHECK(reading.channels[2].closed_loop.pos.integrator == -5);
+    CHECK(al::decodeState(basic, 0, reply.data(), m, header, reading) == al::FrameError::Crc);
+    reply[al::kHeaderBytes + al::kStateHeaderBytes + 16] = 0x02;
+    REQUIRE(al::sealFrame(reply.data(), reply.size(), {al::Kind::CyclicReply, 0, 5}, layout.statePayloadBytes()) == m);
+    CHECK(al::decodeState(layout, 0, reply.data(), m, header, reading) == al::FrameError::Malformed);
+    CHECK(reading.channels[0].closed_loop.waiting_for_command);
 }
 
 TEST_CASE("Aux duty conversion")
@@ -128,8 +201,8 @@ TEST_CASE("Aux cyclic command: golden frame")
     c.channels[1].fallback_us = 1500;
     std::array<uint8_t, 19> buf{};
     REQUIRE(al::encodeCommand(layout, 0, 5, c, buf.data(), buf.size()) == 19);
-    const std::array<uint8_t, 19> golden{0x01, 0x01, 0x00, 0x05, 0x02, 0x00, 0x01, 0x00, 0x00, 0x01,
-                                         0x00, 0x00, 0xC0, 0xDC, 0x05, 0xDC, 0x05, 0x24, 0xD3};
+    const std::array<uint8_t, 19> golden{0x02, 0x01, 0x00, 0x05, 0x02, 0x00, 0x01, 0x00, 0x00, 0x01,
+                                         0x00, 0x00, 0xC0, 0xDC, 0x05, 0xDC, 0x05, 0x02, 0xE2};
     CHECK(buf == golden);
 }
 
@@ -138,13 +211,13 @@ TEST_CASE("Aux cyclic: golden empty images")
     // docs/protocol/aux-link.md, "Golden frames".
     std::array<uint8_t, 13> buf{};
     REQUIRE(al::encodeCommand(al::Layout{}, 0, 0, al::CyclicCommand{}, buf.data(), buf.size()) == 13);
-    CHECK(buf == std::array<uint8_t, 13>{0x01, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x03, 0x63});
+    CHECK(buf == std::array<uint8_t, 13>{0x02, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF9, 0x1B});
 
     al::CyclicState reset;
     reset.session_id = 0x0042;
     reset.status = al::status_flag::kUnconfigured;
     REQUIRE(al::encodeState(al::Layout{}, 0, 0, reset, buf.data(), buf.size()) == 13);
-    CHECK(buf == std::array<uint8_t, 13>{0x01, 0x81, 0, 0, 0x42, 0, 0, 0, 0x02, 0, 0, 0x58, 0x54});
+    CHECK(buf == std::array<uint8_t, 13>{0x02, 0x81, 0, 0, 0x42, 0, 0, 0, 0x02, 0, 0, 0xA2, 0x2C});
 }
 
 TEST_CASE("Aux cyclic state: round trip and exact length")

@@ -50,8 +50,37 @@ TEST_CASE("roundUp4 and max transfer constants")
     CHECK(roundUp4(13) == 16);
     CHECK(roundUp4(45) == 48);
     CHECK(roundUp4(141) == 144);
-    CHECK(kMaxCyclicTransferBytes == 144);
-    CHECK(kMaxTransferBytes == 176);
+    CHECK(kMaxCyclicTransferBytes == 244);
+    CHECK(kMaxTransferBytes == 276);
+}
+
+TEST_CASE("Closed-loop transfer limits preserve packed SPI and I2C offsets")
+{
+    Layout four_full;
+    for (size_t i = 0; i < 4; ++i) {
+        REQUIRE(four_full.add(ChannelClass::ClosedLoop, Telemetry::Full));
+    }
+    CHECK(four_full.stateFrameBytes() == kMaxStateFrameBytes);
+    const auto spi = transferGeometry(Transport::Spi, four_full);
+    CHECK(spi.rx_mailbox_offset == 244);
+    CHECK(spi.txBytes(true) == kMaxTransferBytes);
+    const auto i2c = transferGeometry(Transport::I2c, four_full);
+    CHECK(i2c.rx_mailbox_offset == 49);
+    CHECK(i2c.tx_mailbox_offset == 241);
+    std::array<uint8_t, kMaxTransferBytes> out{};
+    const std::array<uint8_t, kMaxStateFrameBytes> cyclic{};
+    std::array<uint8_t, kMailboxFrameBytes> mailbox{};
+    mailbox.front() = 0xA5;
+    CHECK(packReply(Transport::Spi, four_full, cyclic, mailbox, out.data(), out.size()) == 276);
+    CHECK(out[241] == 0);
+    CHECK(out[244] == 0xA5);
+    CHECK(packReply(Transport::I2c, four_full, cyclic, mailbox, out.data(), out.size()) == 273);
+    CHECK(out[241] == 0xA5);
+
+    REQUIRE(four_full.add(ChannelClass::ClosedLoop));
+    CHECK(transferGeometry(Transport::Spi, four_full).rxBytes(false) == 0);
+    CHECK(transferGeometry(Transport::I2c, four_full).txBytes(false) == 0);
+    CHECK(packReply(Transport::Spi, four_full, cyclic, mailbox, out.data(), out.size()) == 0);
 }
 
 TEST_CASE("transferGeometry matches SPI padding and I2C concatenation")
@@ -115,7 +144,7 @@ TEST_CASE("transferGeometry matches SPI padding and I2C concatenation")
     {
         const auto spi = transferGeometry(link::Transport::Spi, max_enc);
         CHECK(spi.tx_cyclic_bytes == 144);
-        CHECK(spi.txBytes(true) == kMaxTransferBytes);
+        CHECK(spi.txBytes(true) == 176);
 
         const auto i2c = transferGeometry(link::Transport::I2c, max_enc);
         CHECK(i2c.rx_cyclic_bytes == 13);

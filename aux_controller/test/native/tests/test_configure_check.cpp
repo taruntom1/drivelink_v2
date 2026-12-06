@@ -39,6 +39,26 @@ TEST_CASE("configure: the node part")
     CHECK_FALSE(configureNodeValid(r));
 }
 
+TEST_CASE("configure: a closed-loop record is refused before runtime support")
+{
+    auto closed = motor(0x08, 0x10);
+    closed.cls = link::ChannelClass::ClosedLoop;
+    closed.encoder = {0x00, 0x01, false, 1000};
+    closed.control_hz = 1000;
+    closed.telemetry = link::Telemetry::Full;
+    auto req = request({closed, motor(0x08, 0x10)});
+    auto response = check(stmBoard(), req);
+    CHECK(response.results[0] == ConfigResult::UnknownClass);
+    CHECK(response.results[1] == ConfigResult::Ok);
+    CHECK_FALSE(response.accepted());
+
+    response.results[0] = ConfigResult::Ok; // frame sizing is independent of channel support
+    checkFrameLimits(req, {link::kMaxCommandFrameBytes, 69}, response);
+    CHECK(response.results[0] == ConfigResult::TooManyChannels);
+    CHECK(response.results[1] == ConfigResult::TooManyChannels);
+    CHECK(link::layoutOf(req).stateFrameBytes() == 70);
+}
+
 TEST_CASE("configure: an accepted request resolves into a plan")
 {
     Plan plan;

@@ -87,7 +87,9 @@ frequency), 8 LEDC channels on 4 frequencies, 4 PCNT units. Limits: motor PWM
   four bytes of the ELF SHA-256 as the build id, the factory MAC as the
   unique id, and a session id from the hardware RNG that is never 0 and never
   the last boot's (kept in RTC memory across a reset). The frame limits are
-  the link's longest frames: both drivers take them.
+  the link's ceilings on SPI (157-byte command, 241-byte state). I2C
+  advertises 157/160 bytes to keep either direction, including any 32-byte
+  mailbox, within its 192-byte buffers.
 
 ## SPI slave
 

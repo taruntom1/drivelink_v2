@@ -42,6 +42,8 @@ void ChannelBank::start(const Plan &plan, TimeUs now)
         case ChannelClass::Servo:
             ch.open = m_hal.servoOpen(i, resolved);
             break;
+        case ChannelClass::ClosedLoop:
+            break; // CONFIGURE refuses this class until the runtime is available.
         }
         if (!ch.open) {
             m_fault_mask = static_cast<uint16_t>(m_fault_mask | (1U << i));
@@ -87,6 +89,8 @@ void ChannelBank::closeAll()
         case ChannelClass::Servo:
             m_hal.servoClose(i);
             break;
+        case ChannelClass::ClosedLoop:
+            break;
         }
         ch.open = false;
     }
@@ -124,6 +128,7 @@ void ChannelBank::apply(const link::CyclicCommand &command, TimeUs now)
             }
             break;
         case ChannelClass::Encoder:
+        case ChannelClass::ClosedLoop:
             break;
         }
     }

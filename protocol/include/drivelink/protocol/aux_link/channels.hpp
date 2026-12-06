@@ -20,9 +20,19 @@ enum class ChannelClass : uint8_t {
     Motor = 1,   ///< PWM/DIR motor output (`actuator.aux_pwm_dir`)
     Encoder = 2, ///< quadrature encoder counter (`feedback.aux_quadrature`)
     Servo = 3,   ///< servo pulse output (`actuator.aux_servo_pwm`)
+    ClosedLoop = 4, ///< combined motor and encoder (`controller.aux_cascade_pid`)
 };
 
-constexpr bool isChannelClass(uint8_t value) { return value >= 1U && value <= 3U; }
+constexpr bool isChannelClass(uint8_t value) { return value >= 1U && value <= 4U; }
+constexpr bool isMotorChannel(ChannelClass cls) { return cls == ChannelClass::Motor || cls == ChannelClass::ClosedLoop; }
+
+enum class Telemetry : uint8_t { Basic = 0, Full = 1 };
+
+constexpr bool isTelemetry(Telemetry value) { return value == Telemetry::Basic || value == Telemetry::Full; }
+
+inline constexpr size_t kClosedLoopCommandBytes = 9; // mode u8, setpoint f32, command counter u32
+inline constexpr size_t kClosedLoopBasicStateBytes = 17; // four f32 signals, flags u8
+inline constexpr size_t kClosedLoopFullStateBytes = kClosedLoopBasicStateBytes + 40; // ten more f32 signals
 
 /// Bytes of a channel's field set in the cyclic command.
 constexpr size_t commandFieldBytes(ChannelClass cls)
@@ -34,14 +44,25 @@ constexpr size_t commandFieldBytes(ChannelClass cls)
         return 4; // output_us u16, fallback_us u16
     case ChannelClass::Encoder:
         return 0;
+    case ChannelClass::ClosedLoop:
+        return kClosedLoopCommandBytes;
     }
     return 0;
 }
 
 /// Bytes of a channel's field set in the cyclic state.
-constexpr size_t stateFieldBytes(ChannelClass cls)
+constexpr size_t stateFieldBytes(ChannelClass cls, Telemetry telemetry = Telemetry::Basic)
 {
-    return cls == ChannelClass::Encoder ? 8U : 0U; // count i32, sample_offset_us u32
+    switch (cls) {
+    case ChannelClass::Encoder:
+        return 8; // count i32, sample_offset_us u32
+    case ChannelClass::ClosedLoop:
+        return telemetry == Telemetry::Full ? kClosedLoopFullStateBytes : kClosedLoopBasicStateBytes;
+    case ChannelClass::Motor:
+    case ChannelClass::Servo:
+        return 0;
+    }
+    return 0;
 }
 
 /// Cyclic header payload bytes, before the channel fields.
@@ -54,25 +75,27 @@ inline constexpr size_t kStateHeaderBytes = 7;   // session_id u16, epoch u16, s
 class Layout {
 public:
     /// Append a channel. False (no change) when full or not a class.
-    bool add(ChannelClass cls)
+    bool add(ChannelClass cls, Telemetry telemetry = Telemetry::Basic)
     {
-        if (m_count >= kMaxChannels || !isChannelClass(static_cast<uint8_t>(cls))) {
+        if (m_count >= kMaxChannels || !isChannelClass(static_cast<uint8_t>(cls)) || !isTelemetry(telemetry) ||
+            (cls != ChannelClass::ClosedLoop && telemetry != Telemetry::Basic)) {
             return false;
         }
-        m_classes[m_count++] = cls;
+        m_channels[m_count++] = {cls, telemetry};
         return true;
     }
 
     void clear() { m_count = 0; }
     size_t size() const { return m_count; }
     bool empty() const { return m_count == 0; }
-    ChannelClass at(size_t index) const { return m_classes[index]; }
+    ChannelClass at(size_t index) const { return m_channels[index].cls; }
+    Telemetry telemetryAt(size_t index) const { return m_channels[index].telemetry; }
 
     size_t commandPayloadBytes() const
     {
         size_t n = kCommandHeaderBytes;
         for (size_t i = 0; i < m_count; ++i) {
-            n += commandFieldBytes(m_classes[i]);
+            n += commandFieldBytes(at(i));
         }
         return n;
     }
@@ -81,7 +104,7 @@ public:
     {
         size_t n = kStateHeaderBytes;
         for (size_t i = 0; i < m_count; ++i) {
-            n += stateFieldBytes(m_classes[i]);
+            n += stateFieldBytes(at(i), telemetryAt(i));
         }
         return n;
     }
@@ -95,7 +118,7 @@ public:
             return false;
         }
         for (size_t i = 0; i < a.m_count; ++i) {
-            if (a.m_classes[i] != b.m_classes[i]) {
+            if (a.m_channels[i] != b.m_channels[i]) {
                 return false;
             }
         }
@@ -103,7 +126,12 @@ public:
     }
 
 private:
-    std::array<ChannelClass, kMaxChannels> m_classes{};
+    struct Entry {
+        ChannelClass cls{};
+        Telemetry telemetry = Telemetry::Basic;
+        bool operator==(const Entry &) const = default;
+    };
+    std::array<Entry, kMaxChannels> m_channels{};
     size_t m_count = 0;
 };
 
@@ -111,9 +139,11 @@ private:
 inline constexpr size_t kEmptyCyclicFrameBytes = frameBytes(kCommandHeaderBytes);
 static_assert(kCommandHeaderBytes == kStateHeaderBytes);
 
-/// The largest cyclic frames a 16-channel layout can need.
-inline constexpr size_t kMaxCommandFrameBytes = frameBytes(kCommandHeaderBytes + kMaxChannels * 4U);
-inline constexpr size_t kMaxStateFrameBytes = frameBytes(kStateHeaderBytes + kMaxChannels * 8U);
+/// Protocol ceilings. State is sized for four full closed-loop channels or
+/// a mix of equivalent size. A peer can advertise smaller limits in HELLO.
+inline constexpr size_t kMaxCommandFrameBytes =
+    frameBytes(kCommandHeaderBytes + kMaxChannels * kClosedLoopCommandBytes);
+inline constexpr size_t kMaxStateFrameBytes = frameBytes(kStateHeaderBytes + 4U * kClosedLoopFullStateBytes);
 
 // ---- CONFIGURE records: the hardware setup of each class -------------------
 
@@ -135,12 +165,15 @@ struct ServoConfig {
     uint16_t pwm_freq_hz = 0;
 };
 
-/// One channel's CONFIGURE record. Only the member of `cls` is encoded.
+/// One channel's CONFIGURE record. ClosedLoop combines the motor and encoder
+/// records with a control rate and telemetry level.
 struct ChannelConfig {
     ChannelClass cls = ChannelClass::Motor;
     MotorConfig motor;
     EncoderConfig encoder;
     ServoConfig servo;
+    uint16_t control_hz = 0;
+    Telemetry telemetry = Telemetry::Basic;
 };
 
 /// Record body bytes after the class byte.
@@ -153,6 +186,8 @@ constexpr size_t configBodyBytes(ChannelClass cls)
         return 5; // pin_a, pin_b, flags (bit0 pullup), glitch_ns u16
     case ChannelClass::Servo:
         return 3; // pwm_pin, pwm_freq_hz u16
+    case ChannelClass::ClosedLoop:
+        return 14; // motor (6), encoder (5), control_hz u16, telemetry u8
     }
     return 0;
 }

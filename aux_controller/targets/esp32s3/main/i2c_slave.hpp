@@ -53,6 +53,8 @@ namespace aux_s3 {
 
 class I2cSlave final : public Transport {
 public:
+    static constexpr size_t kBufferBytes = 192;
+
     explicit I2cSlave(const I2cPins &pins) : m_pins(pins) {}
     ~I2cSlave() override;
 
@@ -62,7 +64,6 @@ public:
     std::span<const NamedCounter> counters() const override { return m_named; }
 
 private:
-    static constexpr size_t kBuf = 192;
     static constexpr uint32_t kFifo = SOC_I2C_FIFO_LEN;
     static constexpr int64_t kReleaseUs = 20000;
 
@@ -86,17 +87,17 @@ private:
     bool m_addressed = false;   // a request byte or our read-address match since the last reload
     bool m_dirty = false;       // the last reload met a busy bus
     uint32_t m_preload_n = 0;   // bytes put in the TX FIFO at the reload
-    std::array<uint8_t, kBuf> m_rx{};
+    std::array<uint8_t, kBufferBytes> m_rx{};
     uint32_t m_rx_n = 0;
     bool m_first_seen = false;
     int64_t m_t_first = 0;
-    std::array<uint8_t, kBuf> m_tx{};
+    std::array<uint8_t, kBufferBytes> m_tx{};
     uint32_t m_tx_n = 0;
     uint32_t m_tx_pos = 0;
     uint32_t m_reply_n = 0; // the preloaded reply's own length (m_tx_n adds filler)
 
     // Interrupt to task: the request taken at the read-address match.
-    std::array<uint8_t, kBuf> m_req{};
+    std::array<uint8_t, kBufferBytes> m_req{};
     uint32_t m_req_n = 0;
     int64_t m_req_t_match = 0;
     int64_t m_req_t_first = 0;
@@ -107,8 +108,8 @@ private:
     // Task only.
     uint32_t m_req_done = 0;
     uint32_t m_stop_done = 0;
-    std::array<uint8_t, kBuf> m_treq{};
-    std::array<uint8_t, kBuf> m_staging{};
+    std::array<uint8_t, kBufferBytes> m_treq{};
+    std::array<uint8_t, kBufferBytes> m_staging{};
     uint32_t m_staging_n = 0;
     bool m_awaiting_stop = false; // a request taken, its STOP not seen yet
     int64_t m_request_at = 0;

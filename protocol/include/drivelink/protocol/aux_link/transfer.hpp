@@ -27,12 +27,11 @@ namespace drivelink::protocol::aux_link {
 /// Round `n` up to a multiple of 4 bytes (SPI DMA and offset alignment).
 constexpr size_t roundUp4(size_t n) { return (n + 3U) & ~size_t{3U}; }
 
-/// Largest cyclic-only transfer for any 16-channel layout (SPI L for 16
-/// encoders: roundUp4(141) = 144).
+/// Largest cyclic-only transfer (SPI padding at the frame ceilings).
 inline constexpr size_t kMaxCyclicTransferBytes =
     roundUp4(kMaxCommandFrameBytes > kMaxStateFrameBytes ? kMaxCommandFrameBytes : kMaxStateFrameBytes);
 
-/// Largest packed transfer (cyclic + mailbox) for any 16-channel layout (176).
+/// Largest packed transfer (cyclic + mailbox).
 inline constexpr size_t kMaxTransferBytes = kMaxCyclicTransferBytes + kMailboxFrameBytes;
 
 /// Wire sizes and packed-mailbox offsets for one transport and cyclic layout.
@@ -49,8 +48,8 @@ struct TransferGeometry {
     constexpr size_t txBytes(bool packed) const { return tx_cyclic_bytes + (packed ? kMailboxFrameBytes : 0U); }
 };
 
-/// The transfer geometry for `transport` and `layout`. A transport outside
-/// Transport gives an all-zero geometry.
+/// The transfer geometry for `transport` and `layout`. Unknown transports
+/// and layouts that exceed the protocol frame ceilings give all-zero geometry.
 TransferGeometry transferGeometry(Transport transport, const Layout &layout);
 
 /// Pack a reply (the aux): the cyclic state frame, plus an optional 32-byte
