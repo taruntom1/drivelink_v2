@@ -150,6 +150,99 @@ Use `python tools/jtag.py` ([commands](development.md#jtag-debugging-toolsjtagpy
   are described in [host/README.md](../host/README.md). Every one restores the
   layout and settings it found.
 
+## Auxiliary controller Phase 7
+
+The [Phase 7 checklist](../plans/hardware-checklist.md#aux-bus-bring-up-phase-5c-and-7)
+uses two S3 devkits and jumpers. Use the normal DriveLink image on COM3,
+its native USB console on COM4, and the
+[S3 aux image](../aux_controller/targets/esp32s3/README.md) on COM5. Record
+the main and aux builds and the wiring. Obtain approval for the outputs
+before any flash or stimulus.
+
+1. Disconnect GPIO4–5 and GPIO10–15 on DriveLink and leave the driver supply
+   off. Run `python host/test/aux_hil_bench.py --cli <cli> --case bare --out build/hil/bare`.
+   The runner checks both Phase 5c layouts and captures COM4 during each.
+   For an already confirmed disconnected board, `--confirm-bare-board`
+   allows a run without an interactive terminal.
+2. Power down and verify continuity one line at a time in both directions,
+   with no shorts between signals. Join GND, GPIO10 CS, GPIO11 MOSI, GPIO12
+   SCLK, GPIO13 MISO, GPIO4 SDA and GPIO5 SCL between boards. Leave the
+   inter-board BOOT0 and reset unconnected. The aux uses GPIO1 PWM,
+   GPIO2 DIR, GPIO6/7 encoder, GPIO8 servo PWM and GPIO14 driver enable.
+   Keep the outputs unloaded for Phase 7.
+3. Flash the COM5 SPI image and run the cases for SPI at 10 MHz on the
+   1 kHz real-time loop. For the jumper-only I2C gate use a matched
+   100 kHz main/aux clock and a 50 Hz loop. The stock runner and aux
+   build assume 400 kHz, so use the matching diagnostic build and
+   runner settings for this gate and record both. Strap GPIO15/16 low
+   for `0x28` and GPIO15 high / GPIO16
+   low for `0x29`, sampled at aux boot. Keep the harness connected when
+   changing images. Use the board reset button when the runner calls for
+   an aux reset.
+
+Run one case at a time from a terminal. Use a new output directory for
+each case, address, and repeat. For example:
+
+```powershell
+python host/test/aux_hil_bench.py --cli <cli> --transport spi --case steady --out build/hil/spi-steady
+python -m unittest discover -s host/test -p 'test_aux*bench.py'
+```
+
+| Cases | Procedure and evidence |
+|---|---|
+| `steady` | Both buses. Let the counters accumulate 10,000 clean exchanges after START. |
+| `hello`, `reset`, `reject` | Both buses. Start with the active bus isolated for `hello` and `reject`. Retain matching HELLO and diagnostic device tick captures, arguments and record-rate evidence. |
+| `servo`, `watchdog` | Both buses. Use a digital pad probe for unloaded 50 Hz outputs. Record command pulses and the fallback after DISARM and watchdog in both servo modes. On SPI, verify PWM and enable stay off until explicit re-arm and a fresh command. |
+| `link-loss`, `request-cut` | Both buses. Hold the stimulus while verifying the fault and interlock. For SPI request interruption, leave CS, SCLK and MISO connected. |
+| `sda-held`, `scl-held`, `i2c-abort` | Record held-line masks, diagnostic counts and cyclic recovery. For the missing-response trial, hold the aux in reset and save its abort, clear and reopen counts. |
+| `peer` | Poll the other address as absent for each strap. Retain the baseline counts and healthy node state across multiple reply windows. |
+| `agent`, unloaded ROS | Use [WSL serial lending](#the-board-through-the-agent-wsl) to expose `bench`. For unloaded SPI ROS, verify joint-state publication, zero velocity command and disarm on teardown. Return COM3 to Windows. |
+
+For `agent`, use the CLI through the agent with device `bench`. Write
+`remote.json` with the unwrapped `data` from `info` as `info`,
+`instances` as `instances`, and `diag-entries` with the link cut and
+after recovery as `cut_diagnostics` and `ready_diagnostics`. Do the cut
+while DriveLink is disarmed. The main device identity and the aux instances
+must agree with the serial run.
+
+### Auxiliary controller Phase 12 and equipment follow-up
+
+Use the [STM32H723 fixture checklist](../plans/hardware-checklist.md#three-microcontroller-digital-fixture-phase-12)
+for raw capture and controlled faults after Phase 11. Capture cyclic and
+packed frames and the complete I2C HELLO, safe output and watchdog timing,
+the lost-zero reversal, clear clocks and STOP under each I2C fault, and
+a malformed reply before a healthy peer reply. Verify the fixture's
+timing and clean pass-through before fault injection.
+
+For the [equipment-dependent follow-up](../plans/hardware-checklist.md#aux-equipment-dependent-follow-up),
+use external pull-ups for the 400 kHz I2C retest. Use a current-limited
+supply, a secured unloaded motor and a hardware cutoff for powered
+motor or ROS checks. Supply `--motor-settings <json>` with measured
+`counts_per_rev` after 4× decoding, `gear_ratio` and commissioned
+`vel_kp`, `vel_ki` and `pos_kp`. The standalone motor check allows
+zero position gain. For the powered ROS check, run the existing
+`host/test/ros_command_check.py` on WSL against `--device bench --joint
+aux_joint=hil_pid --velocity 1 --duty-cap 0.2 --report <run>/remote.json`.
+Use its first-run procedure and record disarm during teardown.
+
+For electrical cases the runner writes `wave-template.json`. Save the
+instrument export in the run directory and fill out its measurements in
+`wave.json`, with the export's relative name in `trace`. When evidence
+is still being analyzed after cleanup, the verdict stays pending. Run
+`python host/test/aux_hil_bench.py --review <run>` to validate the added
+waveform without opening any serial port. Each run writes `report.json`
+with the settings, verdict and evidence paths. Phase 7 records the
+two-board results in the hardware log while the electrical portions
+remain pending in the full-case reports.
+
+The runner snapshots the original saved layout before editing. If it
+prints a recovery command, keep the driver supply off, return COM3 to
+Windows and recover the recorded device's protocol access with NVS
+preserved. Run the printed `--restore` command. After the matrix, restore
+COM5 to its SPI image, verify both boards are disarmed or driving only
+their configured disarmed outputs, and record the actual runs in the
+[hardware log](../plans/hardware-log.md).
+
 ## Link trial
 
 `link_probe` (built with the host tests, `host/superbuild/build/windows-mingw/test/link_probe.exe`)

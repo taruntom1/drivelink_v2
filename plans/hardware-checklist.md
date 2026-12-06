@@ -234,9 +234,10 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 
 ### SPI and I2C bare-board smoke (Phase 5c)
 
-- **Status.** Deferred to Phase 7 before the aux is wired. On 2026-12-04
-  Windows enumerated COM3. Confirmation of the bare wiring and permission
-  to flash and drive the pins were pending.
+- **Status.** Passed on 2026-12-06 with the bus pins isolated and DriveLink
+  on normal firmware. On the COM4 repeat, the main and both loop stacks
+  had at least 2,180 bytes free in each layout. The saved layout and loop
+  rates were restored. See the [hardware log](hardware-log.md).
 - **Run.** On normal Phase 5c firmware, after approval for SPI GPIO10–13,
   I2C GPIO4–5 and BOOT0 GPIO14–15, use
   `python host/test/aux_bus_bench.py --cli <cli> --endpoint serial://COM3 --confirm-bare-board --report <path>`.
@@ -254,21 +255,58 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
   rates are restored, disarmed. Record loop timings and stack marks above
   1 KiB free.
 
-### Responding aux timing and recovery (Phase 7)
+### Two-devkit HIL (Phase 7)
 
-- **Verify.** On both transports measure loop timing with a responding aux
-  using cyclic and packed mailbox exchanges. Trigger `AuxReset` and
-  `ConfigRejectReason` and compare tick runtimes with a matching baseline.
-  Scope I2C with SDA held low while SCL is high, with a target that releases
-  SDA during the clear pulses, and with SCL held low throughout an attempt.
-  Check bounded waits, the STOP waveform, and re-opening after release.
-  Repeat with a transfer abort that leaves both lines high. Use an absent
-  second address to exercise the reply deadline, and verify that healthy
-  frames on either address suppress re-creation.
-- **Pass.** The records arrive within the planned loop budget and rate cap.
-  I2C reports the stuck condition and recovery, valid frames resume, and
-  the bus can return to cyclic. Record observed recovery times and counts.
+- **Status.** The two-devkit gate passed on 2026-12-06. SPI ran
+  10,350 clean exchanges at 10 MHz and 1 kHz. I2C ran 10,004 clean
+  exchanges at 100 kHz and 50 Hz. The 400 kHz jumper-only trial lost
+  1,627 of 10,268 exchanges. See the [hardware log](hardware-log.md)
+  for the protocol, output pad and unloaded ROS results.
+- **Run.** Use the [bench procedure](../docs/bench.md#auxiliary-controller-phase-7)
+  and retain the device reports, COM5 console logs and digital pad evidence.
+  Restore the original layout and settings after each case.
+
+| Check | Status | Pass evidence |
+|---|---|---|
+| Steady cyclic | Passed on both bare-board profiles. | Run at least 10,000 clean exchanges with zero unexpected losses and loop overruns. SPI node 0 uses 10 MHz / 1 kHz. I2C uses matching master and aux clock settings at 100 kHz / 50 Hz. Record aux service time and more than 1 KiB free on both aux stacks. |
+| Reset and CONFIGURE refusal | Passed on both buses | Disarmed reset recovers cyclic with different session IDs. Reserved pin refusal reports the rejected channel and reason and blocks ARM. Device-side ticks stay in budget against the matching HELLO baseline, with at most one record per code per second. |
+| Armed link loss, request interruption and watchdog | Protocol passed on both buses. The I2C armed aux-reset case passed at 100 kHz / 50 Hz. | Fault disarms DriveLink, LinkLost clears, fault acknowledgement succeeds, and LinkDown blocks ARM while the link is down. Verify the aux watchdog latch and record its reported automatic timeout. |
+| Unloaded output pins | SPI and matched-rate I2C servo pad checks passed. SPI motor-pad watchdog check passed. | Observe commanded pulses, servo stop and park after DISARM and watchdog, and SPI PWM and enable held low until explicit re-arm and a fresh command. |
+| I2C held SDA, held SCL and missing response | Protocol passed | Held lines report clear attempts; reopening after release returns to cyclic. The aux-in-reset test reports aborts and resumes without a bus clear or reopen. |
+| I2C straps and absent peer | Passed with both straps at 100 kHz / 50 Hz. | Repeat the single-aux baseline on the matched jumper-only profile at each strap. Require absent-address aborts, zero healthy-node losses in the window, zero reopens and a return to steady cyclic traffic. |
+| WSL agent and unloaded ROS | Agent passed on both buses. Unloaded SPI ROS passed. | Discovery and link state agree with the direct session. With all actuator pins unloaded, publish finite stationary joint state from the aux-backed cascade joint, exercise controller activation and a zero velocity command, and verify disarm on teardown. Return COM3 to Windows. |
+
+### Three-microcontroller digital fixture (Phase 12)
+
+Use the two S3 endpoints and an STM32H723 fixture. Qualify the fixture on
+clean baseline traffic at each chosen clock before using its timestamps
+or injected faults. Keep the raw digital traces and measured resolution.
+
+| Check | Pass evidence |
+|---|---|
+| Wire timing and watchdog | Decode cyclic and packed transfers on both buses, measure I2C HELLO duration, and time the last valid request to safe outputs and the watchdog flag. SPI may show one stale reply after the watchdog trip. |
+| PWM and reversal | Measure unloaded servo command, stop and park timing on both buses. On SPI, verify the aux missed the selected zero-duty frame, then capture at least one full PWM period at zero before DIR changes. Capture enable and the watchdog-forced interval through explicit re-arm. |
+| I2C recovery waveforms | Capture SDA held, SDA released during clear, SCL held, and an abort with both lines high. Verify bounded waits, at most nine clear clocks, STOP when the lines permit it, and resumed cyclic traffic. Record clear/reopen counts and recovery times. |
+| Malformed peer reply | With each strap, show a malformed completed reply and a healthy reply in the same recreation window. Verify the healthy reply suppresses reopens and retains cyclic traffic. |
+
+### Aux equipment-dependent follow-up
+
+These checks need equipment beyond the digital fixture. Preserve their
+original outcomes and criteria separately from the Phase 7 and 12 gates.
+
+| Check | Needs | Pass evidence |
+|---|---|---|
+| Nominal 400 kHz I2C | External pull-ups and the normal harness | At 400 kHz and 100 Hz, record 10,000 clean exchanges with zero overruns, a clean absent-peer window for each strap, and nominal armed reset and unloaded servo fallback. Rerun any timed fixture case whose result depends on the nominal rate. |
+| Powered motor and physical ROS | Motor, encoder, driver, current-limited supply and hardware cutoff | Check encoder polarity at low duty, then SPI cascade velocity tracking. Run the physical ROS command check for state, motion tracking and disarm on teardown. |
+| Powered servo | Servo and its supply | Verify physical stop and park response under power on both buses. |
 
 ## Board state
 
-The latest [Servo Phase 5 (`S5-1`) run](hardware-log.md) on 2026-11-29 left bare device `1cdbd446ff38` on normal firmware `0.2.1+ged14cd5.dirty` (ELF `bbb4c82f22f4831a`, core v12, descriptor hash `320486486`) with UART at 921600 on GPIO43/44, a clean saved loops-only layout (`control` at 1000 Hz realtime, `sensor` at 100 Hz non-realtime; previously saved `imu.bno055` removed with user approval), disarmed, zero overruns, no active errors, and `bench-stall` refused (`1/9`). The aux controller's Phase 2 spike (2026-12-03) ran on this board and on a second devkit (`1cdbd446eba8`, COM5, CH343), then wrote this board's pre-spike flash back and checked the same build and layout. Since Phase 6 (2026-12-05) the COM5 devkit runs the S3 aux target's SPI build (`aux_controller/targets/esp32s3`, single-app partition table, nothing wired but USB). Verify the running build and saved layout before testing. See [bench ports and traps](../docs/bench.md) for COM3, COM4 and lending the CH343 to WSL.
+Phase 7 on 2026-12-06 left COM3 (`1cdbd446ff38`) on normal DriveLink
+`0.3.1+gb9fdadc` (build `841ff1adbe3fddf5`, core v12), disarmed
+with the original loops-only layout, control at 1,000 Hz and sensor at
+100 Hz. COM4 enumerated as its native USB console. COM5
+(`1cdbd446eba8`) was returned to the production SPI build
+`1d831bd5` at node 0. Both bus harnesses are connected. Both
+devkits are bare. See the [hardware log](hardware-log.md) and
+[bench ports](../docs/bench.md) for the restore evidence and port mapping.

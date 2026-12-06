@@ -18,11 +18,12 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 5b | Aux raw-I/O types and vdev | merged | [#163](https://github.com/taruntom1/drivelink_v2/pull/163) |
 | 5c | SPI and I2C buses on the device | merged | [#165](https://github.com/taruntom1/drivelink_v2/pull/165) |
 | 6 | ESP32-S3 aux target | merged | [#167](https://github.com/taruntom1/drivelink_v2/pull/167), review follow-up [#168](https://github.com/taruntom1/drivelink_v2/pull/168) |
-| 7 | Two-devkit HIL (first bring-up) | planned | |
+| 7 | Two-devkit HIL (first bring-up) | in review | [#185](https://github.com/taruntom1/drivelink_v2/pull/185) |
 | 8 | Closed-loop motor | planned | |
 | 9 | STM32F411 target | planned | |
 | 10 | Aux bootloader and updates (the next core version) | planned | |
 | 11 | ROM recovery | planned | |
+| 12 | Three-microcontroller HIL | planned | |
 | Promote | `aux_controller` → `main` | planned | |
 
 ## Handoffs
@@ -301,9 +302,10 @@ follow I2C aborts and open-drain bus clears. An absent address cannot hold
 the window open, and any valid reply cancels re-creation. The overload
 condition is sampled while armed and clears after a second of in-budget
 ticks. The bench smoke isolates each transport and saves a recovery record.
-The seven-check gate passed at `f71b205`. Phase 7 verifies the clear pulses,
-held lines and recovery evidence on the board. Review of IDF 5.5.2 found
-that the S3 fallback resets peripheral registers on transfer errors, so the
+The seven-check gate passed at `f71b205`. Phase 7 verifies held lines
+and recovery diagnostics. Phase 12 captures clear pulses at the pins.
+Review of IDF 5.5.2 found that the S3 fallback resets peripheral
+registers on transfer errors, so the
 cause of the zero reads observed in Phase 2 remains unproven.
 
 **Phase 6 (ESP32-S3 aux target).** The aux firmware runs on an S3:
@@ -345,6 +347,20 @@ watchdog; `ChannelBank::poll` latches a settled zero, so a motor idle at zero
 for over ~36 min still drives at once ([common README](../../aux_controller/common/README.md));
 the I2C `leftover` count and a request race are fixed; the driver enable
 needs a board pull-down until the HAL drives it.
+
+**Phase 7 (two-devkit HIL).** The [bench runner](../../docs/bench.md#auxiliary-controller-phase-7)
+saves the pre-test layout, restores it on exit and writes per-case
+evidence. The two-devkit gate passed with 10,350 good SPI exchanges at
+10 MHz / 1 kHz and 10,004 good I2C exchanges at 100 kHz / 50 Hz,
+zero steady-state losses or overruns in both windows. Both I2C straps
+passed the absent-peer baseline. Request interruption passed on both
+buses. Unloaded SPI ROS published 100 Hz joint state with a zero
+velocity command and disarmed on teardown. COM3 returned to Windows in
+its original disarmed layout, and COM5 was restored to production SPI.
+Phase 12 carries digital capture and controlled faults. The 400 kHz
+I2C retest with external pull-ups and powered actuator checks remain
+in the equipment-dependent follow-up. See the
+[test results](../hardware-log.md) and [follow-up criteria](../hardware-checklist.md#aux-equipment-dependent-follow-up).
 
 ## Notes for later phases
 

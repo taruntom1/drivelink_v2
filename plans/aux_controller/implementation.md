@@ -1,6 +1,6 @@
 # Auxiliary controller — Implementation plan
 
-How the [design](design.md) gets built: a Phase 0 for CI, then eleven phases,
+How the [design](design.md) gets built: a Phase 0 for CI, then twelve phases,
 each one PR (or one PR per sub-phase) into the `aux_controller` feature
 branch, then one promote PR into `main`. Progress and notes for later phases live in
 [status.md](status.md).
@@ -54,8 +54,10 @@ the scopes below and in the [design](design.md).
    warnings, and its bench checks. Bench work follows
    [docs/bench.md](../../docs/bench.md); ask before driving output pins.
    Missing hardware makes a check deferred, recorded in the
-   [hardware checklist](../hardware-checklist.md), except in the bench phases;
-   actual runs go in the [hardware log](../hardware-log.md).
+   [hardware checklist](../hardware-checklist.md) and assigned to a later
+   phase or an equipment-dependent follow-up. Each bench phase's gate names
+   which checks must pass before its PR. Actual runs go in the
+   [hardware log](../hardware-log.md).
 5. **Close.** Update [status.md](status.md): the phase state, its **handoff
    note**, and notes for later phases (findings, measurements, deviations from
    the design). Open a PR into `aux_controller` naming what ran locally and
@@ -147,11 +149,12 @@ lives in the repo and travels with the phase's PR.
 - **Host tests.** The vdev aux cases are CTest cases in the host suite, so
   `host-win` and `host-linux` run them; the agent's integration tests and the
   `ros` check gain an aux case where they already exercise vdev.
-- **Bench.** Phases 2, 7, 8, 9 and 11 merge only with their bench checks run
-  and recorded (the hardware for them is on hand). Phase 10 and the other
-  phases follow the repo rule: a check the hardware can't run is deferred
-  with its pass criteria, moved into a named later phase, and doesn't block
-  the PR. Phase 7 is the first time DriveLink and an aux run together.
+- **Bench.** Phases 2, 8, 9 and 11 require their own bench checks before
+  the PR. Phase 7 requires its two-devkit gate, and Phase 12 requires its
+  third-board fixture gate. In the other phases, record a check that needs
+  unavailable hardware with its pass criteria and assign it to a named
+  later phase or equipment-dependent follow-up. Phase 7 is the first
+  bring-up with DriveLink and an aux.
 - **Spike code.** Code placed like `firmware/test/uart_comm` falls outside
   every check's inputs (`firmware/test` is excluded from the firmware app
   checks), so CI won't build it: Phase 2 either adds a check for the code it
@@ -1733,45 +1736,90 @@ machines and the CI wiring held. Fixed:
 
 ### Phase 7 — Two-devkit HIL (first bring-up)
 
+Next: Review the Phase 7 PR. The two-devkit gate passed, including the
+unloaded SPI ROS check in WSL. Both boards are restored to the recorded
+bench state.
+
+**Agreed plan (2026-12-05).** One PR into `aux_controller`, estimated at
+1,000–1,500 changed lines before bring-up fixes. Use a scripted runner with
+operator checkpoints and machine-readable evidence.
+
+**Scope update (2026-12-06).** Phase 7 uses two bare S3 devkits and
+jumpers. The SPI gate remains 10 MHz at 1 kHz. For I2C, require the
+same 10,000 clean exchanges and no overruns on the matched 100 kHz /
+50 Hz jumper-only profile. Keep the failed 400 kHz / 100 Hz result
+visible and defer the nominal retest with external pull-ups. Move the
+digital waveform and controlled-fault work to [Phase 12](#phase-12--three-microcontroller-hil).
+Keep tests that require a powered actuator or other test equipment in
+the [equipment-dependent follow-up](../hardware-checklist.md#aux-equipment-dependent-follow-up).
+
+- [x] Add the runner, report and recovery handling, and exercise them with
+  fixtures. Reuse Phase 5c layout recovery and the aux smoke's device helpers.
+- [x] Run the local gate (`gen`, `native`, `host-win`), build normal DriveLink
+  firmware and both S3 aux variants, and validate any bring-up fixes by area.
+- [x] Confirm GPIO isolation for Phase 5c and run the bare-board smoke
+  first. COM4 subsequently captured the required main and loop stacks
+  during a repeat with the harness isolated.
+- [x] Confirm the two-board harness. Run the SPI steady, reset, fault,
+  MOSI interruption and WSL agent checks on the production images.
+- [x] Confirm both I2C straps and collect the two-board I2C baseline,
+  request interruption, held-line and missing-response observations.
+- [x] Record the production I2C jumpers-only 400 kHz failure, both
+  transport watchdog latches, and the unloaded servo pad checks on SPI
+  and on matched-rate I2C. The I2C armed aux-reset interlock already
+  passed at 100 kHz / 50 Hz.
+- [x] Compare the saved device-side diagnostic captures with their
+  same-board, same-build HELLO baselines. At SPI the HELLO maximum was
+  595 µs, with reset and refusal record ticks of 669 and 852 µs. At
+  I2C the values were 3,014, 1,487 and 1,757 µs. Both buses stayed
+  within the loop budget and recorded the correct arguments and rate cap.
+- [x] Run the 10,000-clean-exchange I2C window at 100 kHz / 50 Hz and
+  repeat the absent-peer baseline for each strap. Require zero
+  unexpected losses or loop overruns in the steady window, and a
+  healthy cyclic node with zero losses, absent-address aborts and
+  zero reopens in each peer window.
+- [x] Run the unloaded SPI ROS state, zero-command and teardown check
+  in WSL. Restore the saved layout and return COM3 to Windows and COM5
+  to production SPI.
+- [x] Log the results and open the Phase 7 PR after the two-devkit
+  gate passes.
+
+The offline bench fixtures and `gen`, `native`, `host-win`, `fw` and
+`aux-s3` passed at `83365a6`. The Windows host suite includes the Phase 7
+fixtures. On 2026-12-06, board runs exposed runner bugs in the pending/live
+SET batches, subscription reads, command streaming and restoration with
+a disarming fault latched. The fixes have 17 passing offline fixtures.
+The Windows gate passed at `f9def5d` and the final restoration change
+passed `gen`, `native` and both bench CTest fixture suites. The final
+`gen native host-win` run passed at `4a6bdc8`. See the
+[hardware log](../hardware-log.md) for measured results and the scope of
+the two-board digital probes.
+
 - Before attaching the aux, run the deferred [Phase 5c bare-board smoke](../hardware-checklist.md#spi-and-i2c-bare-board-smoke-phase-5c) and record
   loop timing and stack marks on normal firmware.
 
-- **Scope:** DriveLink and the S3 aux on the bench, **wired for SPI and I2C at
-  once**, each board file picking the transport. Every check runs on both
-  buses where the bus can carry it:
-  - the motor with its encoder on the SPI aux under `controller.cascade_pid`
-    through `actuator.aux_pwm_dir` and `feedback.aux_quadrature`;
-  - servo output and fallback on both buses;
-  - lost-cycle rates, watchdog trip, aux reset recovery while disarmed, link
-    loss while armed, request-direction cut (MOSI or SDA), the reversal rule
-    under lost frames;
-  - I2C: stuck-bus recovery, and the address straps (two strap settings in
-    turn, one aux on the bus at a time); two aux on one bus moves to Phase 9,
-    as only one devkit is free to be an aux;
-  - measure the DriveLink tick cost of `AuxReset` and `ConfigRejectReason`
-    on both buses and record it alongside cyclic and packed exchange timing;
-    observe whether I2C needs to recreate its controller after bus clear;
-  - host and ROS-facing behaviour through the agent.
-  Bench checks and pass criteria in the hardware checklist; runs in the
-  hardware log.
+- **Scope:** DriveLink and the S3 aux with both bus harnesses connected.
+  Use one transport per COM5 image. Check steady traffic, device-side
+  diagnostic costs, disarmed reset, armed link loss, request interruption,
+  the watchdog latch, unloaded output levels, address straps in separate
+  boots, held-line recovery counters, WSL agent and unloaded SPI ROS.
+  Use the [hardware checklist](../hardware-checklist.md) for pass criteria.
 - **From Phase 6:** the aux is `aux_controller/targets/esp32s3`
   ([README](../../aux_controller/targets/esp32s3/README.md)) on the COM5
   devkit, flashed per board file (SPI: node id 0 on GPIO 10-13; I2C: 0x28
   plus straps on GPIO 15/16, SDA 4 / SCL 5; driver enable GPIO 14). Its
-  console prints the link and driver counters every 5 s (UART0, 115200): use
-  them for the aux side of every check. DriveLink's `bus.i2c` `clock_hz` must
-  match the I2C board's assumed 400 kHz, or the aux's sample offsets shift.
+  console prints the link and driver counters every 5 s (UART0, 115200).
+  Match DriveLink's `bus.i2c` `clock_hz` to the I2C build's assumed
+  clock so the aux estimates exchange start at the correct rate.
   The Phase 2 runner's serial helper (CH343 DTR/RTS handling, JSON-lines
   reads) and wire check are at
   [`run_spike.py`](https://github.com/taruntom1/drivelink_v2/blob/edd374eefc2ac45ae1171ba26bca6c54be4be4a7/firmware/test/aux_link_spike/run_spike.py)
   (the spike was deleted in Phase 6): lift them into the bench scripts.
-  Check on the bench: the SPI reply lag after a watchdog latch (the queued
-  reply can't be recalled, `stale_reply`), the I2C `start_fallback` and
-  `busy_timeouts` counts, the link task's longest service, and the free
-  stack of both aux tasks (above 1 KiB).
-- **Gate:** a bench phase: it merges only with every bench check run and
-  recorded (a check can't be deferred here). Plus the checks-before-a-PR rows
-  for whatever fixes the bring-up needs.
+  Record I2C `start_fallback` and `busy_timeouts`, the link task's
+  longest service and free stack above 1 KiB on both aux tasks.
+- **Gate:** pass the two-devkit checklist above and the validation rows
+  for bring-up fixes. Phase 12 and equipment-dependent checks have their
+  own recorded acceptance criteria.
 
 ### Phase 8 — Closed-loop motor
 
@@ -1870,6 +1918,34 @@ machines and the CI wiring held. Fixed:
 - **Gate:** as Phase 10; recovering an F411 aux with an erased bootloader
   from the host on the bench over SPI and over I2C, with a second aux on the
   I2C bus held in reset. These bench checks can't be deferred.
+
+### Phase 12 — Three-microcontroller HIL
+
+- **Scope:** Run after Phase 11. Use the two S3 devkits as endpoints and
+  the STM32H723 as a temporary digital capture and fault-injection fixture.
+  Confirm the actual board's pin access and capture timing, and compare
+  clean baseline runs with and without the fixture before fault trials.
+  Keep the fixture firmware and repeatable host commands with the reports.
+- Capture and decode cyclic and packed exchanges on SPI and I2C. Time
+  I2C HELLO end to end and the last valid request to safe output levels
+  and the watchdog flag. Verify the first SPI replies after the trip
+  for at most one stale response. Measure unloaded servo command,
+  stop and park output timing on both buses.
+- On SPI, selectively drop the zero-duty frame during reversal while
+  capturing PWM, DIR and enable. Require a full PWM period at zero
+  before DIR changes. Verify the tripped output stays forced until
+  explicit re-arm. Keep motor power off.
+- On I2C, capture SDA held, SDA released during clear pulses, SCL held,
+  and a controlled abort with both lines high. Verify bounded waits,
+  at most nine clear pulses, STOP when permitted, and return to cyclic.
+  At each strap, inject a malformed reply and capture a healthy reply
+  within the same window. Check reopen suppression and retain the
+  abort, clear and reopen counts and recovery times.
+- **Gate:** the [Phase 12 digital evidence checklist](../hardware-checklist.md#three-microcontroller-digital-fixture-phase-12)
+  and applicable validation rows. Use measured fixture resolution and
+  a clean run at each chosen rate to qualify the evidence. Track the
+  nominal external-pull-up retest and powered actuator checks in the
+  equipment-dependent follow-up.
 
 ### Promote
 
