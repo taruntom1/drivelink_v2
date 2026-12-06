@@ -230,7 +230,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
   - A change under `plans/`, `.claude/`, `.agents/` or `.github/` reruns nothing. A change under `docs/` or to a `.md` file reruns `gen` (and `guide` when under `guide/`). Code changes rerun only the checks whose input paths cover the edited subsystem (`gen` always covers the whole checkout).
   - The state is `build/validate/state.json`. Toolchain changes are not seen: use `--force` after one.
 - **Build directories and caches** stay warm between runs. The WSL builds live in `~/.cache/drivelink/<worktree>/` inside the distro (on the Linux filesystem, outside `/tmp`, which WSL loses when idle), and share `~/.cache/drivelink/ccache` and `~/.cache/drivelink/deps-<hash>` across worktrees. Docker checks (`ros-jazzy`, `ros-deb`, `ros-deb-install`) mount persistent cache volumes for `ccache`, `FetchContent` sources and apt package archives while still running install checks in clean `ros:<distro>` containers. Delete `~/.cache/drivelink/<worktree>` when a worktree is gone.
-- **ccache.** On Windows the IDF export turns on `ccache`, and `validate.py` sets `CCACHE_BASEDIR` and `CCACHE_NOHASHDIR=1` so worktrees share cached objects. Linux/WSL/Docker host and ROS builds also enable `ccache` automatically when installed (set `CCACHE_DISABLE=1` to opt out). Cached objects replay their warnings, so the warning scan still sees them.
+- **ccache.** `tools/validate.py` sets `CMAKE_C_COMPILER_LAUNCHER`, `CMAKE_CXX_COMPILER_LAUNCHER`, `CCACHE_DIR`, `CCACHE_BASEDIR`, `CCACHE_NOHASHDIR=1`, `CCACHE_COMPILERCHECK=content`, and `CCACHE_MAXSIZE` (`5G` locally) for every CMake check (`native`, `host-win`, `installer`, `host-linux`, `agent`, `deb`, and native Linux `ros`) so worktrees share cached objects (`%LOCALAPPDATA%/drivelink/ccache` on Windows, `~/.cache/drivelink/ccache` in WSL/Linux). On Windows, `validate.py` looks only at `%LOCALAPPDATA%/drivelink/tools/ccache-<ver>/ccache.exe` (installed by `tools/setup_windows.py ccache`) and never uses Strawberry's `ccache` on `PATH`; on Windows IDF checks, the IDF export enables ccache. Docker checks (`ros-jazzy`, `ros-deb`, `ros-deb-install`) use `ccache` inside persistent Docker volumes. Missing `ccache` never fails a check: the run proceeds and reports `ccache: off` (`CCACHE_DISABLE=1` opts out everywhere). Cached objects replay their warnings, so the warning scan still sees them.
 - **Warnings.** The scan sees only the files compiled in that run. After a run that found warnings, the next run deletes that app's build directory and compiles everything. So fix the warning; a rerun never makes it go away. CI always builds from clean.
 - **Compiler crashes.** A step that fails with `internal compiler error` in its output runs once more (see "Build traps" in this guide). If it then passes, the result says `pass (after one retry of a compiler crash)`. Nothing else is retried: a failing test fails the check.
 - **Missing tools.** Every check's toolchain is looked up before anything runs. A check that can't run shows as `UNAVAILABLE` and fails the run.
@@ -282,7 +282,8 @@ CI runs every check on every pull request, so a PR needs only the local checks o
   `duration_seconds`, `steps` (`[{title, duration_seconds}]` for steps
   executed in this run, including up to a failing step; `null` when no steps
   ran), absolute `log_path`, `failure_reason`, `diagnostic_excerpt`,
-  `execution` and `compiler_crash_retried`. Inapplicable/unknown values are null;
+  `execution` and `compiler_crash_retried`, and `ccache` (`"on"`, `"off"`, or `null`
+  when ccache does not apply or no steps executed). Inapplicable/unknown values are null;
   fingerprints are null in CI. Unavailable/unexecuted checks never point to stale logs.
 - `execution` records the actual attempt's `source` and UTC start/end timestamps.
   A reused check retains its original execution; its duration is null because no
@@ -334,7 +335,7 @@ upgrades anything.
 
 | Profile | Packages for | Used by |
 |---|---|---|
-| `base` | compilers, CMake, Ninja, Python 3, PyYAML, git, gpg | `gen`, `native` (CI native-tests), `apt-repo` |
+| `base` | compilers, CMake, Ninja, `ccache`, Python 3, PyYAML, git, gpg | `gen`, `native` (CI native-tests), `apt-repo` |
 | `agent` | the `base` packages (the GUI-less superbuild; no Qt) | `agent` (WSL and CI), `deb` on 24.04 (CI) |
 | `host` (default) | `base` plus Ubuntu's Qt 6.10 development packages, the QML modules (including Qt Quick Dialogs for the GUI's file picker) and the offscreen platform plugin | `host-linux` and `deb` on 26.04 (WSL and CI) |
 | `ros` | `base` plus ROS 2 (Lyrical on 26.04, Jazzy on 24.04), with `ros-base`, `ros2-control`, `ros2-controllers`, `ament-cmake-gtest`, `xacro`, `robot-state-publisher` and `ros-dev-tools` (colcon, rosdep). The setup script adds the ROS apt source when needed and checks the key fingerprint | `ros` (WSL and CI), `ros-jazzy` (its image) |
@@ -349,6 +350,21 @@ wsl -d Ubuntu-26.04 -u root sh tools/setup_linux.sh ros    # the ros check (H4a)
 `sh tools/setup_linux.sh --check <profile>` only reports what is missing; `host-linux`
 runs it first. `.gitattributes` keeps
 `*.sh` at LF, because WSL runs the scripts from the Windows checkout.
+
+## Windows tools (`tools/setup_windows.py`)
+
+`tools/setup_windows.py` downloads, SHA-256-verifies, and unpacks the pinned
+Windows `ccache` release (version, URL, and SHA-256 constants live in
+`tools/validate.py`) into `%LOCALAPPDATA%/drivelink/tools/ccache-<ver>/`:
+
+```powershell
+python tools/setup_windows.py ccache
+python tools/setup_windows.py ccache --check
+```
+
+`validate.py` looks only at that pinned path and never uses a `ccache` from
+`PATH` (such as Strawberry Perl's). Cached objects are shared across worktrees
+in `%LOCALAPPDATA%/drivelink/ccache`.
 
 ## CI (`.github/workflows/ci.yml` and `.github/workflows/docs.yml`)
 

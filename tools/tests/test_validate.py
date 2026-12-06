@@ -141,11 +141,16 @@ class NativeToolchainTest(unittest.TestCase):
     def test_linux_keeps_native_tools_and_build_directory(self):
         with mock.patch.object(validate, 'WINDOWS', False), \
                 mock.patch.object(validate, 'need_yaml'), \
-                mock.patch.object(validate, 'need') as need:
+                mock.patch.object(validate, 'need') as need, \
+                mock.patch.object(validate, 'find_ccache', return_value='/usr/bin/ccache'), \
+                mock.patch.dict(validate.os.environ, {'HOME': '/home/u', 'PATH': '/usr/bin'}, clear=True):
             steps = validate.plan_native('2')
         need.assert_called_once_with('cmake', 'ctest', 'ninja', 'gcc', 'g++')
         self.assertIn('firmware/test/native/build', steps[0].argv)
-        self.assertTrue(all(step.env is None for step in steps))
+        for step in steps:
+            self.assertEqual(step.env['CMAKE_CXX_COMPILER_LAUNCHER'], '/usr/bin/ccache')
+            self.assertEqual(step.env['CCACHE_DIR'], '/home/u/.cache/drivelink/ccache')
+            self.assertEqual(step.env['CCACHE_NOHASHDIR'], '1')
 
 
 class GuideToolchainTest(unittest.TestCase):
@@ -240,14 +245,42 @@ class FingerprintTest(unittest.TestCase):
         self.assertNotEqual(validate.fingerprint(fw), fw0)
 
     def test_wsl_cache_env_exports_shared_cache_paths(self):
-        env = validate.wsl_cache_env({'WSLENV': 'EXISTING'}, '/home/user')
+        with mock.patch.object(validate, 'ROOT', Path('C:/work/wt')):
+            env = validate.wsl_cache_env({'WSLENV': 'EXISTING'}, '/home/user',
+                                         basedir='/mnt/c/work/wt', ccache='/usr/bin/ccache')
         self.assertEqual(env['CCACHE_DIR'], '/home/user/.cache/drivelink/ccache')
+        self.assertEqual(env['CCACHE_BASEDIR'], '/mnt/c/work/wt')
         self.assertEqual(env['CCACHE_NOHASHDIR'], '1')
+        self.assertEqual(env['CCACHE_COMPILERCHECK'], 'content')
+        self.assertEqual(env['CCACHE_MAXSIZE'], validate.CCACHE_LOCAL_MAXSIZE)
+        self.assertEqual(env['CMAKE_C_COMPILER_LAUNCHER'], '/usr/bin/ccache')
+        self.assertEqual(env['CMAKE_CXX_COMPILER_LAUNCHER'], '/usr/bin/ccache')
         self.assertTrue(env['DRIVELINK_DEPS_CACHE'].startswith('/home/user/.cache/drivelink/deps-'))
         wsl_vars = env['WSLENV'].split(':')
         self.assertEqual(wsl_vars[0], 'EXISTING')
-        for name in ('CCACHE_DIR', 'CCACHE_NOHASHDIR', 'DRIVELINK_DEPS_CACHE'):
+        for name in ('DRIVELINK_DEPS_CACHE', 'CMAKE_C_COMPILER_LAUNCHER', 'CMAKE_CXX_COMPILER_LAUNCHER',
+                     'CCACHE_DIR', 'CCACHE_BASEDIR', 'CCACHE_NOHASHDIR', 'CCACHE_COMPILERCHECK', 'CCACHE_MAXSIZE'):
             self.assertIn(name, wsl_vars)
+
+    def test_wsl_cache_env_ignores_windows_paths_and_handles_missing_ccache(self):
+        env = validate.wsl_cache_env(
+            {'CCACHE_DIR': r'C:\Users\u\AppData\Local\drivelink\ccache',
+             'CCACHE_BASEDIR': r'C:\repo',
+             'CMAKE_CXX_COMPILER_LAUNCHER': 'C:/Strawberry/c/bin/ccache.exe'},
+            '/home/user', basedir='/mnt/c/repo', ccache='',
+        )
+        self.assertEqual(env['CCACHE_DISABLE'], '1')
+        self.assertIn('CCACHE_DISABLE', env['WSLENV'].split(':'))
+        self.assertIn('DRIVELINK_DEPS_CACHE', env['WSLENV'].split(':'))
+
+        env_with_win_override = validate.wsl_cache_env(
+            {'CCACHE_DIR': r'C:\win\ccache', 'CCACHE_BASEDIR': r'C:\repo',
+             'CMAKE_CXX_COMPILER_LAUNCHER': 'C:/tools/ccache.exe'},
+            '/home/user', basedir='/mnt/c/repo', ccache='/usr/bin/ccache',
+        )
+        self.assertEqual(env_with_win_override['CCACHE_DIR'], '/home/user/.cache/drivelink/ccache')
+        self.assertEqual(env_with_win_override['CCACHE_BASEDIR'], '/mnt/c/repo')
+        self.assertEqual(env_with_win_override['CMAKE_CXX_COMPILER_LAUNCHER'], '/usr/bin/ccache')
 
     def test_fw_version_matches_controls_reconfigure(self):
         desc = self.root / 'firmware/build/project_description.json'
@@ -261,6 +294,92 @@ class FingerprintTest(unittest.TestCase):
             with mock.patch.object(validate, 'CI', True):
                 fake_version.full.return_value = '0.1.1+g1234567'
                 self.assertFalse(validate.fw_version_matches())
+
+
+class CcacheEnvTest(unittest.TestCase):
+    def test_windows_uses_only_pinned_ccache_never_strawberry_on_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            strawberry = root / 'Strawberry' / 'c' / 'bin'
+            strawberry.mkdir(parents=True)
+            (strawberry / 'ccache.exe').write_bytes(b'strawberry')
+            local = root / 'LocalAppData'
+            # Pinned binary absent -> never picks up Strawberry on PATH.
+            base_env = {'LOCALAPPDATA': str(local), 'PATH': str(strawberry)}
+            self.assertIsNone(validate.find_ccache(base_env, windows=True))
+            disabled = validate.ccache_env(base_env, windows=True)
+            self.assertEqual(disabled['CCACHE_DISABLE'], '1')
+            self.assertNotIn('CMAKE_CXX_COMPILER_LAUNCHER', disabled)
+            self.assertEqual(validate.check_ccache_status('host-win', [validate.Step('b', ['cmake'], env=disabled)]), 'off')
+
+            # Install pinned ccache.exe -> picked up exclusively.
+            pinned = local / 'drivelink' / 'tools' / f'ccache-{validate.CCACHE_WIN_VERSION}' / 'ccache.exe'
+            pinned.parent.mkdir(parents=True)
+            pinned.write_bytes(b'pinned')
+            self.assertEqual(validate.find_ccache(base_env, windows=True), pinned.as_posix())
+            enabled = validate.ccache_env(base_env, basedir=root / 'wt', windows=True)
+            self.assertEqual(enabled['CMAKE_C_COMPILER_LAUNCHER'], pinned.as_posix())
+            self.assertEqual(enabled['CMAKE_CXX_COMPILER_LAUNCHER'], pinned.as_posix())
+            self.assertEqual(enabled['CCACHE_DIR'], str(local / 'drivelink' / 'ccache'))
+            self.assertEqual(enabled['CCACHE_BASEDIR'], str(root / 'wt'))
+            self.assertEqual(enabled['CCACHE_NOHASHDIR'], '1')
+            self.assertEqual(enabled['CCACHE_COMPILERCHECK'], 'content')
+            self.assertEqual(enabled['CCACHE_MAXSIZE'], validate.CCACHE_LOCAL_MAXSIZE)
+            self.assertEqual(validate.check_ccache_status('host-win', [validate.Step('b', ['cmake'], env=enabled)]), 'on')
+
+    def test_ccache_env_respects_overrides_and_disable_flag(self):
+        with tempfile.TemporaryDirectory() as folder:
+            local = Path(folder)
+            pinned = local / 'drivelink' / 'tools' / f'ccache-{validate.CCACHE_WIN_VERSION}' / 'ccache.exe'
+            pinned.parent.mkdir(parents=True)
+            pinned.write_bytes(b'pinned')
+            env = {'LOCALAPPDATA': str(local), 'CCACHE_MAXSIZE': '750M', 'CCACHE_DIR': str(local / 'ci-cache')}
+            enabled = validate.ccache_env(env, windows=True)
+            self.assertEqual(enabled['CCACHE_MAXSIZE'], '750M')
+            self.assertEqual(enabled['CCACHE_DIR'], str(local / 'ci-cache'))
+            disabled = validate.ccache_env({'LOCALAPPDATA': str(local), 'CCACHE_DISABLE': '1'}, windows=True)
+            self.assertEqual(disabled['CCACHE_DISABLE'], '1')
+            self.assertNotIn('CMAKE_CXX_COMPILER_LAUNCHER', disabled)
+
+    def test_native_linux_plan_host_and_agent_pass_fetchcontent_cache_when_set(self):
+        steps = validate.plan_host('linux', 'linux', '4', env={'DRIVELINK_DEPS_CACHE': '/cache/deps'})
+        self.assertIn('-DFETCHCONTENT_BASE_DIR=/cache/deps', steps[0].argv)
+        steps_no_deps = validate.plan_host('linux', 'linux', '4', env={})
+        self.assertFalse(any(arg.startswith('-DFETCHCONTENT_BASE_DIR=') for arg in steps_no_deps[0].argv))
+
+        with mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'linux_probe', return_value=None), \
+                mock.patch.object(validate, 'find_ccache', return_value='/usr/bin/ccache'), \
+                mock.patch.dict(validate.os.environ, {'HOME': '/home/u', 'DRIVELINK_DEPS_CACHE': '/cache/deps'}, clear=True):
+            agent_steps = validate.plan_agent('4')
+        self.assertIn('-DFETCHCONTENT_BASE_DIR=/cache/deps', agent_steps[0].argv)
+        self.assertEqual(agent_steps[0].env['CMAKE_CXX_COMPILER_LAUNCHER'], '/usr/bin/ccache')
+
+        with mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'linux_probe', return_value=None), \
+                mock.patch.object(validate, 'find_ccache', return_value=None), \
+                mock.patch.dict(validate.os.environ, {}, clear=True):
+            agent_plain = validate.plan_agent('4')
+        self.assertFalse(any(arg.startswith('-DFETCHCONTENT_BASE_DIR=') for arg in agent_plain[0].argv))
+        self.assertEqual(validate.check_ccache_status('agent', agent_plain), 'off')
+
+    def test_installer_and_deb_plans_propagate_ccache_env(self):
+        with mock.patch.object(validate, 'plan_host_win'), \
+                mock.patch.object(validate.shutil, 'which', return_value='C:/ISCC.exe'), \
+                mock.patch.object(validate, 'find_ccache', return_value='C:/tools/ccache.exe'), \
+                mock.patch.dict(validate.os.environ, {'LOCALAPPDATA': 'C:/Users/u/AppData/Local', 'PATH': ''}, clear=True):
+            inst_steps = validate.plan_installer('4')
+        self.assertEqual(inst_steps[0].env['CMAKE_CXX_COMPILER_LAUNCHER'], 'C:/tools/ccache.exe')
+
+        with mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'linux_probe', return_value=None), \
+                mock.patch.object(validate, 'find_ccache', return_value='/usr/bin/ccache'), \
+                mock.patch.dict(validate.os.environ, {'HOME': '/home/u', 'PATH': '/usr/bin'}, clear=True):
+            with mock.patch.dict(sys.modules, {'package_linux': mock.Mock(
+                    os_release=mock.Mock(return_value=('ubuntu', '26.04')),
+                    gui_supported=mock.Mock(return_value=True))}):
+                deb_steps = validate.plan_deb('4')
+        self.assertEqual(deb_steps[0].env['CMAKE_CXX_COMPILER_LAUNCHER'], '/usr/bin/ccache')
 
 
 class RunTest(unittest.TestCase):
@@ -466,10 +585,23 @@ class ReportTest(unittest.TestCase):
                 {'title': 'step-a', 'duration_seconds': 0.1},
                 {'title': 'step-b', 'duration_seconds': 0.1},
             ])
+        self.assertIsNone(report['checks'][0]['ccache'])
+        self.assertEqual(report['checks'][1]['ccache'], 'off')
+        self.assertIn('native      pass (ccache: off)', self.output)
         self.assertIn('Result: PASS', self.output)
         summary_output = ''.join(line for line in self.output.splitlines(keepends=True)
                                  if not line.rstrip().endswith('running...'))
         self.assertEqual((self.out / 'summary.txt').read_text(), summary_output)
+
+    def test_report_records_ccache_on_when_launcher_is_configured(self):
+        self.checks[1].plan.return_value = [
+            validate.Step('configure', ['cmake'], env={'CMAKE_CXX_COMPILER_LAUNCHER': '/usr/bin/ccache'}),
+        ]
+        code, report = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIsNone(report['checks'][0]['ccache'])
+        self.assertEqual(report['checks'][1]['ccache'], 'on')
+        self.assertNotIn('(ccache: off)', self.output)
 
     def test_reuse_keeps_original_provenance_separate_from_current_revision(self):
         _, original = self.run_main()
