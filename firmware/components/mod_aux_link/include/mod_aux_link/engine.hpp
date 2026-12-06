@@ -43,8 +43,8 @@
 /// (`setDuty`, `setServo`, `setForced`), which are atomic and may be written
 /// from any context (the monitor's emergency stop). No allocation, no
 /// blocking, bounded work: real-time safe. The decoded HELLO, the
-/// CONFIGURE request and the mailbox endpoint live in the object (about
-/// 4.7 KiB), never on the loop's stack.
+/// CONFIGURE request and the mailbox endpoint live in the object, never
+/// on the loop's stack.
 
 #include <array>
 #include <atomic>
@@ -123,6 +123,7 @@ struct ChannelReading {
     int64_t sample_us = 0; ///< when the aux sampled it, on DriveLink's clock
     bool fresh = false;    ///< this tick's poll brought a new good reply
     bool fault = false;    ///< the aux reports a hardware fault on the channel
+    link::ClosedLoopState closed_loop;
 };
 
 /// A refusal the aux answered.
@@ -159,6 +160,17 @@ public:
     void setServoOutput(size_t channel, uint16_t output_us) { setServoHalf(channel, output_us, false); }
     void setServoFallback(size_t channel, uint16_t fallback_us) { setServoHalf(channel, fallback_us, true); }
     void setForced(size_t channel, bool forced);
+
+    /// Closed-loop commands and mailbox operations belong to the node's loop.
+    /// The caller owns the command counter. Only setForced is cross-context.
+    void setClosedLoopCommand(size_t channel, const link::ClosedLoopCommand &command);
+    /// The engine assigns the address and coalesces identical snapshots.
+    bool setClosedLoopParams(size_t channel, const link::ClosedLoopParams &params);
+    bool closedLoopParamsPending(size_t channel) const;
+    /// False while the link is down or a reset for this channel is pending.
+    /// An accepted reset waits for an acknowledgement or session loss.
+    bool requestResetIntegrators(size_t channel);
+    bool resetIntegratorsPending(size_t channel) const;
 
     /// The channel's state from the latest good reply (the loop only). Its
     /// fault bit clears when the session restarts or holds.
@@ -225,6 +237,7 @@ private:
         Hello,      ///< HELLO request under way
         AwaitDisarm, ///< HELLO done while armed: CONFIGURE waits for the disarm
         Configure,  ///< CONFIGURE request under way
+        StageParams, ///< initial closed-loop snapshots for the new epoch
         Start,      ///< START request under way
         SwitchOld,  ///< START Ok: one more command in the old layout, no mailbox flag
         SwitchNew,  ///< the switch transfer: the first in the new layout
@@ -262,6 +275,10 @@ private:
     void refused(const Refusal &refusal, int64_t now_us);
     void sendRequest(uint8_t id, size_t len);
     void sendConfigure();
+    void sendStart();
+    void serviceControlRequests(int64_t now_us);
+    void handleControlResponse(uint8_t id, const link::ClosedLoopAddress &address);
+    bool isClosedLoop(size_t channel) const;
     void enterRunning(int64_t now_us);
     void restartSession();
     void hold(int64_t now_us);
@@ -339,6 +356,15 @@ private:
     std::array<std::atomic<uint32_t>, link::kMaxChannels> m_commands{}; ///< duty, or output | fallback << 16
     std::atomic<uint16_t> m_forced{0xFFFF}; ///< every motor forced until its owner releases it
     uint16_t m_motor_mask = 0;
+    uint16_t m_closed_mask = 0;
+    std::array<link::ClosedLoopCommand, link::kMaxChannels> m_closed_commands{};
+    std::array<link::ClosedLoopParams, link::kMaxChannels> m_params{};
+    uint16_t m_have_params = 0;
+    uint16_t m_param_pending = 0;
+    uint16_t m_reset_pending = 0;
+    uint8_t m_next_control_channel = 0;
+    uint32_t m_next_control_token = 0;
+    link::ClosedLoopAddress m_control_address;
     std::array<ChannelReading, link::kMaxChannels> m_readings{};
     std::atomic<uint16_t> m_fault_mask{0}; ///< the readings' fault bits, for any context
 

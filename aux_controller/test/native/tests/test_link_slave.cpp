@@ -41,6 +41,7 @@ struct DirectMaster {
     uint8_t mbx_seq = 0;
     link::MailboxEndpoint mailbox;
     bool next_packed = false;
+    bool run_control_timer = false;
     TimeUs clock = 1000;
 
     DirectMaster(LinkSlave &s)
@@ -99,6 +100,9 @@ struct DirectMaster {
         clock += proc_delay_us;
         slave.onTransfer({tx_buf.data(), delivered}, start, have_start, clock);
         clock = start + step_us;
+        if (run_control_timer) {
+            (void)slave.poll(clock);
+        }
 
         next_packed = announce_mbx;
 
@@ -148,6 +152,83 @@ struct DirectMaster {
 };
 
 } // namespace
+
+TEST_CASE("LinkSlave accepts only staged closed-loop starts and deduplicates applied operations")
+{
+    for (const link::Transport transport : {link::Transport::Spi, link::Transport::I2c}) {
+        CAPTURE(static_cast<uint8_t>(transport));
+        const bool spi = transport == link::Transport::Spi;
+        const Board board = spi ? stmBoard() : espBoard();
+        const auto channel = spi ? closedLoop(0x08, 0x10, 0x00, 0x01, 1000, link::Telemetry::Full)
+                                 : closedLoop(1, 2, 3, 4, 1000, link::Telemetry::Full);
+        FakeHal hal;
+        LinkSlave slave(board, testIdentity(), hal);
+        REQUIRE(slave.init(0) == BoardError::None);
+        DirectMaster master(slave);
+        master.run_control_timer = true;
+        std::array<uint8_t, link::kMaxConfigureBytes> bytes{};
+        uint8_t response = 0;
+        std::vector<uint8_t> body;
+        const auto cfg = request({channel});
+        auto n = link::encodeConfigureRequest(cfg, bytes.data(), bytes.size());
+        REQUIRE(master.roundTrip(link::msg::kConfigureRequest, bytes.data(), n, response, body));
+        REQUIRE(response == link::msg::kConfigureResponse);
+        link::ConfigureResponse configured;
+        REQUIRE(link::decodeConfigureResponse(body.data(), body.size(), configured));
+        REQUIRE(configured.accepted());
+
+        n = link::encodeStartRequest({cfg.epoch}, bytes.data(), bytes.size());
+        REQUIRE(master.roundTrip(link::msg::kStartRequest, bytes.data(), n, response, body));
+        CHECK(response == link::msg::kRejected);
+        CHECK(slave.activeEpoch() == 0U);
+
+        auto params = closedLoopParams(cfg.epoch);
+        params.vel.kp = 0.0F;
+        params.vel.ki = 1.0F;
+        for (float gain : {1.0F, 0.0F}) {
+            params.vel.ki = gain; // even a conflicting retry must keep the original snapshot
+            n = link::encodeClosedLoopParams(params, bytes.data(), bytes.size());
+            REQUIRE(master.roundTrip(link::msg::kSetClosedLoopParamsRequest, bytes.data(), n, response, body));
+            CHECK(response == link::msg::kSetClosedLoopParamsResponse);
+        }
+        n = link::encodeStartRequest({cfg.epoch}, bytes.data(), bytes.size());
+        REQUIRE(master.roundTrip(link::msg::kStartRequest, bytes.data(), n, response, body));
+        REQUIRE(response == link::msg::kStartResponse);
+        master.layout = link::layoutOf(cfg);
+        master.epoch = cfg.epoch;
+        link::CyclicCommand cmd;
+        cmd.force_mask = 1;
+        (void)master.exchange(cmd, false);
+        cmd.force_mask = 0;
+        cmd.arm_gen = 1;
+        cmd.channels[0].closed_loop = {link::ControlMode::Velocity, 1.0F, 1};
+        auto integrator = [&] {
+            const auto state = master.exchange(cmd, false);
+            REQUIRE(state.cyc_err == link::FrameError::None);
+            return state.state.channels[0].closed_loop.vel.integrator;
+        };
+        for (int i = 0; i < 60; ++i) {
+            (void)integrator();
+        }
+        CHECK(integrator() > 0.05F);
+
+        const link::ClosedLoopAddress reset{cfg.epoch, 0, 101};
+        n = link::encodeClosedLoopAddress(reset, bytes.data(), bytes.size());
+        REQUIRE(master.roundTrip(link::msg::kResetIntegratorsRequest, bytes.data(), n, response, body, 120, cmd));
+        CHECK(response == link::msg::kResetIntegratorsResponse);
+        link::ClosedLoopAddress acknowledged;
+        REQUIRE(link::decodeClosedLoopAddress(body.data(), body.size(), acknowledged));
+        CHECK(acknowledged == reset);
+        CHECK(integrator() < 0.02F);
+        for (int i = 0; i < 60; ++i) {
+            (void)integrator();
+        }
+        const float before_retry = integrator();
+        REQUIRE(master.roundTrip(link::msg::kResetIntegratorsRequest, bytes.data(), n, response, body, 120, cmd));
+        CHECK(response == link::msg::kResetIntegratorsResponse);
+        CHECK(integrator() > before_retry);
+    }
+}
 
 TEST_CASE("LinkSlave init validates board, applies straps and builds empty reply")
 {

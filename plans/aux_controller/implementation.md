@@ -1889,7 +1889,7 @@ saved layout were restored. See the [bench log](../hardware-log.md).
 
 #### 8b — Aux runtime and timing
 
-  Next: Connect the closed-loop mailbox, telemetry and DriveLink engine.
+  Next: Bind the S3 timer, validate mixed rates and document the interfaces.
 
 Implement resource validation and the shared cascade and encoder estimator
 in aux common. Bind the S3 control timer and the DriveLink link engine.
@@ -1915,7 +1915,7 @@ gate passing, and both S3 profiles built.
     the shared cascade and estimator on measured control intervals, and use
     the existing output safety path. Cover allocation, rate, freshness,
     reversal, force and watchdog behavior with the native fake HAL.
-  - [ ] Connect gain staging, live gains and reset transactions to
+  - [x] Connect gain staging, live gains and reset transactions to
     `LinkSlave` and `AuxLinkEngine`. Check acknowledgements, duplicate
     requests, reconfiguration, session reset and basic/full telemetry in
     native SPI and I2C conformance.

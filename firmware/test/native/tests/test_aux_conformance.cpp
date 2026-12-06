@@ -57,6 +57,80 @@ std::vector<link::ChannelConfig> espChannels()
 
 } // namespace
 
+TEST_CASE("aux conformance (DriveLink): closed-loop gains, telemetry, force and recovery")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        const auto config = transport == link::Transport::Spi
+                                ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01, 1000, link::Telemetry::Full)
+                                : aux_test::closedLoop(1, 2, 3, 4, 500, link::Telemetry::Basic);
+        Rig rig(boardFor(transport), {config});
+        REQUIRE(rig.tickUntil([&] { return rig.engine.state() == LinkState::Configuring; }));
+        for (int i = 0; i < 20; ++i) {
+            rig.tick();
+        }
+        CHECK(rig.slave->activeEpoch() == 0U);
+        CHECK(rig.hal.take().empty());
+        auto params = aux_test::closedLoopParams();
+        REQUIRE(rig.engine.setClosedLoopParams(0, params));
+        REQUIRE(rig.toCyclic());
+        CHECK_FALSE(rig.engine.closedLoopParamsPending(0));
+        CHECK(rig.hal.take() == std::vector<std::string>{"motorOpen 0", "encoderOpen 0"});
+        CHECK(rig.engine.reading(0).closed_loop.waiting_for_command);
+
+        rig.engine.setArmed(true);
+        rig.engine.setForced(0, false);
+        rig.engine.setClosedLoopCommand(0, {link::ControlMode::Velocity, 1.0F, 1});
+        REQUIRE(rig.tickUntil([&] { return rig.engine.reading(0).closed_loop.duty == 0.5F; }));
+        CHECK(rig.hal.enable);
+        CHECK(rig.engine.reading(0).closed_loop.vel.p_term ==
+              (config.telemetry == link::Telemetry::Full ? 0.5F : 0.0F));
+
+        params.vel.kp = 0.25F;
+        REQUIRE(rig.engine.setClosedLoopParams(0, params));
+        REQUIRE(rig.engine.closedLoopParamsPending(0));
+        rig.tick(); // The first update becomes the in-flight snapshot.
+        params.vel.kp = 0.125F;
+        REQUIRE(rig.engine.setClosedLoopParams(0, params));
+        REQUIRE(rig.tickUntil([&] { return !rig.engine.closedLoopParamsPending(0); }));
+        REQUIRE(rig.tickUntil([&] { return rig.engine.reading(0).closed_loop.duty == 0.125F; }));
+
+        REQUIRE(rig.engine.requestResetIntegrators(0));
+        CHECK_FALSE(rig.engine.requestResetIntegrators(0));
+        REQUIRE(rig.tickUntil([&] { return !rig.engine.resetIntegratorsPending(0); }));
+        CHECK(rig.engine.state() == LinkState::Cyclic);
+
+        rig.engine.setForced(0, true);
+        REQUIRE(rig.tickUntil([&] { return !rig.hal.enable; }));
+        rig.engine.setForced(0, false);
+        for (int i = 0; i < 8; ++i) {
+            rig.tick();
+        }
+        CHECK_FALSE(rig.hal.enable);
+        rig.engine.setClosedLoopCommand(0, {link::ControlMode::Velocity, 1.0F, 2});
+        REQUIRE(rig.tickUntil([&] { return rig.hal.enable; }));
+
+        rig.engine.setArmed(false);
+        REQUIRE(rig.tickUntil([&] { return !rig.hal.enable; }));
+        const uint16_t first_epoch = rig.engine.epoch();
+        rig.engine.setTiming(kPeriodUs, static_cast<uint16_t>(rig.engine.effectiveTimeoutMs() + 10U));
+        REQUIRE(rig.tickUntil([&] {
+            return rig.engine.epoch() != first_epoch && rig.engine.state() == LinkState::Cyclic;
+        }));
+        CHECK_FALSE(rig.engine.closedLoopParamsPending(0));
+
+        rig.bootAux(identity(0x1002));
+        REQUIRE(rig.tickUntil([&] { return rig.engine.resetCount() == 1U; }));
+        CHECK(rig.engine.closedLoopParamsPending(0));
+        REQUIRE(rig.toCyclic());
+        CHECK_FALSE(rig.engine.closedLoopParamsPending(0));
+        CHECK_FALSE(rig.hal.enable);
+        rig.engine.setArmed(true);
+        rig.engine.setClosedLoopCommand(0, {link::ControlMode::Velocity, 1.0F, 3});
+        REQUIRE(rig.tickUntil([&] { return rig.engine.reading(0).closed_loop.duty == 0.125F; }));
+    }
+}
+
 TEST_CASE("aux conformance (DriveLink): the largest HELLO in fragments")
 {
     for (const link::Transport transport : kTransports) {
