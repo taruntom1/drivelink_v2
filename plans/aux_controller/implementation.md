@@ -1823,7 +1823,7 @@ the two-board digital probes.
 
 ### Phase 8 — Closed-loop motor
 
-Next: 8a is done. Plan and implement 8b after the 8a PR merges.
+  Next: Implement the approved 8b plan.
 
 - **Decisions (2026-12-06):** Split into 8a (wire), 8b (aux runtime
   and timing) and 8c (DriveLink, host and powered bench). Bump the aux link
@@ -1889,12 +1889,42 @@ saved layout were restored. See the [bench log](../hardware-log.md).
 
 #### 8b — Aux runtime and timing
 
+  Next: Resolve closed-loop resources and implement the shared channel runtime.
+
 Implement resource validation and the shared cascade and encoder estimator
 in aux common. Bind the S3 control timer and the DriveLink link engine.
 Verify the approved design's fresh-command and stop rules, gain
 acknowledgements and retries, reset and reversal in native SPI/I2C
 conformance. Exit with validated endpoints, the aux software and firmware
 gate passing, and both S3 profiles built.
+
+  **Decisions (2026-12-06)**
+
+  - Independent per-channel rates, initially 125–1000 Hz on S3. A timer
+    wakes the existing link task at the earliest deadline. The task keeps
+    sole ownership of the link and HAL. Preserve the existing wire messages,
+    watchdog, reversal and force rules.
+  - Approved flashing COM3 and COM5 and running the disarmed Phase 7
+    regression on both buses with the jumper harness in place, unloaded
+    outputs and the driver supply off. Restore both images and the saved
+    layout afterwards. Phase 8c retains the powered gate.
+
+  **Implementation checklist** (estimated 2400–3300 changed lines)
+
+  - [ ] In aux common, validate motor and encoder resources atomically, run
+    the shared cascade and estimator on measured control intervals, and use
+    the existing output safety path. Cover allocation, rate, freshness,
+    reversal, force and watchdog behavior with the native fake HAL.
+  - [ ] Connect gain staging, live gains and reset transactions to
+    `LinkSlave` and `AuxLinkEngine`. Check acknowledgements, duplicate
+    requests, reconfiguration, session reset and basic/full telemetry in
+    native SPI and I2C conformance.
+  - [ ] Connect the S3 timer and timing counters. Verify multiple rates
+    and timing boundaries with native tests. Update the common, node,
+    target and wire references for the behavior implemented.
+  - [ ] Pass zero-warning `gen native fw fw-nolog host-win aux-native aux-s3`
+    including both S3 builds. Run the disarmed two-devkit SPI and I2C
+    regressions, restore the boards and layout, and log the results.
 
 #### 8c — DriveLink and host integration
 
