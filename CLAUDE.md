@@ -29,11 +29,15 @@ the repository root through the file's containing directory.
   installer, `.deb`); `tools/version.py --check` enforces it.
 - Before a PR, the [checks for the areas it touches](docs/development.md#checks-before-a-pr)
   must pass with zero-warning builds, and the bare-board checks if firmware
-  behavior on the device changes. CI runs every check: all its jobs must pass
-  before a PR is merged. Until the `ci-performance` promote PR, pushes to
-  `ci-performance` also run CI (temporary; see
+  behavior on the device changes. On every pull request, CI runs only the jobs
+  whose inputs its changes touch (`tools/validate.py --affected`) and builds
+  `amd64` package/ROS cells unless labelled `ci:full` (which adds `arm64`);
+  a skipped job counts as passing. Pushes to `main` (and, until the
+  `ci-performance` promote PR, temporarily to `ci-performance`), `v*` tags,
+  and `workflow_dispatch` run every job on both architectures (see
   [CI](docs/development.md#ci-githubworkflowsciyml-and-githubworkflowsdocsyml)).
-  Name in the PR what ran locally and what is left to CI.
+  Every selected job must pass before a PR is merged. Name in the PR what ran
+  locally and what is left to CI.
   While iterating, use `--only` for the affected checks (for example,
   `python tools/validate.py --only guide`) or `quick` for broader feedback.
   Update affected API/Kconfig READMEs in the same PR;

@@ -5,6 +5,7 @@
     python tools/validate.py full           # every check below (docs/development.md says when)
     python tools/validate.py --only fw-nolog
     python tools/validate.py --list
+    python tools/validate.py --affected origin/main   # CI job and matrix filter for PRs
 
 Checks run one at a time, so a build never competes with another build or
 with a timing-sensitive test. Each check sets up its own toolchain. Logs and
@@ -578,10 +579,13 @@ def plan_apt_repo(jobs):
         wrap = [*wsl, '--cd', str(ROOT), '--exec']
     key = f'{out}-key.asc'
     tool = [*wrap, 'python3', 'tools/apt_repo.py']
+    complete = []
+    if CI:
+        arches = os.environ.get('DRIVELINK_APT_ARCHES', '').strip()
+        complete = ['--complete', *arches.split()] if arches else ['--complete']
     return [
         Step('build (throwaway key)', [*tool, 'build', '--debs', debs, '--out', out, '--clean',
-                                       '--throwaway-key', '--public-key-out', key,
-                                       *(['--complete'] if CI else [])], env=env),
+                                       '--throwaway-key', '--public-key-out', key, *complete], env=env),
         Step('verify with apt', [*tool, 'verify', '--repo', out, '--key', key], env=env),
     ]
 
@@ -796,6 +800,136 @@ CHECKS = [
 ]
 
 
+# CI jobs of .github/workflows/ci.yml (tag-only jobs aside): the checks each
+# runs and the jobs it needs. `--affected` turns changed files into these
+# jobs' run flags and architecture matrices.
+@dataclasses.dataclass(frozen=True)
+class CiJob:
+    checks: tuple
+    needs: tuple = ()
+    inputs: tuple = ()  # pathspecs of the job's own steps that are not validate.py checks
+
+
+CI_JOBS = {
+    'host-windows-tests': CiJob(('host-win',)),
+    'host-windows-package': CiJob(('installer',)),
+    'host-linux-tests': CiJob(('host-linux',)),
+    'agent': CiJob(('agent',)),
+    'ros': CiJob(('ros',)),
+    'linux-package': CiJob(('deb',)),
+    'linux-install': CiJob(('deb',), needs=('linux-package',),  # installs the job's .deb
+                           inputs=('host/test/installed_packages_smoke.py',
+                                   'host/test/installed_gui_smoke.py')),
+    'ros-deb': CiJob(('ros-deb',)),
+    'apt-repo': CiJob(('apt-repo',), needs=('linux-package', 'ros-deb')),
+    'apt-install': CiJob(('ros-deb-install',), needs=('apt-repo',)),
+    'firmware': CiJob(('fw-nolog', 'fw-hil-app')),
+    'firmware-package': CiJob(('fw-package',)),
+    'guide-preview': CiJob(('guide',), needs=('host-linux-tests', 'firmware-package', 'apt-repo')),
+    'native-tests': CiJob(('gen', 'native')),
+}
+
+# Architecture matrices in .github/workflows/ci.yml. PRs run amd64; pushes,
+# tags, workflow_dispatch, and PRs labelled ci:full run every cell.
+CI_ARCHES = ('amd64', 'arm64')
+PR_ARCHES = ('amd64',)
+CI_MATRICES = {
+    'linux-package': (
+        {'release': '26.04', 'arch': 'amd64', 'runner': 'ubuntu-latest', 'profile': 'host'},
+        {'release': '26.04', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm', 'profile': 'host'},
+        {'release': '24.04', 'arch': 'amd64', 'runner': 'ubuntu-latest', 'profile': 'agent'},
+        {'release': '24.04', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm', 'profile': 'agent'},
+    ),
+    'linux-install': (
+        {'release': '26.04', 'arch': 'amd64', 'runner': 'ubuntu-latest'},
+        {'release': '26.04', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm'},
+        {'release': '24.04', 'arch': 'amd64', 'runner': 'ubuntu-latest'},
+        {'release': '24.04', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm'},
+    ),
+    'ros-deb': (
+        {'distro': 'lyrical', 'arch': 'amd64', 'runner': 'ubuntu-latest'},
+        {'distro': 'lyrical', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm'},
+        {'distro': 'jazzy', 'arch': 'amd64', 'runner': 'ubuntu-latest'},
+        {'distro': 'jazzy', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm'},
+    ),
+    'apt-install': (
+        {'release': '26.04', 'distro': 'lyrical', 'arch': 'amd64', 'runner': 'ubuntu-latest'},
+        {'release': '26.04', 'distro': 'lyrical', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm'},
+        {'release': '24.04', 'distro': 'jazzy', 'arch': 'amd64', 'runner': 'ubuntu-latest'},
+        {'release': '24.04', 'distro': 'jazzy', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm'},
+    ),
+}
+
+# A change here selects every check: the commands or the jobs themselves moved.
+SELECTS_ALL = ['.github', 'tools/validate.py']
+
+
+def check_pathspec(check):
+    """The git pathspecs of the files a check covers (as `fingerprint` hashes them)."""
+    roots = list(check.inputs) if check.inputs is not None else ['.']
+    return [*roots, *(f':(exclude){path}' for path in NOT_CODE), *([] if check.reads_docs else DOCS)]
+
+
+def affected(rev):
+    """(check names, job names, reason): the checks the commits since the merge
+    base with `rev` touch, and the CI jobs whose own `inputs` they touch. No
+    revision, a change in SELECTS_ALL, or a git error selects every check
+    (fail open)."""
+    everything = [c.name for c in CHECKS]
+    if rev is None:
+        return everything, [], 'no base revision: every check'
+
+    def changed(*spec):
+        return git('diff', '--name-only', f'{rev}...HEAD', '--', *spec).strip()
+    try:
+        if changed(*SELECTS_ALL):
+            return everything, [], f"{' or '.join(SELECTS_ALL)} changed: every check"
+        checks = [c.name for c in CHECKS if changed(*check_pathspec(c))]
+        jobs = [job for job, spec in CI_JOBS.items() if spec.inputs and changed(*spec.inputs)]
+        return checks, jobs, f'changes since {rev}'
+    except (OSError, subprocess.CalledProcessError) as error:
+        detail = getattr(error, 'stderr', b'') or b''
+        detail = detail.decode('utf-8', 'replace').strip() or str(error)
+        return everything, [], f'git diff failed ({detail}): every check'
+
+
+def ci_jobs(checks, jobs=()):
+    """{job: run} for CI_JOBS: a job runs when one of its checks is selected,
+    it is in `jobs` (its own inputs changed), or a running job needs it."""
+    run = {job for job, spec in CI_JOBS.items() if set(spec.checks) & set(checks)} | set(jobs)
+    pending = list(run)
+    while pending:
+        for need in CI_JOBS[pending.pop()].needs:
+            if need not in run:
+                run.add(need)
+                pending.append(need)
+    return {job: job in run for job in CI_JOBS}
+
+
+def ci_matrices(arches=CI_ARCHES):
+    """{job: {'include': [cell, ...]}} for the matrix jobs filtered by `arches`."""
+    wanted = set(arches)
+    return {
+        job: {'include': [dict(cell) for cell in cells if cell['arch'] in wanted]}
+        for job, cells in CI_MATRICES.items()
+    }
+
+
+def print_affected(rev, all_arches=False):
+    checks, own, reason = affected(rev)
+    jobs = ci_jobs(checks, own)
+    arches = list(CI_ARCHES if (rev is None or all_arches or reason.startswith('git diff failed')) else PR_ARCHES)
+    matrices = ci_matrices(arches)
+    if reason.startswith('git diff failed') and GROUPS:
+        print(f'::warning::validate.py --affected: {reason}', file=sys.stderr, flush=True)
+    print(f"Affected checks ({reason}): {', '.join(checks) or 'none'}", file=sys.stderr)
+    print(f"CI jobs to run: {', '.join(job for job, on in jobs.items() if on) or 'none'}", file=sys.stderr)
+    print(f"CI architectures: {', '.join(arches)}", file=sys.stderr)
+    print(json.dumps({'checks': checks, 'jobs': jobs, 'arches': arches, 'matrices': matrices},
+                     separators=(',', ':')), flush=True)
+    return 0
+
+
 def select(mode, only, skip, windows=WINDOWS):
     """The names to run, in order, and the names left out of a full run."""
     here = [c.name for c in CHECKS if windows or not c.windows_only]
@@ -822,10 +956,9 @@ def fingerprint(check):
     """
     if CI:
         return None
-    roots = list(check.inputs) if check.inputs is not None else ['.']
-    spec = [*roots, *(f':(exclude){path}' for path in NOT_CODE), *([] if check.reads_docs else DOCS)]
     try:
-        listing = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *spec)
+        listing = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
+                      *check_pathspec(check))
     except (OSError, subprocess.CalledProcessError):
         return None
     digest = hashlib.sha256()
@@ -1056,8 +1189,16 @@ def main(argv=None):
                         help='compile jobs for the CMake builds (default: all CPUs)')
     parser.add_argument('-v', '--verbose', action='store_true', help='show the command output')
     parser.add_argument('--list', action='store_true', help='list the checks and exit')
+    parser.add_argument('--affected', nargs='?', const='', metavar='REV',
+                        help='print (JSON) the checks, CI jobs, and matrices the commits since the merge '
+                             'base with REV touch, and exit; without REV, all of them')
+    parser.add_argument('--all-arches', action='store_true',
+                        help='with --affected, include every architecture cell (e.g. arm64 for ci:full)')
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(errors='replace')
+
+    if args.affected is not None:
+        return print_affected(args.affected or None, all_arches=args.all_arches)
 
     if args.list:
         for check in CHECKS:

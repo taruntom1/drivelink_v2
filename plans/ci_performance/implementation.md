@@ -311,6 +311,44 @@ for hours.
   - `ci:full` adds arm64;
   - a push to `ci-performance` runs every job.
 
+#### Detailed Phase 3 plan
+
+- **Files:**
+  - `tools/apt_repo.py`
+  - `tools/tests/test_apt_repo.py`
+  - `tools/validate.py`
+  - `tools/tests/test_validate.py`
+  - `.github/workflows/ci.yml`
+  - `CLAUDE.md`
+  - `docs/development.md`
+  - `packaging/apt/README.md`
+  - `plans/ci_performance/implementation.md`
+  - `plans/ci_performance/status.md`
+- **Checklist:**
+  - [x] Verify `origin/main` is 0 commits ahead of `origin/ci-performance` and branch `ci-performance-phase-3` from `origin/ci-performance` (`f1fb9a9`).
+  - [x] Update `tools/apt_repo.py --complete` (`parse_arches`, `check_complete(..., arches=ARCHES)`) to accept optional expected architectures (defaulting to all `ARCHES`) and reject unexpected architectures, with tests in `tools/tests/test_apt_repo.py`.
+  - [x] Port `affected()`, `ci_jobs()`, `print_affected()`, `CI_JOBS`, `SELECTS_ALL`, `check_pathspec`, and `--affected` from `origin/aux_controller` to `tools/validate.py`; adapt `CI_JOBS` to `main`/`ci-performance` (no `fw` CI job), add `CI_ARCHES`/`PR_ARCHES`/`CI_MATRICES`/`ci_matrices()`/`--all-arches`, and wire `DRIVELINK_APT_ARCHES` in `plan_apt_repo()`.
+  - [x] Add the permanent `changes` job (`timeout-minutes: 10`), `pull_request.types: [opened, synchronize, reopened, labeled]`, `workflow_dispatch`, per-job `if:` gates, dynamic `matrix: ${{ fromJSON(...) }}`, `DRIVELINK_APT_ARCHES` in `apt-repo`, and remove `fw` from the `firmware` job matrix in `.github/workflows/ci.yml`.
+  - [x] Port and expand `AffectedTest`, `CiJobsTest`, and `AptRepoPlanTest` in `tools/tests/test_validate.py`.
+  - [x] Update root `CLAUDE.md`, `docs/development.md`, and `packaging/apt/README.md` to document the permanent PR path filter, `ci:full` arm64 rule, and dropped `fw` CI job.
+  - [x] Verify `--affected` locally for plans-only, docs-only, host-only, and firmware-only diffs (plus `--all-arches` and no-rev), and run `python tools/version.py --check` + `python tools/validate.py full --skip guide` (0 warnings across all 16 available checks; `guide` left to CI).
+  - [x] Open PR into `ci-performance`, verify `amd64`-only PR run, verify `ci:full` adds `arm64`, verify throwaway plans-only PR runs only `changes`, record after measurements, and update `plans/ci_performance/status.md`.
+- **Tests per step:**
+  - `tools/tests/test_apt_repo.py`: `CompleteReleaseTest` covering 13-deb `amd64`-only completeness, missing package failure, unexpected `arm64` rejection, empty/unknown arch errors, `parse_arches` variants, and `--complete` CLI parsing (`--complete`, `--complete amd64`, `--complete amd64,arm64`, `--complete amd64 arm64`, `--complete --key-env K`).
+  - `tools/tests/test_validate.py`: `AffectedTest` (plans, docs, firmware app, firmware components, protocol, protocol defs, gui, ros, `.github/`/`validate.py`, job-owned `inputs`, transitive `needs`, uncommitted/base commits, no-rev/git-error fail-open, `amd64` PR matrices, `--all-arches` 4-cell matrices), `CiJobsTest` (workflow sync, `changes` job, `on.pull_request.types`, `workflow_dispatch`, dynamic matrices, `DRIVELINK_APT_ARCHES`, `fw` removed from `firmware` while `release` keeps `firmware` + `firmware-package`), and `AptRepoPlanTest`.
+- **Validation gate:** `python tools/version.py --check`, `python -m unittest tools/tests/test_apt_repo.py tools/tests/test_validate.py`, `python tools/validate.py --only gen` during iteration, followed by `python tools/validate.py full --skip guide` before PR.
+- **Measurements:**
+  - **Before** (full push runs on `ci-performance`):
+    - Phase 0 push run `47598964932`: **29 jobs ran** (3 tag-only skipped), **18.77 min** wall (`1126 s`), **88.68 job-min** (`5321 s`), of which 8 `arm64` cells = `14.47 job-min` (`868 s`) and `idf.py build (firmware)` = `2.15 job-min` (`129 s`).
+    - Phase 1 push run `47607091146`: **29 jobs ran** (3 tag-only skipped), **14.37 min** wall (`862 s`), **79.10 job-min** (`4746 s`), of which 8 `arm64` cells = `13.42 job-min` (`805 s`) and `idf.py build (firmware)` = `2.50 job-min` (`150 s`).
+    - Phase 2 push run `47617298887`: **29 jobs ran** (3 tag-only skipped), **14.10 min** wall (`846 s`), **85.03 job-min** (`5102 s`), of which 8 `arm64` cells = `11.63 job-min` (`698 s`) and `idf.py build (firmware)` = `2.48 job-min` (`149 s`).
+  - **After:**
+    - Local `validate.py full --skip guide` at `d26c7fe`: **16 of 17** checks passed with **0 warnings** (`gen` reused from same-session run at identical code, `native` `10 s`, `host-win` `622 s`, `installer` `57 s`, `host-linux` `322 s`, `agent` `68 s`, `deb` `71 s`, `apt-repo` `3 s`, `ros` `127 s`, `ros-jazzy` `201 s`, `ros-deb` `85 s`, `ros-deb-install` `116 s`, `fw` `45 s`, `fw-nolog` `43 s`, `fw-hil-app` `39 s`, `fw-package` `15 s`).
+    - PR [#183](https://github.com/taruntom1/drivelink_v2/pull/183) `amd64`-only run (`47620972451`): **21 jobs ran** (3 tag-only skipped, `0` `arm64` cells, `0` `fw` job), **17.58 min** wall (`1055 s`), **68.80 job-min** (`4128 s`).
+    - PR [#183](https://github.com/taruntom1/drivelink_v2/pull/183) `ci:full` run (`47622489709`): **29 jobs ran** (3 tag-only skipped, all `8` `arm64` cells = `13.32 job-min` / `799 s`, `0` `fw` job), **17.33 min** wall (`1040 s`), **82.02 job-min** (`4921 s`).
+    - Throwaway plans-only PR [#184](https://github.com/taruntom1/drivelink_v2/pull/184) (`47620997020`, closed and branch deleted): **1 job ran** (`Select the jobs to run`, `6 s`), **17 skipped**, **10 s** (`0.17 min`) wall, **0.10 job-min**.
+    - Push-to-`ci-performance` full run (no `REV`, all 14 filtered jobs + `changes` + `arm64` = 29 jobs) runs on merge of PR #183.
+
 ### Phase 4 — Compiler and FetchContent caches in CI
 
 **Goal:** CI compiles mostly from cache (design §5.3).

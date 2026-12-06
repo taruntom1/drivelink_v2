@@ -216,7 +216,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 | `host-linux` | The `linux` preset (with the GUI against Ubuntu's Qt 6.10): build, ctest (not label `agent`), `install_smoke.py` | On Windows it runs inside WSL (the default distro, or `DRIVELINK_WSL_DISTRO`). It first runs `tools/setup_linux.sh --check host` and names the fix when a package is missing |
 | `agent` | The `linux-no-gui` preset (GUI off): build `drivelink-agent`, then ctest with label `agent` (`agent-unit`, `agent-integration`: the agent against the vdev and the CLI). `host-linux` skips that label (`-LE agent`), so the tests run once | As `host-linux` (WSL on Windows, build in `~/.cache/drivelink/<worktree>/agent`), but it runs `tools/setup_linux.sh --check agent`: no Qt needed. Part of `quick` on Linux only |
 | `deb` | `tools/package_linux.py`, the H3c packages for the Ubuntu release it runs on. It builds the `linux-release` preset (`linux-release-no-gui` where Ubuntu's Qt is below 6.10, so 24.04). Each package is staged under `/usr`: stripped programs, licence and notices in `/usr/share/<package>`, which minimised systems keep, unlike `/usr/share/doc`. The stages bundle no shared library. The staged programs are smoked, the agent with the shipped `agent.json` and then with a vdev device. The packages are `build/deb/<package>_<version>~ubuntu<release>_<arch>.deb`: `drivelink-cli`, `drivelink-agent` (with `host/agent/deploy/`) and, on 26.04, the GUI's `drivelink`. Depends is `dpkg-shlibdeps`' list plus what it cannot see: the QML modules and `drivelink-cli (= version)` for the GUI, `passwd` for the agent | As `host-linux` (WSL on Windows; the stage and build are in `~/.cache/drivelink/<worktree>/linux-release` there). Off Windows it checks the `tools/setup_linux.sh` profile the release needs (`host`, or `agent` without the GUI). Installing them is CI's `linux-install` job (`installed_packages_smoke.py`, `installed_gui_smoke.py --deb`) or `deploy_check.py` on a host with systemd |
-| `apt-repo` | `tools/apt_repo.py` (H3d): builds the apt repository from the `deb` check's packages (`build/deb`, or the directory in `DRIVELINK_APT_DEBS`) with a throwaway key, then `verify` checks it with apt itself, rootless: `apt-get update` clean, every package listed at its version and hash, the agent and CLI resolve for the host's suite, and a copy signed by another key, an unsigned copy and a changed index are refused. Layout and signing: [packaging/apt/README.md](../packaging/apt/README.md) | As `deb` (WSL on Windows; the repository is in `~/.cache/drivelink/<worktree>/apt-repo` there, `build/apt` elsewhere). Needs the `base` profile (gpg) and the `deb` check's packages |
+| `apt-repo` | `tools/apt_repo.py` (H3d): builds the apt repository from the `deb` check's packages (`build/deb`, or the directory in `DRIVELINK_APT_DEBS`) with a throwaway key (`--complete` in CI for the architectures in `DRIVELINK_APT_ARCHES`, or both when unset), then `verify` checks it with apt itself, rootless: `apt-get update` clean, every package listed at its version and hash, the agent and CLI resolve for the host's suite, and a copy signed by another key, an unsigned copy and a changed index are refused. Layout and signing: [packaging/apt/README.md](../packaging/apt/README.md) | As `deb` (WSL on Windows; the repository is in `~/.cache/drivelink/<worktree>/apt-repo` there, `build/apt` elsewhere). Needs the `base` profile (gpg) and the `deb` check's packages |
 | `ros` | `tools/ros_check.sh` builds the superbuild's agent, vdev and CLI, then runs `colcon build` over `protocol/`, `host/libdrivelink` and `host/ros/*` with warnings as errors. `colcon test` runs hardware mapping and integration tests, recovery tests, and the installed bringup launch against vdev behind the agent. Outputs stay under the build directory | WSL on Windows (Lyrical, under `~/.cache/drivelink/<worktree>/ros`) and `build/ros` elsewhere with the installed ROS. Needs the `ros` profile |
 | `ros-jazzy` | The `ros` steps on ROS 2 Jazzy (Ubuntu 24.04, GCC 13) in Docker: `tools/ros.Dockerfile` builds `drivelink-ros:jazzy` (`ros:jazzy` plus `setup_linux.sh ros`, cached by Docker), then each phase runs with the checkout mounted read-only and the build in the `drivelink-ros-jazzy` volume | Needs Docker (Docker Desktop on Windows; the check names the fix when it is stopped). CI runs `ros` in `ros:jazzy` instead |
 | `ros-deb` | `tools/package_ros.py` stages the four ROS packages, runs Bloom and builds the Debian binaries. It checks the resulting names, versions and exact dependencies between the DriveLink ROS packages. Local packages go in `build/ros-debs/<distro>/` | Docker with the Lyrical and Jazzy images and the `ros-deb` profile. CI runs on the native amd64 and arm64 runners |
@@ -250,7 +250,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 
 ### Checks before a PR
 
-CI runs every check on every pull request, so a PR needs only the local checks of the areas it touches. `gen` always runs; `native` too, unless the change is only docs or guide.
+On every pull request, CI runs the path-filtered jobs whose inputs the PR touches (`amd64` cells unless labelled `ci:full`, which adds `arm64`), while pushes to `main` and `v*` tags run every job on both architectures. A PR therefore needs only the local checks of the areas it touches. `gen` always runs; `native` too, unless the change is only docs or guide.
 
 | What changes | Local checks besides `gen` and `native` |
 |---|---|
@@ -268,7 +268,7 @@ CI runs every check on every pull request, so a PR needs only the local checks o
 - **Run `full`** when a check, a toolchain or the CI workflow changes, and before a release tag. A wording change in `tools/validate.py` needs only `gen`.
 - **Run the bare-board checks** of the affected area when firmware behavior on the device changes, not for comments, docs or a new descriptor hash alone. Ask before driving output pins, restore the configuration, and log the run. Without the board, motor or sensor the check becomes a deferred item in the [hardware checklist](../plans/hardware-checklist.md) and does not block the PR.
 - **The PR says** which checks ran locally, at which commit, and which are left to CI.
-- **Every CI job must pass before a merge** (jobs that run only on a tag aside). Rerun a failure that looks unrelated and name it in the PR, whether or not the rerun passes.
+- **Every selected CI job must pass before a merge** (jobs skipped by the path filter count as passing; jobs that run only on a tag aside). Rerun a failure that looks unrelated and name it in the PR, whether or not the rerun passes.
 
 ### JSON report (schema version 1)
 
@@ -368,20 +368,13 @@ in `%LOCALAPPDATA%/drivelink/ccache`.
 
 ## CI (`.github/workflows/ci.yml` and `.github/workflows/docs.yml`)
 
-CI runs on every pull request, on pushes to `main` (and, until the
-`ci-performance` promote PR, temporarily to `ci-performance`) and on pushed
-release tags. Each job provides a toolchain and calls `tools/validate.py
---only <checks>`; the commands are in the script. Every job sets a job-level
-`timeout-minutes` of roughly 3× its measured runtime (10-minute floor;
-`host-windows-tests` and `host-windows-package` keep 45- and 30-minute step
-timeouts inside 55- and 35-minute job timeouts so diagnostic artifacts still
-upload on a step timeout), and appends per-step `validate.py` timings to the
-GitHub Actions step summary. The Ubuntu jobs install only git for the checkout;
-their packages come from `tools/setup_linux.sh` ("Linux packages" below), so
-`ci.yml` holds no package list.
-- `fw`, `fw-nolog` and `fw-hil-app`, one job each, in the `espressif/idf:v5.5.2` container.
-- `firmware-package` runs `fw-package` in the same container (git marked safe,
-  so the version has its `+g<sha7>`) and uploads `drivelink-firmware`.
+CI runs on every pull request (`opened`, `synchronize`, `reopened`, `labeled`), on pushes to `main` (and, until the `ci-performance` promote PR, temporarily to `ci-performance`), on pushed release tags (`v*`), and on `workflow_dispatch`. Each job provides a toolchain and calls `tools/validate.py --only <checks>`; the commands are in the script. Every job sets a job-level `timeout-minutes` of roughly 3× its measured runtime (10-minute floor; `host-windows-tests` and `host-windows-package` keep 45- and 30-minute step timeouts inside 55- and 35-minute job timeouts so diagnostic artifacts still upload on a step timeout), and appends per-step `validate.py` timings to the GitHub Actions step summary. The Ubuntu jobs install only git for the checkout; their packages come from `tools/setup_linux.sh` ("Linux packages" below), so `ci.yml` holds no package list.
+- **Path filter and architecture selection (`changes`).** The first job, `changes`, runs `tools/validate.py --affected` and emits the selected `jobs`, `arches`, and dynamic `matrices` for `linux-package`, `linux-install`, `ros-deb`, and `apt-install`:
+  - On a pull request (`--affected <base sha>`), each job runs only when the PR's commits touch one of its checks' scoped inputs (the fingerprint pathspecs), its own `inputs` in `CI_JOBS` (such as the smoke scripts in `linux-install`), or a running job needs it. A plans-only PR runs only `changes`, and a docs-only PR adds `native-tests` (for `gen`). Skipped jobs count as passing.
+  - Pull requests run `amd64` matrix cells by default; adding the `ci:full` label passes `--all-arches` to include `arm64` cells without widening the selected jobs.
+  - Pushes, `v*` tags, `workflow_dispatch`, any change under `.github/` or to `tools/validate.py`, or a git error (with a warning) select every job; pushes, tags, `workflow_dispatch`, and git errors also select both `amd64` and `arm64`.
+  - Locally, `python tools/validate.py --affected origin/main` (plus `--all-arches` for `ci:full`) prints the same selection for the current branch's commits.
+- `firmware` runs `fw-nolog` and `fw-hil-app` in the `espressif/idf:v5.5.2` container; `firmware-package` runs `fw-package` in the same container as the zero-warning main firmware build (git marked safe, so the version has its `+g<sha7>`) and uploads `drivelink-firmware`. (`fw` remains in `tools/validate.py` for local iteration.)
 - `release` runs only on a pushed `v*` tag, after every other job passed; it
   and `apt-publish` are the only jobs with `contents: write` (see "Version" for what it checks and
   publishes).
@@ -408,14 +401,16 @@ their packages come from `tools/setup_linux.sh` ("Linux packages" below), so
 - `agent` runs `agent` in an `ubuntu:26.04` container with `tools/setup_linux.sh agent` (no Qt), and uploads `agent-validation` on failure. `host-linux-tests` skips the `agent` ctest label, so each test runs once.
 - `ros` runs `ros` in the `ros:lyrical` and `ros:jazzy` images (a matrix) with `tools/setup_linux.sh ros`, and uploads `ros-<distro>-validation`.
 - `linux-package` runs `deb` in a matrix of `ubuntu:26.04` and `ubuntu:24.04`
-  containers on `ubuntu-latest` (amd64) and `ubuntu-24.04-arm` (arm64), with
-  `setup_linux.sh host` on 26.04 and `agent` on 24.04. Git is marked safe, so
-  the version has its `+g<sha7>`. The 24.04 build also holds the GCC 13 floor
-  on Linux. Each run uploads `drivelink-debs-<release>-<arch>`: the CLI and
-  agent packages, plus the GUI on 26.04.
-- `linux-install` takes each artifact into a clean container of its release
-  and architecture with only git and Python. There it runs
-  `installed_packages_smoke.py`:
+  containers driven by `needs.changes.outputs.run` (`ubuntu-latest` for `amd64`
+  on PRs, plus `ubuntu-24.04-arm` for `arm64` on pushes, tags, `workflow_dispatch`,
+  and `ci:full` PRs), with `setup_linux.sh host` on 26.04 and `agent` on 24.04.
+  Git is marked safe, so the version has its `+g<sha7>`. The 24.04 build also
+  holds the GCC 13 floor on Linux. Each run uploads
+  `drivelink-debs-<release>-<arch>`: the CLI and agent packages, plus the GUI
+  on 26.04.
+- `linux-install` takes each built `linux-package` artifact into a clean
+  container of its release and architecture with only git and Python. There it
+  runs `installed_packages_smoke.py`:
   - install, then an upgrade from a relabelled lower version, during which
     the service is never restarted;
   - remove, reinstall and purge;
@@ -425,12 +420,15 @@ their packages come from `tools/setup_linux.sh` ("Linux packages" below), so
   On 26.04 it also runs `installed_gui_smoke.py --deb --vdev`: the installed
   GUI renders every screen against the installed vdev, and the screenshots
   are uploaded as `drivelink-installed-screens-<arch>`.
-- `ros-deb` builds and uploads four Bloom packages for each combination of
-  ROS distro and architecture.
-- `apt-repo` waits for `linux-package` and `ros-deb`. It verifies the full
-  26-package inventory and uploads the throwaway-signed repository as
-  `apt-repo-test`.
-- `apt-install` uses that repository in clean ROS containers on both
+- `ros-deb` builds and uploads four Bloom packages for each selected
+  combination of ROS distro and architecture (`amd64` on PRs; `amd64` and
+  `arm64` on pushes, tags, `workflow_dispatch`, and `ci:full` PRs).
+- `apt-repo` waits for `linux-package` and `ros-deb`. It passes
+  `DRIVELINK_APT_ARCHES` from `changes` to `apt_repo.py build --complete` so
+  PRs verify the 13 `amd64` packages while pushes, tags, `workflow_dispatch`,
+  and `ci:full` PRs verify the full 26-package inventory, and uploads the
+  throwaway-signed repository as `apt-repo-test`.
+- `apt-install` uses that repository in clean ROS containers for the selected
   architectures. `host/test/apt_repo_smoke.py --ros` verifies install and
   purge, confirms the GUI resolves on 26.04 and a copy signed by another key
   is refused, and runs the packaged launch against the installed agent and

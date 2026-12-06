@@ -7,6 +7,8 @@ on:
     # A v<VERSION> tag also publishes a GitHub Release (job release).
     tags: ['v*']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,10 +20,44 @@ concurrency:
 # The commands of every check are in tools/validate.py, which is also what
 # runs locally. A job here only provides the toolchain and names its checks.
 jobs:
+  # On every pull request, each job runs only when the PR's commits touch one
+  # of its checks' inputs or a running job needs it (tools/validate.py
+  # --affected); PRs run amd64 matrix cells unless labelled `ci:full`. Pushes,
+  # tags, and workflow_dispatch run every job on every architecture.
+  changes:
+    name: Select the jobs to run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.select.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Affected checks, jobs and architecture matrices
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: |
+          set -eu
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            if [ "$CI_FULL" = true ]; then
+              run=$(python3 tools/validate.py --affected "$BASE_SHA" --all-arches)
+            else
+              run=$(python3 tools/validate.py --affected "$BASE_SHA")
+            fi
+          else
+            run=$(python3 tools/validate.py --affected)
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   # Tests and packages are separate jobs: a test failure does not hide the
   # package's result, and each finishes sooner.
   host-windows-tests:
     name: Host Windows tests (Qt MinGW 13.1)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['host-windows-tests']
     runs-on: windows-2025
     timeout-minutes: 55
     env:
@@ -44,6 +80,8 @@ jobs:
 
   host-windows-package:
     name: Host Windows package (installer)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['host-windows-package']
     runs-on: windows-2025
     timeout-minutes: 35
     env:
@@ -78,6 +116,8 @@ jobs:
 
   host-linux-tests:
     name: Host Linux tests (Ubuntu 26.04)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['host-linux-tests']
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 35
@@ -112,6 +152,8 @@ jobs:
 
   agent:
     name: drivelink-agent build and tests (Ubuntu 26.04)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['agent']
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 15
@@ -136,6 +178,8 @@ jobs:
   # `ros-jazzy` the jazzy image through Docker; here both run `ros`.
   ros:
     name: ROS 2 ${{ matrix.distro }} (drivelink_hardware)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['ros']
     runs-on: ubuntu-latest
     container: ros:${{ matrix.distro }}
     timeout-minutes: 20
@@ -163,17 +207,14 @@ jobs:
   # each on its own architecture's runner. 24.04 also holds the GCC 13 floor.
   linux-package:
     name: Linux packages (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['linux-package']
     runs-on: ${{ matrix.runner }}
     container: ubuntu:${{ matrix.release }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {release: '26.04', arch: amd64, runner: ubuntu-latest, profile: host}
-          - {release: '26.04', arch: arm64, runner: ubuntu-24.04-arm, profile: host}
-          - {release: '24.04', arch: amd64, runner: ubuntu-latest, profile: agent}
-          - {release: '24.04', arch: arm64, runner: ubuntu-24.04-arm, profile: agent}
+      matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['linux-package'] }}
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
@@ -201,18 +242,14 @@ jobs:
 
   linux-install:
     name: Linux packages installed in a clean container (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
-    needs: linux-package
+    needs: [changes, linux-package]
+    if: fromJSON(needs.changes.outputs.run).jobs['linux-install']
     runs-on: ${{ matrix.runner }}
     container: ubuntu:${{ matrix.release }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {release: '26.04', arch: amd64, runner: ubuntu-latest}
-          - {release: '26.04', arch: arm64, runner: ubuntu-24.04-arm}
-          - {release: '24.04', arch: amd64, runner: ubuntu-latest}
-          - {release: '24.04', arch: arm64, runner: ubuntu-24.04-arm}
+      matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['linux-install'] }}
     steps:
       # Only git and Python: the packages' Depends must bring everything else.
       - name: Bootstrap git and Python
@@ -237,17 +274,14 @@ jobs:
 
   ros-deb:
     name: ROS packages (${{ matrix.distro }}, ${{ matrix.arch }})
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['ros-deb']
     runs-on: ${{ matrix.runner }}
     container: ros:${{ matrix.distro }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {distro: lyrical, arch: amd64, runner: ubuntu-latest}
-          - {distro: lyrical, arch: arm64, runner: ubuntu-24.04-arm}
-          - {distro: jazzy, arch: amd64, runner: ubuntu-latest}
-          - {distro: jazzy, arch: arm64, runner: ubuntu-24.04-arm}
+      matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['ros-deb'] }}
     steps:
       - name: Bootstrap git for the checkout
         run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
@@ -275,7 +309,8 @@ jobs:
   # containers. Only apt-publish, on a tag, signs with the real key.
   apt-repo:
     name: apt repository (throwaway key)
-    needs: [linux-package, ros-deb]
+    needs: [changes, linux-package, ros-deb]
+    if: fromJSON(needs.changes.outputs.run).jobs['apt-repo']
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 10
@@ -293,6 +328,7 @@ jobs:
       - name: Build the repository and check it with apt
         env:
           DRIVELINK_APT_DEBS: debs
+          DRIVELINK_APT_ARCHES: ${{ join(fromJSON(needs.changes.outputs.run).arches, ',') }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           python3 tools/validate.py --only apt-repo
@@ -314,18 +350,14 @@ jobs:
 
   apt-install:
     name: apt install from the repository (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
-    needs: apt-repo
+    needs: [changes, apt-repo]
+    if: fromJSON(needs.changes.outputs.run).jobs['apt-install']
     runs-on: ${{ matrix.runner }}
     container: ros:${{ matrix.distro }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {release: '26.04', distro: lyrical, arch: amd64, runner: ubuntu-latest}
-          - {release: '26.04', distro: lyrical, arch: arm64, runner: ubuntu-24.04-arm}
-          - {release: '24.04', distro: jazzy, arch: amd64, runner: ubuntu-latest}
-          - {release: '24.04', distro: jazzy, arch: arm64, runner: ubuntu-24.04-arm}
+      matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['apt-install'] }}
     steps:
       # gpg signs the refused copy; the packages' Depends bring the rest.
       - name: Bootstrap git, Python and gpg
@@ -346,6 +378,8 @@ jobs:
 
   firmware:
     name: idf.py build (${{ matrix.name }})
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['firmware']
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.2
     timeout-minutes: 15
@@ -353,8 +387,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: firmware
-            check: fw
           - name: firmware, console logs off
             check: fw-nolog
           - name: firmware/test/uart_comm
@@ -374,6 +406,8 @@ jobs:
 
   firmware-package:
     name: Firmware package (ESP32-S3)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['firmware-package']
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.2
     timeout-minutes: 15
@@ -397,7 +431,8 @@ jobs:
 
   guide-preview:
     name: User guide preview and apt repository
-    needs: [host-linux-tests, firmware-package, apt-repo]
+    needs: [changes, host-linux-tests, firmware-package, apt-repo]
+    if: fromJSON(needs.changes.outputs.run).jobs['guide-preview']
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -583,6 +618,8 @@ jobs:
 
   native-tests:
     name: Native unit tests
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).jobs['native-tests']
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 10
