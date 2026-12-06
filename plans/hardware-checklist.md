@@ -257,27 +257,24 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 
 ### Two-devkit HIL (Phase 7)
 
-- **Status.** Partial on two bare devkits on 2026-12-06. SPI passed
-  the nominal steady and protocol cases. I2C with internal pull-ups only
-  lost 1,627 of 10,268 exchanges at 400 kHz. Digital servo fallback passed
-  on SPI and in the slower 100 kHz I2C trial. Both request interruptions
-  passed. Held SDA and held SCL each returned to cyclic traffic after
-  release. The aux-in-reset abort trial also returned to cyclic with no
-  controller reopen. See the
-  [hardware log](hardware-log.md) for the completed and pending evidence.
+- **Status.** The two-devkit gate passed on 2026-12-06. SPI ran
+  10,350 clean exchanges at 10 MHz and 1 kHz. I2C ran 10,004 clean
+  exchanges at 100 kHz and 50 Hz. The 400 kHz jumper-only trial lost
+  1,627 of 10,268 exchanges. See the [hardware log](hardware-log.md)
+  for the protocol, output pad and unloaded ROS results.
 - **Run.** Use the [bench procedure](../docs/bench.md#auxiliary-controller-phase-7)
   and retain the device reports, COM5 console logs and digital pad evidence.
   Restore the original layout and settings after each case.
 
 | Check | Status | Pass evidence |
 |---|---|---|
-| Steady cyclic | SPI passed. I2C jumper-only window pending. | Run at least 10,000 clean exchanges with zero unexpected losses and loop overruns. SPI node 0 uses 10 MHz / 1 kHz. I2C uses matching master and aux clock settings at 100 kHz / 50 Hz. Record aux service time and more than 1 KiB free on both aux stacks. |
+| Steady cyclic | Passed on both bare-board profiles. | Run at least 10,000 clean exchanges with zero unexpected losses and loop overruns. SPI node 0 uses 10 MHz / 1 kHz. I2C uses matching master and aux clock settings at 100 kHz / 50 Hz. Record aux service time and more than 1 KiB free on both aux stacks. |
 | Reset and CONFIGURE refusal | Passed on both buses | Disarmed reset recovers cyclic with different session IDs. Reserved pin refusal reports the rejected channel and reason and blocks ARM. Device-side ticks stay in budget against the matching HELLO baseline, with at most one record per code per second. |
 | Armed link loss, request interruption and watchdog | Protocol passed on both buses. The I2C armed aux-reset case passed at 100 kHz / 50 Hz. | Fault disarms DriveLink, LinkLost clears, fault acknowledgement succeeds, and LinkDown blocks ARM while the link is down. Verify the aux watchdog latch and record its reported automatic timeout. |
 | Unloaded output pins | SPI and matched-rate I2C servo pad checks passed. SPI motor-pad watchdog check passed. | Observe commanded pulses, servo stop and park after DISARM and watchdog, and SPI PWM and enable held low until explicit re-arm and a fresh command. |
 | I2C held SDA, held SCL and missing response | Protocol passed | Held lines report clear attempts; reopening after release returns to cyclic. The aux-in-reset test reports aborts and resumes without a bus clear or reopen. |
-| I2C straps and absent peer | Both straps reached cyclic. Clean absent-peer windows pending. | Repeat the single-aux baseline on the matched jumper-only profile at each strap. Require absent-address aborts, zero healthy-node losses in the window, zero reopens and a return to steady cyclic traffic. |
-| WSL agent and unloaded ROS | Agent passed on both buses. Unloaded SPI ROS pending. | Discovery and link state agree with the direct session. With all actuator pins unloaded, publish finite stationary joint state from the aux-backed cascade joint, exercise controller activation and a zero velocity command, and verify disarm on teardown. Return COM3 to Windows. |
+| I2C straps and absent peer | Passed with both straps at 100 kHz / 50 Hz. | Repeat the single-aux baseline on the matched jumper-only profile at each strap. Require absent-address aborts, zero healthy-node losses in the window, zero reopens and a return to steady cyclic traffic. |
+| WSL agent and unloaded ROS | Agent passed on both buses. Unloaded SPI ROS passed. | Discovery and link state agree with the direct session. With all actuator pins unloaded, publish finite stationary joint state from the aux-backed cascade joint, exercise controller activation and a zero velocity command, and verify disarm on teardown. Return COM3 to Windows. |
 
 ### Three-microcontroller digital fixture (Phase 12)
 

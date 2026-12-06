@@ -1736,10 +1736,9 @@ machines and the CI wiring held. Fixed:
 
 ### Phase 7 — Two-devkit HIL (first bring-up)
 
-Next: Complete the I2C jumper-only gate on the matched 100 kHz bus /
-50 Hz loop profile, then rerun the unloaded SPI ROS check once the WSL
-controller manager can receive `/robot_description`. COM3 is back on
-Windows in its original disarmed layout and COM5 is on production SPI.
+Next: Review the Phase 7 PR. The two-devkit gate passed, including the
+unloaded SPI ROS check in WSL. Both boards are restored to the recorded
+bench state.
 
 **Agreed plan (2026-12-05).** One PR into `aux_controller`, estimated at
 1,000–1,500 changed lines before bring-up fixes. Use a scripted runner with
@@ -1774,15 +1773,15 @@ the [equipment-dependent follow-up](../hardware-checklist.md#aux-equipment-depen
   595 µs, with reset and refusal record ticks of 669 and 852 µs. At
   I2C the values were 3,014, 1,487 and 1,757 µs. Both buses stayed
   within the loop budget and recorded the correct arguments and rate cap.
-- [ ] Run the 10,000-clean-exchange I2C window at 100 kHz / 50 Hz and
+- [x] Run the 10,000-clean-exchange I2C window at 100 kHz / 50 Hz and
   repeat the absent-peer baseline for each strap. Require zero
   unexpected losses or loop overruns in the steady window, and a
   healthy cyclic node with zero losses, absent-address aborts and
   zero reopens in each peer window.
-- [ ] Run the unloaded SPI ROS state, zero-command and teardown check
+- [x] Run the unloaded SPI ROS state, zero-command and teardown check
   in WSL. Restore the saved layout and return COM3 to Windows and COM5
   to production SPI.
-- [ ] Log the results and open the Phase 7 PR after the two-devkit
+- [x] Log the results and open the Phase 7 PR after the two-devkit
   gate passes.
 
 The offline bench fixtures and `gen`, `native`, `host-win`, `fw` and
@@ -1791,7 +1790,8 @@ fixtures. On 2026-12-06, board runs exposed runner bugs in the pending/live
 SET batches, subscription reads, command streaming and restoration with
 a disarming fault latched. The fixes have 17 passing offline fixtures.
 The Windows gate passed at `f9def5d` and the final restoration change
-passed `gen`, `native` and both bench CTest fixture suites. See the
+passed `gen`, `native` and both bench CTest fixture suites. The final
+`gen native host-win` run passed at `4a6bdc8`. See the
 [hardware log](../hardware-log.md) for measured results and the scope of
 the two-board digital probes.
 
