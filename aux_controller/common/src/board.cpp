@@ -190,7 +190,8 @@ BoardError checkBoard(const Board &board)
     }
 
     const Limits &l = board.limits;
-    if (l.motor_freq_min_hz > l.motor_freq_max_hz || l.servo_freq_min_hz > l.servo_freq_max_hz) {
+    if (l.motor_freq_min_hz > l.motor_freq_max_hz || l.servo_freq_min_hz > l.servo_freq_max_hz ||
+        l.control_min_hz > l.control_max_hz) {
         return BoardError::Limits;
     }
     return BoardError::None;

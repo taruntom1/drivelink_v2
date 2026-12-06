@@ -1889,7 +1889,7 @@ saved layout were restored. See the [bench log](../hardware-log.md).
 
 #### 8b — Aux runtime and timing
 
-  Next: Resolve closed-loop resources and implement the shared channel runtime.
+  Next: Connect the closed-loop mailbox, telemetry and DriveLink engine.
 
 Implement resource validation and the shared cascade and encoder estimator
 in aux common. Bind the S3 control timer and the DriveLink link engine.
@@ -1911,7 +1911,7 @@ gate passing, and both S3 profiles built.
 
   **Implementation checklist** (estimated 2400–3300 changed lines)
 
-  - [ ] In aux common, validate motor and encoder resources atomically, run
+  - [x] In aux common, validate motor and encoder resources atomically, run
     the shared cascade and estimator on measured control intervals, and use
     the existing output safety path. Cover allocation, rate, freshness,
     reversal, force and watchdog behavior with the native fake HAL.

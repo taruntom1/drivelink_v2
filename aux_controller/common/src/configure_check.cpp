@@ -8,7 +8,7 @@ using link::ChannelClass;
 using link::ConfigResult;
 namespace fn = link::pin_function;
 
-constexpr size_t kMaxPinsPerChannel = 2;
+constexpr size_t kMaxPinsPerChannel = 4;
 constexpr size_t kMaxUses = link::kMaxChannels * kMaxPinsPerChannel;
 
 /// A fixed unit (or one of its channels) taken by an accepted record.
@@ -152,7 +152,7 @@ bool fixedUnitFree(const Allocation &alloc, link::PeripheralKind kind, uint8_t u
 /// pins can never share a unit (a property of the board), PeripheralBusy
 /// when they could but every such unit is taken.
 ConfigResult resolveEncoder(const Board &board, const link::PinEntry &a, const link::PinEntry &b, Allocation &alloc,
-                            ResolvedChannel &out)
+                            std::span<Resource, 2> pins)
 {
     bool pair = false;
     for (size_t i = 0; i < a.capability_count; ++i) {
@@ -171,8 +171,8 @@ ConfigResult resolveEncoder(const Board &board, const link::PinEntry &a, const l
                     continue;
                 }
                 alloc.useFixed({ca.peripheral, ca.unit, ca.channel, 0, true});
-                out.pins[0] = {ca.peripheral, ca.unit, ca.channel, kNoUnit, false};
-                out.pins[1] = {cb.peripheral, cb.unit, cb.channel, kNoUnit, false};
+                pins[0] = {ca.peripheral, ca.unit, ca.channel, kNoUnit, false};
+                pins[1] = {cb.peripheral, cb.unit, cb.channel, kNoUnit, false};
                 return ConfigResult::Ok;
             }
             const size_t p = poolIndex(board, ca.peripheral);
@@ -180,8 +180,8 @@ ConfigResult resolveEncoder(const Board &board, const link::PinEntry &a, const l
                 continue;
             }
             const uint8_t unit = alloc.pools[p].units++;
-            out.pins[0] = {ca.peripheral, unit, ca.channel, kNoUnit, true};
-            out.pins[1] = {cb.peripheral, unit, cb.channel, kNoUnit, true};
+            pins[0] = {ca.peripheral, unit, ca.channel, kNoUnit, true};
+            pins[1] = {cb.peripheral, unit, cb.channel, kNoUnit, true};
             return ConfigResult::Ok;
         }
     }
@@ -231,24 +231,28 @@ size_t pinsOf(const link::ChannelConfig &cfg, std::array<PinUse, kMaxPinsPerChan
         out[0] = {cfg.servo.pwm_pin, fn::kServoPwm, true};
         return 1;
     case ChannelClass::ClosedLoop:
-        return 0; // Codecs only until the closed-loop runtime is available.
+        out = {{{cfg.motor.pwm_pin, fn::kMotorPwm, true}, {cfg.motor.dir_pin, fn::kMotorDir, true},
+                {cfg.encoder.pin_a, fn::kEncoderA, false}, {cfg.encoder.pin_b, fn::kEncoderB, false}}};
+        return out.size();
     }
     return 0;
 }
 
 bool inLimits(const Limits &limits, const link::ChannelConfig &cfg)
 {
+    const bool motor_freq_ok = cfg.motor.pwm_freq_hz >= limits.motor_freq_min_hz &&
+                               cfg.motor.pwm_freq_hz <= limits.motor_freq_max_hz && cfg.motor.pwm_freq_hz != 0U;
     switch (cfg.cls) {
     case ChannelClass::Motor:
-        return cfg.motor.pwm_freq_hz >= limits.motor_freq_min_hz && cfg.motor.pwm_freq_hz <= limits.motor_freq_max_hz &&
-               cfg.motor.pwm_freq_hz != 0U;
+        return motor_freq_ok;
     case ChannelClass::Servo:
         return cfg.servo.pwm_freq_hz >= limits.servo_freq_min_hz && cfg.servo.pwm_freq_hz <= limits.servo_freq_max_hz &&
                cfg.servo.pwm_freq_hz != 0U;
     case ChannelClass::Encoder:
         return cfg.encoder.glitch_ns <= limits.glitch_max_ns;
     case ChannelClass::ClosedLoop:
-        return false;
+        return motor_freq_ok && cfg.encoder.glitch_ns <= limits.glitch_max_ns && cfg.control_hz != 0U &&
+               cfg.control_hz >= limits.control_min_hz && cfg.control_hz <= limits.control_max_hz;
     }
     return false;
 }
@@ -261,7 +265,8 @@ ConfigResult checkRecord(const Board &board, size_t index, const link::ChannelCo
     }
     std::array<PinUse, kMaxPinsPerChannel> uses{};
     const size_t count = pinsOf(cfg, uses);
-    if (count == 0 || !boardServes(board, uses[0].function)) {
+    if (count == 0 || !boardServes(board, uses[0].function) ||
+        (cfg.cls == ChannelClass::ClosedLoop && board.limits.control_max_hz == 0U)) {
         return ConfigResult::UnknownClass;
     }
 
@@ -275,9 +280,10 @@ ConfigResult checkRecord(const Board &board, size_t index, const link::ChannelCo
         if (entries[i] == nullptr) {
             return ConfigResult::NoSuchPin;
         }
-        if (alloc.pinUsed(pin) || (i > 0 && uses[0].pin == pin)) {
+        if (alloc.pinUsed(pin)) {
             return ConfigResult::PinConflict;
         }
+        alloc.usePin(pin); // This record owns only its trial allocation until accepted.
     }
     for (size_t i = 0; i < count; ++i) {
         if (uses[i].output && (entries[i]->flags & link::pin_flag::kUnsafeAtReset) != 0U) {
@@ -298,25 +304,20 @@ ConfigResult checkRecord(const Board &board, size_t index, const link::ChannelCo
     ConfigResult result = ConfigResult::Ok;
     switch (cfg.cls) {
     case ChannelClass::Motor:
+    case ChannelClass::ClosedLoop:
         result = resolvePwm(board, *entries[0], fn::kMotorPwm, cfg.motor.pwm_freq_hz, alloc, out.pins[0]);
-        out.pins[1] = {link::PeripheralKind::Gpio, kNoUnit, kNoUnit, kNoUnit, false};
+        if (result == ConfigResult::Ok && cfg.cls == ChannelClass::ClosedLoop) {
+            result = resolveEncoder(board, *entries[2], *entries[3], alloc, std::span{out.pins}.last<2>());
+        }
         break;
     case ChannelClass::Servo:
         result = resolvePwm(board, *entries[0], fn::kServoPwm, cfg.servo.pwm_freq_hz, alloc, out.pins[0]);
         break;
     case ChannelClass::Encoder:
-        result = resolveEncoder(board, *entries[0], *entries[1], alloc, out);
+        result = resolveEncoder(board, *entries[0], *entries[1], alloc, std::span{out.pins}.first<2>());
         break;
-    case ChannelClass::ClosedLoop:
-        return ConfigResult::UnknownClass;
     }
-    if (result != ConfigResult::Ok) {
-        return result;
-    }
-    for (size_t i = 0; i < count; ++i) {
-        alloc.usePin(uses[i].pin);
-    }
-    return ConfigResult::Ok;
+    return result;
 }
 
 } // namespace

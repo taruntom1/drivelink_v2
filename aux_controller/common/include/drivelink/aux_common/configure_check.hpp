@@ -42,10 +42,11 @@ struct Resource {
 };
 
 /// One channel of an accepted CONFIGURE: its record and, per pin, the
-/// resource behind it (motor: PWM, DIR; encoder: A, B; servo: PWM).
+/// resource behind it (motor: PWM, DIR; encoder: A, B; servo: PWM;
+/// closed loop: PWM, DIR, A, B).
 struct ResolvedChannel {
     link::ChannelConfig config;
-    std::array<Resource, 2> pins{};
+    std::array<Resource, 4> pins{};
 };
 
 /// What START applies.

@@ -1,5 +1,7 @@
 #include "drivelink/aux_common/channel_bank.hpp"
 
+#include <algorithm>
+
 namespace drivelink::aux_common {
 
 namespace {
@@ -20,7 +22,7 @@ uint16_t magnitudeOf(int16_t duty)
 
 } // namespace
 
-void ChannelBank::start(const Plan &plan, TimeUs now)
+void ChannelBank::start(const Plan &plan, TimeUs now, std::span<const link::ClosedLoopParams> params)
 {
     closeAll();
     m_fault_mask = 0;
@@ -29,6 +31,7 @@ void ChannelBank::start(const Plan &plan, TimeUs now)
         const ResolvedChannel &resolved = plan.channels[i];
         Channel &ch = m_channels[i];
         ch = Channel{};
+        m_control[i] = ClosedLoop{};
         ch.cls = resolved.config.cls;
         switch (ch.cls) {
         case ChannelClass::Motor:
@@ -43,7 +46,18 @@ void ChannelBank::start(const Plan &plan, TimeUs now)
             ch.open = m_hal.servoOpen(i, resolved);
             break;
         case ChannelClass::ClosedLoop:
-            break; // CONFIGURE refuses this class until the runtime is available.
+            if (i < params.size() && params[i].address.epoch == plan.epoch && resolved.config.control_hz != 0U) {
+                m_control[i].start(resolved.config.control_hz, now, params[i]);
+                if (m_hal.motorOpen(i, resolved)) {
+                    ch.open = m_hal.encoderOpen(i, resolved);
+                    if (!ch.open) {
+                        m_hal.motorClose(i);
+                    }
+                }
+                ch.motor.period_us = periodUs(resolved.config.motor.pwm_freq_hz);
+                startZero(ch.motor, now);
+            }
+            break;
         }
         if (!ch.open) {
             m_fault_mask = static_cast<uint16_t>(m_fault_mask | (1U << i));
@@ -59,6 +73,7 @@ void ChannelBank::stop()
     m_configured = false;
     m_count = 0;
     m_fault_mask = 0;
+    m_control_timing = {};
     m_watchdog.disable();
 }
 
@@ -67,7 +82,7 @@ void ChannelBank::closeAll()
     // PWM low first, then the enable, then release the pins.
     for (uint8_t i = 0; i < m_count; ++i) {
         Channel &ch = m_channels[i];
-        if (ch.open && ch.cls == ChannelClass::Motor && ch.motor.magnitude != 0U) {
+        if (ch.open && link::isMotorChannel(ch.cls) && ch.motor.magnitude != 0U) {
             writeMotor(i, 0, ch.motor.reverse);
         }
         ch.motor.released = false;
@@ -90,6 +105,8 @@ void ChannelBank::closeAll()
             m_hal.servoClose(i);
             break;
         case ChannelClass::ClosedLoop:
+            m_hal.encoderClose(i);
+            m_hal.motorClose(i);
             break;
         }
         ch.open = false;
@@ -128,7 +145,13 @@ void ChannelBank::apply(const link::CyclicCommand &command, TimeUs now)
             }
             break;
         case ChannelClass::Encoder:
+            break;
         case ChannelClass::ClosedLoop:
+            m_control[i].accept(cmd.closed_loop, command.arm_gen,
+                                !latched && ((command.force_mask | m_fault_mask) & (1U << i)) == 0U);
+            if (!m_control[i].active()) {
+                stopMotor(i, now);
+            }
             break;
         }
     }
@@ -141,14 +164,12 @@ void ChannelBank::poll(TimeUs now)
         // Trip: motors low, then the enable off, then servos to their fallback.
         for (uint8_t i = 0; i < m_count; ++i) {
             Channel &ch = m_channels[i];
-            if (ch.cls != ChannelClass::Motor || !ch.open) {
+            if (!link::isMotorChannel(ch.cls) || !ch.open) {
                 continue;
             }
-            ch.motor.released = false;
-            ch.motor.pending = false;
-            if (ch.motor.magnitude != 0U) {
-                writeMotor(i, 0, ch.motor.reverse);
-                startZero(ch.motor, now);
+            stopMotor(i, now);
+            if (ch.cls == ChannelClass::ClosedLoop) {
+                m_control[i].force();
             }
         }
         updateEnable(false);
@@ -163,7 +184,7 @@ void ChannelBank::poll(TimeUs now)
     }
     for (uint8_t i = 0; i < m_count; ++i) {
         Motor &m = m_channels[i].motor;
-        if (m_channels[i].cls != ChannelClass::Motor || m.magnitude != 0U) {
+        if (!link::isMotorChannel(m_channels[i].cls) || m.magnitude != 0U) {
             continue;
         }
         // Checked on every poll, so an idle motor's zero settles long before
@@ -174,6 +195,66 @@ void ChannelBank::poll(TimeUs now)
             writeMotor(i, magnitudeOf(m.target), m.target < 0);
         }
     }
+}
+
+void ChannelBank::stopMotor(uint8_t index, TimeUs now)
+{
+    m_channels[index].motor.released = false;
+    driveMotor(index, 0, now);
+}
+
+bool ChannelBank::serviceControl(TimeUs now, const ControlUpdate *update)
+{
+    bool updated = false;
+    for (uint8_t i = 0; i < m_count; ++i) {
+        ClosedLoop &control = m_control[i];
+        if (!control.scheduled() || !hasElapsed(now, control.deadline(), 0U)) {
+            continue;
+        }
+        ++m_control_timing.ticks;
+        m_control_timing.max_lateness_us =
+            std::max(m_control_timing.max_lateness_us, elapsedUs(now, control.deadline()));
+        m_control_timing.missed += control.advance(now);
+        if (update != nullptr && i == update->channel) {
+            if (update->params != nullptr) {
+                control.setParams(*update->params);
+            } else {
+                control.resetIntegrators();
+            }
+            updated = true;
+        }
+        Channel &ch = m_channels[i];
+        if (!ch.open) {
+            continue;
+        }
+        const auto bit = static_cast<uint16_t>(1U << i);
+        int32_t count = 0;
+        if (!m_hal.encoderSample(i, count)) {
+            m_fault_mask = static_cast<uint16_t>(m_fault_mask | bit);
+            control.sampleFailed();
+            stopMotor(i, now);
+            continue;
+        }
+        m_fault_mask = static_cast<uint16_t>(m_fault_mask & ~bit);
+        const int16_t duty = control.step(count, now);
+        ch.motor.released = control.active() && !m_watchdog.latched();
+        updateEnable(true);
+        driveMotor(i, ch.motor.released ? duty : int16_t{0}, now);
+    }
+    updateEnable(false);
+    return updated;
+}
+
+std::optional<TimeUs> ChannelBank::nextControlDeadline(TimeUs now) const
+{
+    std::optional<TimeUs> deadline;
+    for (uint8_t i = 0; i < m_count; ++i) {
+        const ClosedLoop &control = m_control[i];
+        if (control.scheduled() && (!deadline || sinceUs(control.deadline(), now) < sinceUs(*deadline, now))) {
+            deadline = control.deadline();
+        }
+    }
+    return deadline;
 }
 
 void ChannelBank::startZero(Motor &m, TimeUs now)
@@ -235,11 +316,13 @@ void ChannelBank::writeMotor(uint8_t index, uint16_t magnitude, bool reverse)
     }
 }
 
-void ChannelBank::readEncoders(link::CyclicState &state)
+void ChannelBank::readState(link::CyclicState &state)
 {
     for (uint8_t i = 0; i < m_count; ++i) {
         if (m_channels[i].cls == ChannelClass::Encoder) {
             state.channels[i].count = m_channels[i].open ? m_hal.encoderRead(i) : 0;
+        } else if (m_channels[i].cls == ChannelClass::ClosedLoop) {
+            state.channels[i].closed_loop = m_control[i].state();
         }
     }
 }
@@ -247,7 +330,7 @@ void ChannelBank::readEncoders(link::CyclicState &state)
 bool ChannelBank::anyMotorReleased() const
 {
     for (uint8_t i = 0; i < m_count; ++i) {
-        if (m_channels[i].cls == ChannelClass::Motor && m_channels[i].motor.released) {
+        if (link::isMotorChannel(m_channels[i].cls) && m_channels[i].motor.released) {
             return true;
         }
     }

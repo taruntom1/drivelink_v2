@@ -25,7 +25,10 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
+#include <span>
 
+#include "drivelink/aux_common/closed_loop.hpp"
 #include "drivelink/aux_common/configure_check.hpp"
 #include "drivelink/aux_common/hal.hpp"
 #include "drivelink/aux_common/time.hpp"
@@ -41,7 +44,7 @@ public:
     /// Apply an accepted plan (START): close the current channels, open the
     /// plan's with every output off, and start the watchdog with its timeout.
     /// A latched trip stays latched.
-    void start(const Plan &plan, TimeUs now);
+    void start(const Plan &plan, TimeUs now, std::span<const link::ClosedLoopParams> params = {});
 
     /// Drop the configuration: close every channel, the driver enable off, the
     /// watchdog disabled and its latch cleared.
@@ -62,9 +65,25 @@ public:
     /// motor for timely reversals and often enough for the timeout.
     void poll(TimeUs now);
 
-    /// Fill the encoder counts of `state` (other fields untouched); a faulted
-    /// encoder reads 0.
-    void readEncoders(link::CyclicState &state);
+    struct ControlTiming {
+        uint32_t ticks = 0;
+        uint32_t missed = 0;
+        uint32_t max_lateness_us = 0;
+    };
+
+    struct ControlUpdate {
+        uint8_t channel;
+        const link::ClosedLoopParams *params; ///< nullptr resets the histories
+    };
+
+    /// Timer work, after poll() has checked the watchdog. Returns true if the
+    /// optional operation was applied on the addressed channel's control tick.
+    bool serviceControl(TimeUs now, const ControlUpdate *update = nullptr);
+    std::optional<TimeUs> nextControlDeadline(TimeUs now) const;
+    const ControlTiming &controlTiming() const { return m_control_timing; }
+
+    /// Fill current encoder counts and the last completed control samples.
+    void readState(link::CyclicState &state);
 
     /// STATUS bit 0.
     bool watchdogTripped() const { return m_watchdog.latched(); }
@@ -106,13 +125,15 @@ private:
     /// The output has been zero for at least one PWM period.
     static bool zeroDone(Motor &m, TimeUs now);
     void writeMotor(uint8_t index, uint16_t magnitude, bool reverse);
-    void forceMotors();
+    void stopMotor(uint8_t index, TimeUs now);
     void updateEnable(bool turn_on);
     bool wantEnable() const;
 
     Hal &m_hal;
     Watchdog m_watchdog;
     std::array<Channel, link::kMaxChannels> m_channels{};
+    std::array<ClosedLoop, link::kMaxChannels> m_control{};
+    ControlTiming m_control_timing;
     uint8_t m_count = 0;
     uint16_t m_fault_mask = 0;
     bool m_configured = false;

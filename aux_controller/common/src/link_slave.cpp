@@ -536,7 +536,7 @@ void LinkSlave::buildCyclicReply(TimeUs now)
     // them until it switches (docs/protocol/aux-link.md, START).
     if (!m_pending_switch && m_wire_epoch != 0U) {
         state.fault_mask = m_bank.faultMask();
-        m_bank.readEncoders(state);
+        m_bank.readState(state);
         const uint32_t offset = m_have_prev_cyclic_start ? sinceUs(now, m_prev_cyclic_start) : 0U;
         for (size_t i = 0; i < m_wire_layout.size(); ++i) {
             if (m_wire_layout.at(i) == link::ChannelClass::Encoder) {

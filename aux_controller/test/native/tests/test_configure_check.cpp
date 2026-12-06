@@ -39,7 +39,7 @@ TEST_CASE("configure: the node part")
     CHECK_FALSE(configureNodeValid(r));
 }
 
-TEST_CASE("configure: a closed-loop record is refused before runtime support")
+TEST_CASE("configure: closed-loop records take both motor and encoder resources")
 {
     auto closed = motor(0x08, 0x10);
     closed.cls = link::ChannelClass::ClosedLoop;
@@ -47,12 +47,35 @@ TEST_CASE("configure: a closed-loop record is refused before runtime support")
     closed.control_hz = 1000;
     closed.telemetry = link::Telemetry::Full;
     auto req = request({closed, motor(0x08, 0x10)});
-    auto response = check(stmBoard(), req);
+    Board board = stmBoard();
+    board.limits.control_min_hz = 0;
+    board.limits.control_max_hz = 0;
+    auto response = check(board, req);
     CHECK(response.results[0] == ConfigResult::UnknownClass);
     CHECK(response.results[1] == ConfigResult::Ok);
-    CHECK_FALSE(response.accepted());
 
-    response.results[0] = ConfigResult::Ok; // frame sizing is independent of channel support
+    Plan plan;
+    response = check(stmBoard(), req, plan);
+    CHECK(response.results[0] == ConfigResult::Ok);
+    CHECK(response.results[1] == ConfigResult::PinConflict);
+    CHECK(plan.channels[0].pins[0].unit == 1);
+    CHECK(plan.channels[0].pins[2].unit == 2);
+    CHECK(plan.channels[0].pins[3].unit == 2);
+
+    auto rollback = req;
+    rollback.channels[0].encoder.pin_b = closed.motor.dir_pin;
+    response = check(stmBoard(), rollback);
+    CHECK(response.results[0] == ConfigResult::PinConflict);
+    CHECK(response.results[1] == ConfigResult::Ok);
+    rollback = request({encoder(0x00, 0x01), closed, motor(0x08, 0x10)});
+    CHECK(check(stmBoard(), rollback).results[1] == ConfigResult::PinConflict);
+    req.channels[0].control_hz = 124;
+    CHECK(check(stmBoard(), req).results[0] == ConfigResult::OutOfRange);
+    req.channels[0].control_hz = 1001;
+    CHECK(check(stmBoard(), req).results[0] == ConfigResult::OutOfRange);
+
+    response.results[0] = ConfigResult::Ok; // frame sizing is independent of pin validation
+    response.results[1] = ConfigResult::Ok;
     checkFrameLimits(req, {link::kMaxCommandFrameBytes, 69}, response);
     CHECK(response.results[0] == ConfigResult::TooManyChannels);
     CHECK(response.results[1] == ConfigResult::TooManyChannels);

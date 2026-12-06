@@ -21,6 +21,11 @@ public:
     void motorClose(uint8_t channel) override;
     bool encoderOpen(uint8_t channel, const ResolvedChannel &resolved) override;
     int32_t encoderRead(uint8_t channel) override;
+    bool encoderSample(uint8_t channel, int32_t &count) override
+    {
+        count = encoderRead(channel);
+        return !fail_sample[channel];
+    }
     void encoderClose(uint8_t channel) override;
     bool servoOpen(uint8_t channel, const ResolvedChannel &resolved) override;
     void servoWrite(uint8_t channel, uint16_t pulse_us) override;
@@ -33,6 +38,8 @@ public:
 
     std::vector<std::string> log;
     std::array<bool, 16> fail_open{};
+    std::array<bool, 16> fail_encoder_open{};
+    std::array<bool, 16> fail_sample{};
     std::array<int32_t, 16> counts{};
     uint8_t straps = 0;
     bool enable = false;
