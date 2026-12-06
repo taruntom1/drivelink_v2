@@ -236,7 +236,7 @@ commit never hits.
   - `agent`: agent, linux-package 24.04
   - `ros` (lyrical and jazzy): ros
   - `ros-deb` (lyrical and jazzy): ros-deb
-  - `guide`: guide-preview
+  - `guide`: kept on stock `ubuntu-24.04` (`setup_linux.sh guide` takes <1 s with Node cached, faster than a container pull; §11)
 - **Clean systems stay clean.** `linux-install`, `apt-install` and the release
   jobs keep their stock images, because there a clean system is the test. The
   IDF jobs keep `espressif/idf`.
@@ -363,5 +363,6 @@ These are estimates. Each phase measures its own effect and records it in
   release when Phase 2 starts.
 - Whether the bigger `host` image pulls faster than `setup_linux.sh host`
   installs. Phase 5 measures it and keeps the stock image plus setup for any
-  profile where the image is slower.
+  profile where the image is slower (`guide-preview` stays on stock `ubuntu-24.04`
+  because `setup_linux.sh guide` takes `<1 s` without a container pull).
 - The `--max-builds` default, measured on this PC in Phase 7.

@@ -433,6 +433,36 @@ for hours.
   - setup job-minutes drop from about 18 to a few;
   - a PR that edits `setup_linux.sh` builds and uses its own image.
 
+#### Detailed Phase 5 plan
+
+- **Files:**
+  - `tools/ci.Dockerfile` (new)
+  - `tools/validate.py`
+  - `.github/workflows/ci.yml`
+  - `tools/tests/test_validate.py`
+  - `tools/setup_linux.sh` (documentation comment in verification commit)
+  - `docs/development.md`
+  - `plans/ci_performance/design.md`
+  - `plans/ci_performance/implementation.md`
+  - `plans/ci_performance/status.md`
+- **Checklist:**
+  - [x] Verify `origin/main` is 0 commits ahead of `origin/ci-performance`, inspect Phase 4 post-merge push run `47636118266` and `gh cache list`, and branch `ci-performance-phase-5` from `origin/ci-performance` (`903c7cf`).
+  - [x] Add `tools/ci.Dockerfile` (`ubuntu:<RELEASE>` + `tools/setup_linux.sh <PROFILE>`) and reuse `tools/ros.Dockerfile` for ROS profiles.
+  - [x] Add `CiImage`, `CI_IMAGES`, `ci_image_hash`, `ci_image_tag`, `ci_image_ref`, `ci_image_manifest_arches`, `ci_missing_images`, and `--ci-images` / `--owner` / `--jobs-json` / `--check-ghcr` to `tools/validate.py`, add `image_key` to `CI_MATRICES['linux-package']`, add `tools/ci.Dockerfile` to `SELECTS_ALL`, and add `tools/setup_linux.sh` / `tools/ros.Dockerfile` to `native`/`guide`/`ros` inputs.
+  - [x] Wire `changes` (`packages: read`, image tag outputs, `--check-ghcr`), `images-build` (`packages: write`, parallel native `amd64`/`arm64`), and `images` (`imagetools create`) into `.github/workflows/ci.yml`, switch the 7 profiled jobs (`native-tests`, `apt-repo`, `host-linux-tests`, `agent`, `linux-package`, `ros`, `ros-deb`) to prebuilt `container:` + `sh tools/setup_linux.sh --check <profile>`, and keep `guide-preview`, `linux-install`, `apt-install`, `firmware*`, and release jobs on stock runners/images.
+  - [x] Update `AffectedTest`, `CiJobsTest`, and add `CiImagesTest` in `tools/tests/test_validate.py`, and update `docs/development.md` and `plans/ci_performance/design.md`.
+  - [x] Run `python tools/version.py --check` and `python tools/validate.py full --skip guide` (0 warnings across 16 available local checks; `guide` left to CI).
+  - [ ] Open PR into `ci-performance`, verify public GHCR visibility and warm Phase 4 cache hit rates, measure per-profile prebuilt pull vs stock setup times (design §11), verify editing `tools/setup_linux.sh` builds and uses new image tags, record measurements, and close out `plans/ci_performance/status.md`.
+- **Tests per step:**
+  - `tools/tests/test_validate.py`: `CiImagesTest` (CRLF-normalized hashing, owner lowercasing, OCI index / Docker manifest list / single-arch config blob / 404/error fail-open via injected `fetch`, job-scoped missing image detection and multi-arch incomplete rebuild, `--ci-images` CLI, and stdlib-only workflow invariants), updated `CiJobsTest` (`images` dependency + `always() && !failure() && !cancelled()` gate on the 7 profiled jobs), and expanded `AffectedTest` (`tools/setup_linux.sh`, `tools/ci.Dockerfile`, `tools/ros.Dockerfile`).
+- **Validation gate:** `python tools/version.py --check`, `python -m unittest tools/tests/test_validate.py`, `python tools/validate.py --only gen` while iterating, and `python tools/validate.py full --skip guide` before opening the PR and after any `tools/setup_linux.sh` edit.
+- **Measurements:**
+  - **Before** (Phase 4 post-merge push run `47636118266` on `ci-performance` and Phase 3 push run `47626219925` for `guide-preview`):
+    - Total GH repo caches saved by `47636118266`: `32` entries, `1416.64 MiB` (`1.485 GB` of `10 GB` limit; `ccache=18` at `533.53 MiB`, `deps=8` at `152.62 MiB`, `windows-qt=457.43 MiB`, `node-cache=273.06 MiB` across 5 retained npm entries).
+    - Setup breakdown across the 14 profiled container cells in `47636118266` (`Initialize containers` + `Bootstrap git` + `setup_linux.sh`): `535 s` (`8.92 job-min`) total — `native-tests` `19 s` (`2+8+9`), `apt-repo` `27 s` (`4+11+12`), `host-linux-tests` `46 s` (`3+11+32`), `linux-package` 26.04 `amd64` `50 s` (`4+12+34`) / `arm64` `57 s` (`6+13+38`), `agent` `28 s` (`3+11+14`), `linux-package` 24.04 `amd64` `22 s` (`4+7+11`) / `arm64` `28 s` (`5+8+15`), `ros` lyrical `44 s` (`15+6+23`) / jazzy `36 s` (`15+3+18`), `ros-deb` lyrical `amd64` `45 s` (`17+4+24`) / `arm64` `53 s` (`24+5+24`), `ros-deb` jazzy `amd64` `38 s` (`12+5+21`) / `arm64` `42 s` (`19+4+19`).
+    - `guide-preview` on stock `ubuntu-24.04` (`47626219925`, job `146011127357`): `0 s` container pull, `1 s` `actions/setup-node@v4`, `0.05 s` `setup_linux.sh guide` (`every 'guide' package is installed`) — kept on stock runner per design §11.
+  - **After:** recorded after the Phase 5 PR CI runs (warm Phase 4 caches, per-profile prebuilt pull vs stock setup, and `setup_linux.sh` edit tag rebuild).
+
 ### Phase 6 — Passes shared across worktrees
 
 **Goal:** a new worktree reuses checks that already passed on the same inputs

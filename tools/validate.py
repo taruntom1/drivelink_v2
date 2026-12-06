@@ -18,6 +18,7 @@ No check flashes a board or opens a serial port. Hardware tests stay separate
 Standard library only. The guide is in docs/development.md ("Validation").
 """
 import argparse
+import base64
 import dataclasses
 import datetime
 import functools
@@ -30,6 +31,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build' / 'validate'  # ignored by .gitignore (build/)
@@ -736,9 +739,11 @@ CHECKS = [
     Check('gen', 'generated files and Theme, generator tests, Python frame reference', plan_gen, reads_docs=True),
     Check('guide', 'user guide build, search, links and unit tests', plan_guide, reads_docs=True,
           inputs=('guide', 'protocol/defs', 'tools/gen', 'tools/guide.py', 'tools/version.py',
-                  'tools/validate.py', 'host/gui/theme', 'packaging/apt', 'VERSION', 'LICENSE')),
+                  'tools/setup_linux.sh', 'tools/validate.py', 'host/gui/theme', 'packaging/apt',
+                  'VERSION', 'LICENSE')),
     Check('native', 'native unit tests (firmware/test/native)', plan_native,
-          inputs=('firmware/test/native', 'firmware/components', 'protocol', 'tools/gen', 'tools/validate.py')),
+          inputs=('firmware/test/native', 'firmware/components', 'protocol', 'tools/gen',
+                  'tools/setup_linux.sh', 'tools/validate.py')),
     Check('host-win', 'host build and tests, Qt MinGW', plan_host_win, windows_only=True,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/agent', 'protocol', 'firmware/components',
                   'firmware/test/uart_comm/protocol.py', 'firmware/test/native/third_party/doctest',
@@ -767,7 +772,7 @@ CHECKS = [
     Check('ros', 'drivelink_hardware: colcon build and tests on ROS 2 (Lyrical through WSL on Windows)',
           plan_ros,
           inputs=(*HOST_COMMON_INPUTS, 'host/agent', 'host/ros',
-                  'tools/ros_check.sh', 'tools/setup_linux.sh', 'tools/version.py')),
+                  'tools/ros_check.sh', 'tools/ros.Dockerfile', 'tools/setup_linux.sh', 'tools/version.py')),
     Check('ros-jazzy', 'drivelink_hardware: the ros check on ROS 2 Jazzy in Docker (ros:jazzy)', plan_ros_jazzy,
           inputs=(*HOST_COMMON_INPUTS, 'host/agent', 'host/ros',
                   'tools/ros_check.sh', 'tools/ros.Dockerfile', 'tools/setup_linux.sh', 'tools/version.py')),
@@ -836,10 +841,10 @@ CI_ARCHES = ('amd64', 'arm64')
 PR_ARCHES = ('amd64',)
 CI_MATRICES = {
     'linux-package': (
-        {'release': '26.04', 'arch': 'amd64', 'runner': 'ubuntu-latest', 'profile': 'host'},
-        {'release': '26.04', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm', 'profile': 'host'},
-        {'release': '24.04', 'arch': 'amd64', 'runner': 'ubuntu-latest', 'profile': 'agent'},
-        {'release': '24.04', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm', 'profile': 'agent'},
+        {'release': '26.04', 'arch': 'amd64', 'runner': 'ubuntu-latest', 'profile': 'host', 'image_key': 'image-host'},
+        {'release': '26.04', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm', 'profile': 'host', 'image_key': 'image-host'},
+        {'release': '24.04', 'arch': 'amd64', 'runner': 'ubuntu-latest', 'profile': 'agent', 'image_key': 'image-agent-2404'},
+        {'release': '24.04', 'arch': 'arm64', 'runner': 'ubuntu-24.04-arm', 'profile': 'agent', 'image_key': 'image-agent-2404'},
     ),
     'linux-install': (
         {'release': '26.04', 'arch': 'amd64', 'runner': 'ubuntu-latest'},
@@ -862,7 +867,188 @@ CI_MATRICES = {
 }
 
 # A change here selects every check: the commands or the jobs themselves moved.
-SELECTS_ALL = ['.github', 'tools/validate.py']
+SELECTS_ALL = ['.github', 'tools/validate.py', 'tools/ci.Dockerfile']
+
+CI_IMAGE_RUNNERS = {'amd64': 'ubuntu-latest', 'arm64': 'ubuntu-24.04-arm'}
+
+
+@dataclasses.dataclass(frozen=True)
+class CiImage:
+    key: str
+    profile: str
+    base: str
+    dockerfile: str
+    build_args: tuple
+    arches: tuple
+    jobs: tuple
+
+
+CI_IMAGES = (
+    CiImage('image-base', 'base', 'ubuntu-26.04', 'tools/ci.Dockerfile',
+            (('RELEASE', '26.04'), ('PROFILE', 'base')), ('amd64',), ('native-tests', 'apt-repo')),
+    CiImage('image-host', 'host', 'ubuntu-26.04', 'tools/ci.Dockerfile',
+            (('RELEASE', '26.04'), ('PROFILE', 'host')), ('amd64', 'arm64'),
+            ('host-linux-tests', 'linux-package')),
+    CiImage('image-agent-2604', 'agent', 'ubuntu-26.04', 'tools/ci.Dockerfile',
+            (('RELEASE', '26.04'), ('PROFILE', 'agent')), ('amd64',), ('agent',)),
+    CiImage('image-agent-2404', 'agent', 'ubuntu-24.04', 'tools/ci.Dockerfile',
+            (('RELEASE', '24.04'), ('PROFILE', 'agent')), ('amd64', 'arm64'), ('linux-package',)),
+    CiImage('image-ros-lyrical', 'ros', 'lyrical', 'tools/ros.Dockerfile',
+            (('DISTRO', 'lyrical'), ('PROFILE', 'ros')), ('amd64',), ('ros',)),
+    CiImage('image-ros-jazzy', 'ros', 'jazzy', 'tools/ros.Dockerfile',
+            (('DISTRO', 'jazzy'), ('PROFILE', 'ros')), ('amd64',), ('ros',)),
+    CiImage('image-ros-deb-lyrical', 'ros-deb', 'lyrical', 'tools/ros.Dockerfile',
+            (('DISTRO', 'lyrical'), ('PROFILE', 'ros-deb')), ('amd64', 'arm64'), ('ros-deb',)),
+    CiImage('image-ros-deb-jazzy', 'ros-deb', 'jazzy', 'tools/ros.Dockerfile',
+            (('DISTRO', 'jazzy'), ('PROFILE', 'ros-deb')), ('amd64', 'arm64'), ('ros-deb',)),
+)
+
+
+def ci_image_hash(dockerfile):
+    """Short hash of tools/setup_linux.sh and `dockerfile` (CRLF-normalized)."""
+    digest = hashlib.sha256()
+    for rel in ('tools/setup_linux.sh', dockerfile):
+        data = (ROOT / rel).read_bytes().replace(b'\r\n', b'\n')
+        digest.update(rel.encode('utf-8') + b'\0' + data + b'\0')
+    return digest.hexdigest()[:12]
+
+
+def ci_image_tag(spec):
+    return f'{spec.profile}-{spec.base}-{ci_image_hash(spec.dockerfile)}'
+
+
+def ci_image_ref(spec, owner):
+    return f'ghcr.io/{owner.lower()}/drivelink-ci:{ci_image_tag(spec)}'
+
+
+def ci_images(owner):
+    return {spec.key: ci_image_ref(spec, owner) for spec in CI_IMAGES}
+
+
+def _ghcr_fetch(url, headers):
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as error:
+        return error.code, b''
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return 0, b''
+
+
+def ci_image_manifest_arches(owner, tag, token=None, fetch=None):
+    """Return Linux architectures published on GHCR for `<owner>/drivelink-ci:<tag>`."""
+    fetcher = fetch or _ghcr_fetch
+    repo = f'{owner.lower()}/drivelink-ci'
+    token_headers = {}
+    if token:
+        creds = base64.b64encode(f'{owner.lower()}:{token}'.encode('utf-8')).decode('ascii')
+        token_headers['Authorization'] = f'Basic {creds}'
+    status, body = fetcher(
+        f'https://ghcr.io/token?service=ghcr.io&scope=repository:{repo}:pull',
+        token_headers,
+    )
+    if status != 200:
+        return set()
+    try:
+        bearer = json.loads(body.decode('utf-8')).get('token')
+    except (UnicodeDecodeError, ValueError, AttributeError):
+        return set()
+    if not bearer:
+        return set()
+
+    accept = ', '.join((
+        'application/vnd.oci.image.index.v1+json',
+        'application/vnd.docker.distribution.manifest.list.v2+json',
+        'application/vnd.oci.image.manifest.v1+json',
+        'application/vnd.docker.distribution.manifest.v2+json',
+    ))
+    status, body = fetcher(
+        f'https://ghcr.io/v2/{repo}/manifests/{tag}',
+        {'Authorization': f'Bearer {bearer}', 'Accept': accept},
+    )
+    if status != 200:
+        return set()
+    try:
+        doc = json.loads(body.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError):
+        return set()
+    if not isinstance(doc, dict):
+        return set()
+
+    manifests = doc.get('manifests')
+    if isinstance(manifests, list):
+        arches = set()
+        for entry in manifests:
+            if not isinstance(entry, dict):
+                continue
+            plat = entry.get('platform')
+            if isinstance(plat, dict) and plat.get('os') == 'linux':
+                arch = plat.get('architecture')
+                if arch and arch != 'unknown':
+                    arches.add(arch)
+        return arches
+
+    config = doc.get('config')
+    digest = config.get('digest') if isinstance(config, dict) else None
+    if not digest:
+        return set()
+    status, body = fetcher(
+        f'https://ghcr.io/v2/{repo}/blobs/{digest}',
+        {'Authorization': f'Bearer {bearer}'},
+    )
+    if status != 200:
+        return set()
+    try:
+        cfg = json.loads(body.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError):
+        return set()
+    if isinstance(cfg, dict) and cfg.get('os') == 'linux':
+        arch = cfg.get('architecture')
+        if arch and arch != 'unknown':
+            return {arch}
+    return set()
+
+
+def ci_missing_images(owner, selected_jobs=None, check_arches=None):
+    """Compute GHCR image refs and missing per-arch builds / manifests."""
+    if check_arches is None:
+        token = os.environ.get('GHCR_TOKEN') or None
+        check_arches = lambda own, tag: ci_image_manifest_arches(own, tag, token=token)
+    missing_builds = []
+    missing_manifests = []
+    for spec in CI_IMAGES:
+        if selected_jobs is not None and not any(selected_jobs.get(job) for job in spec.jobs):
+            continue
+        present = check_arches(owner, ci_image_tag(spec))
+        if not (set(spec.arches) <= present):
+            ref = ci_image_ref(spec, owner)
+            missing_manifests.append({'key': spec.key, 'ref': ref, 'arches': list(spec.arches)})
+            for arch in spec.arches:
+                missing_builds.append({
+                    'key': spec.key,
+                    'ref': ref,
+                    'arch': arch,
+                    'runner': CI_IMAGE_RUNNERS[arch],
+                    'dockerfile': spec.dockerfile,
+                    'build_args': [f'{k}={v}' for k, v in spec.build_args],
+                })
+    return {
+        'images': ci_images(owner),
+        'build_images': bool(missing_builds),
+        'missing_builds': {'include': missing_builds},
+        'missing_manifests': missing_manifests,
+    }
+
+
+def print_ci_images(owner, jobs_json=None, check_ghcr=False):
+    selected_jobs = None
+    if jobs_json:
+        parsed = json.loads(jobs_json)
+        selected_jobs = parsed['jobs'] if isinstance(parsed.get('jobs'), dict) else parsed
+    payload = ci_missing_images(owner, selected_jobs=selected_jobs) if check_ghcr else {'images': ci_images(owner)}
+    print(json.dumps(payload, separators=(',', ':')), flush=True)
+    return 0
 
 
 def check_pathspec(check):
@@ -1197,11 +1383,22 @@ def main(argv=None):
                              'base with REV touch, and exit; without REV, all of them')
     parser.add_argument('--all-arches', action='store_true',
                         help='with --affected, include every architecture cell (e.g. arm64 for ci:full)')
+    parser.add_argument('--ci-images', action='store_true',
+                        help='print prebuilt CI image refs (and missing GHCR builds with --check-ghcr) and exit')
+    parser.add_argument('--owner', default='taruntom1',
+                        help='repository owner for ghcr.io/<owner>/drivelink-ci tags')
+    parser.add_argument('--jobs-json', default=None,
+                        help='JSON from --affected (or jobs mapping) to scope --check-ghcr')
+    parser.add_argument('--check-ghcr', action='store_true',
+                        help='with --ci-images, query GHCR for missing image tags/architectures')
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(errors='replace')
 
     if args.affected is not None:
         return print_affected(args.affected or None, all_arches=args.all_arches)
+
+    if args.ci_images:
+        return print_ci_images(args.owner, jobs_json=args.jobs_json, check_ghcr=args.check_ghcr)
 
     if args.deps_key:
         print(deps_cache_key())

@@ -28,18 +28,34 @@ jobs:
     name: Select the jobs to run
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
     outputs:
       run: ${{ steps.select.outputs.run }}
       deps_key: ${{ steps.select.outputs.deps_key }}
+      image-base: ${{ steps.select.outputs.image-base }}
+      image-host: ${{ steps.select.outputs.image-host }}
+      image-agent-2604: ${{ steps.select.outputs.image-agent-2604 }}
+      image-agent-2404: ${{ steps.select.outputs.image-agent-2404 }}
+      image-ros-lyrical: ${{ steps.select.outputs.image-ros-lyrical }}
+      image-ros-jazzy: ${{ steps.select.outputs.image-ros-jazzy }}
+      image-ros-deb-lyrical: ${{ steps.select.outputs.image-ros-deb-lyrical }}
+      image-ros-deb-jazzy: ${{ steps.select.outputs.image-ros-deb-jazzy }}
+      build_images: ${{ steps.select.outputs.build_images }}
+      missing_image_builds: ${{ steps.select.outputs.missing_image_builds }}
+      missing_image_manifests: ${{ steps.select.outputs.missing_image_manifests }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Affected checks, jobs and architecture matrices
+      - name: Affected checks, jobs, matrices and prebuilt CI images
         id: select
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          GHCR_TOKEN: ${{ github.token }}
         run: |
           set -eu
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -53,6 +69,96 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "deps_key=$(python3 tools/validate.py --deps-key)" >> "$GITHUB_OUTPUT"
+          images=$(python3 tools/validate.py --ci-images --owner "$REPO_OWNER" --jobs-json "$run" --check-ghcr)
+          IMAGE_JSON="$images" python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          data = json.loads(os.environ['IMAGE_JSON'])
+          for key, ref in data['images'].items():
+              print(f'{key}={ref}')
+          print('build_images=' + ('true' if data['build_images'] else 'false'))
+          print('missing_image_builds=' + json.dumps(data['missing_builds'], separators=(',', ':')))
+          print('missing_image_manifests=' + json.dumps(data['missing_manifests'], separators=(',', ':')))
+          PY
+
+  images-build:
+    name: Build CI image (${{ matrix.key }}, ${{ matrix.arch }})
+    needs: changes
+    if: needs.changes.outputs.build_images == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.missing_image_builds) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push ${{ matrix.key }} (${{ matrix.arch }})
+        env:
+          IMAGE_REF: ${{ matrix.ref }}
+          IMAGE_ARCH: ${{ matrix.arch }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          BUILD_ARGS_JSON: ${{ toJSON(matrix.build_args) }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          argv = [
+              'docker', 'buildx', 'build', '--push', '--provenance=false', '--sbom=false',
+              '--label', f"org.opencontainers.image.source=https://github.com/{os.environ['REPO']}",
+              '-f', os.environ['DOCKERFILE'],
+              '-t', f"{os.environ['IMAGE_REF']}-{os.environ['IMAGE_ARCH']}",
+          ]
+          for arg in json.loads(os.environ['BUILD_ARGS_JSON']):
+              argv.extend(['--build-arg', arg])
+          argv.append('tools')
+          print('+', ' '.join(argv), flush=True)
+          subprocess.run(argv, check=True)
+          PY
+
+  images:
+    name: Publish CI image manifests
+    needs: [changes, images-build]
+    if: ${{ always() && !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.build_images == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check that every missing image architecture built
+        if: needs.images-build.result != 'success'
+        run: |
+          echo "images-build did not succeed (${{ needs.images-build.result }})" >&2
+          exit 1
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Publish image manifests
+        env:
+          MANIFESTS_JSON: ${{ needs.changes.outputs.missing_image_manifests }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          for item in json.loads(os.environ['MANIFESTS_JSON']):
+              ref = item['ref']
+              sources = [f"{ref}-{arch}" for arch in item['arches']]
+              argv = ['docker', 'buildx', 'imagetools', 'create', '-t', ref, *sources]
+              print('+', ' '.join(argv), flush=True)
+              subprocess.run(argv, check=True)
+          PY
 
   # Tests and packages are separate jobs: a test failure does not hide the
   # package's result, and each finishes sooner.
@@ -206,19 +312,15 @@ jobs:
 
   host-linux-tests:
     name: Host Linux tests (Ubuntu 26.04)
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['host-linux-tests']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && fromJSON(needs.changes.outputs.run).jobs['host-linux-tests']
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container: ${{ needs.changes.outputs.image-host }}
     timeout-minutes: 35
     steps:
-      # actions/checkout needs git to keep a repository; every other package
-      # comes from tools/setup_linux.sh.
-      - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
-      - name: Install the host packages (compilers, CMake, Ninja, Qt 6.10)
-        run: sh tools/setup_linux.sh host
+      - name: Verify host image packages
+        run: sh tools/setup_linux.sh --check host
       - name: Compiler cache
         id: ccache
         uses: ./.github/actions/ccache
@@ -293,17 +395,15 @@ jobs:
 
   agent:
     name: drivelink-agent build and tests (Ubuntu 26.04)
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['agent']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && fromJSON(needs.changes.outputs.run).jobs['agent']
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container: ${{ needs.changes.outputs.image-agent-2604 }}
     timeout-minutes: 15
     steps:
-      - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
-      - name: Install the agent packages (compilers, CMake, Ninja, Python 3)
-        run: sh tools/setup_linux.sh agent
+      - name: Verify agent image packages
+        run: sh tools/setup_linux.sh --check agent
       - name: Compiler cache
         id: ccache
         uses: ./.github/actions/ccache
@@ -370,21 +470,19 @@ jobs:
   # `ros-jazzy` the jazzy image through Docker; here both run `ros`.
   ros:
     name: ROS 2 ${{ matrix.distro }} (drivelink_hardware)
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['ros']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && fromJSON(needs.changes.outputs.run).jobs['ros']
     runs-on: ubuntu-latest
-    container: ros:${{ matrix.distro }}
+    container: ${{ needs.changes.outputs[format('image-ros-{0}', matrix.distro)] }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         distro: [lyrical, jazzy]
     steps:
-      - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
-      - name: Install the ROS packages (ros2_control, ros2_controllers, colcon)
-        run: sh tools/setup_linux.sh ros
+      - name: Verify ROS image packages
+        run: sh tools/setup_linux.sh --check ros
       - name: Compiler cache
         id: ccache
         uses: ./.github/actions/ccache
@@ -450,20 +548,18 @@ jobs:
   # each on its own architecture's runner. 24.04 also holds the GCC 13 floor.
   linux-package:
     name: Linux packages (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['linux-package']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && fromJSON(needs.changes.outputs.run).jobs['linux-package']
     runs-on: ${{ matrix.runner }}
-    container: ubuntu:${{ matrix.release }}
+    container: ${{ needs.changes.outputs[matrix.image_key] }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['linux-package'] }}
     steps:
-      - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
-      - name: Install the build packages (Qt 6.10 only where the GUI is built)
-        run: sh tools/setup_linux.sh ${{ matrix.profile }}
+      - name: Verify Linux package image packages
+        run: sh tools/setup_linux.sh --check ${{ matrix.profile }}
       - name: Compiler cache
         id: ccache
         uses: ./.github/actions/ccache
@@ -568,20 +664,18 @@ jobs:
 
   ros-deb:
     name: ROS packages (${{ matrix.distro }}, ${{ matrix.arch }})
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['ros-deb']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && fromJSON(needs.changes.outputs.run).jobs['ros-deb']
     runs-on: ${{ matrix.runner }}
-    container: ros:${{ matrix.distro }}
+    container: ${{ needs.changes.outputs[format('image-ros-deb-{0}', matrix.distro)] }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['ros-deb'] }}
     steps:
-      - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
-      - name: Install the Bloom toolchain
-        run: sh tools/setup_linux.sh ros-deb
+      - name: Verify ROS deb image packages
+        run: sh tools/setup_linux.sh --check ros-deb
       - name: Compiler cache
         id: ccache
         uses: ./.github/actions/ccache
@@ -654,22 +748,20 @@ jobs:
   # containers. Only apt-publish, on a tag, signs with the real key.
   apt-repo:
     name: apt repository (throwaway key)
-    needs: [changes, linux-package, ros-deb]
-    if: fromJSON(needs.changes.outputs.run).jobs['apt-repo']
+    needs: [changes, images, linux-package, ros-deb]
+    if: always() && !failure() && !cancelled() && fromJSON(needs.changes.outputs.run).jobs['apt-repo']
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container: ${{ needs.changes.outputs.image-base }}
     timeout-minutes: 10
     steps:
-      - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: drivelink-debs-*
           merge-multiple: true
           path: debs
-      - name: Install Python and gpg
-        run: sh tools/setup_linux.sh base
+      - name: Verify base image packages
+        run: sh tools/setup_linux.sh --check base
       - name: Build the repository and check it with apt
         env:
           DRIVELINK_APT_DEBS: debs
@@ -1035,17 +1127,15 @@ jobs:
 
   native-tests:
     name: Native unit tests
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['native-tests']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && fromJSON(needs.changes.outputs.run).jobs['native-tests']
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container: ${{ needs.changes.outputs.image-base }}
     timeout-minutes: 10
     steps:
-      - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
-      - name: Install the native toolchain and PyYAML
-        run: sh tools/setup_linux.sh base
+      - name: Verify base image packages
+        run: sh tools/setup_linux.sh --check base
       - name: Compiler cache
         id: ccache
         uses: ./.github/actions/ccache

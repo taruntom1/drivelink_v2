@@ -15,8 +15,8 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 | 1 | Builds that stay incremental | merged | [#181](https://github.com/taruntom1/drivelink_v2/pull/181) |
 | 2 | ccache everywhere, locally | merged | [#182](https://github.com/taruntom1/drivelink_v2/pull/182) |
 | 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | merged | [#183](https://github.com/taruntom1/drivelink_v2/pull/183) |
-| 4 | Compiler and FetchContent caches in CI | in review | [#186](https://github.com/taruntom1/drivelink_v2/pull/186) |
-| 5 | Prebuilt CI images | planned | |
+| 4 | Compiler and FetchContent caches in CI | merged | [#186](https://github.com/taruntom1/drivelink_v2/pull/186) |
+| 5 | Prebuilt CI images | in progress | |
 | 6 | Passes shared across worktrees | planned | |
 | 7 | Three concurrency levels | planned | |
 | Promote | `ci-performance` → `main` | planned | |

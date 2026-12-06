@@ -895,7 +895,8 @@ class AffectedTest(unittest.TestCase):
     FILES = ('firmware/main/app.cpp', 'firmware/components/core/core.cpp', 'protocol/frame.h',
              'protocol/defs/core.yaml', 'host/gui/main.cpp', 'host/ros/node.cpp', 'docs/development.md',
              'guide/index.md', 'plans/status.md', '.claude/skill.md', '.github/workflows/ci.yml',
-             'tools/validate.py', 'README.md', 'host/test/installed_packages_smoke.py')
+             'tools/validate.py', 'tools/setup_linux.sh', 'tools/ci.Dockerfile', 'tools/ros.Dockerfile',
+             'README.md', 'host/test/installed_packages_smoke.py')
     EVERYTHING = [check.name for check in validate.CHECKS]
 
     def setUp(self):
@@ -977,8 +978,8 @@ class AffectedTest(unittest.TestCase):
         checks, _, _ = self.change('host/ros/node.cpp')
         self.assertEqual(checks, ['gen', 'ros', 'ros-jazzy', 'ros-deb', 'ros-deb-install'])
 
-    def test_the_workflow_or_validate_py_select_everything(self):
-        for name in ('.github/workflows/ci.yml', 'tools/validate.py'):
+    def test_the_workflow_or_validate_py_or_ci_dockerfile_select_everything(self):
+        for name in ('.github/workflows/ci.yml', 'tools/validate.py', 'tools/ci.Dockerfile'):
             with self.subTest(name):
                 checks, jobs, reason = self.change(name)
                 self.assertEqual(checks, self.EVERYTHING)
@@ -989,6 +990,28 @@ class AffectedTest(unittest.TestCase):
                 result_full, _ = self.run_cli('base', '--all-arches')
                 self.assertEqual(result_full['arches'], ['amd64', 'arm64'])
                 self.git('reset', '-q', '--hard', 'base')
+
+    def test_setup_linux_and_ros_dockerfile_select_their_jobs(self):
+        checks, jobs, _ = self.change('tools/setup_linux.sh')
+        self.assertIn('native', checks)
+        self.assertIn('host-linux', checks)
+        self.assertIn('ros', checks)
+        for job in ('native-tests', 'host-linux-tests', 'agent', 'linux-package',
+                    'linux-install', 'apt-repo', 'ros', 'ros-deb', 'apt-install',
+                    'guide-preview', 'firmware-package'):
+            self.assertTrue(jobs[job], job)
+        for job in ('host-windows-tests', 'host-windows-package', 'firmware'):
+            self.assertFalse(jobs[job], job)
+
+        self.git('reset', '-q', '--hard', 'base')
+        checks, jobs, _ = self.change('tools/ros.Dockerfile')
+        self.assertEqual(checks, ['gen', 'ros', 'ros-jazzy', 'ros-deb', 'ros-deb-install'])
+        self.assertTrue(jobs['ros'])
+        self.assertTrue(jobs['ros-deb'])
+        self.assertTrue(jobs['apt-install'])
+        self.assertFalse(jobs['host-linux-tests'])
+        self.assertFalse(jobs['agent'])
+        self.assertFalse(jobs['firmware'])
 
     def test_a_job_s_own_inputs_select_it_and_its_needs(self):
         checks, jobs, _ = self.change('host/test/installed_packages_smoke.py')
@@ -1062,6 +1085,10 @@ class AffectedTest(unittest.TestCase):
 class CiJobsTest(unittest.TestCase):
     """CI_JOBS and CI_MATRICES against .github/workflows/ci.yml, so they cannot drift."""
     TAG_ONLY = "startsWith(github.ref, 'refs/tags/v')"
+    PROFILED_IMAGE_JOBS = {
+        'native-tests', 'apt-repo', 'host-linux-tests', 'agent',
+        'linux-package', 'ros', 'ros-deb',
+    }
 
     @classmethod
     def setUpClass(cls):
@@ -1074,7 +1101,8 @@ class CiJobsTest(unittest.TestCase):
         cls.on = doc.get(True) or doc.get('on') or {}
         cls.jobs = doc['jobs']
         cls.filtered = {job: spec for job, spec in cls.jobs.items()
-                        if job != 'changes' and cls.TAG_ONLY not in str(spec.get('if', ''))}
+                        if job not in ('changes', 'images-build', 'images')
+                        and cls.TAG_ONLY not in str(spec.get('if', ''))}
 
     @staticmethod
     def needs(spec):
@@ -1106,13 +1134,23 @@ class CiJobsTest(unittest.TestCase):
     def test_needs_match_and_start_with_changes(self):
         for job, spec in self.filtered.items():
             with self.subTest(job):
-                self.assertIn('changes', self.needs(spec))
-                self.assertEqual(set(self.needs(spec)) - {'changes'}, set(validate.CI_JOBS[job].needs))
+                needs = set(self.needs(spec))
+                self.assertIn('changes', needs)
+                if job in self.PROFILED_IMAGE_JOBS:
+                    self.assertIn('images', needs)
+                    self.assertEqual(needs - {'changes', 'images'}, set(validate.CI_JOBS[job].needs))
+                else:
+                    self.assertNotIn('images', needs)
+                    self.assertEqual(needs - {'changes'}, set(validate.CI_JOBS[job].needs))
 
     def test_each_job_is_gated_on_its_flag(self):
         for job, spec in self.filtered.items():
             with self.subTest(job):
-                self.assertEqual(spec.get('if'), f"fromJSON(needs.changes.outputs.run).jobs['{job}']")
+                flag = f"fromJSON(needs.changes.outputs.run).jobs['{job}']"
+                if job in self.PROFILED_IMAGE_JOBS:
+                    self.assertEqual(spec.get('if'), f'always() && !failure() && !cancelled() && {flag}')
+                else:
+                    self.assertEqual(spec.get('if'), flag)
 
     def test_the_table_names_the_checks_each_job_runs(self):
         for job, spec in self.filtered.items():
@@ -1445,6 +1483,180 @@ class WorkflowCacheTest(unittest.TestCase):
 
         self.assertEqual(deps_restore_jobs, self.EXPECTED_DEPS_JOBS)
         self.assertEqual(deps_save_jobs, self.EXPECTED_DEPS_JOBS)
+
+
+class CiImagesTest(unittest.TestCase):
+    """Prebuilt CI image hashing, GHCR manifest inspection, and ci.yml wiring (stdlib only)."""
+    PROFILED_JOBS = {
+        'native-tests', 'apt-repo', 'host-linux-tests', 'agent',
+        'linux-package', 'ros', 'ros-deb',
+    }
+    STOCK_CONTAINER_JOBS = {
+        'linux-install': 'ubuntu:',
+        'apt-install': 'ros:',
+        'firmware': 'espressif/idf:',
+        'firmware-package': 'espressif/idf:',
+    }
+    STOCK_RUNNER_JOBS = {'guide-preview', 'release', 'apt-publish', 'guide-deploy'}
+
+    def test_ci_image_hash_and_ref_normalize_crlf_and_scope_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'tools').mkdir()
+            (root / 'tools/setup_linux.sh').write_bytes(b'#!/bin/sh\necho hi\n')
+            (root / 'tools/ci.Dockerfile').write_bytes(b'FROM ubuntu:26.04\n')
+            (root / 'tools/ros.Dockerfile').write_bytes(b'FROM ros:jazzy\n')
+            with mock.patch.object(validate, 'ROOT', root):
+                ci_h1 = validate.ci_image_hash('tools/ci.Dockerfile')
+                ros_h1 = validate.ci_image_hash('tools/ros.Dockerfile')
+                self.assertEqual(len(ci_h1), 12)
+                self.assertRegex(ci_h1, r'^[0-9a-f]{12}$')
+
+                # CRLF normalization produces identical hashes.
+                (root / 'tools/ci.Dockerfile').write_bytes(b'FROM ubuntu:26.04\r\n')
+                self.assertEqual(validate.ci_image_hash('tools/ci.Dockerfile'), ci_h1)
+
+                # Changing ros.Dockerfile affects only ros.Dockerfile, not ci.Dockerfile.
+                (root / 'tools/ros.Dockerfile').write_bytes(b'FROM ros:lyrical\n')
+                self.assertEqual(validate.ci_image_hash('tools/ci.Dockerfile'), ci_h1)
+                self.assertNotEqual(validate.ci_image_hash('tools/ros.Dockerfile'), ros_h1)
+
+                # Changing setup_linux.sh rotates both.
+                (root / 'tools/setup_linux.sh').write_bytes(b'#!/bin/sh\necho v2\n')
+                self.assertNotEqual(validate.ci_image_hash('tools/ci.Dockerfile'), ci_h1)
+                spec = validate.CI_IMAGES[0]
+                ref = validate.ci_image_ref(spec, 'TarunTom1')
+                self.assertTrue(ref.startswith('ghcr.io/taruntom1/drivelink-ci:base-ubuntu-26.04-'))
+
+    def test_ci_image_manifest_arches_parses_index_single_and_errors(self):
+        seen_headers = []
+
+        def fake_fetch_index(url, headers):
+            seen_headers.append((url, headers))
+            if 'ghcr.io/token' in url:
+                return 200, json.dumps({'token': 'tok'}).encode()
+            return 200, json.dumps({
+                'manifests': [
+                    {'platform': {'os': 'linux', 'architecture': 'amd64'}},
+                    {'platform': {'os': 'linux', 'architecture': 'arm64'}},
+                    {'platform': {'os': 'unknown', 'architecture': 'unknown'}},
+                ],
+            }).encode()
+
+        arches = validate.ci_image_manifest_arches('TarunTom1', 'host-ubuntu-26.04-abc',
+                                                    token='ghs_secret', fetch=fake_fetch_index)
+        self.assertEqual(arches, {'amd64', 'arm64'})
+        self.assertTrue(seen_headers[0][1]['Authorization'].startswith('Basic '))
+        self.assertEqual(seen_headers[1][1]['Authorization'], 'Bearer tok')
+
+        def fake_fetch_single(url, headers):
+            if 'ghcr.io/token' in url:
+                self.assertNotIn('Authorization', headers)
+                return 200, json.dumps({'token': 'anon'}).encode()
+            if '/manifests/' in url:
+                return 200, json.dumps({'config': {'digest': 'sha256:1234'}}).encode()
+            return 200, json.dumps({'os': 'linux', 'architecture': 'amd64'}).encode()
+
+        self.assertEqual(validate.ci_image_manifest_arches('taruntom1', 'base-tag', fetch=fake_fetch_single),
+                         {'amd64'})
+        self.assertEqual(validate.ci_image_manifest_arches('taruntom1', 'missing', fetch=lambda u, h: (404, b'')),
+                         set())
+        self.assertEqual(validate.ci_image_manifest_arches('taruntom1', 'err', fetch=lambda u, h: (0, b'bad')),
+                         set())
+
+    def test_ci_missing_images_scopes_selected_jobs_and_rebuilds_incomplete_multiarch(self):
+        checked = []
+
+        def fake_check(owner, tag):
+            checked.append(tag)
+            if tag.startswith('host-'):
+                return {'amd64'}  # missing arm64 -> rebuild both amd64 and arm64
+            if tag.startswith('base-'):
+                return {'amd64'}
+            return set()
+
+        result = validate.ci_missing_images(
+            'taruntom1',
+            selected_jobs={'native-tests': True, 'host-linux-tests': True, 'ros': False},
+            check_arches=fake_check,
+        )
+        # Only image-base, image-host, and image-agent? No, agent job is unselected;
+        # image-base (native-tests) and image-host (host-linux-tests) are checked.
+        self.assertEqual(len(checked), 2)
+        self.assertTrue(result['build_images'])
+        builds = result['missing_builds']['include']
+        self.assertEqual([(b['key'], b['arch'], b['runner']) for b in builds], [
+            ('image-host', 'amd64', 'ubuntu-latest'),
+            ('image-host', 'arm64', 'ubuntu-24.04-arm'),
+        ])
+        self.assertEqual([m['key'] for m in result['missing_manifests']], ['image-host'])
+
+        complete = validate.ci_missing_images(
+            'taruntom1',
+            selected_jobs={'native-tests': True},
+            check_arches=lambda owner, tag: {'amd64'},
+        )
+        self.assertFalse(complete['build_images'])
+        self.assertEqual(complete['missing_builds'], {'include': []})
+        self.assertEqual(complete['missing_manifests'], [])
+
+    def test_ci_images_cli_prints_json(self):
+        out = ReportTest.Output()
+        with mock.patch('sys.stdout', out):
+            code = validate.main(['--ci-images', '--owner', 'TarunTom1'])
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(set(payload['images']), {spec.key for spec in validate.CI_IMAGES})
+
+        out = ReportTest.Output()
+        with mock.patch('sys.stdout', out), \
+                mock.patch.object(validate, 'ci_image_manifest_arches', return_value={'amd64', 'arm64'}):
+            code = validate.main([
+                '--ci-images', '--owner', 'taruntom1', '--check-ghcr',
+                '--jobs-json', json.dumps({'jobs': {'native-tests': True}}),
+            ])
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertFalse(payload['build_images'])
+
+    def test_workflow_uses_prebuilt_images_and_keeps_stock_jobs_clean(self):
+        ci = WorkflowCacheTest.parse_yaml_subset((validate.ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        jobs = ci['jobs']
+
+        changes = jobs['changes']
+        self.assertEqual(changes['permissions']['packages'], 'read')
+        for spec in validate.CI_IMAGES:
+            self.assertIn(spec.key, changes['outputs'])
+        for out_key in ('build_images', 'missing_image_builds', 'missing_image_manifests'):
+            self.assertIn(out_key, changes['outputs'])
+        changes_run = '\n'.join(str(s.get('run', '')) for s in changes['steps'])
+        self.assertIn('--ci-images', changes_run)
+        self.assertIn('--check-ghcr', changes_run)
+
+        for img_job in ('images-build', 'images'):
+            self.assertEqual(jobs[img_job]['permissions']['packages'], 'write')
+            self.assertGreater(int(jobs[img_job]['timeout-minutes']), 0)
+        images_run = '\n'.join(str(s.get('run', '')) for s in jobs['images']['steps'])
+        self.assertIn('imagetools', images_run)
+        self.assertTrue(any("needs.images-build.result != 'success'" in str(s.get('if', ''))
+                            for s in jobs['images']['steps']))
+
+        for job in self.PROFILED_JOBS:
+            spec = jobs[job]
+            self.assertIn('needs.changes.outputs', spec.get('container', ''), job)
+            script = '\n'.join(str(s.get('run', '')) for s in spec['steps'])
+            self.assertNotIn('apt-get install', script, job)
+            self.assertIn('tools/setup_linux.sh --check', script, job)
+            for line in script.splitlines():
+                if 'setup_linux.sh' in line:
+                    self.assertIn('--check', line, job)
+
+        for job, prefix in self.STOCK_CONTAINER_JOBS.items():
+            self.assertTrue(jobs[job].get('container', '').startswith(prefix), job)
+            self.assertNotIn('images', str(jobs[job].get('needs', '')), job)
+        for job in self.STOCK_RUNNER_JOBS:
+            self.assertNotIn('container', jobs[job], job)
+            self.assertNotIn('images', str(jobs[job].get('needs', '')), job)
 
 
 if __name__ == '__main__':
