@@ -17,8 +17,8 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 | 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | merged | [#183](https://github.com/taruntom1/drivelink_v2/pull/183) |
 | 4 | Compiler and FetchContent caches in CI | merged | [#186](https://github.com/taruntom1/drivelink_v2/pull/186) |
 | 5 | Prebuilt CI images | merged | [#189](https://github.com/taruntom1/drivelink_v2/pull/189) |
-| 6 | Passes shared across worktrees | in review | [#191](https://github.com/taruntom1/drivelink_v2/pull/191) |
-| 7 | Three concurrency levels | planned | |
+| 6 | Passes shared across worktrees | merged | [#191](https://github.com/taruntom1/drivelink_v2/pull/191) |
+| 7 | Three concurrency levels | in review | [#192](https://github.com/taruntom1/drivelink_v2/pull/192) |
 | Promote | `ci-performance` → `main` | planned | |
 
 ## Baseline
@@ -153,9 +153,28 @@ See Continuity in the [implementation plan](implementation.md#continuity).
 - **Measured effect:**
   - Post-merge Phase 5 push run `47654616722` on `ci-performance` passed across all `29` active jobs (`images-build`/`images` skipped) and saved all `18` warm `ccache` entries.
   - Local `validate.py full --skip guide` at `06f0f7e` passed all `16` available checks (`0` warnings) in `2119.9 s` (`35.3 min`); in a second fresh temporary worktree at `06f0f7e`, `python tools/validate.py full --skip guide` completed in **`4 s`** with **`16 / 16` checks `reused`** (vs `0 / 16` before Phase 6), preserving `execution.source.worktree` = `shared_passes_ci_performance` and `execution.source.revision` = `06f0f7e3d14e94ee07de4e9c71acac24af2f0d47`.
-  - PR [#191](https://github.com/taruntom1/drivelink_v2/pull/191) CI run (`47659621398`) passed all `21` selected jobs in **`521 s` (`8.68 min`)** wall clock (`images-build`/`images` skipped).
+  - PR [#191](https://github.com/taruntom1/drivelink_v2/pull/191) CI run (`47659621398`) passed all `21` selected jobs in **`521 s` (`8.68 min`)** wall clock (`images-build`/`images` skipped); post-merge push run `47663062241` on `ci-performance` passed all `29` active jobs (`images-build`/`images` skipped) after rerunning a transient `Host Windows tests (Qt MinGW 13.1)` timeout.
 - **Known limits:**
   - Shared passes are keyed by input fingerprint (`--force` is still required after a toolchain update or when a `reused` check's originating log file in another worktree has since been removed).
   - Locally on this Windows PC, `guide` was skipped because `node`/`npm` are not installed (`guide-preview` passed in CI).
   - `CI` disables `shared_passes_path()` (`None`) because CI runners do not share worktrees and `fingerprint()` returns `None` under `CI`.
 - **Deviations from the design:** none.
+
+### Phase 7 — Three concurrency levels ([#192](https://github.com/taruntom1/drivelink_v2/pull/192))
+
+- **Available to later phases:**
+  - `tools/validate.py` now supports `Step.kind` (`'build'` / `'test'`, default `'test'`), `Check.after` (`apt-repo` after `deb`, `ros-deb-install` after `deb` and `ros-deb`), `Check.locks` (`firmware/build` for `fw`/`fw-package`, `linux-deps` for `host-linux`/`agent`/`deb`/`ros`, `docker-ros-jazzy` for `ros-jazzy`/`ros-deb-install`), `--concurrency {serial,builds,full}` (default `builds` locally, `serial` when `CI` is set), and `--max-builds N` (default `2`) ([validation docs](../../docs/development.md#validation-toolsvalidatepy)).
+  - The thread scheduler (`_run_scheduled`, `_CheckStepGate`) overlaps up to `--max-builds` `build` steps while keeping a global `test` lock in `builds` mode (`full` overlaps tests too), prints result lines as checks finish, keeps clean per-check logs (`-v` prefixes console lines with `[check] `), performs locked atomic writes for `state.json`/`passes.json`/`summary.txt`/`summary.json`, preserves `CHECKS` order in `summary.txt`/`summary.json`, and cancels unstarted checks on `--fail-fast` while letting running steps finish.
+  - `build/validate/summary.json` (schema version `1`) adds `concurrency`, `request.concurrency`, `request.max_builds`, per-check `concurrency`, and per-step `kind`, `started_at`, `finished_at` ([JSON report](../../docs/development.md#json-report-schema-version-1)).
+- **Measured effect:**
+  - `--max-builds` benchmark on a warm 8-check build subset (`native`, `installer`, `deb`, `ros-deb`, `fw`, `fw-nolog`, `fw-hil-app`, `fw-package`): `serial` **`221.86 s`**, `builds --max-builds 2` **`118.13 s`** (**-46.8%**), `builds --max-builds 3` **`106.53 s`** (-9.8% vs `2` with `15–30%` slower individual builds; `2` kept as default to preserve CPU headroom for concurrent test steps).
+  - Full local validation across `16` of `17` checks (`--skip guide --force`, `0` warnings): `serial` **`1784.08 s`** (`29.7 min`) vs two consecutive `builds` runs at **`1149.07 s`** (**-35.6%**) and **`938.70 s`** (**-47.4%**), each with `0` overlapping `test` steps (`24` test steps) and `19` overlapping `build` steps (`27` build steps).
+  - `python tools/version.py --check` passed and all `112` unit tests in `tools/tests/test_validate.py` passed on Windows (`49.989 s`) and WSL Linux (`5.113 s`).
+  - PR [#192](https://github.com/taruntom1/drivelink_v2/pull/192) CI run (`47679805289`) passed all `21` selected `amd64` jobs (`images-build`/`images` skipped) after rerunning two unrelated transient `Host Windows tests (Qt MinGW 13.1)` flakes (`host-integration` `vdev` `cli('save')` timeout on attempt 1, `gui-monitor` `MonitorTests::commandOperations()` exception on attempt 2; passed on attempt 3 in `845.0 s`).
+- **Known limits:**
+  - Locally on this Windows PC, `guide` was skipped because `node`/`npm` are not installed (`guide-preview` passed in CI in `52 s`).
+  - Under WSL2 (`ctest --parallel 4`), `BackendTests::firmwareUpdateAbortAndLostReboot()` hit one transient 20 s timeout during an earlier second `builds` attempt (while running solo after `ros-deb` finished) before passing twice in a row in Run A and Run B.
+- **Deviations from the design:**
+  - `Check.locks` also adds `linux-deps` (shared WSL `DRIVELINK_DEPS_CACHE`) and `docker-ros-jazzy` (shared `drivelink-ros-jazzy` Docker volume) alongside `firmware/build` so concurrent CMake `FetchContent_MakeAvailable` configures cannot race on shared `*-subbuild` state ([design §8.1](design.md#81-concurrency-levels)).
+  - `steps` entries in `summary.json` also record UTC `started_at` and `finished_at` alongside `title`, `kind`, and `duration_seconds` ([design §8.3](design.md#83-report)).
+  - `firmware/CLAUDE.md` needed no edit because its build traps already delegate to `docs/development.md`.

@@ -538,6 +538,39 @@ for hours.
     `serial`;
   - the report shows no overlapping test steps.
 
+#### Detailed Phase 7 plan
+
+- **Files:**
+  - `tools/validate.py`
+  - `tools/tests/test_validate.py`
+  - `docs/development.md`
+  - `plans/ci_performance/design.md`
+  - `plans/ci_performance/implementation.md`
+  - `plans/ci_performance/status.md`
+  - (`firmware/CLAUDE.md` verified: already delegates build traps to `docs/development.md` with no "one build at a time" text.)
+- **Checklist:**
+  - [x] Verify `origin/main` is `0` commits ahead of `origin/ci-performance`, confirm Phase 6 post-merge push run `47663062241` passed across all `29` active jobs after rerunning the transient `Host Windows tests` flake (`images-build`/`images` skipped), and branch `ci-performance-phase-7` from `origin/ci-performance` (`fddceee`).
+  - [x] Update `tools/validate.py` with `Step.kind` (`'build'`/`'test'`, default `'test'`, validated in `__post_init__`), `Check.after` (`apt-repo` after `deb`, `ros-deb-install` after `deb` and `ros-deb`), `Check.locks` (`firmware/build` for `fw`/`fw-package`, `linux-deps` for `host-linux`/`agent`/`deb`/`ros`, `docker-ros-jazzy` for `ros-jazzy`/`ros-deb-install`), `--concurrency {serial,builds,full}` (`builds` default locally, `serial` default when `CI` is set), and `--max-builds N` (default `2`).
+  - [x] Implement the thread scheduler (`_run_scheduled`, `_CheckStepGate` with atomic `mark_failed` + slot release under `cond`), global test lock in `builds`, per-check clean logs with `[check] ` console prefixes under `-v`, locked atomic writes for `state.json`/`passes.json`/`summary.txt`/`summary.json`, stable `CHECKS`-ordered `summary.txt`/`summary.json`, `--fail-fast` cancellation of unstarted checks while letting running steps finish, and additive `concurrency` + step `kind`/`started_at`/`finished_at` fields in `summary.json` (schema version `1`).
+  - [x] Update `RunTest`/`ReportTest` and add `SchedulerTest` in `tools/tests/test_validate.py` (fake-step proofs that tests never overlap in `builds`, `full` overlaps tests, `serial` is strictly sequential, `after` and `locks` hold, `--fail-fast` cancels unstarted checks while letting running steps finish, output/report order stays `CHECKS`-ordered while stdout prints as checks finish, `-v` prefixes stdout without polluting per-check logs, `CI` defaults to `serial`, and concurrent state/pass/report writes preserve all checks).
+  - [x] Update `docs/development.md` ("Commands", "Build traps", "Validation", "JSON report") and `plans/ci_performance/design.md` (§8.1, §8.3, §11).
+  - [x] Run `python tools/version.py --check`, `python -m unittest tools/tests/test_validate.py` on Windows and WSL Linux (`112` tests OK on both), benchmark `--max-builds` (`serial` vs `2` vs `3`), measure warm `serial` full validation (`16` checks), and pass `python tools/validate.py full --skip guide --concurrency builds --force` twice in a row with `0` warnings and `0` overlapping test steps.
+  - [x] Open PR into `ci-performance`, confirm all CI jobs pass, and close out `plans/ci_performance/status.md`.
+- **Tests per step:**
+  - `tools/tests/test_validate.py`: `RunTest` (step `kind` and timestamps), `ReportTest` (`concurrency`, `max_builds`, step `kind`), and `SchedulerTest` (`11` test methods covering `Step.kind` validation, `CHECKS` `after`/`locks`/step-kind wiring, `builds` overlap vs global test lock, `full` test overlap, `serial` sequential order, `Check.after` & cycle detection, `Check.locks`, `--fail-fast` in `builds`, `CHECKS`-ordered `summary.txt`/`summary.json` & `-v` prefixing, `CI` default & CLI overrides, and concurrent `state.json`/`passes.json`/`summary.json` writes).
+- **Validation gate:** `python tools/version.py --check`, `python -m unittest tools/tests/test_validate.py` on Windows and WSL Linux, warm `serial` full validation (`--skip guide`), and two consecutive `python tools/validate.py full --skip guide --concurrency builds --force` runs with `0` warnings and `summary.json` zero-test-overlap verification.
+- **Measurements:**
+  - **`--max-builds` benchmark** (warm 8-check build subset: `native installer deb ros-deb fw fw-nolog fw-hil-app fw-package`):
+    - `serial`: **`221.86 s`** (`native` `7 s`, `installer` `34 s`, `deb` `68 s`, `ros-deb` `92 s`, `fw*` `2 s` each).
+    - `builds --max-builds 2`: **`118.13 s`** (**-46.8%** vs `serial`; `native` `7 s`, `installer` `27 s`, `deb` `48 s`, `ros-deb` `83 s`).
+    - `builds --max-builds 3`: **`106.53 s`** (-9.8% vs `2`, with `installer` `35 s`, `deb` `59 s`, `ros-deb` `97 s` showing per-build contention); `DEFAULT_MAX_BUILDS = 2` retained to preserve CPU headroom for concurrent test steps on this 16-CPU PC.
+  - **Before (`serial`, 16 of 17 checks, `guide` skipped locally):** **`1784.08 s`** (`29.7 min`), `0` warnings (`gen` `111.9 s`, `native` `6.6 s`, `host-win` `689.3 s`, `installer` `25.2 s`, `host-linux` `323.9 s`, `agent` `69.5 s`, `deb` `44.8 s`, `apt-repo` `3.2 s`, `ros` `127.2 s`, `ros-jazzy` `177.3 s`, `ros-deb` `75.2 s`, `ros-deb-install` `99.9 s`, `fw` `1.9 s`, `fw-nolog` `1.9 s`, `fw-hil-app` `1.7 s`, `fw-package` `2.1 s`).
+  - **After (`builds` `--max-builds 2`, two consecutive runs across all 16 available checks):**
+    - Earlier first attempt: Run 1 passed `16/16` in **`914.41 s`** (`-48.7%`, `0` test overlaps, `19` build overlaps); Run 2 hit a transient `host-linux` `BackendTests::firmwareUpdateAbortAndLostReboot()` timeout (`ctest --parallel 4`, running solo after `ros-deb` had ended) while `15/16` other checks passed.
+    - Fresh consecutive pair (Run A & Run B):
+      - **Run A:** **`1149.07 s`** (`19.15 min`, **35.6% faster** than `serial`), `16/16` passed, `0` warnings, `test_steps=24`, `test_overlaps=0`, `build_steps=27`, `build_overlaps=19`.
+      - **Run B:** **`938.70 s`** (`15.65 min`, **47.4% faster** than `serial`), `16/16` passed, `0` warnings, `test_steps=24`, `test_overlaps=0`, `build_steps=27`, `build_overlaps=19` (`gen` `81.8 s`, `native` `87.2 s`, `host-win` `328.3 s`, `installer` `30.1 s`, `host-linux` `606.2 s`, `agent` `67.4 s`, `deb` `45.0 s`, `apt-repo` `3.1 s`, `ros` `107.6 s`, `ros-jazzy` `387.7 s`, `ros-deb` `79.2 s`, `ros-deb-install` `197.6 s`, `fw` `3.3 s`, `fw-nolog` `3.2 s`, `fw-hil-app` `3.2 s`, `fw-package` `4.2 s`).
+
 ### Promote — `ci-performance` into `main`
 
 - **Sync.** Merge `main` into `ci-performance` (a sync PR) and resolve
