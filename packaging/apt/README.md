@@ -33,6 +33,7 @@ The latest verified release tree is mirrored to `gh-pages`. Older packages remai
 | Build and verify indexes | `apt_repo.py build` creates and signs the tree. `verify` uses apt to check trust, index integrity and resolution, including rejection of altered or incorrectly signed inputs. [Repository tool](../../tools/apt_repo.py) |
 | Test signing and installation | The `apt-repo` job checks the release matrix with a test key. `apt-install` installs in clean ROS containers and runs packaged bringup against the agent and vdev. [CI jobs](../../.github/workflows/ci.yml) · [Validation matrix](../../docs/development.md#validation-toolsvalidatepy) |
 | Publish a release tag | `apt-publish` signs with the release key, verifies the combined guide and apt tree, and mirrors it to `gh-pages`. `guide-deploy` deploys the same artifact to Pages. [Release workflow](../../.github/workflows/ci.yml) |
+| Publish docs on `main` | `docs.yml` rebuilds the Astro guide on doc changes, overlays it onto `dists/`, `pool/`, and `drivelink-archive-keyring.asc` from `gh-pages` via `tools/guide.py combine`, verifies with `tools/apt_repo.py verify`, and deploys to Pages without touching the signed apt repository. [Docs workflow](../../.github/workflows/docs.yml) |
 
 ## The signing key
 
@@ -46,4 +47,4 @@ sh packaging/apt/create_signing_key.sh /path/to/encrypted-backup
 
 Commit the public key and fingerprint together. After rotation, existing clients must fetch the updated public key. Before the five-year expiration, extend the key from the offline backup with `gpg --quick-set-expire <fingerprint> 5y`, export the updated public key, and replace the signing secret. [Client key setup](https://taruntom1.github.io/drivelink_v2/apt/#add-the-repository)
 
-For initial deployment, set the Pages source to GitHub Actions and allow `v*` tags in the `github-pages` environment's deployment rules.
+For initial deployment, set **Settings → Pages → Source** to **GitHub Actions** and allow both `main` (for `docs.yml`) and `v*` tags (for `ci.yml`'s `guide-deploy`) in the `github-pages` environment's deployment rules.

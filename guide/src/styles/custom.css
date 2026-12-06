@@ -1,0 +1,839 @@
+/* DriveLink Starlight theme & SVG diagram token system.
+ * Pairs with Figma-synced GUI tokens in ./gui-tokens.css.
+ */
+
+/* ==========================================================================
+ * 1. Dark Mode (Default) — Starlight Chrome & SVG Diagram Tokens
+ * ========================================================================== */
+:root {
+  /* Starlight DriveLink Blue palette */
+  --sl-color-accent-low: #132a4f;
+  --sl-color-accent: #3b7be8;
+  --sl-color-accent-high: #9bc0ff;
+
+  --sl-color-white: #f4f6f8;
+  --sl-color-gray-1: #e9ecef;
+  --sl-color-gray-2: #c8ced5;
+  --sl-color-gray-3: #8c96a3;
+  --sl-color-gray-4: #59626e;
+  --sl-color-gray-5: #242a31;
+  --sl-color-gray-6: #171b20;
+  --sl-color-black: #0b0d10;
+
+  /* Typography */
+  --sl-font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --sl-font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* Theme-aware SVG diagram chrome */
+  --dg-canvas: #0f1318;
+  --dg-grid: #232a35;
+  --dg-border: #2c3543;
+  --dg-text: #eef2f6;
+  --dg-muted: #98a4b3;
+  --dg-wire: #7c8b9e;
+  --dg-pill-bg: #151b23;
+  --dg-pill-border: #334152;
+  --dg-pill-text: #dbe5f0;
+
+  /* Semantic diagram families (dark) */
+  --dg-cyan-bg: #0f2538;
+  --dg-cyan-stroke: #38bdf8;
+  --dg-cyan-text: #7dd3fc;
+
+  --dg-emerald-bg: #0d2a1f;
+  --dg-emerald-stroke: #34d399;
+  --dg-emerald-text: #6ee7b7;
+
+  --dg-violet-bg: #211838;
+  --dg-violet-stroke: #a78bfa;
+  --dg-violet-text: #c4b5fd;
+
+  --dg-amber-bg: #2f210b;
+  --dg-amber-stroke: #fbbf24;
+  --dg-amber-text: #fcd34d;
+
+  --dg-rose-bg: #361419;
+  --dg-rose-stroke: #fb7185;
+  --dg-rose-text: #fda4af;
+
+  --dg-slate-bg: #181e26;
+  --dg-slate-stroke: #64748b;
+  --dg-slate-text: #cbd5e1;
+}
+
+/* ==========================================================================
+ * 2. Light Mode — Starlight Chrome & SVG Diagram Tokens
+ * ========================================================================== */
+:root[data-theme='light'] {
+  /* Starlight DriveLink Blue palette */
+  --sl-color-accent-low: #dce8fd;
+  --sl-color-accent: #2a64c9;
+  --sl-color-accent-high: #173d82;
+
+  --sl-color-white: #111418;
+  --sl-color-gray-1: #1d2228;
+  --sl-color-gray-2: #3d4550;
+  --sl-color-gray-3: #59626e;
+  --sl-color-gray-4: #8c96a3;
+  --sl-color-gray-5: #dce0e5;
+  --sl-color-gray-6: #f4f6f8;
+  --sl-color-gray-7: #f8fafc;
+  --sl-color-black: #ffffff;
+
+  /* Theme-aware SVG diagram chrome */
+  --dg-canvas: #f8fafc;
+  --dg-grid: #dce3ec;
+  --dg-border: #cbd5e1;
+  --dg-text: #0f172a;
+  --dg-muted: #475569;
+  --dg-wire: #64748b;
+  --dg-pill-bg: #ffffff;
+  --dg-pill-border: #cbd5e1;
+  --dg-pill-text: #1e293b;
+
+  /* Semantic diagram families (light) */
+  --dg-cyan-bg: #e0f2fe;
+  --dg-cyan-stroke: #0284c7;
+  --dg-cyan-text: #075985;
+
+  --dg-emerald-bg: #dcfce7;
+  --dg-emerald-stroke: #059669;
+  --dg-emerald-text: #065f46;
+
+  --dg-violet-bg: #ede9fe;
+  --dg-violet-stroke: #7c3aed;
+  --dg-violet-text: #5b21b6;
+
+  --dg-amber-bg: #fef3c7;
+  --dg-amber-stroke: #d97706;
+  --dg-amber-text: #92400e;
+
+  --dg-rose-bg: #ffe4e6;
+  --dg-rose-stroke: #e11d48;
+  --dg-rose-text: #9f1239;
+
+  --dg-slate-bg: #f1f5f9;
+  --dg-slate-stroke: #64748b;
+  --dg-slate-text: #334155;
+}
+
+/* ==========================================================================
+ * 3. Hand-Authored Inline SVG Diagram Wrapper (.dl-diagram)
+ * ========================================================================== */
+.dl-diagram {
+  margin: 1.5rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--dg-border);
+  border-radius: 0.75rem;
+  background: var(--dg-canvas);
+}
+
+.dl-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: var(--sl-font);
+}
+
+.dl-diagram .dg-mono {
+  font-family: var(--sl-font-mono);
+}
+
+.dl-diagram__caption {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--dg-border);
+  color: var(--dg-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.dl-diagram__caption strong {
+  color: var(--dg-text);
+  font-weight: 600;
+}
+
+.dl-diagram__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  font-size: 0.78rem;
+  color: var(--dg-muted);
+}
+
+.dl-diagram__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.dl-diagram__dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.dl-diagram__dot--cyan {
+  background: var(--dg-cyan-stroke);
+}
+
+.dl-diagram__dot--emerald {
+  background: var(--dg-emerald-stroke);
+}
+
+.dl-diagram__dot--violet {
+  background: var(--dg-violet-stroke);
+}
+
+.dl-diagram__dot--amber {
+  background: var(--dg-amber-stroke);
+}
+
+.dl-diagram__dot--rose {
+  background: var(--dg-rose-stroke);
+}
+
+.dl-diagram__dot--slate {
+  background: var(--dg-slate-stroke);
+}
+
+/* ==========================================================================
+ * 4. Hardware Photo & Missing-Screenshot Placeholder (.dl-photo-slot)
+ * ========================================================================== */
+.dl-photo-slot {
+  margin: 1.5rem 0;
+  padding: 1.1rem 1.25rem;
+  border: 1.5px dashed var(--dg-border);
+  border-radius: 0.75rem;
+  background: var(--sl-color-gray-6);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.dl-photo-slot--filled {
+  border-style: solid;
+  padding: 0.75rem;
+}
+
+.dl-photo-slot__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.dl-photo-slot__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: var(--dg-cyan-bg);
+  color: var(--dg-cyan-text);
+  border: 1px solid var(--dg-cyan-stroke);
+}
+
+.dl-photo-slot__title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+
+.dl-photo-slot__desc {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--sl-color-gray-2);
+}
+
+.dl-photo-slot__path {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.35rem;
+  font-family: var(--sl-font-mono);
+  font-size: 0.78rem;
+  color: var(--dg-pill-text);
+  background: var(--dg-pill-bg);
+  border: 1px solid var(--dg-pill-border);
+}
+
+.dl-photo-slot__image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+  border: 1px solid var(--dg-border);
+}
+
+.dl-photo-slot__caption {
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--dg-muted);
+}
+
+/* ==========================================================================
+ * 5. Theme-Aware CI GUI Screenshot Wrapper (.dl-screenshot)
+ * ========================================================================== */
+.dl-screenshot {
+  margin: 1.5rem 0;
+  padding: 0.65rem;
+  border: 1px solid var(--dg-border);
+  border-radius: 0.75rem;
+  background: var(--sl-color-gray-6);
+}
+
+.dl-screenshot__img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0.45rem;
+  border: 1px solid var(--dg-border);
+}
+
+/* Default (dark) mode shows the dark screenshot */
+.dl-screenshot__img--light {
+  display: none;
+}
+
+.dl-screenshot__img--dark {
+  display: block;
+}
+
+/* Light mode swaps to the light screenshot without JS */
+:root[data-theme='light'] .dl-screenshot__img--light {
+  display: block;
+}
+
+:root[data-theme='light'] .dl-screenshot__img--dark {
+  display: none;
+}
+
+.dl-screenshot__caption {
+  margin-top: 0.65rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--dg-muted);
+}
+
+/* ==========================================================================
+ * 6. Browser Web Serial Flasher Card (.dl-flasher)
+ * ========================================================================== */
+.dl-flasher {
+  margin: 1.5rem 0;
+  padding: 1.25rem 1.4rem;
+  border: 1px solid var(--dg-cyan-stroke);
+  border-radius: 0.75rem;
+  background: var(--sl-color-gray-6);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.dl-flasher__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dl-flasher__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+
+.dl-flasher__meta {
+  font-family: var(--sl-font-mono);
+  font-size: 0.78rem;
+  color: var(--dg-cyan-text);
+  background: var(--dg-cyan-bg);
+  border: 1px solid var(--dg-cyan-stroke);
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+}
+
+.dl-flasher__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.dl-flasher__btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  padding: 0.6rem 1.15rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--sl-color-accent);
+  color: #ffffff;
+  transition: background-color 140ms ease, transform 100ms ease;
+}
+
+.dl-flasher__btn:hover {
+  background: var(--accent-hover, #1f4e9e);
+}
+
+.dl-flasher__btn:active {
+  transform: translateY(1px);
+}
+
+.dl-flasher__status {
+  font-size: 0.88rem;
+  color: var(--dg-amber-text);
+}
+
+.dl-flasher__note {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--sl-color-gray-2);
+}
+
+.dl-flasher__note a {
+  color: var(--sl-color-text-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.dl-photo-slot__desc code,
+.dl-flasher__note code {
+  font-family: var(--sl-font-mono);
+  font-size: 0.82em;
+}
+
+/* ==========================================================================
+ * 7. Hero, Reference Tables & Print Polish
+ * ========================================================================== */
+.hero img {
+  max-width: 100%;
+  height: auto;
+}
+
+.sl-markdown-content table {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.sl-markdown-content table th,
+.sl-markdown-content table td,
+.sl-markdown-content table td code {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.sl-markdown-content table th {
+  white-space: nowrap;
+}
+
+.sl-markdown-content table td:first-child code,
+.dl-proto-modules table td:nth-child(1),
+.dl-proto-modules table td:nth-child(2),
+.dl-proto-table--diag td:nth-child(-n + 7) {
+  white-space: nowrap;
+}
+
+.sl-markdown-content table td:nth-child(n + 3):last-child,
+.dl-proto-modules table td:last-child,
+.dl-proto-table--diag td:last-child {
+  min-width: 16rem;
+}
+
+.dl-proto-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0.9rem;
+}
+
+.dl-proto-flags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.dl-proto-badge {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 0.35rem;
+  font-family: var(--sl-font-mono);
+  font-size: 0.76rem;
+  white-space: nowrap;
+  background: var(--dg-pill-bg);
+  border: 1px solid var(--dg-pill-border);
+  color: var(--dg-pill-text);
+}
+
+.dl-proto-badge--cyan {
+  background: var(--dg-cyan-bg);
+  border-color: var(--dg-cyan-stroke);
+  color: var(--dg-cyan-text);
+}
+
+.dl-proto-badge--emerald {
+  background: var(--dg-emerald-bg);
+  border-color: var(--dg-emerald-stroke);
+  color: var(--dg-emerald-text);
+}
+
+.dl-proto-badge--amber {
+  background: var(--dg-amber-bg);
+  border-color: var(--dg-amber-stroke);
+  color: var(--dg-amber-text);
+}
+
+.dl-proto-badge--rose {
+  background: var(--dg-rose-bg);
+  border-color: var(--dg-rose-stroke);
+  color: var(--dg-rose-text);
+}
+
+/* ==========================================================================
+ * 8. Clickable Figure Triggers & Minimalist Zoom/Pan Lightbox
+ * ========================================================================== */
+.dl-lightbox-trigger {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: zoom-in;
+  transition: box-shadow 160ms ease;
+}
+
+.dl-lightbox-trigger--inline {
+  display: inline-block;
+  width: auto;
+  max-width: 100%;
+}
+
+.dl-lightbox-trigger--inline > img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.45rem;
+}
+
+.dl-diagram:has(> .dl-lightbox-trigger:hover),
+.dl-diagram:has(> .dl-lightbox-trigger:focus-visible),
+.dl-screenshot:has(> .dl-lightbox-trigger:hover),
+.dl-screenshot:has(> .dl-lightbox-trigger:focus-visible),
+.dl-photo-slot--filled:has(> .dl-lightbox-trigger:hover),
+.dl-photo-slot--filled:has(> .dl-lightbox-trigger:focus-visible) {
+  border-color: var(--sl-color-accent);
+  transition: border-color 160ms ease;
+}
+
+.dl-lightbox-trigger:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 3px;
+}
+
+.dl-lightbox-badge {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.45rem;
+  border: 1px solid var(--dg-pill-border);
+  background: color-mix(in srgb, var(--dg-pill-bg) 86%, transparent);
+  color: var(--dg-pill-text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.dl-lightbox-trigger:hover .dl-lightbox-badge,
+.dl-lightbox-trigger:focus-visible .dl-lightbox-badge {
+  opacity: 1;
+  transform: scale(1);
+  border-color: var(--sl-color-accent);
+  color: var(--sl-color-accent-high);
+}
+
+@media (hover: none) {
+  .dl-lightbox-badge {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+}
+
+html.dl-lightbox-open {
+  overflow: hidden;
+}
+
+dialog.dl-lightbox {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 1.25rem 1.5rem 1.15rem;
+  border: 0;
+  background: transparent;
+  color: var(--dg-text);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+dialog.dl-lightbox[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  animation: dl-lightbox-fade-in 150ms ease-out;
+}
+
+dialog.dl-lightbox::backdrop {
+  background: rgba(7, 10, 14, 0.84);
+  backdrop-filter: blur(6px);
+}
+
+:root[data-theme='light'] dialog.dl-lightbox::backdrop {
+  background: rgba(15, 23, 42, 0.72);
+}
+
+@keyframes dl-lightbox-fade-in {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.dl-lightbox__close {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(17, 22, 29, 0.82);
+  color: #f4f6f8;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.dl-lightbox__close:hover {
+  background: rgba(34, 42, 54, 0.94);
+  border-color: var(--sl-color-accent);
+}
+
+.dl-lightbox__close:active {
+  transform: scale(0.95);
+}
+
+.dl-lightbox__close:focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 2px;
+}
+
+.dl-lightbox__stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.dl-lightbox__stage[data-zoomed='true'] {
+  cursor: grab;
+}
+
+.dl-lightbox__stage[data-dragging='true'] {
+  cursor: grabbing;
+}
+
+.dl-lightbox__media {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: min(92vw, 1520px);
+  max-height: 100%;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.dl-lightbox__media--animate {
+  transition: transform 160ms ease-out;
+}
+
+.dl-lightbox__media[data-kind='screenshot'],
+.dl-lightbox__media[data-kind='photo'],
+.dl-lightbox__media[data-kind='inline'] {
+  border-radius: 0.6rem;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+}
+
+.dl-lightbox__img {
+  max-width: min(92vw, 1520px);
+  max-height: 78dvh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 0.55rem;
+  border: 1px solid var(--dg-border);
+  background: var(--sl-color-gray-6);
+}
+
+.dl-lightbox__img:not(.dl-screenshot__img) {
+  display: block;
+}
+
+.dl-lightbox__media[data-kind='diagram'] {
+  width: min(92vw, 1380px, calc(76dvh * var(--dl-lb-aspect-num, 2)));
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: var(--dl-lb-aspect, 16 / 9);
+  padding: 0.85rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--dg-border);
+  background: var(--dg-canvas);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+  box-sizing: border-box;
+}
+
+.dl-lightbox__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  font-family: var(--sl-font);
+}
+
+.dl-lightbox__media .dg-mono,
+.dl-lightbox__caption .dg-mono {
+  font-family: var(--sl-font-mono);
+}
+
+.dl-lightbox__caption {
+  flex: 0 0 auto;
+  width: min(92vw, 960px);
+  max-height: 22dvh;
+  overflow-y: auto;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--dg-border);
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--dg-canvas) 94%, transparent);
+  color: var(--dg-muted);
+  font-size: 0.86rem;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.dl-lightbox__caption[hidden] {
+  display: none;
+}
+
+.dl-lightbox__caption strong {
+  color: var(--dg-text);
+  font-weight: 600;
+}
+
+.dl-lightbox__caption code {
+  font-family: var(--sl-font-mono);
+  font-size: 0.84em;
+}
+
+@media (max-width: 640px) {
+  dialog.dl-lightbox {
+    padding: 0.75rem;
+    gap: 0.65rem;
+  }
+
+  .dl-lightbox__close {
+    top: 0.65rem;
+    right: 0.65rem;
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+
+  .dl-lightbox__media[data-kind='diagram'] {
+    padding: 0.5rem;
+  }
+
+  .dl-lightbox__caption {
+    width: 100%;
+    padding: 0.6rem 0.75rem;
+    font-size: 0.82rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.dl-lightbox[open] {
+    animation: none;
+  }
+
+  .dl-lightbox-trigger,
+  .dl-lightbox-badge,
+  .dl-lightbox__close,
+  .dl-lightbox__media--animate {
+    transition: none;
+  }
+}
+
+@media print {
+  .dl-diagram,
+  .dl-screenshot,
+  .dl-photo-slot,
+  .dl-flasher {
+    break-inside: avoid;
+  }
+
+  .dl-lightbox-badge,
+  dialog.dl-lightbox {
+    display: none !important;
+  }
+}

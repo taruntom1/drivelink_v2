@@ -455,12 +455,14 @@ jobs:
     name: User guide preview and apt repository
     needs: [changes, host-linux-tests, firmware-package, apt-repo]
     if: fromJSON(needs.changes.outputs.run).jobs['guide-preview']
-    runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    runs-on: ubuntu-24.04
     steps:
-      - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: guide/package-lock.json
       - uses: actions/download-artifact@v4
         with:
           name: guide-screenshots
@@ -475,8 +477,8 @@ jobs:
           path: apt-artifact
       - name: Install and validate the guide tooling
         run: |
-          sh tools/setup_linux.sh base
-          sh tools/setup_linux.sh guide
+          sudo sh tools/setup_linux.sh guide
+          npm --prefix guide ci
           python3 tools/validate.py --only guide
       - name: Build the preview with packaged firmware and the test signing key
         run: |
@@ -485,10 +487,9 @@ jobs:
           test -f "$args"
           fingerprint=$(gpg --show-keys --with-colons apt-artifact/apt-key.asc | awk -F: '$1 == "fpr" { print $10; exit }')
           test -n "$fingerprint"
-          guide=build/guide-venv/bin/python
-          "$guide" tools/guide.py build --screenshots screenshots --firmware "$(dirname "$args")" \
+          python3 tools/guide.py build --screenshots screenshots --firmware "$(dirname "$args")" \
             --apt-url http://localhost:8000/drivelink_v2 --fingerprint "$fingerprint"
-          "$guide" tools/guide.py combine --apt apt-artifact/apt --out build/guide-preview
+          python3 tools/guide.py combine --apt apt-artifact/apt --out build/guide-preview
           python3 tools/apt_repo.py verify --repo build/guide-preview --key apt-artifact/apt-key.asc
       - uses: actions/upload-artifact@v4
         with:
@@ -549,17 +550,19 @@ jobs:
     name: Assemble the release guide and signed apt repository
     if: startsWith(github.ref, 'refs/tags/v')
     needs: release
-    runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    runs-on: ubuntu-24.04
     environment: apt-repo
     outputs:
       artifact_name: ${{ steps.pages-artifact.outputs.name }}
     permissions:
       contents: write
     steps:
-      - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: guide/package-lock.json
       - uses: actions/download-artifact@v4
         with:
           pattern: drivelink-debs-*
@@ -573,25 +576,24 @@ jobs:
         with:
           name: drivelink-firmware
           path: firmware-artifact
-      - name: Install Python and gpg for signing
-        run: sh tools/setup_linux.sh base
+      - name: Install guide Python and Node dependencies
+        run: |
+          sudo sh tools/setup_linux.sh guide
+          npm --prefix guide ci
       - name: Sign with the repository key (its fingerprint must be the committed one)
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 tools/apt_repo.py build --debs debs \
             --out build/apt-publish --clean --complete --key-env APT_SIGNING_KEY \
             --expect-fingerprint packaging/apt/FINGERPRINT
       - name: Build and verify the combined Pages tree
         run: |
           set -eu
-          sh tools/setup_linux.sh guide
           args=$(find firmware-artifact -name flash_args.json)
           test -f "$args"
-          guide=build/guide-venv/bin/python
-          "$guide" tools/guide.py build --release --screenshots screenshots --firmware "$(dirname "$args")"
-          "$guide" tools/guide.py combine --apt build/apt-publish --out build/guide-publish
+          python3 tools/guide.py build --release --screenshots screenshots --firmware "$(dirname "$args")"
+          python3 tools/guide.py combine --apt build/apt-publish --out build/guide-publish
           python3 tools/apt_repo.py verify --repo build/guide-publish --key packaging/apt/drivelink-archive-keyring.asc
       - name: Replace gh-pages
         env:
