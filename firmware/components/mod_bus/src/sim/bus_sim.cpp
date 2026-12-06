@@ -39,6 +39,9 @@ constexpr uint8_t kI2cFirstNode = 0x08;
 /// The simulated aux's delay from an exchange's start to its handling (and
 /// its encoder sample).
 constexpr uint32_t kProcDelayUs = 50;
+// Bound real-time work after a delayed DriveLink tick. A longer gap is
+// serviced at the current time and counted by common as missed deadlines.
+constexpr unsigned kMaxControlDeadlinesPerPoll = 64;
 
 // ---- The simulated board -------------------------------------------------------
 
@@ -88,7 +91,7 @@ ac::Board simBoard(link::Transport transport, uint8_t node_id)
     b.pins = kPins;
     b.pools = kPools;
     b.max_channels = static_cast<uint8_t>(link::kMaxChannels);
-    b.limits = {1000, 40000, 40, 400, 1000};
+    b.limits = {1000, 40000, 40, 400, 1000, 125, 1000};
     return b;
 }
 
@@ -97,14 +100,21 @@ class SimHal final : public ac::Hal {
 public:
     SimHal() = default;
 
-    bool motorOpen(uint8_t channel, const ac::ResolvedChannel &) override { return open(channel, link::ChannelClass::Motor); }
+    bool motorOpen(uint8_t channel, const ac::ResolvedChannel &resolved) override
+    {
+        return open(channel, resolved.config.cls);
+    }
     void motorWrite(uint8_t channel, uint16_t magnitude, bool reverse) override
     {
         m_channels[channel].magnitude.store(magnitude);
         m_channels[channel].reverse.store(reverse);
     }
     void motorClose(uint8_t channel) override { close(channel); }
-    bool encoderOpen(uint8_t channel, const ac::ResolvedChannel &) override { return open(channel, link::ChannelClass::Encoder); }
+    bool encoderOpen(uint8_t channel, const ac::ResolvedChannel &resolved) override
+    {
+        // motorOpen already initialized both sides of a closed-loop channel.
+        return resolved.config.cls == link::ChannelClass::ClosedLoop || open(channel, link::ChannelClass::Encoder);
+    }
     int32_t encoderRead(uint8_t channel) override { return m_channels[channel].count.load(); }
     void encoderClose(uint8_t channel) override { close(channel); }
     bool servoOpen(uint8_t channel, const ac::ResolvedChannel &) override { return open(channel, link::ChannelClass::Servo); }
@@ -192,6 +202,24 @@ struct SimNode {
     std::array<uint8_t, kMaxExchangeBytes> rx{};
     size_t rx_len = 0;
     int64_t start_us = 0;
+    ac::TimeUs serviced_us = 0;
+
+    void serviceTimers(ac::TimeUs now)
+    {
+        if (!ac::hasElapsed(now, serviced_us, 0)) {
+            return;
+        }
+        for (unsigned i = 0; i < kMaxControlDeadlinesPerPoll; ++i) {
+            const auto deadline = slave->channels().nextControlDeadline(serviced_us);
+            if (!deadline || !ac::hasElapsed(now, *deadline, 0)) {
+                break;
+            }
+            serviced_us = *deadline;
+            (void)slave->poll(serviced_us);
+        }
+        serviced_us = now;
+        (void)slave->poll(now);
+    }
 };
 
 ac::TimeUs auxTime(int64_t now_us) { return static_cast<ac::TimeUs>(static_cast<uint64_t>(now_us)); }
@@ -261,7 +289,7 @@ public:
                 node->slave.reset();
             }
             if (node->slave) {
-                (void)node->slave->poll(auxTime(t.now_us));
+                node->serviceTimers(auxTime(t.now_us));
             }
         }
     }
@@ -331,7 +359,7 @@ public:
 
         ac::LinkSlave &slave = *node.slave;
         const ac::TimeUs start = auxTime(now);
-        (void)slave.poll(start);
+        node.serviceTimers(start);
         // The reply was prepared before this exchange: read it first. Past the
         // prepared bytes SPI clocks zeros and I2C reads filler.
         const ac::PreparedReply prepared = slave.preparedReply();
@@ -341,6 +369,7 @@ public:
                   node.rx.begin() + static_cast<std::ptrdiff_t>(rx_len), spi ? uint8_t{0} : uint8_t{0xFF});
         const size_t received = std::min(tx.size(), prepared.rx_capacity);
         slave.onTransfer(tx.first(received), start, true, start + kProcDelayUs);
+        node.serviced_us = start + kProcDelayUs;
         node.status = ExchangeStatus::Done;
         return true;
     }
@@ -411,7 +440,8 @@ private:
         node.hal.reset();
         node.slave.reset();
         node.slave.emplace(node.board, id, node.hal);
-        (void)node.slave->init(auxTime(now_us));
+        node.serviced_us = auxTime(now_us);
+        (void)node.slave->init(node.serviced_us);
         node.present.store(true);
     }
 

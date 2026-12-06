@@ -9,12 +9,13 @@
 #include <cstdint>
 
 #include "bus_sim.hpp"
+#include "drivelink/protocol/aux_link/channels.hpp"
 
 namespace vdev {
 namespace {
 
 constexpr size_t kChannels = 16;
-constexpr uint8_t kMotor = 1, kEncoder = 2;
+using drivelink::protocol::aux_link::ChannelClass;
 /// bus.sim's node ids: 0..15 with SPI framing, 0x08..0x17 with I2C.
 constexpr std::array<uint8_t, 2> kFirstNode{0x00, 0x08};
 constexpr uint8_t kNodesPerFraming = 16;
@@ -62,15 +63,19 @@ void AuxPlant::run()
                 // does not shift when one fails to open.
                 size_t motor = 0;
                 for (uint8_t c = 0; c < kChannels; ++c) {
-                    if (ch[c].cls != kEncoder) {
+                    const auto cls = static_cast<ChannelClass>(ch[c].cls);
+                    if (cls != ChannelClass::Encoder && cls != ChannelClass::ClosedLoop) {
                         continue;
                     }
-                    while (motor < kChannels && ch[motor].cls != kMotor) {
-                        ++motor;
-                    }
-                    const size_t paired = motor;
-                    if (motor < kChannels) {
-                        ++motor;
+                    size_t paired = c;
+                    if (cls == ChannelClass::Encoder) {
+                        while (motor < kChannels && ch[motor].cls != static_cast<uint8_t>(ChannelClass::Motor)) {
+                            ++motor;
+                        }
+                        paired = motor;
+                        if (motor < kChannels) {
+                            ++motor;
+                        }
                     }
                     if (!ch[c].open) {
                         continue;

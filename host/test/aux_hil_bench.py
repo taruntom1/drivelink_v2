@@ -13,7 +13,7 @@ import time
 
 from aux_bus_bench import (I2C, SPI, assignments, recovery_instruction,
                            restore_layout, run as bare_board, save_recovery)
-from aux_smoke import (BLOCKS_ARM, CYCLIC, ENCODER, LINK, LINK_DOWN, LINK_LOST, MOTOR,
+from aux_smoke import (AUX_PID, BLOCKS_ARM, CYCLIC, ENCODER, LINK, LINK_DOWN, LINK_LOST, MOTOR,
                        PID, SERVO, wait, wiring)
 from motor_smoke import Device, preflight
 
@@ -22,7 +22,7 @@ TRANSPORTS = {
     'spi': (SPI, 1000, True, dict(cs0=10, mosi=11, sclk=12, miso=13, clock_hz=10_000_000)),
     'i2c': (I2C, 100, False, dict(port=0, sda=4, scl=5, clock_hz=400_000)),
 }
-CASES = ('bare', 'steady', 'hello', 'reset', 'reject', 'motor', 'servo', 'link-loss',
+CASES = ('bare', 'steady', 'closed-loop', 'hello', 'reset', 'reject', 'motor', 'servo', 'link-loss',
          'request-cut', 'watchdog', 'reversal', 'sda-held', 'sda-release', 'scl-held',
          'i2c-abort', 'peer', 'agent', 'ros')
 I2C_ONLY = {'sda-held', 'sda-release', 'scl-held', 'i2c-abort', 'peer'}
@@ -234,6 +234,8 @@ def saved_layout(cli, path, audit, temporary, device_id):
 
 
 def modules(transport, case):
+    if case == 'closed-loop':
+        return [(TRANSPORTS[transport][0], 'hil_bus'), (LINK, 'hil_node'), (AUX_PID, 'hil_closed')]
     result = [(TRANSPORTS[transport][0], 'hil_bus'), (LINK, 'hil_node'), (SERVO, 'hil_servo')]
     if transport == 'spi':
         result += [(MOTOR, 'hil_motor'), (ENCODER, 'hil_encoder'), (PID, 'hil_pid')]
@@ -246,6 +248,9 @@ class Bench:
     def __init__(self, cli, args, report):
         self.cli, self.args, self.report = cli, args, report
         self.bus_type, self.rate, self.realtime, self.bus_config = TRANSPORTS[args.transport]
+        if args.case == 'closed-loop' and args.transport == 'i2c':
+            self.rate = 25
+            self.bus_config = {**self.bus_config, 'clock_hz': 100_000}
 
     def configure(self, info):
         cli, args = self.cli, self.args
@@ -262,13 +267,17 @@ class Bench:
         servo_pin = 4 if args.case == 'reject' else SERVO_PIN
         live_config = [f'5:{self.loop}:1={self.rate}', '0:0:4=1000']
         config = [*self.assign('hil_bus', **self.bus_config),
-                  *self.assign('hil_node', bus=bus, node_id=args.node, timeout_ms=0),
-                  *self.assign('hil_servo', node=node, pwm_pin=servo_pin, pwm_freq_hz=50,
-                               disarm_mode=int(park_mode), park_position=0)]
+                  *self.assign('hil_node', bus=bus, node_id=args.node, timeout_ms=0)]
+        if args.case == 'closed-loop':
+            config += self.assign('hil_closed', node=node, pwm_pin=1, dir_pin=2, pin_a=6, pin_b=7,
+                                  pwm_freq_hz=PWM_HZ, control_hz=500, telemetry=0)
+        else:
+            config += self.assign('hil_servo', node=node, pwm_pin=servo_pin, pwm_freq_hz=50,
+                                  disarm_mode=int(park_mode), park_position=0)
         if args.case == 'peer':
             alternate = 0x29 if args.node == 0x28 else 0x28
             config += self.assign('hil_absent', bus=bus, node_id=alternate, timeout_ms=0)
-        if args.transport == 'spi':
+        if args.transport == 'spi' and args.case != 'closed-loop':
             m = motor_settings(args.motor_settings)
             if args.case == 'ros':
                 require(m['pos_kp'] > 0, 'the ROS position tracking check needs a commissioned pos_kp')
@@ -293,8 +302,15 @@ class Bench:
         self.configure_telemetry()
 
     def configure_telemetry(self):
+        telemetry = []
+        if self.args.case == 'closed-loop':
+            items = self.cli('items', self.instances['hil_closed'][0])
+            self.closed_items = {item['name']: item['id'] for item in items}
+            telemetry = [self.ref('hil_closed', self.closed_items[name])
+                         for name in ('duty', 'waiting_for_command', 'params_pending', 'state_age_us')]
         self.cli('sub-config', 0, self.loop, max(1, self.rate // 20),
                  *(self.ref('hil_node', i) for i in range(256, 269)),
+                 *telemetry,
                  *(f'5:{self.loop}:{i}' for i in range(256, 260)))
 
     def assign(self, label, **params):
@@ -341,7 +357,7 @@ class Bench:
     def loop_stats(self):
         return self.cli('sub-stream', 0)['typed_values'][-4:]
 
-    def steady(self):
+    def steady(self, cycles=CYCLE_COUNT):
         before = self.cycle()
         before_status = self.cli('status')
         start_loop = self.loop_stats()
@@ -351,9 +367,9 @@ class Bench:
             state = self.link()
             if state['state'] != CYCLIC:
                 noncyclic.add(state['state'])
-            return state if state['good_cycles'] - before['good_cycles'] >= CYCLE_COUNT else None
+            return state if state['good_cycles'] - before['good_cycles'] >= cycles else None
 
-        after = wait(enough, '10,000 steady-state exchanges', timeout=CYCLE_COUNT / self.rate + 20)
+        after = wait(enough, f'{cycles:,} steady-state exchanges', timeout=cycles / self.rate + 20)
         end_loop = self.loop_stats()
         self.report['window'] = dict(before=before, after=after, before_status=before_status,
                                      after_status=self.cli('status'), start_loop=start_loop, end_loop=end_loop,
@@ -363,6 +379,23 @@ class Bench:
         require(not noncyclic and not self.report['window']['lost_delta'],
                 f'unexpected steady-state loss: {before} -> {after}')
         require(start_loop[1] == end_loop[1], 'overrun in the clean exchange window')
+
+    def closed_loop(self):
+        cli = self.cli
+        ready = self.ref('hil_closed', self.closed_items['params_ready'])
+        require(cli('status')['arm_state'] == 0, 'the closed-loop smoke requires disarm')
+        wait(lambda: cli('action', ready)['values'][0] == 1, 'initial gain acknowledgement', timeout=10)
+        cli('set', *self.assign('hil_closed', telemetry=1, control_hz=1000, **{'vel.kp': 0.25}))
+        wait(lambda: cli('action', ready)['values'][0] == 1, 'reconfiguration and live gains', timeout=20)
+        self.cycle()
+        sample = cli('sub-stream', 0)['typed_values'][13:17]
+        self.report['closed_loop_state'] = dict(zip(('duty', 'waiting', 'params_pending', 'state_age_us'),
+                                                   sample, strict=True))
+        duty, waiting, pending, age = sample
+        require(duty == 0 and waiting and not pending and age < 2_000_000,
+                f'unexpected disarmed closed-loop state: {sample}')
+        self.steady(cycles=max(500, 5 * self.rate))
+        require(cli('status')['arm_state'] == 0, 'the device did not stay disarmed')
 
     def capture(self, item):
         ref = self.ref('hil_node', item)
@@ -731,7 +764,8 @@ def run(args, report):
             report['aux'] = bench.cycle()
         report['initial_diagnostics'] = bench.diagnostics()
         action = {
-            'steady': bench.steady, 'hello': bench.transition, 'reset': bench.transition, 'reject': bench.transition,
+            'steady': bench.steady, 'closed-loop': bench.closed_loop,
+            'hello': bench.transition, 'reset': bench.transition, 'reject': bench.transition,
             'motor': bench.motor, 'servo': bench.servo, 'link-loss': bench.arm_fault, 'request-cut': bench.arm_fault,
             'watchdog': bench.arm_fault, 'reversal': bench.reversal, 'sda-held': bench.recovery,
             'sda-release': bench.recovery, 'scl-held': bench.recovery, 'i2c-abort': bench.recovery,
@@ -742,7 +776,7 @@ def run(args, report):
         report['aux_final'] = bench.link()
         if args.case == 'hello':
             report['aux'] = report['aux_final']
-        report['aux_stats'] = console_sample(args.aux_console, args.out / 'aux.log')
+        report['aux_stats'] = console_sample(args.aux_console, args.out / 'aux-console.log')
         report['device_checks_complete'] = True
     measure_waveform(args, report)
 

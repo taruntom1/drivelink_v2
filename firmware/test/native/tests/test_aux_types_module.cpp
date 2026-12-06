@@ -28,6 +28,8 @@
 #include "drivelink/protocol/gen/type_actuator_aux_pwm_dir.hpp"
 #include "drivelink/protocol/gen/type_actuator_aux_servo_pwm.hpp"
 #include "drivelink/protocol/gen/type_bus_sim.hpp"
+#include "drivelink/protocol/gen/type_controller_aux_cascade_pid.hpp"
+#include "drivelink/protocol/gen/type_controller_cascade_pid.hpp"
 #include "drivelink/protocol/gen/type_feedback_aux_quadrature.hpp"
 #include "drivelink/protocol/gen/type_link_aux.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
@@ -46,6 +48,8 @@ namespace lp = defs::loop;
 namespace pwm = defs::actuator_aux_pwm_dir;
 namespace quad = defs::feedback_aux_quadrature;
 namespace srv = defs::actuator_aux_servo_pwm;
+namespace aux_pid = defs::controller_aux_cascade_pid;
+namespace local_pid = defs::controller_cascade_pid;
 using mod_aux_link::LinkState;
 using mod_bus::sim::SimChannelState;
 
@@ -77,6 +81,7 @@ struct Options {
     std::vector<core::ParamPair> pwm_extra{}, quad_extra{}, servo_extra{}, pid_extra{};
     uint32_t motor_node = defs::wiringRef(la::kTypeId, 0); ///< 0: unwired
     bool expect_failed = false; ///< some instance fails start: no command group
+    bool closed_loop = false;
 };
 
 /// Loop 0 (100 Hz, real-time): bus.sim, link.aux (node 0, or 0x08 on I2C;
@@ -88,13 +93,16 @@ struct Fixture {
     Manual manual;
     core_os::KvStore store;
     core::Core c{core::CoreConfig{}};
-    std::array<const core::ModuleType *, 6> types{&mod_bus::sim::kBusSimType, &mod_aux_link::kAuxLinkType,
+    std::array<const core::ModuleType *, 7> types{&mod_bus::sim::kBusSimType, &mod_aux_link::kAuxLinkType,
                                                   mod_aux_link::kAuxTypes[0], mod_aux_link::kAuxTypes[1],
-                                                  mod_aux_link::kAuxTypes[2], mod_motor::kTypes[0]};
+                                                  mod_aux_link::kAuxTypes[2], mod_motor::kTypes[0],
+                                                  &mod_aux_link::kAuxCascadePidType};
     uint8_t node_id = 0;
+    bool closed_loop = false;
 
     explicit Fixture(const Options &o = {})
     {
+        closed_loop = o.closed_loop;
         node_id = o.transport == 2 ? 0x08 : 0;
         const uint32_t node = defs::wiringRef(kLink, 0);
         std::vector<core::persist::StoredInstance> layout(7);
@@ -119,6 +127,13 @@ struct Fixture {
         layout[4].pairs.insert(layout[4].pairs.end(), o.quad_extra.begin(), o.quad_extra.end());
         layout[5].pairs.insert(layout[5].pairs.end(), o.servo_extra.begin(), o.servo_extra.end());
         layout[6].pairs.insert(layout[6].pairs.end(), o.pid_extra.begin(), o.pid_extra.end());
+        if (closed_loop) {
+            layout.resize(4);
+            layout[0].pairs = {{lp::kRateHz, 100}, {lp::kRealtime, o.transport == 1 ? 1U : 0U}};
+            layout[3].type_id = aux_pid::kTypeId;
+            layout[3].pairs = {{aux_pid::kNode, node}, {aux_pid::kPwmPin, 1}, {aux_pid::kDirPin, 2},
+                               {aux_pid::kPinA, 3}, {aux_pid::kPinB, 4}, {aux_pid::kVelKp, defs::f32Bits(.5F)}};
+        }
         REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
         REQUIRE(c.init(types).ok());
         REQUIRE(c.boot(core::prepareBoot(store)).ok());
@@ -127,8 +142,10 @@ struct Fixture {
             return;
         }
         REQUIRE_FALSE(c.instancesFailed());
-        std::array<core::Ref, 4> inputs{{{kPid, 0, 514}, {kPid, 0, 512}, {kPid, 0, 513}, {kServo, 0, srv::kPositionSp}}};
-        REQUIRE(c.groups().stageConfig(core::GroupKind::Command, 0, 0, 1, inputs).ok());
+        const auto pid = closed_loop ? aux_pid::kTypeId : kPid;
+        std::array<core::Ref, 4> inputs{{{pid, 0, 514}, {pid, 0, 512}, {pid, 0, 513}, {kServo, 0, srv::kPositionSp}}};
+        REQUIRE(c.groups().stageConfig(core::GroupKind::Command, 0, 0, 1,
+                                       std::span(inputs).first(closed_loop ? 3 : 4)).ok());
         c.loop(0).runTick(1);
         REQUIRE(c.groups().complete(core::GroupKind::Command, 0, 0).ok());
         REQUIRE(c.start().ok());
@@ -238,8 +255,9 @@ struct Fixture {
         w.appendU8(drivelink::protocol::core_wire::kVersion);
         w.appendU8(1);
         w.appendU16Le(0);
-        for (const float v : {duty, velocity, position, servo}) {
-            w.appendU32Le(defs::f32Bits(v));
+        const std::array inputs{duty, velocity, position, servo};
+        for (const float value : std::span(inputs).first(closed_loop ? 3 : 4)) {
+            w.appendU32Le(defs::f32Bits(value));
         }
         return c.groups().receiveCommand(0, {bytes.data(), w.size()}, core_os::nowUs() + 1);
     }
@@ -487,5 +505,98 @@ TEST_CASE("aux types: cascade_pid closes a velocity loop through the aux on a pl
     CHECK(f.f32(kQuad, quad::kVelocity) == doctest::Approx(2).epsilon(.2));
     f.c.disarm();
     f.tick();
+    CHECK(f.simDuty() == 0.F);
+}
+
+TEST_CASE("aux cascade: the shared controller descriptors agree")
+{
+    CHECK(aux_pid::kDesc.emergency_stop);
+    CHECK(defs::runsIn(aux_pid::kDesc, defs::LoopClass::Realtime));
+    CHECK(defs::runsIn(aux_pid::kDesc, defs::LoopClass::NonRealtime));
+    for (const auto &local : local_pid::kDesc.items) {
+        if (local.ref) {
+            continue;
+        }
+        CAPTURE(local.name);
+        const auto *aux = defs::findItem(aux_pid::kDesc, local.id);
+        REQUIRE(aux != nullptr);
+        CHECK(std::string_view(aux->name) == local.name);
+        CHECK(std::string_view(aux->unit) == local.unit);
+        CHECK(aux->kind == local.kind);
+        CHECK(aux->type == local.type);
+        CHECK(aux->flags == local.flags);
+        CHECK(aux->has_min == local.has_min);
+        CHECK(aux->has_max == local.has_max);
+        CHECK(aux->min_bits == local.min_bits);
+        CHECK(aux->max_bits == local.max_bits);
+        CHECK(aux->default_bits == local.default_bits);
+        CHECK(aux->runs_in == local.runs_in);
+        REQUIRE(aux->enum_values.size() == local.enum_values.size());
+        for (size_t i = 0; i < local.enum_values.size(); ++i) {
+            CHECK(aux->enum_values[i].value == local.enum_values[i].value);
+            CHECK(std::string_view(aux->enum_values[i].name) == local.enum_values[i].name);
+        }
+    }
+}
+
+TEST_CASE("aux cascade: fresh receipts, gain acknowledgement and a live disarmed layout change")
+{
+    for (const uint8_t transport : {uint8_t{1}, uint8_t{2}}) {
+        CAPTURE(transport);
+        Fixture f(Options{.transport = transport, .closed_loop = true});
+        constexpr auto type = aux_pid::kTypeId;
+        const auto ready = [&] { return f.bits(type, aux_pid::kParamsPending) == 0U; };
+        CHECK_FALSE(ready());
+        REQUIRE(f.tickUntilFor(ready, 1500));
+        CHECK(f.sim(kMotorCh).cls == static_cast<uint8_t>(mod_aux_link::link::ChannelClass::ClosedLoop));
+        CHECK(f.bits(type, aux_pid::kStateAgeUs) < 100000U);
+
+        f.arm();
+        REQUIRE(f.send(.3F, 1.F));
+        REQUIRE(f.tickUntilFor([&] { return f.simDuty() > .29F; }, 150));
+        REQUIRE(f.set(type, aux_pid::kMode, 1U).ok());
+        f.tickFor(25);
+        CHECK(f.bits(type, aux_pid::kWaitingForCommand) == 1U);
+        CHECK(f.f32(type, aux_pid::kVelocityTarget) == 0.F);
+        REQUIRE(f.send(0.F, 1.F));
+        REQUIRE(f.tickUntilFor([&] { return f.f32(type, aux_pid::kVelocityTarget) == 1.F; }, 150));
+        CHECK(f.f32(type, aux_pid::kVelPTerm) == 0.F); // basic telemetry
+        REQUIRE(f.set(type, aux_pid::kVelKp, defs::f32Bits(.25F)).ok());
+        CHECK_FALSE(ready());
+        REQUIRE(f.tickUntilFor(ready, 150));
+        CHECK_FALSE(f.set(type, aux_pid::kTelemetry, 1U).ok());
+
+        f.c.disarm();
+        f.tick();
+        REQUIRE(f.set(type, aux_pid::kTelemetry, 1U).ok());
+        REQUIRE(f.set(type, aux_pid::kControlHz, 500U).ok());
+        CHECK_FALSE(ready());
+        REQUIRE(f.tickUntilFor(ready, 1500));
+        f.arm();
+        f.tickFor(25);
+        CHECK(f.simDuty() == 0.F);
+        REQUIRE(f.send(0.F, 1.F));
+        REQUIRE(f.tickUntilFor([&] { return f.f32(type, aux_pid::kVelPTerm) == .25F; }, 150));
+    }
+}
+
+TEST_CASE("aux cascade: the core watchdog sets force before the loop runs")
+{
+    Fixture f(Options{.closed_loop = true});
+    REQUIRE(f.toCyclic());
+    f.arm();
+    REQUIRE(f.send(.3F));
+    REQUIRE(f.tickUntilFor([&] { return f.simDuty() > .29F; }, 150));
+    const auto now = core_os::nowUs();
+    f.c.monitor(now);
+    f.c.monitor(now + 250000);
+    CHECK(f.c.armStatus() == core::ArmStatus::Fault);
+
+    // Run only the node's exchange, with its still-armed generation. The core
+    // loop has yet to observe the disarm. Only the emergency callback can set force.
+    auto *node = static_cast<mod_aux_link::Node *>(f.instance(kLink).queryInterface(mod_aux_link::kNodeInterface));
+    REQUIRE(node != nullptr);
+    node->engine().poll(now);
+    node->engine().startExchange(now);
     CHECK(f.simDuty() == 0.F);
 }

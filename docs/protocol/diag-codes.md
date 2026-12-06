@@ -117,5 +117,8 @@ Every code the firmware can report through `diag` (events on MSG_TYPE `0xC0`, en
 | `actuator_aux_servo_pwm` (0x26) | 0x0002 | DriverFault | error | latched | yes | - | - | The aux reports a fault on the servo channel; output is stopped. Clears on the next tick without the fault bit whose stop succeeded; ACK_FAULT is still required. |
 | `actuator_aux_servo_pwm` (0x26) | 0x0003 | ConfigInvalid | warning | latched | yes | - | - | Cross-parameter calibration/limit check failed; output is stopped (even in hold_park) and ARM is blocked until parameters are corrected. Clears automatically when valid. |
 | `actuator_aux_servo_pwm` (0x26) | 0x0004 | ConfigRejected | error | latched | yes | - | - | The aux refused the channel at CONFIGURE (a pin it lacks, one without a pulse output, a pin conflict, a frequency its timers can't share). The node's ConfigRejectReason record and last_refusal signal give the reason. Clears when a CONFIGURE accepts it. |
+| `controller_aux_cascade_pid` (0x27) | 0x0001 | InitFailed | error | record | no | stage (1 a pin left unset, 2 node unwired or not a link.aux node, 3 the node refused the channel; core 0x100..0x103 retain their meaning) | unused | The closed-loop aux controller failed to start. |
+| `controller_aux_cascade_pid` (0x27) | 0x0002 | DriverFault | error | latched | yes | - | - | The aux reports a hardware fault on the closed-loop channel. Clears on recovery; ACK_FAULT is still required. |
+| `controller_aux_cascade_pid` (0x27) | 0x0003 | ConfigRejected | error | latched | yes | - | - | The aux refused the closed-loop channel at CONFIGURE. The node reports the reason. Clears when a CONFIGURE accepts it. |
 
 <!-- diag-codes:end -->

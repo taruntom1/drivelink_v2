@@ -635,6 +635,8 @@ private:
         std::optional<CaptureData> data;
         bool quietHold=false; // a cancel: its own toast says so
         QElapsedTimer elapsed;
+        QElapsedTimer paramsWait;
+        bool paramsReady=false;
         // H2e-3: plant identification's step (its mode written for it).
         std::optional<IdentifyView::Setup> identify;
         bool modeWritten=false; // the mode write may have landed: write the previous value back
@@ -682,6 +684,7 @@ private:
     void startIdentify();
     void identifySwitchMode();
     void startTuneChain();
+    void waitForTuneParams(Ref ref);
     void runPhase(TuneView::Phase,const QString &text={},double progress=-1);
     QString runLabel() const;
     void queueModeRestore();

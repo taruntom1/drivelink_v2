@@ -1938,28 +1938,30 @@ gate passing, and both S3 profiles built.
 
 #### 8c — DriveLink and host integration
 
-Next: Register and test the new controller.
+Next: Run the software gate and the approved disarmed bench.
 
 **Decisions (2026-12-06).** Reconfigure the control rate and telemetry while
 disarmed. Tune, Identify and CLI testgen use a read-only `params_ready`
 action discovered by name. Keep the PARAM SET reply at local acceptance.
 If the powered setup remains unavailable, open a draft PR into
 `aux_controller` and leave the powered gate pending for completion before
-merge. Bench work requires separate approval.
+merge. The operator confirmed the bare harness and approved the disarmed
+COM3/COM5 run with GPIO 1/2/6/7, the driver supply off, and restoration of
+both images and the saved layout.
 
 **Implementation checklist** (estimated 3,100–3,800 changed lines)
 
-- [ ] Define the controller and diagnostics in `protocol/defs/`, generate
+- [x] Define the controller and diagnostics in `protocol/defs/`, generate
   descriptors and register its `mod_aux_link` factory in firmware and vdev.
   Use the active input's receipt after ARM or the mode boundary to advance
   the command counter. Bind gain snapshots, reset acknowledgements, state
   and emergency force. Cover descriptor parity, reconfiguration, lost
   frames and watchdog force in firmware native tests.
-- [ ] Simulate control deadlines between bus exchanges in `mod_bus` and
+- [x] Simulate control deadlines between bus exchanges in `mod_bus` and
   couple the motor and encoder on the same channel in `host/vdev`. Extend
   native SPI and I2C conformance, the host vdev smoke, the agent scenario
   and ROS integration.
-- [ ] Share gain readiness handling across `host/libdrivelink`, CLI testgen
+- [x] Share gain readiness handling across `host/libdrivelink`, CLI testgen
   and the GUI Tune and Identify start paths. Verify delayed acknowledgement,
   timeout and cancellation with the vdev host and GUI tests. Update the
   firmware, host and vdev references.

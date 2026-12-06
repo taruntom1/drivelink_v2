@@ -37,6 +37,8 @@ struct HarnessError : std::runtime_error
     using std::runtime_error::runtime_error;
 };
 
+enum class WheelLayout { Mock, RawAux, ClosedLoopAux };
+
 class Harness
 {
   public:
@@ -57,7 +59,7 @@ class Harness
     // are actuator.aux_pwm_dir and feedback.aux_quadrature on a link.aux node
     // ("aux0", timeout 200 ms) on vdev's bus.sim ("aux_bus"), same labels; the
     // controllers find them by the same item names.
-    static std::unique_ptr<Harness> start(bool pty = false, bool aux = false);
+    static std::unique_ptr<Harness> start(bool pty = false, WheelLayout wheels = WheelLayout::Mock);
     ~Harness(); // SIGTERM to the agent, then the vdev; SIGKILL after 5 s; removes the temp dir
 
     Harness(const Harness &) = delete;

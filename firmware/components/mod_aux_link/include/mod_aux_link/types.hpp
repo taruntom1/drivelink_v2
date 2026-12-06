@@ -14,6 +14,7 @@ namespace mod_aux_link {
 extern const core::ModuleType kAuxPwmDirType;     ///< actuator.aux_pwm_dir
 extern const core::ModuleType kAuxQuadratureType; ///< feedback.aux_quadrature
 extern const core::ModuleType kAuxServoPwmType;   ///< actuator.aux_servo_pwm
+extern const core::ModuleType kAuxCascadePidType; ///< controller.aux_cascade_pid
 
 /// The three, in type id order.
 extern const std::array<const core::ModuleType *, 3> kAuxTypes;

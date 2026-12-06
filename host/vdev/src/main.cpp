@@ -289,11 +289,11 @@ struct Server
         core::CoreConfig config;
         if (link_trial_ms) { config.link_trial = {link_trial_ms, link_trial_ms}; }
         if (test_setting) { config.system_type = &testSystemType(); }
-        static const std::array<const core::ModuleType *, 11> types{
+        static const std::array<const core::ModuleType *, 12> types{
             mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2], mod_mock::kTypes[3],
             mod_motor::kTypes[0], &mod_servo::kServoPwmType, &mod_bus::sim::kBusSimType,
             &mod_aux_link::kAuxLinkType, mod_aux_link::kAuxTypes[0], mod_aux_link::kAuxTypes[1],
-            mod_aux_link::kAuxTypes[2]};
+            mod_aux_link::kAuxTypes[2], &mod_aux_link::kAuxCascadePidType};
         core = core::bringUp(store, config, types).core;
         if (!core || !core->start().ok())
         {

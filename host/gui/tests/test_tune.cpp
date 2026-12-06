@@ -17,6 +17,7 @@
 #include "tune_view.hpp"
 #include <drivelink/protocol/defs.hpp>
 #include <drivelink/protocol/gen/registry.hpp>
+#include <drivelink/protocol/gen/type_controller_aux_cascade_pid.hpp>
 #include <drivelink/protocol/gen/type_controller_cascade_pid.hpp>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -1172,6 +1173,93 @@ private slots:
     // it back, duty_sp returns to 0, the fit matches the mock plant, Apply
     // writes the suggested gains with a history entry; a pre-level step;
     // Stop and a disarm mid-step still write the mode back; no Auto re-run.
+    void closedLoopAuxTuneAndIdentify() {
+        namespace aux=protocol::defs::controller_aux_cascade_pid;
+        const uint8_t type=aux::kTypeId, busType=0x42, nodeType=0x48;
+        Fixture fixture;
+        uint8_t drive=0;
+        {
+            Session session(fixture.endpoint.toStdString());
+            Client client(session);
+            client.info();
+            const auto bus=client.add(busType,"bus",0).instance;
+            const auto node=client.add(nodeType,"node",0).instance;
+            drive=client.add(type,"aux_drive",0).instance;
+            const std::array<Ref,8> setup{{{busType,bus,1},{nodeType,node,1},{nodeType,node,2},
+                {type,drive,aux::kNode},{type,drive,aux::kPwmPin},{type,drive,aux::kDirPin},
+                {type,drive,aux::kPinA},{type,drive,aux::kPinB}}};
+            const std::array<uint32_t,8> values{{2,uint32_t(busType)<<8|bus,8,uint32_t(nodeType)<<8|node,1,2,3,4}};
+            client.set(setup,values);
+            const std::array<Ref,2> live{{{5,0,1},{nodeType,node,4}}};
+            const std::array<uint32_t,2> rates{{50,500}};
+            client.set(live,rates);
+            client.system(5);
+            client.system(8);
+        }
+        QTest::qWait(150);
+        LocalConnection c;
+        QTemporaryDir dir;
+        c.setSettingsPath(dir.filePath("gui.ini"));
+        QStringList toasts;
+        connect(&c,&Connection::notification,[&](QString text,int){toasts<<text;});
+        c.connectTo(fixture.endpoint);
+        QVERIFY2(waitFor([&]{return c.armEnabled() && c.snapshot()->configured.contains({type,drive});},15000),
+                 qPrintable(c.armBlockedReason()));
+        c.setPage("tune");
+        auto &tune=c.tuneView();
+        tune.selectController(nodeKey(type,drive));
+        tune.setTarget(itemKey(type,drive,aux::kDutySp));
+        QCOMPARE(tune.setSignalField("amplitude","0.2"),QString());
+        QCOMPARE(tune.setSignalField("duration","1"),QString());
+        c.arm();
+        QVERIFY(waitFor([&]{return c.armState()==1 && c.commandView().enabled();}));
+
+        bool wrote=false;
+        QString problem;
+        const auto setGain=[&](float gain) {
+            wrote=false;
+            c.runOnDevice([type,drive,gain](Client &client) {
+                const std::array<Ref,1> refs{{{type,drive,aux::kVelKp}}};
+                const std::array<uint32_t,1> values{{std::bit_cast<uint32_t>(gain)}};
+                client.set(refs,values);
+            },[&](const QString &text){problem=text;wrote=true;});
+        };
+        setGain(0.05F);
+        QVERIFY(waitFor([&]{return wrote;}));
+        QVERIFY2(problem.isEmpty(),qPrintable(problem));
+        tune.startRun();
+        QVERIFY(tune.run()["text"].toString().contains("acknowledge"));
+        tune.stopRun();
+        QVERIFY(waitFor([&]{return !c.tuneRunning();}));
+        QCOMPARE(tune.runCount(),0);
+
+        setGain(0.1F);
+        QVERIFY(waitFor([&]{return wrote;}));
+        QVERIFY2(problem.isEmpty(),qPrintable(problem));
+        tune.startRun();
+        QVERIFY(waitFor([&]{return tune.phase()==TuneView::Phase::Running;}));
+        QVERIFY2(waitFor([&]{return !c.tuneRunning();},15000),qPrintable(toasts.join("; ")));
+        QCOMPARE(tune.runCount(),1);
+        QCOMPARE(tune.runList().back().capture.refs.front(),(Ref{type,drive,aux::kDutySp}));
+
+        auto &identify=tune.identifyView();
+        identify.setShown(true);
+        QVERIFY(identify.availability()["available"].toBool());
+        QCOMPARE(identify.step()["input"].toString(),itemKey(type,drive,aux::kDutySp));
+        identify.setConfirmed(true);
+        QCOMPARE(identify.setField("to","0.2"),QString());
+        QCOMPARE(identify.setField("seconds","1"),QString());
+        setGain(0.15F);
+        QVERIFY(waitFor([&]{return wrote;}));
+        QVERIFY2(problem.isEmpty(),qPrintable(problem));
+        identify.startStep();
+        QVERIFY2(waitFor([&]{return identify.phase()==IdentifyView::Phase::Running;}),qPrintable(toasts.join("; ")));
+        QVERIFY2(waitFor([&]{return !tune.identifying();},15000),qPrintable(toasts.join("; ")));
+        QVERIFY(identify.current());
+        c.disarm();
+        QVERIFY(waitFor([&]{return c.armState()==0;}));
+    }
+
     void identifyOperations() {
         Fixture fixture;
         uint8_t driven=0,enc=0,drive=0;

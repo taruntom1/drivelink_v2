@@ -105,6 +105,34 @@ bool AuxLinkEngine::isClosedLoop(size_t channel) const
     return channel < m_configure.count && (m_closed_mask & (1U << channel)) != 0U;
 }
 
+bool AuxLinkEngine::setClosedLoopConfig(size_t channel, uint16_t rate, link::Telemetry telemetry)
+{
+    if (!isClosedLoop(channel) || rate == 0U || !link::isTelemetry(telemetry)) {
+        return false;
+    }
+    auto &config = m_configure.channels[channel];
+    if (config.control_hz == rate && config.telemetry == telemetry) {
+        return true;
+    }
+    if (m_armed) {
+        return false;
+    }
+
+    link::Layout layout;
+    for (size_t i = 0; i < m_configure.count; ++i) {
+        const auto &current = m_configure.channels[i];
+        if (!layout.add(current.cls, i == channel ? telemetry : current.telemetry)) {
+            return false;
+        }
+    }
+    config.control_hz = rate;
+    config.telemetry = telemetry;
+    m_target_layout = layout;
+    recomputeTimeout();
+    restartSession();
+    return true;
+}
+
 void AuxLinkEngine::setClosedLoopCommand(size_t channel, const link::ClosedLoopCommand &command)
 {
     if (!isClosedLoop(channel) || !std::isfinite(command.setpoint) ||

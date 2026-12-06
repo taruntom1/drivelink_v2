@@ -69,6 +69,8 @@ class Client
     // STATUS of a Done capture plus every sample (rows of slot bits),
     // paged within the device payload (call info() first to learn it).
     CaptureData captureData();
+    // Read the optional descriptor-discovered test generator readiness action.
+    bool testgenParamsReady(Ref action_ref);
     TestgenStarted testgenStart(const TestgenConfig &config);
     OperationResult testgenStop(uint8_t loop);
     TestgenStatus testgenStatus(uint8_t loop);
@@ -101,6 +103,9 @@ std::string hex(std::span<const uint8_t> bytes);
 Ref parseRef(const std::string &text);
 uint8_t parseCaptureTrigger(const std::string &text); // manual, value_change, threshold, ...
 uint8_t parseTestgenWaveform(const std::string &text);
+bool isTestgenReadinessAction(const ItemDescriptor &item);
+inline constexpr auto kTestgenParamsWait = std::chrono::milliseconds(5000);
+inline constexpr auto kTestgenParamsPoll = std::chrono::milliseconds(20);
 uint32_t parseUnsigned(const std::string &text, uint32_t max = UINT32_MAX);
 Bytes commandPayload(uint8_t epoch, uint16_t counter, std::span<const uint32_t> values);
 // Returns nullopt for a stale epoch/channel. Descriptor order matches group refs.
