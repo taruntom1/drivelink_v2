@@ -180,6 +180,40 @@ for hours.
   - a commit-only change rebuilds just the version TUs and their links;
   - the host checks pass.
 
+#### Detailed Phase 1 plan
+
+- **Files:**
+  - `host/agent/src/version.hpp` (new)
+  - `host/agent/CMakeLists.txt`
+  - `host/agent/src/agent.cpp`
+  - `host/agent/src/main.cpp`
+  - `host/agent/test/test_config.cpp`
+  - `host/agent/README.md`
+  - `host/vdev/src/build_info.hpp` (new)
+  - `host/vdev/CMakeLists.txt`
+  - `host/vdev/src/main.cpp`
+  - `plans/ci_performance/implementation.md`
+  - `plans/ci_performance/status.md`
+- **Checklist:**
+  - [x] Branch `ci-performance-phase-1` from `origin/ci-performance` (`8565935`) and run the "before" empty-commit `ninja -d explain -n` audit on `windows-mingw` and WSL `linux`.
+  - [x] Add `host/agent/src/version.hpp` (`drivelink::agent::buildVersion()`), generate `agent_version.cpp` via `file(CONFIGURE ... @ONLY)` in `host/agent/CMakeLists.txt`, remove `PUBLIC DRIVELINK_AGENT_VERSION`, and update `agent.cpp`, `main.cpp`, `test_config.cpp`, and `host/agent/README.md`.
+  - [x] Add `host/vdev/src/build_info.hpp` (`drivelink::vdev::buildId()`, `drivelink::vdev::version()`), generate `vdev_build_info.cpp` via `file(CONFIGURE ... @ONLY)` in `host/vdev/CMakeLists.txt`, remove `DRIVELINK_BUILD_ID` / `DRIVELINK_VDEV_VERSION` compile definitions, and update `host/vdev/src/main.cpp`.
+  - [x] Run the "after" no-change and empty-commit `ninja -d explain -n` audits and timed incremental builds on `windows-mingw` and WSL `linux`.
+  - [x] Run `python tools/version.py --check` and `python tools/validate.py full --skip guide` (leaving `guide` to CI since `node`/`npm` are not installed locally) with zero warnings.
+  - [x] Open PR into `ci-performance` with before/after measurements and close out `plans/ci_performance/status.md`.
+- **Tests per step:**
+  - `agent_tests`: `version: buildVersion matches DriveLinkVersion format` in `host/agent/test/test_config.cpp`, plus existing `--version` (`agent_integration.py` / `package_linux.py`) and mDNS version checks.
+  - `vdev` / host tests: existing `host_tests`, `host-integration`, `cli_golden`, `ota_smoke`, `gui-settings` (`AppSettings::version()`), and `install_smoke` checks prove reported versions and build IDs are unchanged.
+- **Validation gate:** `python tools/version.py --check` and `python tools/validate.py --only host-win host-linux agent` during iteration, followed by `python tools/validate.py full --skip guide` before PR.
+- **Measurements:**
+  - **Before** (empty commit `37ab89c` over `8565935`):
+    - `windows-mingw`: `294.9 s` incremental build (`25` executed steps out of `86` dry-run steps: `4` compiles — `app_settings.cpp.obj` + all `3` `vdev` TUs [`main.cpp.obj`, `servo_hw_sim.cpp.obj`, `servo_pwm.cpp.obj`] — plus `10` `AUTOMOC` restat checks and `8` links).
+    - `linux` (WSL): `81.4 s` incremental build (`43` executed steps out of `103` dry-run steps: `18` compiles — `app_settings.cpp.o` + all `3` `vdev` TUs + all `14` `agent` TUs across `drivelink_agent_core`, `drivelink-agent`, and `agent_tests` — plus `11` `AUTOMOC` restat checks and `12` links).
+  - **After** (empty commit `b43a1ce` over Phase 1 edits):
+    - No-change reconfigure: `0` compiles and `0` links on both (`0.89 s` Windows / `12` `AUTOMOC` restat checks; `4.74 s` Linux / `13` `AUTOMOC` restat checks). Qt 6's `qt6_import_qml_plugins` rewrites `*_conf.cmake` on every `cmake` configure, causing `ninja -n` to speculatively list `80` `AUTOMOC`/QML steps that `restat = 1` prunes during `cmake --build` without recompiling any QML files.
+    - `windows-mingw` empty commit: `239.4 s` incremental build (`23` executed steps out of `84` dry-run steps: `2` compiles — `vdev_build_info.cpp.obj` and `app_settings.cpp.obj` — plus `10` `AUTOMOC` restat checks and `9` links; remaining time is `ld.exe` linking `drivelink-gui.exe` + 6 `gui_*_tests.exe` against `libdrivelink_gui_backend.a`).
+    - `linux` (WSL) empty commit: `24.7 s` incremental build (`28` executed steps out of `88` dry-run steps: `3` compiles — `agent_version.cpp.o`, `vdev_build_info.cpp.o`, and `app_settings.cpp.o` — plus `13` `AUTOMOC` restat checks and `12` links; down from `18` compiles and `81.4 s`).
+
 ### Phase 2 — ccache everywhere, locally
 
 **Goal:** every local build environment uses ccache (design §5.1, §5.2).

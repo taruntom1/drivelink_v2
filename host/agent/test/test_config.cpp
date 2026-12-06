@@ -1,11 +1,13 @@
 #include <doctest.h>
 
 #include "config.hpp"
+#include "version.hpp"
 
 #include <unistd.h>
 
 #include <filesystem>
 #include <fstream>
+#include <regex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -711,4 +713,11 @@ TEST_CASE("validate: the device list must fit one ListDevices answer")
     CHECK_NOTHROW(drivelink::agent::validate(config));
     config.devices.push_back({"dev4", "serial:///dev/" + long_path + "4", 921600});
     CHECK_THROWS_AS(drivelink::agent::validate(config), drivelink::agent::ConfigError);
+}
+
+TEST_CASE("version: buildVersion matches DriveLinkVersion format")
+{
+    const char *v = drivelink::agent::buildVersion();
+    REQUIRE(v != nullptr);
+    CHECK(std::regex_match(v, std::regex(R"(^\d+\.\d+\.\d+(\+g[0-9a-f]{7}(\.dirty)?)?$)")));
 }

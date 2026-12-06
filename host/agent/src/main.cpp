@@ -2,6 +2,7 @@
 #include "agent.hpp"
 #include "config.hpp"
 #include "ports.hpp"
+#include "version.hpp"
 #include <iostream>
 #include <vector>
 
@@ -15,7 +16,7 @@ int main(int argc, char **argv)
         if (auto path = findConfigPath(args)) { config = loadConfig(*path); }
         const auto line = parseCommandLine(args, config);
         if (line.help) { std::cout << usage(); return 0; }
-        if (line.version) { std::cout << "drivelink-agent " << DRIVELINK_AGENT_VERSION << "\n"; return 0; }
+        if (line.version) { std::cout << "drivelink-agent " << buildVersion() << "\n"; return 0; }
         if (line.list_ports)
         {
             const auto ports = findPorts();
