@@ -286,8 +286,12 @@ commit never hits.
   and image steps are `build`.
 - **`Check.after`** orders checks: `apt-repo` waits for `deb`, and
   `ros-deb-install` waits for `deb` and `ros-deb`.
-- **`Check.locks`** names build directories that checks share: `fw` and
-  `fw-package` both use `firmware/build`.
+- **`Check.locks`** names build directories or shared caches that checks
+  share: `fw` and `fw-package` share `firmware/build`; the WSL checks
+  (`host-linux`, `agent`, `deb`, `ros`) share `linux-deps` (the shared
+  `DRIVELINK_DEPS_CACHE` FetchContent directory); and `ros-jazzy` and
+  `ros-deb-install` share `docker-ros-jazzy` (the `drivelink-ros-jazzy` Docker
+  cache volume).
 - **Load.** `--max-builds N` (default 2) sets how many build steps run at
   once, each with `--jobs`. An IDF build counts as one slot.
 - **Output.**
@@ -312,9 +316,11 @@ commit never hits.
 
 ### 8.3 Report
 
-- **New fields.** Each check gets `steps: [{title, kind, duration_seconds}]`,
-  plus `concurrency` and `ccache`. The fields are additive, so the report stays
-  at schema 1, and `docs/development.md` describes them.
+- **New fields.** Each check gets
+  `steps: [{title, kind, started_at, finished_at, duration_seconds}]`, plus
+  top-level/request/per-check `concurrency`, `request.max_builds`, and `ccache`.
+  The fields are additive, so the report stays at schema 1, and
+  `docs/development.md` describes them.
 - **Docs.** "One build at a time" (in "Build traps" and "Validation") becomes
   the three levels.
 
@@ -365,4 +371,7 @@ These are estimates. Each phase measures its own effect and records it in
   installs. Phase 5 measures it and keeps the stock image plus setup for any
   profile where the image is slower (`guide-preview` stays on stock `ubuntu-24.04`
   because `setup_linux.sh guide` takes `<1 s` without a container pull).
-- The `--max-builds` default, measured on this PC in Phase 7.
+- The `--max-builds` default, measured on this 16-CPU PC in Phase 7: kept at
+  `2` (`118.13 s` vs `221.86 s` `serial` on an 8-check build subset; `--max-builds 3`
+  reached `106.53 s` with `15–30%` longer individual builds and less CPU headroom
+  for concurrent test steps).

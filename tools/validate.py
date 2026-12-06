@@ -7,9 +7,11 @@
     python tools/validate.py --list
     python tools/validate.py --affected origin/main   # CI job and matrix filter for PRs
 
-Checks run one at a time, so a build never competes with another build or
-with a timing-sensitive test. Each check sets up its own toolchain. Logs and
-the summary go to build/validate/. Passed checks are shared across worktrees in
+Locally, checks default to `--concurrency builds`: independent build steps
+overlap (up to `--max-builds`), while test steps never overlap; `--concurrency serial`
+runs one check at a time (the default in CI), and `--concurrency full` overlaps
+tests too. Each check sets up its own toolchain. Logs and the summary go to
+build/validate/. Passed checks are shared across worktrees in
 $(git rev-parse --git-common-dir)/drivelink-validate/passes.json, while
 per-worktree state stays in build/validate/state.json (--force runs anyway).
 
@@ -46,7 +48,14 @@ SHARED_PASSES_DIR = 'drivelink-validate'
 SHARED_PASSES_FILE = 'passes.json'
 SHARED_PASSES_LOCK = 'passes.lock'
 SHARED_PASSES_MAX_PER_CHECK = 64
+STEP_KINDS = ('build', 'test')
+CONCURRENCY_LEVELS = ('serial', 'builds', 'full')
+DEFAULT_MAX_BUILDS = 2
 _SHARED_PASSES_THREAD_LOCK = threading.Lock()
+_WORKTREE_STATE_LOCK = threading.RLock()
+_REPORT_LOCK = threading.Lock()
+_CONSOLE_LOCK = threading.Lock()
+_STEP_RUN_CONTEXT = threading.local()
 
 # This machine's toolchains, documented in docs/development.md and host/README.md.
 # The windows-mingw preset and install_smoke.py name the same Qt compiler.
@@ -88,6 +97,11 @@ class Step:
     cwd: Path = ROOT
     env: dict = None
     warning_free: bool = False  # fail on any "warning:" in the output, like CI
+    kind: str = 'test'          # 'build' or 'test'; default 'test' is the safe choice
+
+    def __post_init__(self):
+        if self.kind not in STEP_KINDS:
+            raise ValueError(f'invalid step kind: {self.kind!r}')
 
 
 @dataclasses.dataclass
@@ -99,6 +113,12 @@ class Check:
     reads_docs: bool = False
     build_dir: Path = None       # removed before a run that follows a warning
     inputs: tuple = None         # git pathspecs this check reads (None = whole repo)
+    after: tuple = ()            # check names that must finish before this check starts
+    locks: tuple = ()            # shared directory/cache lock names held while running
+
+
+def default_concurrency():
+    return 'serial' if CI else 'builds'
 
 
 # --- Toolchains ------------------------------------------------------------
@@ -170,9 +190,9 @@ def idf_build(cwd, *options):
     def plan(jobs):
         env = idf_env()
         idf_py = str(Path(env['IDF_PATH']) / 'tools' / 'idf.py')
-        # idf.py has no job option for Ninja; the build runs alone instead.
+        # idf.py has no job option for Ninja; the scheduler limits concurrent builds.
         return [Step('idf.py build', ['python', idf_py, *options, 'build'],
-                     cwd=ROOT / cwd, env=env, warning_free=True)]
+                     cwd=ROOT / cwd, env=env, warning_free=True, kind='build')]
     return plan
 
 
@@ -196,7 +216,7 @@ def plan_fw_package(jobs):
     """Reconfigure when the cached version differs (or in CI), build, package."""
     options = () if fw_version_matches() else ('reconfigure',)
     build = idf_build('firmware', *options)(jobs)
-    return [*build, Step('package', ['python', 'tools/package_fw.py'], env=build[0].env)]
+    return [*build, Step('package', ['python', 'tools/package_fw.py'], env=build[0].env, kind='build')]
 
 
 def plan_gen(jobs):
@@ -318,9 +338,9 @@ def plan_native(jobs):
         env = ccache_env()
     return [
         Step('configure', [cmake, '-S', 'firmware/test/native', '-B', build, '-G', 'Ninja',
-                           f'-DPython3_EXECUTABLE={python()}', *options], env=env),
-        Step('build', [cmake, '--build', build, '--parallel', jobs], env=env),
-        Step('test', [ctest, '--test-dir', build, '--output-on-failure'], env=env),
+                           f'-DPython3_EXECUTABLE={python()}', *options], env=env, kind='build'),
+        Step('build', [cmake, '--build', build, '--parallel', jobs], env=env, kind='build'),
+        Step('test', [ctest, '--test-dir', build, '--output-on-failure'], env=env, kind='test'),
     ]
 
 
@@ -388,14 +408,14 @@ def plan_host(preset, configure_preset, jobs, env=None, ctest_cap=4):
         deps_arg = deps.replace('\\', '/') if WINDOWS else deps
         configure.append(f'-DFETCHCONTENT_BASE_DIR={deps_arg}')
     return [
-        Step('configure', configure, superbuild, env),
-        Step('build', ['cmake', '--build', '--preset', preset, '--parallel', jobs], superbuild, env),
+        Step('configure', configure, superbuild, env, kind='build'),
+        Step('build', ['cmake', '--build', '--preset', preset, '--parallel', jobs], superbuild, env, kind='build'),
         Step('test', ['ctest', '--preset', preset, '--parallel', ctest_jobs(jobs, cap=ctest_cap), '-E', '^host-integration$'],
-             superbuild, env),
+             superbuild, env, kind='test'),
         Step('integration (verbose)', ['ctest', '--preset', preset, '-V', '-R', '^host-integration$',
-                                      '--no-tests=error'], superbuild, env),
+                                      '--no-tests=error'], superbuild, env, kind='test'),
         Step('installed packages', [python(), 'host/test/install_smoke.py', '--build',
-                                    f'host/superbuild/build/{preset}'], ROOT, env),
+                                    f'host/superbuild/build/{preset}'], ROOT, env, kind='test'),
     ]
 
 
@@ -433,7 +453,7 @@ def plan_installer(jobs):
     env['PATH'] = ';'.join([*map(str, QT_DIRS), env['PATH']])
     env = ccache_env(env)
     return [Step('package and installer', [python(), 'tools/package_win.py', '--jobs', jobs, '--iscc', iscc],
-                 env=env)]
+                 env=env, kind='build')]
 
 
 def worktree_key():
@@ -497,18 +517,18 @@ def plan_host_linux(jobs):
     build = f'{wt_cache}/host-linux'
     deps = env['DRIVELINK_DEPS_CACHE']
 
-    def inside(title, cwd, *command):
-        return Step(title, [*wsl, '--cd', str(cwd), '--exec', *command], env=env)
+    def inside(title, cwd, *command, kind='test'):
+        return Step(title, [*wsl, '--cd', str(cwd), '--exec', *command], env=env, kind=kind)
     superbuild = ROOT / 'host/superbuild'
     return [
         inside('configure', superbuild, 'cmake', '--preset', 'linux', '-S', f'{src}/host/superbuild',
-               '-B', build, f'-DFETCHCONTENT_BASE_DIR={deps}'),
-        inside('build', superbuild, 'cmake', '--build', build, '--parallel', jobs),
+               '-B', build, f'-DFETCHCONTENT_BASE_DIR={deps}', kind='build'),
+        inside('build', superbuild, 'cmake', '--build', build, '--parallel', jobs, kind='build'),
         inside('test', superbuild, 'ctest', '--test-dir', build, '--output-on-failure',
-               '--parallel', ctest_jobs(jobs), '-E', '^host-integration$', '-LE', 'agent'),
+               '--parallel', ctest_jobs(jobs), '-E', '^host-integration$', '-LE', 'agent', kind='test'),
         inside('integration (verbose)', superbuild, 'ctest', '--test-dir', build, '-V',
-               '-R', '^host-integration$', '--no-tests=error'),
-        inside('installed packages', ROOT, 'python3', 'host/test/install_smoke.py', '--build', build),
+               '-R', '^host-integration$', '--no-tests=error', kind='test'),
+        inside('installed packages', ROOT, 'python3', 'host/test/install_smoke.py', '--build', build, kind='test'),
     ]
 
 
@@ -525,9 +545,9 @@ def plan_agent(jobs):
         if deps:
             configure.append(f'-DFETCHCONTENT_BASE_DIR={deps}')
         return [
-            Step('configure', configure, superbuild, env),
-            Step('build', ['cmake', '--build', str(build), '--parallel', jobs], superbuild, env),
-            Step('test', [*test[:1], '--test-dir', str(build), *test[1:]], superbuild, env),
+            Step('configure', configure, superbuild, env, kind='build'),
+            Step('build', ['cmake', '--build', str(build), '--parallel', jobs], superbuild, env, kind='build'),
+            Step('test', [*test[:1], '--test-dir', str(build), *test[1:]], superbuild, env, kind='test'),
         ]
     # As host-linux: the WSL build directory is on the Linux filesystem.
     wsl, env, home, wt_cache, wsl_ccache = probe
@@ -536,13 +556,13 @@ def plan_agent(jobs):
     build = f'{wt_cache}/agent'
     deps = env['DRIVELINK_DEPS_CACHE']
 
-    def inside(title, *command):
-        return Step(title, [*wsl, '--cd', str(superbuild), '--exec', *command], env=env)
+    def inside(title, *command, kind='test'):
+        return Step(title, [*wsl, '--cd', str(superbuild), '--exec', *command], env=env, kind=kind)
     return [
         inside('configure', 'cmake', '--preset', 'linux-no-gui', '-S', f'{src}/host/superbuild',
-               '-B', build, f'-DFETCHCONTENT_BASE_DIR={deps}'),
-        inside('build', 'cmake', '--build', build, '--parallel', jobs),
-        inside('test', *test[:1], '--test-dir', build, *test[1:]),
+               '-B', build, f'-DFETCHCONTENT_BASE_DIR={deps}', kind='build'),
+        inside('build', 'cmake', '--build', build, '--parallel', jobs, kind='build'),
+        inside('test', *test[:1], '--test-dir', build, *test[1:], kind='test'),
     ]
 
 
@@ -558,7 +578,7 @@ def plan_deb(jobs):
     probe = linux_probe(profile)
     title = 'package and .deb'
     if probe is None:
-        return [Step(title, ['python3', 'tools/package_linux.py', '--jobs', jobs], env=ccache_env())]
+        return [Step(title, ['python3', 'tools/package_linux.py', '--jobs', jobs], env=ccache_env(), kind='build')]
     # WSL's git cannot read a Windows worktree: pass this checkout's version.
     # The stage needs a Linux filesystem (dpkg-deb checks file modes).
     wsl, env, home, wt_cache, wsl_ccache = probe
@@ -570,7 +590,7 @@ def plan_deb(jobs):
                WSLENV=':'.join(filter(None, [env.get('WSLENV'), 'DRIVELINK_VERSION_FULL', 'DRIVELINK_SOURCE_DIR'])))
     build = f'{wt_cache}/linux-release'
     return [Step(title, [*wsl, '--cd', str(ROOT), '--exec', 'python3', 'tools/package_linux.py',
-                         '--jobs', jobs, '--build-dir', build], env=env)]
+                         '--jobs', jobs, '--build-dir', build], env=env, kind='build')]
 
 
 def plan_apt_repo(jobs):
@@ -597,12 +617,16 @@ def plan_apt_repo(jobs):
         complete = ['--complete', *arches.split()] if arches else ['--complete']
     return [
         Step('build (throwaway key)', [*tool, 'build', '--debs', debs, '--out', out, '--clean',
-                                       '--throwaway-key', '--public-key-out', key, *complete], env=env),
-        Step('verify with apt', [*tool, 'verify', '--repo', out, '--key', key], env=env),
+                                       '--throwaway-key', '--public-key-out', key, *complete], env=env, kind='build'),
+        Step('verify with apt', [*tool, 'verify', '--repo', out, '--key', key], env=env, kind='test'),
     ]
 
 
-ROS_PHASES = [('superbuild (agent, vdev, cli)', 'superbuild'), ('colcon build', 'build'), ('colcon test', 'test')]
+ROS_PHASES = [
+    ('superbuild (agent, vdev, cli)', 'superbuild', 'build'),
+    ('colcon build', 'build', 'build'),
+    ('colcon test', 'test', 'test'),
+]
 
 
 def version_env(env):
@@ -631,8 +655,8 @@ def plan_ros(jobs):
         argv_prefix = [*wsl, '--exec', 'sh', '-c',
                        'cd "$1" && shift && exec sh tools/ros_check.sh "$@"', '--', src]
     env = dict(version_env(env), DRIVELINK_JOBS=jobs)
-    return [Step(title, [*argv_prefix, phase, build], env=env, warning_free=True)
-            for title, phase in ROS_PHASES]
+    return [Step(title, [*argv_prefix, phase, build], env=env, warning_free=True, kind=kind)
+            for title, phase, kind in ROS_PHASES]
 
 
 def need_docker():
@@ -656,9 +680,9 @@ def plan_ros_jazzy(jobs):
     build = f'/cache/{worktree_key()}'
     return [Step('image (ros:jazzy + setup_linux.sh ros)',
                  ['docker', 'build', '-q', '-t', image, '--build-arg', 'DISTRO=jazzy',
-                  '-f', str(ROOT / 'tools/ros.Dockerfile'), str(ROOT / 'tools')], env=env),
-            *(Step(title, [*run, 'sh', 'tools/ros_check.sh', phase, build], env=env, warning_free=True)
-              for title, phase in ROS_PHASES)]
+                  '-f', str(ROOT / 'tools/ros.Dockerfile'), str(ROOT / 'tools')], env=env, kind='build'),
+            *(Step(title, [*run, 'sh', 'tools/ros_check.sh', phase, build], env=env, warning_free=True, kind=kind)
+              for title, phase, kind in ROS_PHASES)]
 
 
 def ros_deb_docker():
@@ -671,7 +695,7 @@ def ros_deb_docker():
 def plan_ros_deb(jobs):
     package = ['python3', 'tools/package_ros.py', '--jobs', jobs]
     if CI:
-        return [Step('Bloom build', package, warning_free=True)]
+        return [Step('Bloom build', package, warning_free=True, kind='build')]
     run = [*ros_deb_docker(), '-v', 'drivelink-ros-deb-cache:/cache',
            '-e', 'CCACHE_DIR=/cache/ccache', '-e', 'DRIVELINK_DEPS_CACHE=/cache/deps']
     env = version_env(None)
@@ -682,10 +706,10 @@ def plan_ros_deb(jobs):
             Step(f'{distro} package build image',
                  ['docker', 'build', '-q', '-t', image, '--build-arg', f'DISTRO={distro}',
                   '--build-arg', 'PROFILE=ros-deb', '-f', str(ROOT / 'tools/ros.Dockerfile'),
-                  str(ROOT / 'tools')]),
+                  str(ROOT / 'tools')], kind='build'),
             Step(f'{distro} Bloom build', [*run, '-e', 'DRIVELINK_VERSION_FULL', image,
                                           *package, '--out', f'/out/{distro}'],
-                 env=env, warning_free=True),
+                 env=env, warning_free=True, kind='build'),
         ))
     return steps
 
@@ -694,7 +718,7 @@ def plan_ros_deb_install(jobs):
     smoke = ['python3', 'host/test/apt_repo_smoke.py', '--ros']
     if CI:
         return [Step('signed apt install and launch', [*smoke, '--repo', 'apt-repo/apt',
-                                                      '--key', 'apt-repo/apt-key.asc'])]
+                                                      '--key', 'apt-repo/apt-key.asc'], kind='test')]
     run = ros_deb_docker()
     smoke += ['--repo', '/out/apt', '--key', '/out/apt-key.asc']
     image = 'drivelink-ros-deb:jazzy'
@@ -705,14 +729,16 @@ def plan_ros_deb_install(jobs):
               '-e', 'CCACHE_DIR=/cache/ccache', '-e', 'CCACHE_BASEDIR=/src', '-e', 'CCACHE_NOHASHDIR=1',
               '-e', f'DRIVELINK_DEPS_CACHE={deps}', image,
               'python3', 'tools/package_linux.py', '--jobs', jobs, '--out', '/out/linux-jazzy',
-              '--build-dir', f'/cache/{worktree_key()}/linux-release'], env=version_env(None)),
+              '--build-dir', f'/cache/{worktree_key()}/linux-release'], env=version_env(None), kind='build'),
         Step('sign the two suites (throwaway key)',
              [*run, image, 'python3', 'tools/apt_repo.py', 'build', '--debs', 'build/deb',
               '--debs', '/out/linux-jazzy', '--debs', '/out/jazzy', '--debs', '/out/lyrical',
-              '--out', '/out/apt', '--clean', '--throwaway-key', '--public-key-out', '/out/apt-key.asc']),
+              '--out', '/out/apt', '--clean', '--throwaway-key', '--public-key-out', '/out/apt-key.asc'],
+             kind='build'),
         *(Step(f'{distro} signed apt install and launch',
                [*run, '-v', f'drivelink-apt-cache-{distro}:/var/cache/apt/archives', f'ros:{distro}',
-                'sh', '-c', 'rm -f /etc/apt/apt.conf.d/docker-clean && exec "$@"', '--', *smoke])
+                'sh', '-c', 'rm -f /etc/apt/apt.conf.d/docker-clean && exec "$@"', '--', *smoke],
+               kind='test')
           for distro in ('jazzy', 'lyrical')),
     ]
 
@@ -723,9 +749,9 @@ def plan_guide(jobs):
     if not (ROOT / 'guide/node_modules').is_dir():
         raise Unavailable('guide npm dependencies missing; run: npm --prefix guide ci')
     return [
-        Step('guide unit tests', [python(), '-m', 'unittest', 'discover', '-s', 'guide/tests']),
-        Step('build Astro guide and search', [python(), 'tools/guide.py', 'build'], warning_free=True),
-        Step('check the built guide', [python(), 'tools/guide.py', 'check']),
+        Step('guide unit tests', [python(), '-m', 'unittest', 'discover', '-s', 'guide/tests'], kind='test'),
+        Step('build Astro guide and search', [python(), 'tools/guide.py', 'build'], warning_free=True, kind='build'),
+        Step('check the built guide', [python(), 'tools/guide.py', 'check'], kind='test'),
     ]
 
 
@@ -764,26 +790,32 @@ CHECKS = [
     Check('host-linux', 'host build and tests, Linux (through WSL on Windows)', plan_host_linux,
           inputs=('host', ':(exclude)host/ros', 'protocol', 'firmware/components',
                   'firmware/test/uart_comm/protocol.py', 'firmware/test/native/third_party/doctest',
-                  'cmake', 'VERSION', 'LICENSE', 'tools/setup_linux.sh', 'tools/validate.py')),
+                  'cmake', 'VERSION', 'LICENSE', 'tools/setup_linux.sh', 'tools/validate.py'),
+          locks=('linux-deps',)),
     Check('agent', 'agent build, unit and integration tests (through WSL on Windows)', plan_agent,
-          inputs=(*HOST_COMMON_INPUTS, 'host/agent', 'tools/setup_linux.sh')),
+          inputs=(*HOST_COMMON_INPUTS, 'host/agent', 'tools/setup_linux.sh'),
+          locks=('linux-deps',)),
     Check('deb', 'Linux release, staged smoke and the .deb packages (through WSL on Windows)', plan_deb,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/test', 'protocol', 'firmware/components',
                   'cmake', 'VERSION', 'LICENSE', 'tools/package_linux.py', 'tools/package_common.py',
-                  'tools/version.py', 'tools/setup_linux.sh', 'tools/validate.py')),
+                  'tools/version.py', 'tools/setup_linux.sh', 'tools/validate.py'),
+          locks=('linux-deps',)),
     Check('apt-repo', 'apt repository from the .deb packages, checked by apt (through WSL on Windows)',
           plan_apt_repo,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/test', 'protocol', 'firmware/components',
                   'cmake', 'VERSION', 'LICENSE', 'packaging/apt', 'tools/package_linux.py',
                   'tools/package_common.py', 'tools/apt_repo.py', 'tools/version.py',
-                  'tools/setup_linux.sh', 'tools/validate.py')),
+                  'tools/setup_linux.sh', 'tools/validate.py'),
+          after=('deb',)),
     Check('ros', 'drivelink_hardware: colcon build and tests on ROS 2 (Lyrical through WSL on Windows)',
           plan_ros,
           inputs=(*HOST_COMMON_INPUTS, 'host/agent', 'host/ros',
-                  'tools/ros_check.sh', 'tools/ros.Dockerfile', 'tools/setup_linux.sh', 'tools/version.py')),
+                  'tools/ros_check.sh', 'tools/ros.Dockerfile', 'tools/setup_linux.sh', 'tools/version.py'),
+          locks=('linux-deps',)),
     Check('ros-jazzy', 'drivelink_hardware: the ros check on ROS 2 Jazzy in Docker (ros:jazzy)', plan_ros_jazzy,
           inputs=(*HOST_COMMON_INPUTS, 'host/agent', 'host/ros',
-                  'tools/ros_check.sh', 'tools/ros.Dockerfile', 'tools/setup_linux.sh', 'tools/version.py')),
+                  'tools/ros_check.sh', 'tools/ros.Dockerfile', 'tools/setup_linux.sh', 'tools/version.py'),
+          locks=('docker-ros-jazzy',)),
     Check('ros-deb', 'Bloom Debian packages for Jazzy and Lyrical in Docker', plan_ros_deb,
           inputs=('protocol', 'host/libdrivelink', 'host/ros', 'host/cmake/Dependencies.cmake',
                   'host/notices', 'cmake/DriveLinkVersion.cmake', 'VERSION', 'LICENSE',
@@ -795,11 +827,14 @@ CHECKS = [
           inputs=('host', 'protocol', 'firmware/components', 'cmake', 'VERSION', 'LICENSE', 'packaging/apt',
                   'tools/package_linux.py', 'tools/package_ros.py', 'tools/ros_packages.py',
                   'tools/package_common.py', 'tools/apt_repo.py', 'tools/version.py',
-                  'tools/setup_linux.sh', 'tools/ros.Dockerfile', 'tools/validate.py')),
+                  'tools/setup_linux.sh', 'tools/ros.Dockerfile', 'tools/validate.py'),
+          after=('deb', 'ros-deb'),
+          locks=('docker-ros-jazzy',)),
     # Each IDF app is built from inside its directory, so every relative path
     # (build dir, sdkconfig, defaults files) resolves against the app.
     Check('fw', 'firmware build, zero warnings', idf_build('firmware'),
-          build_dir=ROOT / 'firmware/build', inputs=FW_APP_INPUTS),
+          build_dir=ROOT / 'firmware/build', inputs=FW_APP_INPUTS,
+          locks=('firmware/build',)),
     Check('fw-nolog', 'firmware build with console logs off, zero warnings',
           idf_build('firmware', *NOLOG), build_dir=ROOT / 'firmware/build_variant', inputs=FW_APP_INPUTS),
     Check('fw-hil-app', 'HIL test app build, zero warnings', idf_build('firmware/test/uart_comm'),
@@ -810,7 +845,8 @@ CHECKS = [
           plan_fw_package,
           inputs=('firmware', ':(exclude)firmware/test', 'protocol', 'cmake/DriveLinkVersion.cmake',
                   'VERSION', 'LICENSE', 'tools/package_fw.py', 'tools/package_common.py',
-                  'tools/version.py', 'tools/validate.py')),
+                  'tools/version.py', 'tools/validate.py'),
+          locks=('firmware/build',)),
 ]
 
 
@@ -1359,8 +1395,30 @@ def load_worktree_state(state_file):
     return loaded if isinstance(loaded, dict) else {}
 
 
+def _console_print(*lines, lock=None):
+    with (lock or _CONSOLE_LOCK):
+        for line in lines:
+            print(line, flush=True)
+
+
+def _write_text_atomic(path, text, *, prefix):
+    """Write `text` to `path` via a same-directory temp file and os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                         prefix=prefix, suffix='.tmp', delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(text)
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def save_worktree_state(state_file, state):
-    _write_json_atomic(state_file, state, prefix='state-', indent=1)
+    with _WORKTREE_STATE_LOCK:
+        _write_json_atomic(state_file, state, prefix='state-', indent=1)
 
 
 def format_reused_note(execution, current_worktree):
@@ -1382,7 +1440,13 @@ def format_reused_note(execution, current_worktree):
 
 def write_report(report):
     """Publish only complete reports, preserving the last one if writing fails."""
-    _write_json_atomic(OUT / 'summary.json', report, prefix='summary-')
+    with _REPORT_LOCK:
+        _write_json_atomic(OUT / 'summary.json', report, prefix='summary-')
+
+
+def write_summary_text(lines):
+    with _REPORT_LOCK:
+        _write_text_atomic(OUT / 'summary.txt', '\n'.join(lines) + '\n', prefix='summary-txt-')
 
 
 def format_duration(seconds):
@@ -1437,7 +1501,7 @@ def warning_lines(output):
     return [line for line in output.splitlines() if 'warning:' in line]
 
 
-def execute(program, step, env, log, verbose):
+def execute(program, step, env, log, verbose, *, line_prefix='', console_lock=None):
     lines = []
     # A timed-out/crashed test can leave a descendant holding stdout. A pipe's
     # EOF then never arrives, even after CTest exits. Tail a regular file until
@@ -1463,7 +1527,7 @@ def execute(program, step, env, log, verbose):
                     lines.append(line)
                     log.write(line + '\n')
                     if verbose:
-                        print(line, flush=True)
+                        _console_print(f'{line_prefix}{line}', lock=console_lock)
                 log.flush()
                 if exited:
                     break
@@ -1472,19 +1536,21 @@ def execute(program, step, env, log, verbose):
     return process.returncode, lines
 
 
-def run_step(name, step, log, verbose):
+def run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
     """Run one step. Returns True if it passed only after a compiler-crash retry."""
     env = step.env or os.environ
     program = shutil.which(step.argv[0], path=env.get('PATH'))
     if not program:
         raise Failed(f'{step.title}: {step.argv[0]} not found')
+    prefix = (f'[{name}] ' if verbose and not GROUPS else '') if line_prefix is None else line_prefix
     header = f"$ {' '.join(map(str, step.argv))}   (in {step.cwd})"
     log.write(header + '\n')
     if GROUPS:
-        print(f'::group::{name}: {step.title}', flush=True)
+        _console_print(f'::group::{name}: {step.title}', lock=console_lock)
     if verbose:
-        print(header, flush=True)
-    code, lines = execute(program, step, env, log, verbose)
+        _console_print(f'{prefix}{header}', lock=console_lock)
+    code, lines = execute(program, step, env, log, verbose,
+                          line_prefix=prefix, console_lock=console_lock)
     # The Windows xtensa GCC now and then segfaults on an IDF source in a full
     # build (firmware/CLAUDE.md, "Build traps"). The build tool resumes where
     # it stopped, so run the step once more. A crash that is not random fails
@@ -1492,10 +1558,11 @@ def run_step(name, step, log, verbose):
     crashed = code != 0 and any('internal compiler error' in line for line in lines)
     if crashed:
         log.write('Compiler crash: running this step once more\n')
-        code, again = execute(program, step, env, log, verbose)
+        code, again = execute(program, step, env, log, verbose,
+                              line_prefix=prefix, console_lock=console_lock)
         lines += again
     if GROUPS:
-        print('::endgroup::', flush=True)
+        _console_print('::endgroup::', lock=console_lock)
     if code != 0:
         raise Failed(f'{step.title} failed (exit {code})', '\n'.join(lines[-25:]))
     warnings = warning_lines('\n'.join(lines)) if step.warning_free else []
@@ -1535,8 +1602,15 @@ def check_ccache_status(check_name, steps):
     return 'off'
 
 
-def run_check(check, steps, previous, verbose, timings=None):
+def run_check(check, steps, previous, verbose, timings=None, *,
+              step_gate=None, line_prefix=None, console_lock=None):
     """Run the steps. Returns True if a step needed its compiler-crash retry."""
+    if step_gate is None:
+        step_gate = getattr(_STEP_RUN_CONTEXT, 'step_gate', None)
+    if line_prefix is None:
+        line_prefix = getattr(_STEP_RUN_CONTEXT, 'line_prefix', None)
+    if console_lock is None:
+        console_lock = getattr(_STEP_RUN_CONTEXT, 'console_lock', None)
     with open(OUT / f'{check.name}.log', 'w', encoding='utf-8') as log:
         if previous.get('warned') and check.build_dir and check.build_dir.is_dir():
             # Ninja would not recompile the file that warned, and the warning
@@ -1544,18 +1618,315 @@ def run_check(check, steps, previous, verbose, timings=None):
             log.write(f'The last run had warnings: removing {check.build_dir}\n')
             shutil.rmtree(check.build_dir)
         retried = False
-        for step in steps:
-            step_started = time.monotonic()
-            try:
-                if run_step(check.name, step, log, verbose):
-                    retried = True
-            finally:
-                if timings is not None:
-                    timings.append({
-                        'title': step.title,
-                        'duration_seconds': round(time.monotonic() - step_started, 3),
-                    })
+        for idx, step in enumerate(steps):
+            gate = step_gate(step.kind, first=(idx == 0)) if step_gate is not None else contextlib.nullcontext()
+            with gate:
+                step_started_at = utc_now()
+                step_started = time.monotonic()
+                try:
+                    if run_step(check.name, step, log, verbose,
+                                line_prefix=line_prefix, console_lock=console_lock):
+                        retried = True
+                finally:
+                    if timings is not None:
+                        timings.append({
+                            'title': step.title,
+                            'kind': step.kind,
+                            'started_at': step_started_at,
+                            'finished_at': utc_now(),
+                            'duration_seconds': round(time.monotonic() - step_started, 3),
+                        })
         return retried
+
+
+def _format_check_line(check_name, result, record, seconds):
+    ccache_note = ' (ccache: off)' if record['ccache'] == 'off' else ''
+    line = f'  {check_name:<11} {result}{ccache_note}' + (f'   [{seconds}]' if seconds else '')
+    if result.startswith('FAIL'):
+        line += f'\n              log: build/validate/{check_name}.log'
+    return line
+
+
+def _print_check_outcome(line, detail, *, lock=None):
+    lines = [line]
+    if detail:
+        lines.extend('      | ' + text for text in detail.splitlines())
+    _console_print(*lines, lock=lock)
+
+
+def _execute_check_item(item, records, report, state, state_file, passes_file, shared_passes,
+                        verbose, concurrency):
+    check, steps, covered, _, _, _ = item
+    record = records[check.name]
+    record['input_fingerprint'] = covered
+    record['concurrency'] = concurrency
+    detail = ''
+    started = time.monotonic()
+    exec_source = dict(report['source']) if isinstance(report.get('source'), dict) else {}
+    exec_source.setdefault('worktree', str(ROOT.resolve()))
+    execution = {'source': exec_source, 'started_at': utc_now(), 'finished_at': None}
+    with _WORKTREE_STATE_LOCK:
+        raw_prev = state.get(check.name)
+        previous = dict(raw_prev) if isinstance(raw_prev, dict) else {}
+    state_entry = {
+        'warned': False,
+        'build_dir': str(check.build_dir) if check.build_dir else None,
+    }
+    step_timings = []
+    retried = False
+    try:
+        retried = run_check(check, steps, previous, verbose, step_timings)
+        result = 'pass (after one retry of a compiler crash)' if retried else 'pass'
+        record['status'] = 'passed'
+        record['compiler_crash_retried'] = retried
+    except Failed as failure:
+        result, detail = f'FAIL: {failure}', failure.detail
+        state_entry['warned'] = bool(failure.warned)
+        record['status'] = 'failed'
+        record['failure_reason'] = str(failure)
+        record['diagnostic_excerpt'] = failure.detail or None
+        if GROUPS:
+            _console_print(f'::error::{check.name}: {failure}')
+    elapsed = time.monotonic() - started
+    seconds = f'{elapsed:.0f} s'
+    execution['finished_at'] = utc_now()
+    record['duration_seconds'] = round(elapsed, 3)
+    record['steps'] = step_timings
+    record['execution'] = execution
+    record['ccache'] = check_ccache_status(check.name, steps)
+    if (OUT / f'{check.name}.log').is_file():
+        record['log_path'] = str((OUT / f'{check.name}.log').resolve())
+    if record['status'] == 'passed' and covered:
+        pass_entry = {
+            'execution': execution,
+            'compiler_crash_retried': retried,
+            'log_path': record['log_path'],
+        }
+        if passes_file is not None:
+            record_shared_pass(check.name, covered, pass_entry, path=passes_file)
+            with _SHARED_PASSES_THREAD_LOCK:
+                shared_passes.setdefault(check.name, {})[covered] = pass_entry
+        else:
+            state_entry.update({'result': 'pass', 'fingerprint': covered, **pass_entry})
+    with _WORKTREE_STATE_LOCK:
+        state[check.name] = state_entry
+        snapshot = dict(state)
+        save_worktree_state(state_file, snapshot)
+    line = _format_check_line(check.name, result, record, seconds)
+    return line, detail, record['status'] == 'passed'
+
+
+class _CheckStepGate:
+    """Coordinate step build/test slots for one check, using a pre-reserved first slot."""
+
+    def __init__(self, cond, can_acquire, reserve, release, first_kind, on_fail=None):
+        self._cond = cond
+        self._can_acquire = can_acquire
+        self._reserve = reserve
+        self._release = release
+        self._first_unused = first_kind
+        self._on_fail = on_fail
+
+    @contextlib.contextmanager
+    def __call__(self, kind, *, first=False):
+        with self._cond:
+            if first and self._first_unused is not None:
+                self._first_unused = None
+            else:
+                while not self._can_acquire(kind):
+                    self._cond.wait()
+                self._reserve(kind)
+        try:
+            yield
+        except BaseException:
+            with self._cond:
+                if self._on_fail is not None:
+                    self._on_fail()
+                self._release(kind)
+            raise
+        else:
+            with self._cond:
+                self._release(kind)
+
+    def release_unused(self, *, mark_failed=False):
+        with self._cond:
+            if mark_failed and self._on_fail is not None:
+                self._on_fail()
+            if self._first_unused is not None:
+                kind = self._first_unused
+                self._first_unused = None
+                self._release(kind)
+
+
+def _apply_static_item(item, records, report):
+    check, _, covered, result, reused_entry, from_shared = item
+    record = records[check.name]
+    record['input_fingerprint'] = covered
+    seconds = ''
+    if result == 'reused':
+        record['status'] = 'reused'
+        execution = reused_entry.get('execution')
+        record['execution'] = execution if isinstance(execution, dict) else None
+        retried = reused_entry.get('compiler_crash_retried')
+        record['compiler_crash_retried'] = retried if isinstance(retried, bool) else None
+        if from_shared:
+            candidate = reused_entry.get('log_path')
+            if isinstance(candidate, str) and candidate and Path(candidate).is_file():
+                record['log_path'] = candidate
+        elif (OUT / f'{check.name}.log').is_file():
+            record['log_path'] = str((OUT / f'{check.name}.log').resolve())
+        result = 'pass (unchanged)'
+        current_wt = (report['source'].get('worktree')
+                      if isinstance(report.get('source'), dict) else None) or str(ROOT.resolve())
+        seconds = format_reused_note(record['execution'], current_wt)
+    elif result and result.startswith('UNAVAILABLE'):
+        record['status'] = 'unavailable'
+        record['failure_reason'] = result.partition(': ')[2]
+    line = _format_check_line(check.name, result, record, seconds)
+    return line, record['status'] == 'reused'
+
+
+def _run_scheduled(work, records, report, state, state_file, passes_file, shared_passes,
+                   verbose, fail_fast, concurrency, max_builds):
+    """Run selected checks under `concurrency` (`builds` or `full`), returning summary lines in `CHECKS` order."""
+    summary_lines = {}
+    selected_names = {check.name for check, *_ in work}
+    cond = threading.Condition()
+    active_locks = set()
+    active_builds = 0
+    test_active = False
+    done = set()
+    failed = False
+    running = 0
+    pending = []
+
+    for item in work:
+        check, _, covered, result, _, _ = item
+        if result is None:
+            pending.append(item)
+            continue
+        if fail_fast and failed:
+            records[check.name]['input_fingerprint'] = covered
+            records[check.name]['status'] = 'skipped_after_failure'
+            line = _format_check_line(check.name, 'not run (--fail-fast)', records[check.name], '')
+            ok = False
+        else:
+            line, ok = _apply_static_item(item, records, report)
+            if not ok:
+                failed = True
+        summary_lines[check.name] = line
+        _print_check_outcome(line, '')
+        done.add(check.name)
+
+    def can_acquire(kind):
+        if kind == 'build':
+            return active_builds < max_builds
+        return (not test_active) if concurrency == 'builds' else True
+
+    def reserve(kind):
+        nonlocal active_builds, test_active
+        if kind == 'build':
+            active_builds += 1
+        elif concurrency == 'builds':
+            test_active = True
+
+    def release(kind):
+        nonlocal active_builds, test_active
+        if kind == 'build':
+            active_builds -= 1
+        elif concurrency == 'builds':
+            test_active = False
+        cond.notify_all()
+
+    def mark_failed():
+        nonlocal failed
+        failed = True
+
+    threads = []
+    line_prefix_tpl = '[{name}] ' if (verbose and not GROUPS) else ''
+
+    def worker(item, gate):
+        nonlocal running, failed
+        check = item[0]
+        _STEP_RUN_CONTEXT.step_gate = gate
+        _STEP_RUN_CONTEXT.line_prefix = line_prefix_tpl.format(name=check.name)
+        _STEP_RUN_CONTEXT.console_lock = _CONSOLE_LOCK
+        passed = False
+        try:
+            line, detail, passed = _execute_check_item(
+                item, records, report, state, state_file, passes_file, shared_passes,
+                verbose, concurrency,
+            )
+            summary_lines[check.name] = line
+            _print_check_outcome(line, detail)
+        except BaseException:
+            if check.name not in summary_lines:
+                records[check.name]['status'] = 'failed'
+                summary_lines[check.name] = _format_check_line(check.name, 'FAIL: internal error',
+                                                               records[check.name], '')
+            raise
+        finally:
+            for attr in ('step_gate', 'line_prefix', 'console_lock'):
+                if hasattr(_STEP_RUN_CONTEXT, attr):
+                    delattr(_STEP_RUN_CONTEXT, attr)
+            gate.release_unused(mark_failed=not passed)
+            with cond:
+                active_locks.difference_update(check.locks)
+                done.add(check.name)
+                if not passed:
+                    failed = True
+                running -= 1
+                cond.notify_all()
+
+    with cond:
+        while pending or running > 0:
+            if fail_fast and failed and pending:
+                for item in pending:
+                    check, _, covered, *_ = item
+                    record = records[check.name]
+                    record['input_fingerprint'] = covered
+                    record['status'] = 'skipped_after_failure'
+                    line = _format_check_line(check.name, 'not run (--fail-fast)', record, '')
+                    summary_lines[check.name] = line
+                    _print_check_outcome(line, '')
+                    done.add(check.name)
+                pending.clear()
+                continue
+            dispatched = False
+            remaining = []
+            for item in pending:
+                check, steps, *_ = item
+                deps_ready = all(dep in done for dep in check.after if dep in selected_names)
+                locks_free = not (set(check.locks) & active_locks)
+                first_kind = steps[0].kind if steps else None
+                slot_ready = True if first_kind is None else can_acquire(first_kind)
+                if not (fail_fast and failed) and deps_ready and locks_free and slot_ready:
+                    active_locks.update(check.locks)
+                    if first_kind is not None:
+                        reserve(first_kind)
+                    running += 1
+                    dispatched = True
+                    gate = _CheckStepGate(cond, can_acquire, reserve, release, first_kind,
+                                          on_fail=mark_failed)
+                    _console_print(f'  {check.name:<11} running...')
+                    thread = threading.Thread(target=worker, args=(item, gate),
+                                              name=f'validate-{check.name}')
+                    threads.append(thread)
+                    thread.start()
+                else:
+                    remaining.append(item)
+            pending = remaining
+            if not dispatched:
+                if running == 0 and pending:
+                    stuck = ', '.join(item[0].name for item in pending)
+                    raise RuntimeError(f'deadlocked check dependencies: {stuck}')
+                if running > 0:
+                    cond.wait()
+
+    for thread in threads:
+        thread.join()
+
+    return [summary_lines[check.name] for check, *_ in work]
 
 
 def main(argv=None):
@@ -1567,6 +1938,10 @@ def main(argv=None):
     parser.add_argument('--fail-fast', action='store_true', help='stop at the first failure')
     parser.add_argument('--jobs', type=int, default=os.cpu_count() or 4,
                         help='compile jobs for the CMake builds (default: all CPUs)')
+    parser.add_argument('--concurrency', choices=CONCURRENCY_LEVELS, default=None,
+                        help='check scheduling level: serial, builds (default locally), or full')
+    parser.add_argument('--max-builds', type=int, default=DEFAULT_MAX_BUILDS, metavar='N',
+                        help=f'concurrent build steps under builds/full concurrency (default: {DEFAULT_MAX_BUILDS})')
     parser.add_argument('-v', '--verbose', action='store_true', help='show the command output')
     parser.add_argument('--list', action='store_true', help='list the checks and exit')
     parser.add_argument('--deps-key', action='store_true',
@@ -1585,6 +1960,8 @@ def main(argv=None):
     parser.add_argument('--check-ghcr', action='store_true',
                         help='with --ci-images, query GHCR for missing image tags/architectures')
     args = parser.parse_args(argv)
+    if args.max_builds < 1:
+        parser.error('--max-builds must be at least 1')
     sys.stdout.reconfigure(errors='replace')
 
     if args.affected is not None:
@@ -1602,13 +1979,16 @@ def main(argv=None):
             print(f"{check.name:<11} {check.about}{' (Windows only)' if check.windows_only else ''}")
         return 0
     chosen, left_out = select(args.mode, args.only, args.skip)
+    concurrency = args.concurrency or default_concurrency()
     report = {
         'schema_version': 1,
         'started_at': utc_now(),
         'finished_at': None,
+        'concurrency': concurrency,
         'source': source_snapshot(),
         'request': {'mode': args.mode, 'only': args.only, 'skip': args.skip,
-                    'force': args.force, 'fail_fast': args.fail_fast},
+                    'force': args.force, 'fail_fast': args.fail_fast,
+                    'concurrency': concurrency, 'max_builds': args.max_builds},
         'status': None,
         'full_gate_passed': False,
         'hardware_status': 'not_run',
@@ -1623,7 +2003,8 @@ def main(argv=None):
                   'input_fingerprint': None, 'duration_seconds': None,
                   'steps': None, 'log_path': None, 'failure_reason': None,
                   'diagnostic_excerpt': None, 'execution': None,
-                  'compiler_crash_retried': None, 'ccache': None}
+                  'compiler_crash_retried': None, 'ccache': None,
+                  'concurrency': None}
         records[check.name] = record
         report['checks'].append(record)
     verbose = args.verbose or GROUPS
@@ -1658,90 +2039,35 @@ def main(argv=None):
     for check, _, _, result, _, _ in work:
         if result and result.startswith('UNAVAILABLE'):
             print(f"  {check.name} cannot run here ({result.partition(': ')[2]})", flush=True)
-    bad = 0
-    for check, steps, covered, result, reused_entry, from_shared in work:
-        record = records[check.name]
-        record['input_fingerprint'] = covered
-        detail, seconds = '', ''
-        if result is None and bad and args.fail_fast:
-            result = 'not run (--fail-fast)'
-            record['status'] = 'skipped_after_failure'
-        elif result is None:
-            print(f'  {check.name:<11} running...', flush=True)
-            started = time.monotonic()
-            exec_source = dict(report['source']) if isinstance(report.get('source'), dict) else {}
-            exec_source.setdefault('worktree', str(ROOT.resolve()))
-            execution = {'source': exec_source, 'started_at': utc_now(),
-                         'finished_at': None}
-            previous = state.get(check.name) if isinstance(state.get(check.name), dict) else {}
-            state_entry = {
-                'warned': False,
-                'build_dir': str(check.build_dir) if check.build_dir else None,
-            }
-            step_timings = []
-            try:
-                retried = run_check(check, steps, previous, verbose, step_timings)
-                result = 'pass (after one retry of a compiler crash)' if retried else 'pass'
-                record['status'] = 'passed'
-                record['compiler_crash_retried'] = retried
-            except Failed as failure:
-                result, detail = f'FAIL: {failure}', failure.detail
-                state_entry['warned'] = bool(failure.warned)
-                record['status'] = 'failed'
-                record['failure_reason'] = str(failure)
-                record['diagnostic_excerpt'] = failure.detail or None
-                if GROUPS:
-                    print(f'::error::{check.name}: {failure}', flush=True)
-            elapsed = time.monotonic() - started
-            seconds = f'{elapsed:.0f} s'
-            execution['finished_at'] = utc_now()
-            record['duration_seconds'] = round(elapsed, 3)
-            record['steps'] = step_timings
-            record['execution'] = execution
-            record['ccache'] = check_ccache_status(check.name, steps)
-            if (OUT / f'{check.name}.log').is_file():
-                record['log_path'] = str((OUT / f'{check.name}.log').resolve())
-            if record['status'] == 'passed' and covered:
-                pass_entry = {
-                    'execution': execution,
-                    'compiler_crash_retried': retried,
-                    'log_path': record['log_path'],
-                }
-                if passes_file is not None:
-                    record_shared_pass(check.name, covered, pass_entry, path=passes_file)
-                    shared_passes.setdefault(check.name, {})[covered] = pass_entry
-                else:
-                    state_entry.update({'result': 'pass', 'fingerprint': covered, **pass_entry})
-            state[check.name] = state_entry
-            save_worktree_state(state_file, state)
-        elif result == 'reused':
-            record['status'] = 'reused'
-            execution = reused_entry.get('execution')
-            record['execution'] = execution if isinstance(execution, dict) else None
-            retried = reused_entry.get('compiler_crash_retried')
-            record['compiler_crash_retried'] = retried if isinstance(retried, bool) else None
-            if from_shared:
-                candidate = reused_entry.get('log_path')
-                if isinstance(candidate, str) and candidate and Path(candidate).is_file():
-                    record['log_path'] = candidate
-            elif (OUT / f'{check.name}.log').is_file():
-                record['log_path'] = str((OUT / f'{check.name}.log').resolve())
-            result = 'pass (unchanged)'
-            current_wt = (report['source'].get('worktree')
-                          if isinstance(report.get('source'), dict) else None) or str(ROOT.resolve())
-            seconds = format_reused_note(record['execution'], current_wt)
-        elif result.startswith('UNAVAILABLE'):
-            record['status'] = 'unavailable'
-            record['failure_reason'] = result.partition(': ')[2]
-        bad += not result.startswith('pass')
-        ccache_note = ' (ccache: off)' if record['ccache'] == 'off' else ''
-        line = f'  {check.name:<11} {result}{ccache_note}' + (f'   [{seconds}]' if seconds else '')
-        if result.startswith('FAIL'):
-            line += f'\n              log: build/validate/{check.name}.log'
-        summary.append(line)
-        print(line, flush=True)
-        if detail:
-            print('\n'.join('      | ' + text for text in detail.splitlines()), flush=True)
+    if concurrency == 'serial':
+        failed = False
+        for item in work:
+            check, _, covered, result, _, _ = item
+            record = records[check.name]
+            record['input_fingerprint'] = covered
+            detail = ''
+            if result is None and failed and args.fail_fast:
+                line = _format_check_line(check.name, 'not run (--fail-fast)', record, '')
+                record['status'] = 'skipped_after_failure'
+                ok = False
+            elif result is None:
+                print(f'  {check.name:<11} running...', flush=True)
+                line, detail, ok = _execute_check_item(
+                    item, records, report, state, state_file, passes_file, shared_passes,
+                    verbose, concurrency,
+                )
+            else:
+                line, ok = _apply_static_item(item, records, report)
+            if not ok:
+                failed = True
+            summary.append(line)
+            _print_check_outcome(line, detail)
+    else:
+        summary.extend(_run_scheduled(
+            work, records, report, state, state_file, passes_file, shared_passes,
+            verbose, args.fail_fast, concurrency, args.max_builds,
+        ))
+    bad = sum(1 for check, *_ in work if records[check.name]['status'] not in ('passed', 'reused'))
 
     if left_out:
         summary.append(f"  not selected: {', '.join(left_out)}")
@@ -1751,7 +2077,7 @@ def main(argv=None):
         verdict += f' for {len(work)} of {len(work) + len(left_out)} checks; not the full gate'
     summary.append(f'Result: {verdict}')
     print('\n'.join(summary[-3:] if left_out else summary[-2:]), flush=True)
-    (OUT / 'summary.txt').write_text('\n'.join(summary) + '\n', encoding='utf-8')
+    write_summary_text(summary)
     report['finished_at'] = utc_now()
     report['status'] = 'failed' if bad else 'passed'
     report['full_gate_passed'] = args.mode == 'full' and not left_out and not bad

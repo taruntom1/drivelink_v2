@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import validate  # noqa: E402
 
 REAL_RUN_CHECK = validate.run_check
+REAL_RUN_STEP = validate.run_step
 
 
 class SelectTest(unittest.TestCase):
@@ -500,12 +501,14 @@ class RunTest(unittest.TestCase):
     def test_run_check_records_step_timings_in_order(self):
         steps = [
             validate.Step('first', [sys.executable, '-c', "print('one')"], cwd=self.out),
-            validate.Step('second', [sys.executable, '-c', "print('two')"], cwd=self.out),
+            validate.Step('second', [sys.executable, '-c', "print('two')"], cwd=self.out, kind='build'),
         ]
         timings = []
         self.assertFalse(validate.run_check(self.check, steps, {}, verbose=False, timings=timings))
         self.assertEqual([item['title'] for item in timings], ['first', 'second'])
+        self.assertEqual([item['kind'] for item in timings], ['test', 'build'])
         for item in timings:
+            self.assertLessEqual(item['started_at'], item['finished_at'])
             self.assertGreaterEqual(item['duration_seconds'], 0)
 
     def test_run_check_records_timings_up_to_failing_step(self):
@@ -519,15 +522,18 @@ class RunTest(unittest.TestCase):
             validate.run_check(self.check, steps, {}, verbose=False, timings=timings)
         self.assertEqual([item['title'] for item in timings], ['first', 'boom'])
         for item in timings:
+            self.assertEqual(item['kind'], 'test')
+            self.assertLessEqual(item['started_at'], item['finished_at'])
             self.assertGreaterEqual(item['duration_seconds'], 0)
 
     def test_run_check_records_single_entry_on_compiler_crash_retry(self):
         step = validate.Step('compile', [sys.executable, '-c', self.CRASH.format(always=False)],
-                             cwd=self.out, warning_free=True)
+                             cwd=self.out, warning_free=True, kind='build')
         timings = []
         self.assertTrue(validate.run_check(self.check, [step], {}, verbose=False, timings=timings))
         self.assertEqual(len(timings), 1)
         self.assertEqual(timings[0]['title'], 'compile')
+        self.assertEqual(timings[0]['kind'], 'build')
         self.assertGreaterEqual(timings[0]['duration_seconds'], 0)
 
     def test_exit_does_not_wait_for_a_descendant_holding_stdout(self):
@@ -590,7 +596,7 @@ class ReportTest(unittest.TestCase):
             validate.Step('step-b', ['y']),
         ])) for name in ('gen', 'native')]
         patches = {
-            'OUT': self.out, 'WINDOWS': False, 'GROUPS': False,
+            'OUT': self.out, 'WINDOWS': False, 'GROUPS': False, 'CI': False,
             'CHECKS': self.checks, 'revision': mock.Mock(return_value='aaaaaaa'),
             'source_snapshot': mock.Mock(side_effect=lambda: dict(self.source)),
             'shared_passes_path': mock.Mock(return_value=self.shared_passes),
@@ -606,7 +612,7 @@ class ReportTest(unittest.TestCase):
         (self.out / f'{check.name}.log').write_text('check output')
         if timings is not None:
             for step in steps:
-                timings.append({'title': step.title, 'duration_seconds': 0.1})
+                timings.append({'title': step.title, 'kind': step.kind, 'duration_seconds': 0.1})
         return False
 
     def run_main(self, *args):
@@ -620,6 +626,9 @@ class ReportTest(unittest.TestCase):
         code, report = self.run_main()
         self.assertEqual(code, 0)
         self.assertEqual(report['schema_version'], 1)
+        self.assertEqual(report['concurrency'], 'builds')
+        self.assertEqual(report['request']['concurrency'], 'builds')
+        self.assertEqual(report['request']['max_builds'], validate.DEFAULT_MAX_BUILDS)
         self.assertEqual(report['source'], self.source)
         self.assertEqual(report['status'], 'passed')
         self.assertTrue(report['full_gate_passed'])
@@ -630,6 +639,7 @@ class ReportTest(unittest.TestCase):
         shared = json.loads(self.shared_passes.read_text())['passes']
         for record in report['checks']:
             self.assertEqual(record['status'], 'passed')
+            self.assertEqual(record['concurrency'], 'builds')
             self.assertEqual(record['input_fingerprint'], 'input-hash')
             self.assertGreaterEqual(record['duration_seconds'], 0)
             self.assertTrue(Path(record['log_path']).is_absolute())
@@ -639,8 +649,8 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(state[record['name']], {'warned': False, 'build_dir': None})
             self.assertFalse(record['compiler_crash_retried'])
             self.assertEqual(record['steps'], [
-                {'title': 'step-a', 'duration_seconds': 0.1},
-                {'title': 'step-b', 'duration_seconds': 0.1},
+                {'title': 'step-a', 'kind': 'test', 'duration_seconds': 0.1},
+                {'title': 'step-b', 'kind': 'test', 'duration_seconds': 0.1},
             ])
         self.assertIsNone(report['checks'][0]['ccache'])
         self.assertEqual(report['checks'][1]['ccache'], 'off')
@@ -696,7 +706,7 @@ class ReportTest(unittest.TestCase):
         def fail(check, steps, previous, verbose, timings=None):
             (self.out / f'{check.name}.log').write_text('boom')
             if timings is not None:
-                timings.append({'title': steps[0].title, 'duration_seconds': 0.25})
+                timings.append({'title': steps[0].title, 'kind': steps[0].kind, 'duration_seconds': 0.25})
             raise validate.Failed('compile failed (exit 3)', 'boom', warned=True)
         validate.run_check.side_effect = fail
         code, report = self.run_main('full', '--fail-fast')
@@ -707,7 +717,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(failure['status'], 'failed')
         self.assertEqual(failure['failure_reason'], 'compile failed (exit 3)')
         self.assertEqual(failure['diagnostic_excerpt'], 'boom')
-        self.assertEqual(failure['steps'], [{'title': 'step-a', 'duration_seconds': 0.25}])
+        self.assertEqual(failure['steps'], [{'title': 'step-a', 'kind': 'test', 'duration_seconds': 0.25}])
         self.assertIsNotNone(failure['execution'])
         self.assertTrue(Path(failure['log_path']).is_file())
         self.assertEqual(skipped['status'], 'skipped_after_failure')
@@ -782,7 +792,9 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(code, 0)
         steps = report['checks'][0]['steps']
         self.assertEqual([item['title'] for item in steps], ['alpha', 'beta'])
+        self.assertEqual([item['kind'] for item in steps], ['test', 'test'])
         for item in steps:
+            self.assertLessEqual(item['started_at'], item['finished_at'])
             self.assertGreaterEqual(item['duration_seconds'], 0)
 
 
@@ -1906,6 +1918,501 @@ class CiImagesTest(unittest.TestCase):
             for dep in needs_map[job]:
                 if dep not in ('changes', 'images'):
                     self.assertIn(f"needs.{dep}.result == 'success'", cond, (job, dep))
+
+
+class SchedulerTest(unittest.TestCase):
+    """Fake-step scheduler tests for --concurrency {serial,builds,full}, after, locks, and fail-fast."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.out = self.root / 'build' / 'validate'
+        self.shared_passes = self.root / 'shared' / 'passes.json'
+        self.source = {'revision': 'c' * 40, 'dirty': False, 'worktree': str(self.root)}
+
+    def py_step(self, title, code='pass', *, kind='test'):
+        return validate.Step(title, [sys.executable, '-c', code], cwd=self.root, kind=kind)
+
+    def run_scheduler(self, checks, args, *, step_hook=None, ci=False, fingerprint_fn=None):
+        stdout = ReportTest.Output()
+
+        def tracked_run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
+            if step_hook is not None:
+                step_hook(name, step)
+            return REAL_RUN_STEP(name, step, log, verbose, line_prefix=line_prefix, console_lock=console_lock)
+
+        fp = fingerprint_fn or (lambda check: f'fp-{check.name}')
+        with mock.patch.object(validate, 'ROOT', self.root), \
+                mock.patch.object(validate, 'OUT', self.out), \
+                mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'GROUPS', False), \
+                mock.patch.object(validate, 'CI', ci), \
+                mock.patch.object(validate, 'CHECKS', checks), \
+                mock.patch.object(validate, 'revision', return_value='ccccccc'), \
+                mock.patch.object(validate, 'source_snapshot', return_value=dict(self.source)), \
+                mock.patch.object(validate, 'shared_passes_path', return_value=self.shared_passes), \
+                mock.patch.object(validate, 'fingerprint', side_effect=fp), \
+                mock.patch.object(validate, 'run_step', side_effect=tracked_run_step), \
+                mock.patch('sys.stdout', stdout):
+            code = validate.main(list(args))
+        report = json.loads((self.out / 'summary.json').read_text(encoding='utf-8'))
+        summary_txt = (self.out / 'summary.txt').read_text(encoding='utf-8')
+        return code, report, stdout.getvalue(), summary_txt
+
+    @staticmethod
+    def assert_no_test_overlaps(test_case, report):
+        intervals = []
+        for record in report['checks']:
+            for step in record.get('steps') or []:
+                if step.get('kind') == 'test':
+                    intervals.append((record['name'], step['title'], step['started_at'], step['finished_at']))
+        intervals.sort(key=lambda item: (item[2], item[3]))
+        for i in range(1, len(intervals)):
+            prev_name, prev_title, _, prev_end = intervals[i - 1]
+            cur_name, cur_title, cur_start, _ = intervals[i]
+            test_case.assertGreaterEqual(
+                cur_start, prev_end,
+                f'test steps overlapped: {prev_name}/{prev_title} ended {prev_end}, '
+                f'{cur_name}/{cur_title} started {cur_start}',
+            )
+
+    def test_step_kind_defaults_to_test_and_validates(self):
+        self.assertEqual(validate.Step('s', ['x']).kind, 'test')
+        self.assertEqual(validate.Step('s', ['x'], kind='build').kind, 'build')
+        with self.assertRaises(ValueError):
+            validate.Step('s', ['x'], kind='invalid')
+
+    def test_real_checks_after_locks_and_step_kinds(self):
+        by_name = {c.name: c for c in validate.CHECKS}
+        self.assertEqual(by_name['apt-repo'].after, ('deb',))
+        self.assertEqual(by_name['ros-deb-install'].after, ('deb', 'ros-deb'))
+        self.assertIn('firmware/build', by_name['fw'].locks)
+        self.assertIn('firmware/build', by_name['fw-package'].locks)
+        for linux_check in ('host-linux', 'agent', 'deb', 'ros'):
+            self.assertIn('linux-deps', by_name[linux_check].locks)
+        self.assertIn('docker-ros-jazzy', by_name['ros-jazzy'].locks)
+        self.assertIn('docker-ros-jazzy', by_name['ros-deb-install'].locks)
+
+        # Dependency graph in CHECKS must reference valid checks and be acyclic.
+        visiting, visited = set(), set()
+
+        def visit(name):
+            if name in visited:
+                return
+            self.assertNotIn(name, visiting)
+            visiting.add(name)
+            for dep in by_name[name].after:
+                self.assertIn(dep, by_name)
+                visit(dep)
+            visiting.remove(name)
+            visited.add(name)
+
+        for check in validate.CHECKS:
+            visit(check.name)
+
+        with mock.patch.object(validate, 'need_yaml'), \
+                mock.patch.object(validate, 'need'), \
+                mock.patch.object(validate, 'need_docker'), \
+                mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'CI', False), \
+                mock.patch.object(validate, 'linux_probe', return_value=None), \
+                mock.patch.object(validate, 'find_ccache', return_value=None), \
+                mock.patch.object(validate, 'idf_env', return_value={'IDF_PATH': '/idf'}), \
+                mock.patch.object(validate, 'fw_version_matches', return_value=True), \
+                mock.patch.object(validate.Path, 'is_dir', return_value=True), \
+                mock.patch.dict(sys.modules, {'package_linux': mock.Mock(
+                    os_release=mock.Mock(return_value=('ubuntu', '26.04')),
+                    gui_supported=mock.Mock(return_value=True))}), \
+                mock.patch.dict(sys.modules, {'version': mock.Mock(full=mock.Mock(return_value='0.3.2'))}):
+            self.assertTrue(all(s.kind == 'test' for s in validate.plan_gen('4')))
+            self.assertEqual([s.kind for s in validate.plan_native('4')], ['build', 'build', 'test'])
+            self.assertEqual([s.kind for s in validate.plan_host('linux', 'linux', '4')],
+                             ['build', 'build', 'test', 'test', 'test'])
+            self.assertEqual([s.kind for s in validate.plan_agent('4')], ['build', 'build', 'test'])
+            self.assertEqual([s.kind for s in validate.plan_deb('4')], ['build'])
+            self.assertEqual([s.kind for s in validate.plan_apt_repo('4')], ['build', 'test'])
+            self.assertEqual([s.kind for s in validate.plan_ros('4')], ['build', 'build', 'test'])
+            self.assertEqual([s.kind for s in validate.plan_ros_jazzy('4')],
+                             ['build', 'build', 'build', 'test'])
+            self.assertEqual([s.kind for s in validate.plan_ros_deb('4')],
+                             ['build', 'build', 'build', 'build'])
+            self.assertEqual([s.kind for s in validate.plan_ros_deb_install('4')],
+                             ['build', 'build', 'test', 'test'])
+            self.assertEqual([s.kind for s in validate.idf_build('firmware')('4')], ['build'])
+            self.assertEqual([s.kind for s in validate.plan_fw_package('4')], ['build', 'build'])
+            self.assertEqual([s.kind for s in validate.plan_guide('4')], ['test', 'build', 'test'])
+
+        with mock.patch.object(validate, 'CI', True), \
+                mock.patch.object(validate, 'need_docker'):
+            self.assertEqual([s.kind for s in validate.plan_ros_deb('4')], ['build'])
+            self.assertEqual([s.kind for s in validate.plan_ros_deb_install('4')], ['test'])
+
+    def test_builds_mode_overlaps_builds_up_to_max_and_never_overlaps_tests(self):
+        checks = [
+            validate.Check(name, '', lambda _jobs, n=name: [
+                self.py_step('build', "import time; time.sleep(0.05)", kind='build'),
+                self.py_step('test', "import time; time.sleep(0.05)", kind='test'),
+            ])
+            for name in ('a', 'b', 'c')
+        ]
+        lock = threading.Lock()
+        build_barrier = threading.Barrier(2, timeout=5)
+        stdout = ReportTest.Output()
+        active = {'build': 0, 'test': 0}
+        peaks = {'build': 0, 'test': 0}
+        entered_builds = 0
+
+        def counting_run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
+            nonlocal entered_builds
+            wait = False
+            with lock:
+                active[step.kind] += 1
+                peaks[step.kind] = max(peaks[step.kind], active[step.kind])
+                if step.kind == 'build' and entered_builds < 2:
+                    entered_builds += 1
+                    wait = True
+            try:
+                if wait:
+                    build_barrier.wait()
+                return REAL_RUN_STEP(name, step, log, verbose, line_prefix=line_prefix, console_lock=console_lock)
+            finally:
+                with lock:
+                    active[step.kind] -= 1
+
+        with mock.patch.object(validate, 'ROOT', self.root), \
+                mock.patch.object(validate, 'OUT', self.out), \
+                mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'GROUPS', False), \
+                mock.patch.object(validate, 'CI', False), \
+                mock.patch.object(validate, 'CHECKS', checks), \
+                mock.patch.object(validate, 'revision', return_value='ccccccc'), \
+                mock.patch.object(validate, 'source_snapshot', return_value=dict(self.source)), \
+                mock.patch.object(validate, 'shared_passes_path', return_value=self.shared_passes), \
+                mock.patch.object(validate, 'fingerprint', side_effect=lambda c: f'fp-{c.name}'), \
+                mock.patch.object(validate, 'run_step', side_effect=counting_run_step), \
+                mock.patch('sys.stdout', stdout):
+            code = validate.main(['full', '--concurrency', 'builds', '--max-builds', '2'])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(peaks['build'], 2)
+        self.assertEqual(peaks['test'], 1)
+        report = json.loads((self.out / 'summary.json').read_text(encoding='utf-8'))
+        self.assertEqual(report['concurrency'], 'builds')
+        self.assert_no_test_overlaps(self, report)
+
+    def test_full_mode_overlaps_tests_while_capping_builds(self):
+        checks = [
+            validate.Check(name, '', lambda _jobs: [
+                self.py_step('build', kind='build'),
+                self.py_step('test', kind='test'),
+            ])
+            for name in ('a', 'b', 'c')
+        ]
+        lock = threading.Lock()
+        active = {'build': 0, 'test': 0}
+        peaks = {'build': 0, 'test': 0}
+        entered_test = 0
+        test_barrier = threading.Barrier(2, timeout=5)
+
+        def counting_run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
+            nonlocal entered_test
+            wait = False
+            with lock:
+                active[step.kind] += 1
+                peaks[step.kind] = max(peaks[step.kind], active[step.kind])
+                if step.kind == 'test' and entered_test < 2:
+                    entered_test += 1
+                    wait = True
+            try:
+                if wait:
+                    test_barrier.wait()
+                return REAL_RUN_STEP(name, step, log, verbose, line_prefix=line_prefix, console_lock=console_lock)
+            finally:
+                with lock:
+                    active[step.kind] -= 1
+
+        with mock.patch.object(validate, 'ROOT', self.root), \
+                mock.patch.object(validate, 'OUT', self.out), \
+                mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'GROUPS', False), \
+                mock.patch.object(validate, 'CI', False), \
+                mock.patch.object(validate, 'CHECKS', checks), \
+                mock.patch.object(validate, 'revision', return_value='ccccccc'), \
+                mock.patch.object(validate, 'source_snapshot', return_value=dict(self.source)), \
+                mock.patch.object(validate, 'shared_passes_path', return_value=self.shared_passes), \
+                mock.patch.object(validate, 'fingerprint', side_effect=lambda c: f'fp-{c.name}'), \
+                mock.patch.object(validate, 'run_step', side_effect=counting_run_step), \
+                mock.patch('sys.stdout', ReportTest.Output()):
+            code = validate.main(['full', '--concurrency', 'full', '--max-builds', '2'])
+
+        self.assertEqual(code, 0)
+        self.assertLessEqual(peaks['build'], 2)
+        self.assertGreaterEqual(peaks['test'], 2)
+        report = json.loads((self.out / 'summary.json').read_text(encoding='utf-8'))
+        self.assertEqual(report['concurrency'], 'full')
+
+    def test_serial_mode_never_overlaps_and_keeps_order(self):
+        checks = [
+            validate.Check(name, '', lambda _jobs: [
+                self.py_step('build', kind='build'),
+                self.py_step('test', kind='test'),
+            ])
+            for name in ('first', 'second', 'third')
+        ]
+        lock = threading.Lock()
+        active = 0
+        peak = 0
+        seen = []
+
+        def counting_run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+                seen.append((name, step.title))
+            try:
+                return REAL_RUN_STEP(name, step, log, verbose, line_prefix=line_prefix, console_lock=console_lock)
+            finally:
+                with lock:
+                    active -= 1
+
+        with mock.patch.object(validate, 'ROOT', self.root), \
+                mock.patch.object(validate, 'OUT', self.out), \
+                mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'GROUPS', False), \
+                mock.patch.object(validate, 'CI', False), \
+                mock.patch.object(validate, 'CHECKS', checks), \
+                mock.patch.object(validate, 'revision', return_value='ccccccc'), \
+                mock.patch.object(validate, 'source_snapshot', return_value=dict(self.source)), \
+                mock.patch.object(validate, 'shared_passes_path', return_value=self.shared_passes), \
+                mock.patch.object(validate, 'fingerprint', side_effect=lambda c: f'fp-{c.name}'), \
+                mock.patch.object(validate, 'run_step', side_effect=counting_run_step), \
+                mock.patch('sys.stdout', ReportTest.Output()):
+            code = validate.main(['full', '--concurrency', 'serial'])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(peak, 1)
+        self.assertEqual(seen, [
+            ('first', 'build'), ('first', 'test'),
+            ('second', 'build'), ('second', 'test'),
+            ('third', 'build'), ('third', 'test'),
+        ])
+
+    def test_after_rules_and_unselected_or_reused_dependencies(self):
+        checks = [
+            validate.Check('deb', '', lambda _j: [self.py_step('pkg', "import time; time.sleep(0.05)", kind='build')]),
+            validate.Check('ros-deb', '', lambda _j: [self.py_step('bloom', "import time; time.sleep(0.05)", kind='build')]),
+            validate.Check('apt-repo', '', lambda _j: [self.py_step('repo', kind='build')], after=('deb',)),
+            validate.Check('ros-deb-install', '', lambda _j: [self.py_step('inst', kind='build')],
+                           after=('deb', 'ros-deb')),
+        ]
+        code, report, _, _ = self.run_scheduler(checks, ['full', '--concurrency', 'builds', '--max-builds', '4'])
+        self.assertEqual(code, 0)
+        by_name = {r['name']: r for r in report['checks']}
+        self.assertGreaterEqual(by_name['apt-repo']['execution']['started_at'],
+                                by_name['deb']['execution']['finished_at'])
+        self.assertGreaterEqual(by_name['ros-deb-install']['execution']['started_at'],
+                                by_name['deb']['execution']['finished_at'])
+        self.assertGreaterEqual(by_name['ros-deb-install']['execution']['started_at'],
+                                by_name['ros-deb']['execution']['finished_at'])
+
+        # Unselected dependencies do not block --only apt-repo.
+        code_only, rep_only, _, _ = self.run_scheduler(
+            checks, ['--only', 'apt-repo', '--force', '--concurrency', 'builds'])
+        self.assertEqual(code_only, 0)
+        self.assertEqual({r['name']: r['status'] for r in rep_only['checks']}['apt-repo'], 'passed')
+
+        # Reused dependencies do not block a changed downstream check.
+        code_reused, rep_reused, _, _ = self.run_scheduler(
+            checks, ['--only', 'deb', 'apt-repo', '--concurrency', 'builds'],
+            fingerprint_fn=lambda c: 'fp-deb' if c.name == 'deb' else 'fp-apt-v2',
+        )
+        self.assertEqual(code_reused, 0)
+        statuses = {r['name']: r['status'] for r in rep_reused['checks']}
+        self.assertEqual(statuses['deb'], 'reused')
+        self.assertEqual(statuses['apt-repo'], 'passed')
+
+        # Cyclic dependencies raise RuntimeError instead of hanging.
+        cyclic = [
+            validate.Check('x', '', lambda _j: [self.py_step('s', kind='build')], after=('y',)),
+            validate.Check('y', '', lambda _j: [self.py_step('s', kind='build')], after=('x',)),
+        ]
+        with self.assertRaises(RuntimeError):
+            self.run_scheduler(cyclic, ['full', '--force', '--concurrency', 'builds'])
+
+    def test_locks_serialize_shared_resources_while_allowing_unrelated_overlap(self):
+        checks = [
+            validate.Check('fw', '', lambda _j: [self.py_step('idf', "import time; time.sleep(0.05)", kind='build')],
+                           locks=('firmware/build',)),
+            validate.Check('fw-nolog', '', lambda _j: [self.py_step('idf', kind='build')]),
+            validate.Check('fw-package', '', lambda _j: [self.py_step('idf', kind='build')],
+                           locks=('firmware/build',)),
+        ]
+        lock = threading.Lock()
+        active_locked = 0
+        peak_locked = 0
+        overlap_barrier = threading.Barrier(2, timeout=5)
+        paired = {'done': False}
+
+        def counting_run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
+            nonlocal active_locked, peak_locked
+            is_locked = name in ('fw', 'fw-package')
+            wait = False
+            with lock:
+                if is_locked:
+                    active_locked += 1
+                    peak_locked = max(peak_locked, active_locked)
+                if name in ('fw', 'fw-nolog') and not paired['done']:
+                    wait = True
+            try:
+                if wait:
+                    overlap_barrier.wait()
+                    with lock:
+                        paired['done'] = True
+                return REAL_RUN_STEP(name, step, log, verbose, line_prefix=line_prefix, console_lock=console_lock)
+            finally:
+                if is_locked:
+                    with lock:
+                        active_locked -= 1
+
+        with mock.patch.object(validate, 'ROOT', self.root), \
+                mock.patch.object(validate, 'OUT', self.out), \
+                mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'GROUPS', False), \
+                mock.patch.object(validate, 'CI', False), \
+                mock.patch.object(validate, 'CHECKS', checks), \
+                mock.patch.object(validate, 'revision', return_value='ccccccc'), \
+                mock.patch.object(validate, 'source_snapshot', return_value=dict(self.source)), \
+                mock.patch.object(validate, 'shared_passes_path', return_value=self.shared_passes), \
+                mock.patch.object(validate, 'fingerprint', side_effect=lambda c: f'fp-{c.name}'), \
+                mock.patch.object(validate, 'run_step', side_effect=counting_run_step), \
+                mock.patch('sys.stdout', ReportTest.Output()):
+            code = validate.main(['full', '--concurrency', 'builds', '--max-builds', '3'])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(peak_locked, 1)
+        self.assertTrue(paired['done'])
+
+    def test_fail_fast_in_builds_cancels_unstarted_and_lets_running_step_finish(self):
+        checks = [
+            validate.Check('a', '', lambda _j: [self.py_step('s', 'import sys; sys.exit(2)', kind='build')]),
+            validate.Check('b', '', lambda _j: [self.py_step('s', 'import time; time.sleep(0.15)', kind='build')]),
+            validate.Check('c', '', lambda _j: [self.py_step('s', 'pass', kind='build')]),
+        ]
+        started_ab = threading.Barrier(2, timeout=5)
+
+        def sync_run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
+            if name in ('a', 'b'):
+                started_ab.wait()
+            return REAL_RUN_STEP(name, step, log, verbose, line_prefix=line_prefix, console_lock=console_lock)
+
+        with mock.patch.object(validate, 'ROOT', self.root), \
+                mock.patch.object(validate, 'OUT', self.out), \
+                mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'GROUPS', False), \
+                mock.patch.object(validate, 'CI', False), \
+                mock.patch.object(validate, 'CHECKS', checks), \
+                mock.patch.object(validate, 'revision', return_value='ccccccc'), \
+                mock.patch.object(validate, 'source_snapshot', return_value=dict(self.source)), \
+                mock.patch.object(validate, 'shared_passes_path', return_value=self.shared_passes), \
+                mock.patch.object(validate, 'fingerprint', side_effect=lambda c: f'fp-{c.name}'), \
+                mock.patch.object(validate, 'run_step', side_effect=sync_run_step), \
+                mock.patch('sys.stdout', ReportTest.Output()):
+            code = validate.main(['full', '--concurrency', 'builds', '--max-builds', '2', '--fail-fast'])
+
+        self.assertEqual(code, 1)
+        report = json.loads((self.out / 'summary.json').read_text(encoding='utf-8'))
+        by_name = {r['name']: r for r in report['checks']}
+        self.assertEqual(by_name['a']['status'], 'failed')
+        self.assertEqual(by_name['b']['status'], 'passed')
+        self.assertEqual(by_name['c']['status'], 'skipped_after_failure')
+        self.assertIsNone(by_name['c']['steps'])
+        self.assertIsNone(by_name['c']['log_path'])
+        self.assertIsNone(by_name['c']['execution'])
+        self.assertIsNone(by_name['c']['duration_seconds'])
+
+    def test_output_order_and_verbose_prefixes_with_clean_per_check_logs(self):
+        fast_done = threading.Event()
+        checks = [
+            validate.Check('slow', '', lambda _j: [self.py_step('s', "print('slow line')", kind='build')]),
+            validate.Check('fast', '', lambda _j: [self.py_step('s', "print('fast line')", kind='build')]),
+        ]
+
+        def ordered_run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
+            if name == 'slow':
+                self.assertTrue(fast_done.wait(timeout=5))
+            try:
+                return REAL_RUN_STEP(name, step, log, verbose, line_prefix=line_prefix, console_lock=console_lock)
+            finally:
+                if name == 'fast':
+                    fast_done.set()
+
+        stdout = ReportTest.Output()
+        with mock.patch.object(validate, 'ROOT', self.root), \
+                mock.patch.object(validate, 'OUT', self.out), \
+                mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'GROUPS', False), \
+                mock.patch.object(validate, 'CI', False), \
+                mock.patch.object(validate, 'CHECKS', checks), \
+                mock.patch.object(validate, 'revision', return_value='ccccccc'), \
+                mock.patch.object(validate, 'source_snapshot', return_value=dict(self.source)), \
+                mock.patch.object(validate, 'shared_passes_path', return_value=self.shared_passes), \
+                mock.patch.object(validate, 'fingerprint', side_effect=lambda c: f'fp-{c.name}'), \
+                mock.patch.object(validate, 'run_step', side_effect=ordered_run_step), \
+                mock.patch('sys.stdout', stdout):
+            code = validate.main(['full', '--concurrency', 'builds', '--max-builds', '2', '-v'])
+
+        self.assertEqual(code, 0)
+        out_text = stdout.getvalue()
+        self.assertLess(out_text.index('  fast        pass'), out_text.index('  slow        pass'))
+        self.assertIn('[slow] slow line', out_text)
+        self.assertIn('[fast] fast line', out_text)
+
+        slow_log = (self.out / 'slow.log').read_text(encoding='utf-8')
+        fast_log = (self.out / 'fast.log').read_text(encoding='utf-8')
+        self.assertIn('slow line', slow_log)
+        self.assertNotIn('[slow]', slow_log)
+        self.assertIn('fast line', fast_log)
+        self.assertNotIn('[fast]', fast_log)
+
+        summary_txt = (self.out / 'summary.txt').read_text(encoding='utf-8')
+        self.assertLess(summary_txt.index('  slow        pass'), summary_txt.index('  fast        pass'))
+        report = json.loads((self.out / 'summary.json').read_text(encoding='utf-8'))
+        self.assertEqual([r['name'] for r in report['checks']], ['slow', 'fast'])
+
+    def test_ci_defaults_to_serial_and_cli_overrides_work(self):
+        checks = [validate.Check('gen', '', lambda _j: [self.py_step('s')])]
+        with mock.patch.object(validate, 'CI', False):
+            self.assertEqual(validate.default_concurrency(), 'builds')
+        with mock.patch.object(validate, 'CI', True):
+            self.assertEqual(validate.default_concurrency(), 'serial')
+
+        _, rep_ci, _, _ = self.run_scheduler(checks, ['full'], ci=True)
+        self.assertEqual(rep_ci['concurrency'], 'serial')
+        self.assertEqual(rep_ci['checks'][0]['concurrency'], 'serial')
+
+        _, rep_override, _, _ = self.run_scheduler(checks, ['full', '--concurrency', 'full', '--force'], ci=True)
+        self.assertEqual(rep_override['concurrency'], 'full')
+        self.assertEqual(rep_override['checks'][0]['concurrency'], 'full')
+
+        with mock.patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
+            self.run_scheduler(checks, ['full', '--max-builds', '0'])
+
+    def test_concurrent_state_passes_and_report_writes_preserve_all_checks(self):
+        names = [f'c{i}' for i in range(6)]
+        checks = [validate.Check(n, '', lambda _j, name=n: [self.py_step('s', f"print('{name}')")]) for n in names]
+        code, report, _, summary_txt = self.run_scheduler(
+            checks, ['full', '--concurrency', 'full', '--max-builds', '4'])
+        self.assertEqual(code, 0)
+        self.assertEqual([r['name'] for r in report['checks']], names)
+        self.assertTrue(all(r['status'] == 'passed' for r in report['checks']))
+        state = json.loads((self.out / 'state.json').read_text(encoding='utf-8'))
+        self.assertEqual(set(state), set(names))
+        passes = json.loads(self.shared_passes.read_text(encoding='utf-8'))['passes']
+        self.assertEqual(set(passes), set(names))
+        for name in names:
+            self.assertIn(f'  {name:<11} pass', summary_txt)
 
 
 if __name__ == '__main__':

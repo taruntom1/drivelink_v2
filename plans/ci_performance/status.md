@@ -17,7 +17,7 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 | 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | merged | [#183](https://github.com/taruntom1/drivelink_v2/pull/183) |
 | 4 | Compiler and FetchContent caches in CI | merged | [#186](https://github.com/taruntom1/drivelink_v2/pull/186) |
 | 5 | Prebuilt CI images | merged | [#189](https://github.com/taruntom1/drivelink_v2/pull/189) |
-| 6 | Passes shared across worktrees | in review | [#191](https://github.com/taruntom1/drivelink_v2/pull/191) |
+| 6 | Passes shared across worktrees | merged | [#191](https://github.com/taruntom1/drivelink_v2/pull/191) |
 | 7 | Three concurrency levels | planned | |
 | Promote | `ci-performance` → `main` | planned | |
 
@@ -153,7 +153,7 @@ See Continuity in the [implementation plan](implementation.md#continuity).
 - **Measured effect:**
   - Post-merge Phase 5 push run `47654616722` on `ci-performance` passed across all `29` active jobs (`images-build`/`images` skipped) and saved all `18` warm `ccache` entries.
   - Local `validate.py full --skip guide` at `06f0f7e` passed all `16` available checks (`0` warnings) in `2119.9 s` (`35.3 min`); in a second fresh temporary worktree at `06f0f7e`, `python tools/validate.py full --skip guide` completed in **`4 s`** with **`16 / 16` checks `reused`** (vs `0 / 16` before Phase 6), preserving `execution.source.worktree` = `shared_passes_ci_performance` and `execution.source.revision` = `06f0f7e3d14e94ee07de4e9c71acac24af2f0d47`.
-  - PR [#191](https://github.com/taruntom1/drivelink_v2/pull/191) CI run (`47659621398`) passed all `21` selected jobs in **`521 s` (`8.68 min`)** wall clock (`images-build`/`images` skipped).
+  - PR [#191](https://github.com/taruntom1/drivelink_v2/pull/191) CI run (`47659621398`) passed all `21` selected jobs in **`521 s` (`8.68 min`)** wall clock (`images-build`/`images` skipped); post-merge push run `47663062241` on `ci-performance` passed all `29` active jobs (`images-build`/`images` skipped) after rerunning a transient `Host Windows tests (Qt MinGW 13.1)` timeout.
 - **Known limits:**
   - Shared passes are keyed by input fingerprint (`--force` is still required after a toolchain update or when a `reused` check's originating log file in another worktree has since been removed).
   - Locally on this Windows PC, `guide` was skipped because `node`/`npm` are not installed (`guide-preview` passed in CI).
