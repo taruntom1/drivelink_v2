@@ -20,7 +20,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 6 | ESP32-S3 aux target | merged | [#167](https://github.com/taruntom1/drivelink_v2/pull/167), review follow-up [#168](https://github.com/taruntom1/drivelink_v2/pull/168) |
 | 7 | Two-devkit HIL (first bring-up) | merged | [#185](https://github.com/taruntom1/drivelink_v2/pull/185) |
 | 8a | Closed-loop wire codecs | merged | [#188](https://github.com/taruntom1/drivelink_v2/pull/188) |
-| 8b | Closed-loop aux runtime and S3 timing | in review | |
+| 8b | Closed-loop aux runtime and S3 timing | in review | [#190](https://github.com/taruntom1/drivelink_v2/pull/190) |
 | 8c | DriveLink and host integration, powered bench | planned | |
 | 9 | STM32F411 target | planned | |
 | 10 | Aux bootloader and updates (the next core version) | planned | |
