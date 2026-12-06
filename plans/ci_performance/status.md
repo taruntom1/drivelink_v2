@@ -12,8 +12,8 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 | Phase | Scope | State | PR |
 |---|---|---|---|
 | 0 | Baseline, timings and timeouts | merged | [#180](https://github.com/taruntom1/drivelink_v2/pull/180) |
-| 1 | Builds that stay incremental | in review | [#181](https://github.com/taruntom1/drivelink_v2/pull/181) |
-| 2 | ccache everywhere, locally | planned | |
+| 1 | Builds that stay incremental | merged | [#181](https://github.com/taruntom1/drivelink_v2/pull/181) |
+| 2 | ccache everywhere, locally | in review | [#182](https://github.com/taruntom1/drivelink_v2/pull/182) |
 | 3 | CI job selection (path filter, amd64 on PRs, no `fw` job) | planned | |
 | 4 | Compiler and FetchContent caches in CI | planned | |
 | 5 | Prebuilt CI images | planned | |
@@ -75,3 +75,23 @@ See Continuity in the [implementation plan](implementation.md#continuity).
   - Qt 6's `qt6_import_qml_plugins` rewrites `*_conf.cmake` at configure time, causing `ninja -n` to report `80` speculative `AUTOMOC`/QML steps even with no code changes (`restat = 1` prunes them during `cmake --build`).
   - `windows-mingw` commit-only rebuilds still spend `~239 s` linking `drivelink-gui.exe` and `6` `gui_*_tests.exe` targets in Debug mode because `app_settings.cpp` updates `libdrivelink_gui_backend.a`.
 - **Deviations from the design:** none.
+
+### Phase 2 — ccache everywhere, locally ([#182](https://github.com/taruntom1/drivelink_v2/pull/182))
+
+- **Available to later phases:**
+  - `tools/validate.py` exports `CCACHE_WIN_VERSION` (`4.14.4`), `CCACHE_WIN_SHA256`, `CCACHE_WIN_URL`, `windows_ccache_dir()`, `find_ccache()`, `ccache_env()`, and `check_ccache_status()` ([ccache docs](../../docs/development.md#validation-toolsvalidatepy)).
+  - `tools/setup_windows.py ccache [--check] [--force] [--dir DIR]` downloads, SHA-256-verifies, and unpacks the pinned Windows `ccache` binary to `%LOCALAPPDATA%/drivelink/tools/ccache-4.14.4/` ([Windows tools docs](../../docs/development.md#windows-tools-toolssetup_windowspy)), ready for `.github/actions/ccache` in Phase 4.
+  - `tools/setup_linux.sh` installs `ccache` in the `base` profile (covered by every Linux/WSL profile and `--check`, ready for Phase 5 images).
+  - Native Linux `plan_host` and `plan_agent` pass `-DFETCHCONTENT_BASE_DIR` when `DRIVELINK_DEPS_CACHE` is set (ready for Phase 4 CI FetchContent caching).
+  - `build/validate/summary.json` records additive `ccache` (`"on"`, `"off"`, or `null`) per check while keeping schema version `1` ([JSON report](../../docs/development.md#json-report-schema-version-1)).
+- **Measured effect:**
+  - In a second fresh temporary worktree (`phase2-ccache-tmp`):
+    - UCRT64 (`native`): `91 / 91` hits (`100.0%` Direct); total `15.0 s` (`3.5 s` build vs `31.3 s` warming and `42.5 s` Phase 0).
+    - MinGW (`host-win`): `194 / 215` hits (`90.23%`: `184` direct, `10` preprocessed, `21` misses); total `615 s` (vs `668.6 s` warming and `793.8 s` Phase 0 cold; no longer builds cold).
+    - WSL (`host-linux` + `agent`): `305 / 324` hits (`94.14%`: `292` direct, `13` preprocessed, `19` misses); `host-linux` total `317.4 s` (`64.9 s` build vs `196.4 s` warming), `agent` total `67.2 s` (`3.0 s` build vs `148.7 s` Phase 0).
+  - Local `validate.py full --skip guide` passed all `16` available checks with `0` warnings and `ccache: "on"` on every compiling check (`native` `7.6 s`, `host-win` `460.9 s`, `installer` `176.2 s`, `deb` `229.5 s`, `ros` `298.7 s`, `ros-jazzy` `347.6 s`, `ros-deb` `249.2 s`, `ros-deb-install` `153.8 s`, `fw` `37.4 s`, `fw-nolog` `36.9 s`, `fw-hil-app` `31.0 s`, `fw-package` `11.3 s`).
+- **Known limits:**
+  - Debug linking (`ld.exe`) on Windows and test execution runtime remain the dominant floor in warm `host-win` (`~461 s`–`615 s`) and `host-linux` (`~317 s`) runs.
+  - On this Windows PC, `guide` was skipped locally because `node`/`npm` are not installed (left to CI).
+- **Deviations from the design:**
+  - Inside WSL, `linux_probe()` creates a per-worktree `~/.cache/drivelink/<worktree_key>/src` symlink pointing to the Windows checkout and sets `CCACHE_BASEDIR` to `~/.cache/drivelink/<worktree_key>/` instead of `/mnt/.../<worktree>`. Because the WSL build directory sits on the Linux filesystem outside the Windows worktree, pointing `CCACHE_BASEDIR` at `/mnt/...` left the distinct worktree folder name in relative paths (`28.70%` hit rate in initial testing); unifying `src` and the build dir under `<worktree_key>` raised WSL cross-worktree hits to `94.14%` ([design §5.2](design.md#52-how-it-is-switched-on)).

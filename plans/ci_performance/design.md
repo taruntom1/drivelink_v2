@@ -177,7 +177,9 @@ commit never hits.
   by hand. It drops `NOT WIN32`, and a launcher that is already defined wins.
   `ros_check.sh` and `package_ros.py` already pass a launcher.
 - **Settings in every environment:**
-  - `CCACHE_BASEDIR` is the checkout (the worktree path as WSL sees it, inside WSL).
+  - `CCACHE_BASEDIR` is the checkout (inside WSL, `~/.cache/drivelink/<worktree>/`,
+    which contains both a `src` symlink to the Windows checkout and the
+    Linux-filesystem build directory so relative paths match across worktrees).
   - `CCACHE_NOHASHDIR=1`.
   - `CCACHE_COMPILERCHECK=content`.
   - Compression stays on (the default).

@@ -44,6 +44,15 @@ UCRT_BIN = Path('C:/msys64/ucrt64/bin')  # MSYS2 UCRT64 GCC 16.2; native tests o
 IDF_DEFAULT = Path.home() / 'esp/v5.5.2/esp-idf'
 IDF_PYTHON_311 = Path('C:/Espressif/tools/idf-python/3.11.2')
 
+# Pinned Windows ccache release (never taken from PATH / Strawberry).
+CCACHE_WIN_VERSION = '4.14.4'
+CCACHE_WIN_SHA256 = 'e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e'
+CCACHE_WIN_URL = (
+    f'https://github.com/ccache/ccache/releases/download/'
+    f'v{CCACHE_WIN_VERSION}/ccache-{CCACHE_WIN_VERSION}-windows-x86_64.zip'
+)
+CCACHE_LOCAL_MAXSIZE = '5G'
+
 # Paths that no check reads, and paths that only `gen` reads.
 NOT_CODE = ['plans', '.claude', '.agents', '.github']
 DOCS = [':(exclude)docs', ':(exclude,glob)**/*.md']
@@ -201,10 +210,79 @@ def plan_gen(jobs):
     ]
 
 
+def windows_ccache_dir(env=None):
+    src = os.environ if env is None else env
+    local_app_data = src.get('LOCALAPPDATA', '')
+    if not local_app_data:
+        return None
+    return Path(local_app_data) / 'drivelink' / 'tools' / f'ccache-{CCACHE_WIN_VERSION}'
+
+
+def windows_ccache_exe(env=None):
+    directory = windows_ccache_dir(env)
+    return directory / 'ccache.exe' if directory is not None else None
+
+
+def find_ccache(env=None, *, windows=None):
+    """Find ccache for the host OS (Windows uses only the pinned tools dir)."""
+    is_win = WINDOWS if windows is None else windows
+    src = os.environ if env is None else env
+    if src.get('CCACHE_DISABLE') == '1':
+        return None
+    if is_win:
+        exe = windows_ccache_exe(src)
+        return exe.as_posix() if exe is not None and exe.is_file() else None
+    return shutil.which('ccache', path=src.get('PATH'))
+
+
+def default_ccache_dir(env=None, *, windows=None):
+    is_win = WINDOWS if windows is None else windows
+    src = os.environ if env is None else env
+    if is_win and src.get('LOCALAPPDATA'):
+        return str(Path(src['LOCALAPPDATA']) / 'drivelink' / 'ccache')
+    home = src.get('HOME') or (src.get('USERPROFILE') if is_win else None)
+    if home:
+        return (str(Path(home) / '.cache' / 'drivelink' / 'ccache')
+                if is_win else f'{home.rstrip("/")}/.cache/drivelink/ccache')
+    try:
+        return str(Path.home() / '.cache' / 'drivelink' / 'ccache')
+    except RuntimeError:
+        return None
+
+
+def ccache_env(env=None, *, basedir=None, cache_dir=None, windows=None):
+    """Return a copy of env with ccache launcher and settings enabled when available."""
+    is_win = WINDOWS if windows is None else windows
+    merged = dict(os.environ if env is None else env)
+    launcher = find_ccache(merged, windows=is_win)
+    if not launcher:
+        if is_win:
+            # Prevent CMake's find_program fallback from picking up Strawberry's ccache on PATH.
+            merged['CCACHE_DISABLE'] = '1'
+        return merged
+    merged.setdefault('CMAKE_C_COMPILER_LAUNCHER', launcher)
+    merged.setdefault('CMAKE_CXX_COMPILER_LAUNCHER', launcher)
+    resolved_dir = cache_dir or default_ccache_dir(merged, windows=is_win)
+    if resolved_dir:
+        merged.setdefault('CCACHE_DIR', resolved_dir)
+    merged.setdefault('CCACHE_BASEDIR', str(basedir if basedir is not None else ROOT))
+    merged.setdefault('CCACHE_NOHASHDIR', '1')
+    merged.setdefault('CCACHE_COMPILERCHECK', 'content')
+    merged.setdefault('CCACHE_MAXSIZE', CCACHE_LOCAL_MAXSIZE)
+    return merged
+
+
+def wsl_path(path):
+    """Convert a Windows Path (or string) to its /mnt/<drive>/... WSL path."""
+    posix = Path(path).as_posix()
+    if len(posix) >= 2 and posix[1] == ':' and posix[0].isalpha():
+        return f'/mnt/{posix[0].lower()}{posix[2:]}'
+    return posix
+
+
 def plan_native(jobs):
     need_yaml()
     build = 'firmware/test/native/build'
-    env = None
     cmake, ctest = 'cmake', 'ctest'
     options = []
     if WINDOWS:
@@ -219,11 +297,13 @@ def plan_native(jobs):
                               'missing: ' + ', '.join(missing))
         env = dict(os.environ)
         env['PATH'] = ';'.join([str(UCRT_BIN), *map(str, QT_DIRS[1:]), env['PATH']])
+        env = ccache_env(env)
         build += '/ucrt64'  # never reuse a Strawberry CMake cache or object
         options = [f'-DCMAKE_C_COMPILER={cc}', f'-DCMAKE_CXX_COMPILER={cxx}',
                    f'-DCMAKE_MAKE_PROGRAM={ninja}']
     else:
         need('cmake', 'ctest', 'ninja', 'gcc', 'g++')
+        env = ccache_env()
     return [
         Step('configure', [cmake, '-S', 'firmware/test/native', '-B', build, '-G', 'Ninja',
                            f'-DPython3_EXECUTABLE={python()}', *options], env=env),
@@ -246,15 +326,42 @@ def deps_cache_key():
     return digest.hexdigest()[:12]
 
 
-def wsl_cache_env(env, home):
+def wsl_cache_env(env, home, basedir=None, ccache='ccache'):
     """Pass shared Linux ccache and FetchContent cache paths into WSL."""
     cache_root = f'{home}/.cache/drivelink'
     merged = dict(env or os.environ)
-    merged.setdefault('CCACHE_DIR', f'{cache_root}/ccache')
-    merged.setdefault('CCACHE_NOHASHDIR', '1')
-    merged.setdefault('DRIVELINK_DEPS_CACHE', f'{cache_root}/deps-{deps_cache_key()}')
+
+    def set_linux_var(name, value):
+        existing = merged.get(name, '')
+        if not existing.startswith('/'):
+            merged[name] = value
+
+    set_linux_var('DRIVELINK_DEPS_CACHE', f'{cache_root}/deps-{deps_cache_key()}')
+    exports = ['DRIVELINK_DEPS_CACHE']
+    if merged.get('CCACHE_DISABLE') != '1' and ccache:
+        for var in ('CMAKE_C_COMPILER_LAUNCHER', 'CMAKE_CXX_COMPILER_LAUNCHER'):
+            existing = merged.get(var, '')
+            if not existing or (':' in existing or '\\' in existing):
+                merged[var] = ccache
+        set_linux_var('CCACHE_DIR', f'{cache_root}/ccache')
+        set_linux_var('CCACHE_BASEDIR', basedir or wsl_path(ROOT))
+        merged.setdefault('CCACHE_NOHASHDIR', '1')
+        merged.setdefault('CCACHE_COMPILERCHECK', 'content')
+        merged.setdefault('CCACHE_MAXSIZE', CCACHE_LOCAL_MAXSIZE)
+        exports.extend((
+            'CMAKE_C_COMPILER_LAUNCHER',
+            'CMAKE_CXX_COMPILER_LAUNCHER',
+            'CCACHE_DIR',
+            'CCACHE_BASEDIR',
+            'CCACHE_NOHASHDIR',
+            'CCACHE_COMPILERCHECK',
+            'CCACHE_MAXSIZE',
+        ))
+    else:
+        merged['CCACHE_DISABLE'] = '1'
+        exports.append('CCACHE_DISABLE')
     names = [item for item in merged.get('WSLENV', '').split(':') if item]
-    for name in ('CCACHE_DIR', 'CCACHE_NOHASHDIR', 'DRIVELINK_DEPS_CACHE'):
+    for name in exports:
         if name not in names:
             names.append(name)
     merged['WSLENV'] = ':'.join(names)
@@ -263,8 +370,12 @@ def wsl_cache_env(env, home):
 
 def plan_host(preset, configure_preset, jobs, env=None, ctest_cap=4):
     superbuild = ROOT / 'host/superbuild'
+    configure = ['cmake', '--preset', configure_preset]
+    deps = (env if env is not None else os.environ).get('DRIVELINK_DEPS_CACHE')
+    if deps:
+        configure.append(f'-DFETCHCONTENT_BASE_DIR={deps}')
     return [
-        Step('configure', ['cmake', '--preset', configure_preset], superbuild, env),
+        Step('configure', configure, superbuild, env),
         Step('build', ['cmake', '--build', '--preset', preset, '--parallel', jobs], superbuild, env),
         Step('test', ['ctest', '--preset', preset, '--parallel', ctest_jobs(jobs, cap=ctest_cap), '-E', '^host-integration$'],
              superbuild, env),
@@ -291,6 +402,7 @@ def plan_host_win(jobs):
         raise Unavailable(f'cannot query Qt MinGW compiler {compiler}: {error}') from error
     if version != '13.1.0':
         raise Unavailable(f'host-win requires Qt MinGW GCC 13.1.0, found {version!r}')
+    env = ccache_env(env)
     return plan_host('windows-mingw', 'windows-mingw', jobs, env, ctest_cap=2)
 
 
@@ -306,6 +418,7 @@ def plan_installer(jobs):
         raise Unavailable('Inno Setup 6 not found; run: winget install --id JRSoftware.InnoSetup -e')
     env = dict(os.environ)
     env['PATH'] = ';'.join([*map(str, QT_DIRS), env['PATH']])
+    env = ccache_env(env)
     return [Step('package and installer', [python(), 'tools/package_win.py', '--jobs', jobs, '--iscc', iscc],
                  env=env)]
 
@@ -315,14 +428,18 @@ def worktree_key():
 
 
 def linux_packages_hint(profile):
-    what = {'agent': 'compilers, CMake, Ninja, Python 3', 'base': 'compilers, CMake, Ninja, Python 3',
-            'ros': 'ROS 2 Lyrical or Jazzy with ros2_control, colcon'}.get(profile, 'compilers, CMake, Ninja, Qt 6.10')
+    what = {'agent': 'compilers, CMake, Ninja, ccache, Python 3',
+            'base': 'compilers, CMake, Ninja, ccache, Python 3',
+            'ros': 'ROS 2 Lyrical or Jazzy with ros2_control, colcon'}.get(
+        profile, 'compilers, CMake, Ninja, ccache, Qt 6.10')
     return f'Linux {profile} packages missing ({what}); run: sudo sh tools/setup_linux.sh {profile}'
 
 
 def linux_probe(profile='host'):
-    """Native Linux: None. Windows: (wsl command, env, $HOME) for the WSL distro.
+    """Native Linux: None. Windows: (wsl, env, $HOME, wt_cache, ccache) for WSL.
 
+    Creates ~/.cache/drivelink/<worktree_key>/src -> <wsl checkout> so CMake
+    and ccache see identical relative paths across different worktrees.
     `profile` is the tools/setup_linux.sh profile the check needs.
     """
     hint = linux_packages_hint(profile)
@@ -337,33 +454,42 @@ def linux_probe(profile='host'):
     wsl = ['wsl.exe', *(['-d', distro] if distro else [])]
     env = dict(os.environ, WSL_UTF8='1')
     need('wsl.exe')
-    probe = subprocess.run([*wsl, '--cd', str(ROOT), '--exec', 'sh', '-c',
-                            f'sh tools/setup_linux.sh --check {profile} >/dev/null && printf %s $HOME'],
-                           env=env, capture_output=True, text=True, errors='replace')
-    home = probe.stdout.strip()
-    if probe.returncode != 0 or not home.startswith('/'):
+    wk = worktree_key()
+    probe = subprocess.run(
+        [*wsl, '--cd', str(ROOT), '--exec', 'sh', '-c',
+         f'sh tools/setup_linux.sh --check {profile} >/dev/null && '
+         f'wt="$HOME/.cache/drivelink/{wk}" && '
+         'mkdir -p "$wt" && ln -sfn "$PWD" "$wt/src" && '
+         'printf "%s\\n%s\\n%s\\n" "$HOME" "$wt" "$(command -v ccache || true)"'],
+        env=env, capture_output=True, text=True, errors='replace')
+    lines = probe.stdout.splitlines()
+    home = lines[0].strip() if lines else ''
+    wt_cache = lines[1].strip() if len(lines) > 1 else ''
+    wsl_ccache = lines[2].strip() if len(lines) > 2 else ''
+    if probe.returncode != 0 or not home.startswith('/') or not wt_cache.startswith('/'):
         raise Unavailable(f'WSL: {hint}')
-    return wsl, env, home
+    return wsl, env, home, wt_cache, wsl_ccache
 
 
 def plan_host_linux(jobs):
     probe = linux_probe()
     if probe is None:
-        return plan_host('linux', 'linux', jobs)
-    # From Windows the Linux build runs in WSL. Its build directory is on the
-    # Linux filesystem (no rename locks) and outside /tmp, which WSL keeps in
-    # RAM and loses whenever the idle VM stops.
-    wsl, env, home = probe
-    env = wsl_cache_env(env, home)
-    build = f'{home}/.cache/drivelink/{worktree_key()}/host-linux'
+        return plan_host('linux', 'linux', jobs, env=ccache_env())
+    # From Windows the Linux build runs in WSL. Both the `src` symlink and the
+    # build dir live under ~/.cache/drivelink/<worktree_key>/ (Linux fs, outside
+    # /tmp), so CCACHE_BASEDIR shares hits across worktrees with no rename locks.
+    wsl, env, home, wt_cache, wsl_ccache = probe
+    env = wsl_cache_env(env, home, basedir=wt_cache, ccache=wsl_ccache)
+    src = f'{wt_cache}/src'
+    build = f'{wt_cache}/host-linux'
     deps = env['DRIVELINK_DEPS_CACHE']
 
     def inside(title, cwd, *command):
         return Step(title, [*wsl, '--cd', str(cwd), '--exec', *command], env=env)
     superbuild = ROOT / 'host/superbuild'
     return [
-        inside('configure', superbuild, 'cmake', '--preset', 'linux', '-B', build,
-               f'-DFETCHCONTENT_BASE_DIR={deps}'),
+        inside('configure', superbuild, 'cmake', '--preset', 'linux', '-S', f'{src}/host/superbuild',
+               '-B', build, f'-DFETCHCONTENT_BASE_DIR={deps}'),
         inside('build', superbuild, 'cmake', '--build', build, '--parallel', jobs),
         inside('test', superbuild, 'ctest', '--test-dir', build, '--output-on-failure',
                '--parallel', ctest_jobs(jobs), '-E', '^host-integration$', '-LE', 'agent'),
@@ -379,23 +505,29 @@ def plan_agent(jobs):
     superbuild = ROOT / 'host/superbuild'
     test = ['ctest', '--output-on-failure', '-L', 'agent', '--no-tests=error']
     if probe is None:
+        env = ccache_env()
         build = superbuild / 'build/linux-no-gui'
+        configure = ['cmake', '--preset', 'linux-no-gui']
+        deps = env.get('DRIVELINK_DEPS_CACHE')
+        if deps:
+            configure.append(f'-DFETCHCONTENT_BASE_DIR={deps}')
         return [
-            Step('configure', ['cmake', '--preset', 'linux-no-gui'], superbuild),
-            Step('build', ['cmake', '--build', str(build), '--parallel', jobs], superbuild),
-            Step('test', [*test[:1], '--test-dir', str(build), *test[1:]], superbuild),
+            Step('configure', configure, superbuild, env),
+            Step('build', ['cmake', '--build', str(build), '--parallel', jobs], superbuild, env),
+            Step('test', [*test[:1], '--test-dir', str(build), *test[1:]], superbuild, env),
         ]
     # As host-linux: the WSL build directory is on the Linux filesystem.
-    wsl, env, home = probe
-    env = wsl_cache_env(env, home)
-    build = f'{home}/.cache/drivelink/{worktree_key()}/agent'
+    wsl, env, home, wt_cache, wsl_ccache = probe
+    env = wsl_cache_env(env, home, basedir=wt_cache, ccache=wsl_ccache)
+    src = f'{wt_cache}/src'
+    build = f'{wt_cache}/agent'
     deps = env['DRIVELINK_DEPS_CACHE']
 
     def inside(title, *command):
         return Step(title, [*wsl, '--cd', str(superbuild), '--exec', *command], env=env)
     return [
-        inside('configure', 'cmake', '--preset', 'linux-no-gui', '-B', build,
-               f'-DFETCHCONTENT_BASE_DIR={deps}'),
+        inside('configure', 'cmake', '--preset', 'linux-no-gui', '-S', f'{src}/host/superbuild',
+               '-B', build, f'-DFETCHCONTENT_BASE_DIR={deps}'),
         inside('build', 'cmake', '--build', build, '--parallel', jobs),
         inside('test', *test[:1], '--test-dir', build, *test[1:]),
     ]
@@ -413,16 +545,17 @@ def plan_deb(jobs):
     probe = linux_probe(profile)
     title = 'package and .deb'
     if probe is None:
-        return [Step(title, ['python3', 'tools/package_linux.py', '--jobs', jobs])]
+        return [Step(title, ['python3', 'tools/package_linux.py', '--jobs', jobs], env=ccache_env())]
     # WSL's git cannot read a Windows worktree: pass this checkout's version.
     # The stage needs a Linux filesystem (dpkg-deb checks file modes).
-    wsl, env, home = probe
-    env = wsl_cache_env(env, home)
+    wsl, env, home, wt_cache, wsl_ccache = probe
+    env = wsl_cache_env(env, home, basedir=wt_cache, ccache=wsl_ccache)
     sys.path.insert(0, str(ROOT / 'tools'))
     import version
     env = dict(env, DRIVELINK_VERSION_FULL=version.full(),
-               WSLENV=':'.join(filter(None, [env.get('WSLENV'), 'DRIVELINK_VERSION_FULL'])))
-    build = f'{home}/.cache/drivelink/{worktree_key()}/linux-release'
+               DRIVELINK_SOURCE_DIR=f'{wt_cache}/src',
+               WSLENV=':'.join(filter(None, [env.get('WSLENV'), 'DRIVELINK_VERSION_FULL', 'DRIVELINK_SOURCE_DIR'])))
+    build = f'{wt_cache}/linux-release'
     return [Step(title, [*wsl, '--cd', str(ROOT), '--exec', 'python3', 'tools/package_linux.py',
                          '--jobs', jobs, '--build-dir', build], env=env)]
 
@@ -440,8 +573,8 @@ def plan_apt_repo(jobs):
         wrap, env = [], None
     else:
         # The repository is written on the Linux filesystem (pool copies, file modes).
-        wsl, env, home = probe
-        out = f'{home}/.cache/drivelink/{worktree_key()}/apt-repo'
+        wsl, env, home, wt_cache, _ = probe
+        out = f'{wt_cache}/apt-repo'
         wrap = [*wsl, '--cd', str(ROOT), '--exec']
     key = f'{out}-key.asc'
     tool = [*wrap, 'python3', 'tools/apt_repo.py']
@@ -472,14 +605,17 @@ def plan_ros(jobs):
     the installed ROS 2 (Lyrical in WSL; the ROS image's distribution in CI)."""
     probe = linux_probe('ros')
     if probe is None:
-        build, wrap, env = (ROOT / 'build/ros').as_posix(), [], None
+        build, wrap, env = (ROOT / 'build/ros').as_posix(), [], ccache_env()
+        argv_prefix = [*wrap, 'sh', 'tools/ros_check.sh']
     else:
-        wsl, env, home = probe
-        env = wsl_cache_env(env, home)
-        build = f'{home}/.cache/drivelink/{worktree_key()}/ros'
-        wrap = [*wsl, '--cd', str(ROOT), '--exec']
+        wsl, env, home, wt_cache, wsl_ccache = probe
+        env = wsl_cache_env(env, home, basedir=wt_cache, ccache=wsl_ccache)
+        build = f'{wt_cache}/ros'
+        src = f'{wt_cache}/src'
+        argv_prefix = [*wsl, '--exec', 'sh', '-c',
+                       'cd "$1" && shift && exec sh tools/ros_check.sh "$@"', '--', src]
     env = dict(version_env(env), DRIVELINK_JOBS=jobs)
-    return [Step(title, [*wrap, 'sh', 'tools/ros_check.sh', phase, build], env=env, warning_free=True)
+    return [Step(title, [*argv_prefix, phase, build], env=env, warning_free=True)
             for title, phase in ROS_PHASES]
 
 
@@ -856,6 +992,36 @@ def run_step(name, step, log, verbose):
     return crashed
 
 
+CCACHE_CHECKS = frozenset({
+    'native', 'host-win', 'installer', 'host-linux', 'agent', 'deb',
+    'ros', 'ros-jazzy', 'ros-deb', 'ros-deb-install',
+    'fw', 'fw-nolog', 'fw-hil-app', 'fw-package',
+})
+DOCKER_CCACHE_CHECKS = frozenset({'ros-jazzy', 'ros-deb', 'ros-deb-install'})
+IDF_CCACHE_CHECKS = frozenset({'fw', 'fw-nolog', 'fw-hil-app', 'fw-package'})
+
+
+def check_ccache_status(check_name, steps):
+    """Return 'on', 'off', or None for a check's executed steps."""
+    if check_name not in CCACHE_CHECKS or not steps:
+        return None
+    if check_name in DOCKER_CCACHE_CHECKS:
+        return 'off' if os.environ.get('CCACHE_DISABLE') == '1' else 'on'
+    if check_name in IDF_CCACHE_CHECKS:
+        env = steps[0].env or os.environ
+        if env.get('CCACHE_DISABLE') == '1':
+            return 'off'
+        if env.get('IDF_CCACHE_ENABLE') == '1' or shutil.which('ccache', path=env.get('PATH')):
+            return 'on'
+        return 'off'
+    for step in steps:
+        env = step.env
+        if env and env.get('CCACHE_DISABLE') != '1' and (
+                env.get('CMAKE_CXX_COMPILER_LAUNCHER') or env.get('CMAKE_C_COMPILER_LAUNCHER')):
+            return 'on'
+    return 'off'
+
+
 def run_check(check, steps, previous, verbose, timings=None):
     """Run the steps. Returns True if a step needed its compiler-crash retry."""
     with open(OUT / f'{check.name}.log', 'w', encoding='utf-8') as log:
@@ -919,7 +1085,7 @@ def main(argv=None):
                   'input_fingerprint': None, 'duration_seconds': None,
                   'steps': None, 'log_path': None, 'failure_reason': None,
                   'diagnostic_excerpt': None, 'execution': None,
-                  'compiler_crash_retried': None}
+                  'compiler_crash_retried': None, 'ccache': None}
         records[check.name] = record
         report['checks'].append(record)
     verbose = args.verbose or GROUPS
@@ -986,6 +1152,7 @@ def main(argv=None):
             record['duration_seconds'] = round(elapsed, 3)
             record['steps'] = step_timings
             record['execution'] = execution
+            record['ccache'] = check_ccache_status(check.name, steps)
             if (OUT / f'{check.name}.log').is_file():
                 record['log_path'] = str((OUT / f'{check.name}.log').resolve())
             if record['status'] == 'passed':
@@ -1004,7 +1171,8 @@ def main(argv=None):
             record['status'] = 'unavailable'
             record['failure_reason'] = result.partition(': ')[2]
         bad += not result.startswith('pass')
-        line = f'  {check.name:<11} {result}' + (f'   [{seconds}]' if seconds else '')
+        ccache_note = ' (ccache: off)' if record['ccache'] == 'off' else ''
+        line = f'  {check.name:<11} {result}{ccache_note}' + (f'   [{seconds}]' if seconds else '')
         if result.startswith('FAIL'):
             line += f'\n              log: build/validate/{check.name}.log'
         summary.append(line)

@@ -244,6 +244,41 @@ for hours.
     and WSL;
   - `host-win` no longer builds cold there.
 
+#### Detailed Phase 2 plan
+
+- **Files:**
+  - `tools/setup_linux.sh`
+  - `tools/ros.Dockerfile`
+  - `tools/setup_windows.py` (new)
+  - `tools/tests/test_setup_windows.py` (new)
+  - `tools/validate.py`
+  - `tools/package_linux.py`
+  - `tools/tests/test_validate.py`
+  - `host/superbuild/CMakeLists.txt`
+  - `docs/development.md`
+  - `plans/ci_performance/design.md`
+  - `plans/ci_performance/implementation.md`
+  - `plans/ci_performance/status.md`
+- **Checklist:**
+  - [x] Verify `origin/main` is 0 commits ahead of `origin/ci-performance` and branch `ci-performance-phase-2` from `origin/ci-performance` (`5593e97`).
+  - [x] Pin upstream `ccache` `4.14.4` (`windows-x86_64.zip`, SHA-256 `e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e`) in `tools/validate.py`.
+  - [x] Add `ccache` to `base` in `tools/setup_linux.sh` (drop the redundant install layer in `tools/ros.Dockerfile`) and update `docs/development.md`.
+  - [x] Add `tools/setup_windows.py` (`ccache`, `--check`, `--force`, `--dir`) with SHA-256 verification and zip-slip protection, plus offline unit tests in `tools/tests/test_setup_windows.py`.
+  - [x] Add `ccache_env()` in `tools/validate.py` for `native`, `host-win`, `installer`, `host-linux`, `agent`, `deb`, and native Linux `ros`; use only `%LOCALAPPDATA%/drivelink/tools/ccache-<ver>/ccache.exe` on Windows (set `CCACHE_DISABLE=1` when absent so Strawberry's `ccache` on `PATH` is never picked up), add `CCACHE_BASEDIR` + WSL `<wt_cache>/src` symlink in `linux_probe()`/`wsl_cache_env()` (honored in `tools/package_linux.py` via `DRIVELINK_SOURCE_DIR`), pass `-DFETCHCONTENT_BASE_DIR` in native Linux `plan_host` and `plan_agent` when `DRIVELINK_DEPS_CACHE` is set, and record additive `ccache` (`"on"`/`"off"`/`null`) in `summary.json`.
+  - [x] Drop `NOT WIN32` from `host/superbuild/CMakeLists.txt` while keeping an already-defined launcher winning.
+  - [x] Run one-time PC setup (`wsl -u root sh tools/setup_linux.sh host`, `python tools/setup_windows.py ccache`) and verify cross-worktree `ccache -s` hit rates in a second fresh temporary worktree across UCRT64 (`native`), MinGW (`host-win`), and WSL (`host-linux`, `agent`).
+  - [x] Run `python tools/version.py --check` and `python tools/validate.py full --skip guide` (16/17 checks, 0 warnings; `guide` left to CI since `node`/`npm` are not installed locally), open PR into `ci-performance`, and close out `plans/ci_performance/status.md`.
+- **Tests per step:**
+  - `tools/tests/test_setup_windows.py`: `--check`, SHA-256 verification and top-level directory stripping, idempotence and `--force`, SHA-256 mismatch cleanup, zip-slip/symlink rejection, and missing `ccache.exe` rejection (offline, stdlib only).
+  - `tools/tests/test_validate.py`: `CcacheEnvTest`, `FingerprintTest.test_wsl_cache_env_*`, `NativeToolchainTest`, and `ReportTest` verifying Windows pinned-path isolation from Strawberry on `PATH`, missing-ccache `ccache: off` non-failure, caller overrides and `CCACHE_DISABLE=1`, native Linux `-DFETCHCONTENT_BASE_DIR`, WSL per-worktree `src` symlink + `CCACHE_BASEDIR` + `WSLENV`, and additive `summary.json` `ccache` field.
+- **Validation gate:** `python tools/version.py --check` and `python tools/validate.py --only gen` during iteration, cross-worktree `ccache -s` measurements, and `python tools/validate.py full --skip guide` before PR.
+- **Measurements:**
+  - **Before** (Phase 0 / baseline): no Windows or WSL ccache; `native` 42.5 s, `host-win` 793.8 s (473.1 s build, 345 cold objects on a new worktree), `host-linux` 396.0 s (153.1 s build), `agent` 148.7 s, `installer` 161.9 s, `deb` 137.7 s.
+  - **After** (second fresh worktree `phase2-ccache-tmp`, commits `4f6ec88` for Windows and `2e8667e` for WSL):
+    - UCRT64 (`native`): **91 / 91 hits (100.0% Direct)**; total **15.0 s** (configure 4.3 s, build **3.5 s** vs 31.3 s warming, test 7.2 s).
+    - MinGW (`host-win`): **194 / 215 hits (90.23% — 184 direct, 10 preprocessed, 21 misses)**; total **615 s** (vs 668.6 s warming / 793.8 s Phase 0 cold; no longer builds cold).
+    - WSL (`host-linux` + `agent`): **305 / 324 hits (94.14% — 292 direct, 13 preprocessed, 19 misses)**; `host-linux` total **317.4 s** (build **64.9 s** vs 196.4 s warming), `agent` total **67.2 s** (build **3.0 s** vs 148.7 s Phase 0).
+
 ### Phase 3 — CI job selection
 
 **Goal:** PRs run only what their changes need (design §7).
