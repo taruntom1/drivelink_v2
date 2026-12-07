@@ -580,7 +580,10 @@ for hours.
   - the `ci-performance` push trigger;
   - the cache save on `ci-performance`;
   - the "temporary branch" lines in the root `CLAUDE.md` and
-    `docs/development.md`.
+    `docs/development.md`;
+  - the temporary `ci-performance` assertions in `tools/tests/test_validate.py`
+    (`WorkflowTimeoutsTest` push trigger assertion, `WorkflowCacheTest.PUSH_SAVE_GATE`,
+    and its assertion message).
 - **Validate.** Run `python tools/validate.py full` at the final commit.
 - **The PR into `main`.** It links the PRs of Phases 0–7, gives the measured
   effects from status.md, and names what ran locally and what is left to CI.
@@ -588,5 +591,6 @@ for hours.
   - the first push to `main` saves main's caches and images;
   - delete the `ci-performance` caches (`gh cache list` and `gh cache delete`)
     and the branch;
+  - prune per-architecture `*-amd64` / `*-arm64` GHCR package tags if desired.
   - check the next PR into `main` for the filter, the amd64-only cells, the
     cache hit rates and the wall clock.

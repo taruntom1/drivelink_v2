@@ -18,7 +18,7 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 | 4 | Compiler and FetchContent caches in CI | merged | [#186](https://github.com/taruntom1/drivelink_v2/pull/186) |
 | 5 | Prebuilt CI images | merged | [#189](https://github.com/taruntom1/drivelink_v2/pull/189) |
 | 6 | Passes shared across worktrees | merged | [#191](https://github.com/taruntom1/drivelink_v2/pull/191) |
-| 7 | Three concurrency levels | in review | [#192](https://github.com/taruntom1/drivelink_v2/pull/192) |
+| 7 | Three concurrency levels | merged | [#192](https://github.com/taruntom1/drivelink_v2/pull/192) |
 | Promote | `ci-performance` → `main` | planned | |
 
 ## Baseline

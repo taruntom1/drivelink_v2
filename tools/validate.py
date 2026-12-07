@@ -83,6 +83,10 @@ class Unavailable(Exception):
     """A prerequisite of the check is missing on this machine."""
 
 
+class GhcrError(Exception):
+    """Querying GHCR for prebuilt CI image metadata failed."""
+
+
 class Failed(Exception):
     def __init__(self, message, detail='', warned=False):
         super().__init__(message)
@@ -115,6 +119,8 @@ class Check:
     inputs: tuple = None         # git pathspecs this check reads (None = whole repo)
     after: tuple = ()            # check names that must finish before this check starts
     locks: tuple = ()            # shared directory/cache lock names held while running
+    artifacts_dir: str = None    # repo-relative output directory consumed by downstream checks
+    artifacts_glob: str = '**/*.deb'
 
 
 def default_concurrency():
@@ -452,8 +458,14 @@ def plan_installer(jobs):
     env = dict(os.environ)
     env['PATH'] = ';'.join([*map(str, QT_DIRS), env['PATH']])
     env = ccache_env(env)
-    return [Step('package and installer', [python(), 'tools/package_win.py', '--jobs', jobs, '--iscc', iscc],
-                 env=env, kind='build')]
+    return [
+        Step('build and stage', [python(), 'tools/package_win.py', '--jobs', jobs, '--no-smoke', '--no-installer'],
+             env=env, kind='build'),
+        Step('staged smoke', [python(), 'tools/package_win.py', '--smoke-only'],
+             env=env, kind='test'),
+        Step('Inno Setup installer', [python(), 'tools/package_win.py', '--installer-only', '--iscc', iscc],
+             env=env, kind='build'),
+    ]
 
 
 def worktree_key():
@@ -576,21 +588,26 @@ def plan_deb(jobs):
         import package_linux
         profile = 'host' if package_linux.gui_supported(*package_linux.os_release()) else 'agent'
     probe = linux_probe(profile)
-    title = 'package and .deb'
     if probe is None:
-        return [Step(title, ['python3', 'tools/package_linux.py', '--jobs', jobs], env=ccache_env(), kind='build')]
-    # WSL's git cannot read a Windows worktree: pass this checkout's version.
-    # The stage needs a Linux filesystem (dpkg-deb checks file modes).
-    wsl, env, home, wt_cache, wsl_ccache = probe
-    env = wsl_cache_env(env, home, basedir=wt_cache, ccache=wsl_ccache)
-    sys.path.insert(0, str(ROOT / 'tools'))
-    import version
-    env = dict(env, DRIVELINK_VERSION_FULL=version.full(),
-               DRIVELINK_SOURCE_DIR=f'{wt_cache}/src',
-               WSLENV=':'.join(filter(None, [env.get('WSLENV'), 'DRIVELINK_VERSION_FULL', 'DRIVELINK_SOURCE_DIR'])))
-    build = f'{wt_cache}/linux-release'
-    return [Step(title, [*wsl, '--cd', str(ROOT), '--exec', 'python3', 'tools/package_linux.py',
-                         '--jobs', jobs, '--build-dir', build], env=env, kind='build')]
+        base = ['python3', 'tools/package_linux.py']
+        env = ccache_env()
+    else:
+        # WSL's git cannot read a Windows worktree: pass this checkout's version.
+        # The stage needs a Linux filesystem (dpkg-deb checks file modes).
+        wsl, env, home, wt_cache, wsl_ccache = probe
+        env = wsl_cache_env(env, home, basedir=wt_cache, ccache=wsl_ccache)
+        sys.path.insert(0, str(ROOT / 'tools'))
+        import version
+        env = dict(env, DRIVELINK_VERSION_FULL=version.full(),
+                   DRIVELINK_SOURCE_DIR=f'{wt_cache}/src',
+                   WSLENV=':'.join(filter(None, [env.get('WSLENV'), 'DRIVELINK_VERSION_FULL', 'DRIVELINK_SOURCE_DIR'])))
+        build = f'{wt_cache}/linux-release'
+        base = [*wsl, '--cd', str(ROOT), '--exec', 'python3', 'tools/package_linux.py', '--build-dir', build]
+    return [
+        Step('build and stage', [*base, '--jobs', jobs, '--stage-only'], env=env, kind='build'),
+        Step('staged smoke', [*base, '--smoke-only'], env=env, kind='test'),
+        Step('create .deb packages', [*base, '--pack-only'], env=env, kind='build'),
+    ]
 
 
 def plan_apt_repo(jobs):
@@ -723,13 +740,19 @@ def plan_ros_deb_install(jobs):
     smoke += ['--repo', '/out/apt', '--key', '/out/apt-key.asc']
     image = 'drivelink-ros-deb:jazzy'
     deps = f'/cache/deps-{deps_cache_key()}'
+    pkg_cmd = [*run, '-e', 'DRIVELINK_VERSION_FULL', '-v', 'drivelink-ros-jazzy:/cache',
+               '-e', 'CCACHE_DIR=/cache/ccache', '-e', 'CCACHE_BASEDIR=/src', '-e', 'CCACHE_NOHASHDIR=1',
+               '-e', f'DRIVELINK_DEPS_CACHE={deps}', image,
+               'python3', 'tools/package_linux.py', '--out', '/out/linux-jazzy',
+               '--build-dir', f'/cache/{worktree_key()}/linux-release']
+    pkg_env = version_env(None)
     return [
-        Step('Ubuntu 24.04 agent and CLI packages',
-             [*run, '-e', 'DRIVELINK_VERSION_FULL', '-v', 'drivelink-ros-jazzy:/cache',
-              '-e', 'CCACHE_DIR=/cache/ccache', '-e', 'CCACHE_BASEDIR=/src', '-e', 'CCACHE_NOHASHDIR=1',
-              '-e', f'DRIVELINK_DEPS_CACHE={deps}', image,
-              'python3', 'tools/package_linux.py', '--jobs', jobs, '--out', '/out/linux-jazzy',
-              '--build-dir', f'/cache/{worktree_key()}/linux-release'], env=version_env(None), kind='build'),
+        Step('Ubuntu 24.04 agent and CLI build and stage', [*pkg_cmd, '--jobs', jobs, '--stage-only'],
+             env=pkg_env, kind='build'),
+        Step('Ubuntu 24.04 agent and CLI staged smoke', [*pkg_cmd, '--smoke-only'],
+             env=pkg_env, kind='test'),
+        Step('Ubuntu 24.04 agent and CLI .deb packages', [*pkg_cmd, '--pack-only'],
+             env=pkg_env, kind='build'),
         Step('sign the two suites (throwaway key)',
              [*run, image, 'python3', 'tools/apt_repo.py', 'build', '--debs', 'build/deb',
               '--debs', '/out/linux-jazzy', '--debs', '/out/jazzy', '--debs', '/out/lyrical',
@@ -781,12 +804,13 @@ CHECKS = [
     Check('host-win', 'host build and tests, Qt MinGW', plan_host_win, windows_only=True,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/agent', 'protocol', 'firmware/components',
                   'firmware/test/uart_comm/protocol.py', 'firmware/test/native/third_party/doctest',
-                  'cmake', 'VERSION', 'LICENSE', 'tools/validate.py')),
+                  'cmake', 'VERSION', 'LICENSE', 'tools/setup_windows.py', 'tools/validate.py')),
     Check('installer', 'Release staging, self-contained smoke and Inno Setup installer', plan_installer,
           windows_only=True,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/agent', ':(exclude)host/test',
                   'protocol', 'firmware/components', 'cmake', 'VERSION', 'LICENSE',
-                  'tools/package_win.py', 'tools/package_common.py', 'tools/version.py', 'tools/validate.py')),
+                  'tools/package_win.py', 'tools/package_common.py', 'tools/setup_windows.py',
+                  'tools/version.py', 'tools/validate.py')),
     Check('host-linux', 'host build and tests, Linux (through WSL on Windows)', plan_host_linux,
           inputs=('host', ':(exclude)host/ros', 'protocol', 'firmware/components',
                   'firmware/test/uart_comm/protocol.py', 'firmware/test/native/third_party/doctest',
@@ -799,7 +823,7 @@ CHECKS = [
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/test', 'protocol', 'firmware/components',
                   'cmake', 'VERSION', 'LICENSE', 'tools/package_linux.py', 'tools/package_common.py',
                   'tools/version.py', 'tools/setup_linux.sh', 'tools/validate.py'),
-          locks=('linux-deps',)),
+          locks=('linux-deps',), artifacts_dir='build/deb', artifacts_glob='*.deb'),
     Check('apt-repo', 'apt repository from the .deb packages, checked by apt (through WSL on Windows)',
           plan_apt_repo,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/test', 'protocol', 'firmware/components',
@@ -821,7 +845,8 @@ CHECKS = [
                   'host/notices', 'cmake/DriveLinkVersion.cmake', 'VERSION', 'LICENSE',
                   'tools/package_ros.py', 'tools/ros_packages.py', 'tools/package_linux.py',
                   'tools/package_common.py', 'tools/apt_repo.py', 'tools/version.py',
-                  'tools/setup_linux.sh', 'tools/ros.Dockerfile', 'tools/validate.py')),
+                  'tools/setup_linux.sh', 'tools/ros.Dockerfile', 'tools/validate.py'),
+          artifacts_dir='build/ros-debs', artifacts_glob='**/*.deb'),
     Check('ros-deb-install', 'install the signed ROS packages and run the packaged launch in Docker',
           plan_ros_deb_install,
           inputs=('host', 'protocol', 'firmware/components', 'cmake', 'VERSION', 'LICENSE', 'packaging/apt',
@@ -875,7 +900,8 @@ CI_JOBS = {
     'apt-install': CiJob(('ros-deb-install',), needs=('apt-repo',)),
     'firmware': CiJob(('fw-nolog', 'fw-hil-app')),
     'firmware-package': CiJob(('fw-package',)),
-    'guide-preview': CiJob(('guide',), needs=('host-linux-tests', 'firmware-package', 'apt-repo')),
+    'guide-preview': CiJob(('guide',), needs=('host-linux-tests', 'firmware-package', 'apt-repo'),
+                           inputs=('tools/apt_repo.py', 'tools/package_fw.py')),
     'native-tests': CiJob(('gen', 'native')),
 }
 
@@ -921,6 +947,7 @@ class CiImage:
     key: str
     profile: str
     base: str
+    stock: str
     dockerfile: str
     build_args: tuple
     arches: tuple
@@ -928,78 +955,98 @@ class CiImage:
 
 
 CI_IMAGES = (
-    CiImage('image-base', 'base', 'ubuntu-26.04', 'tools/ci.Dockerfile',
+    CiImage('image-base', 'base', 'ubuntu-26.04', 'ubuntu:26.04', 'tools/ci.Dockerfile',
             (('RELEASE', '26.04'), ('PROFILE', 'base')), ('amd64',), ('native-tests', 'apt-repo')),
-    CiImage('image-host', 'host', 'ubuntu-26.04', 'tools/ci.Dockerfile',
+    CiImage('image-host', 'host', 'ubuntu-26.04', 'ubuntu:26.04', 'tools/ci.Dockerfile',
             (('RELEASE', '26.04'), ('PROFILE', 'host')), ('amd64', 'arm64'),
             ('host-linux-tests', 'linux-package')),
-    CiImage('image-agent-2604', 'agent', 'ubuntu-26.04', 'tools/ci.Dockerfile',
+    CiImage('image-agent-2604', 'agent', 'ubuntu-26.04', 'ubuntu:26.04', 'tools/ci.Dockerfile',
             (('RELEASE', '26.04'), ('PROFILE', 'agent')), ('amd64',), ('agent',)),
-    CiImage('image-agent-2404', 'agent', 'ubuntu-24.04', 'tools/ci.Dockerfile',
+    CiImage('image-agent-2404', 'agent', 'ubuntu-24.04', 'ubuntu:24.04', 'tools/ci.Dockerfile',
             (('RELEASE', '24.04'), ('PROFILE', 'agent')), ('amd64', 'arm64'), ('linux-package',)),
-    CiImage('image-ros-lyrical', 'ros', 'lyrical', 'tools/ros.Dockerfile',
+    CiImage('image-ros-lyrical', 'ros', 'lyrical', 'ros:lyrical', 'tools/ros.Dockerfile',
             (('DISTRO', 'lyrical'), ('PROFILE', 'ros')), ('amd64',), ('ros',)),
-    CiImage('image-ros-jazzy', 'ros', 'jazzy', 'tools/ros.Dockerfile',
+    CiImage('image-ros-jazzy', 'ros', 'jazzy', 'ros:jazzy', 'tools/ros.Dockerfile',
             (('DISTRO', 'jazzy'), ('PROFILE', 'ros')), ('amd64',), ('ros',)),
-    CiImage('image-ros-deb-lyrical', 'ros-deb', 'lyrical', 'tools/ros.Dockerfile',
+    CiImage('image-ros-deb-lyrical', 'ros-deb', 'lyrical', 'ros:lyrical', 'tools/ros.Dockerfile',
             (('DISTRO', 'lyrical'), ('PROFILE', 'ros-deb')), ('amd64', 'arm64'), ('ros-deb',)),
-    CiImage('image-ros-deb-jazzy', 'ros-deb', 'jazzy', 'tools/ros.Dockerfile',
+    CiImage('image-ros-deb-jazzy', 'ros-deb', 'jazzy', 'ros:jazzy', 'tools/ros.Dockerfile',
             (('DISTRO', 'jazzy'), ('PROFILE', 'ros-deb')), ('amd64', 'arm64'), ('ros-deb',)),
 )
 
 
-def ci_image_hash(dockerfile):
-    """Short hash of tools/setup_linux.sh and `dockerfile` (CRLF-normalized)."""
+def ci_image_epoch(epoch=None):
+    """Monthly UTC epoch (YYYY-MM) rotating prebuilt CI image tags for archive updates."""
+    if epoch is not None:
+        return epoch
+    env_epoch = os.environ.get('DRIVELINK_IMAGE_EPOCH', '').strip()
+    if env_epoch:
+        return env_epoch
+    return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m')
+
+
+def ci_image_hash(dockerfile, epoch=None):
+    """Short hash of monthly epoch, tools/setup_linux.sh, and `dockerfile` (CRLF-normalized)."""
     digest = hashlib.sha256()
+    digest.update(f'epoch\0{ci_image_epoch(epoch)}\0'.encode('utf-8'))
     for rel in ('tools/setup_linux.sh', dockerfile):
         data = (ROOT / rel).read_bytes().replace(b'\r\n', b'\n')
         digest.update(rel.encode('utf-8') + b'\0' + data + b'\0')
     return digest.hexdigest()[:12]
 
 
-def ci_image_tag(spec):
-    return f'{spec.profile}-{spec.base}-{ci_image_hash(spec.dockerfile)}'
+def ci_image_tag(spec, epoch=None):
+    return f'{spec.profile}-{spec.base}-{ci_image_hash(spec.dockerfile, epoch=epoch)}'
 
 
-def ci_image_ref(spec, owner):
-    return f'ghcr.io/{owner.lower()}/drivelink-ci:{ci_image_tag(spec)}'
+def ci_image_ref(spec, owner, epoch=None):
+    return f'ghcr.io/{owner.lower()}/drivelink-ci:{ci_image_tag(spec, epoch=epoch)}'
 
 
-def ci_images(owner):
-    return {spec.key: ci_image_ref(spec, owner) for spec in CI_IMAGES}
+def ci_images(owner, epoch=None):
+    return {spec.key: ci_image_ref(spec, owner, epoch=epoch) for spec in CI_IMAGES}
 
 
-def _ghcr_fetch(url, headers):
-    req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return resp.status, resp.read()
-    except urllib.error.HTTPError as error:
-        return error.code, b''
-    except (urllib.error.URLError, TimeoutError, OSError):
-        return 0, b''
+def _ghcr_fetch(url, headers, *, retries=2):
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or attempt == retries:
+                return error.code, b''
+        except (urllib.error.URLError, TimeoutError, OSError):
+            if attempt == retries:
+                return 0, b''
+        time.sleep(1.0 * (attempt + 1))
+    return 0, b''
 
 
 def ci_image_manifest_arches(owner, tag, token=None, fetch=None):
-    """Return Linux architectures published on GHCR for `<owner>/drivelink-ci:<tag>`."""
+    """Return Linux architectures published on GHCR for `<owner>/drivelink-ci:<tag>`.
+
+    Returns an empty set only when the manifest tag is genuinely absent (HTTP 404).
+    Raises GhcrError on network, auth, or malformed registry responses.
+    """
     fetcher = fetch or _ghcr_fetch
     repo = f'{owner.lower()}/drivelink-ci'
+    token_url = f'https://ghcr.io/token?service=ghcr.io&scope=repository:{repo}:pull'
     token_headers = {}
     if token:
         creds = base64.b64encode(f'{owner.lower()}:{token}'.encode('utf-8')).decode('ascii')
         token_headers['Authorization'] = f'Basic {creds}'
-    status, body = fetcher(
-        f'https://ghcr.io/token?service=ghcr.io&scope=repository:{repo}:pull',
-        token_headers,
-    )
+    status, body = fetcher(token_url, token_headers)
+    if token and status in (401, 403):
+        status, body = fetcher(token_url, {})
     if status != 200:
-        return set()
+        raise GhcrError(f'GHCR token request failed for {repo}:{tag} (status {status})')
     try:
         bearer = json.loads(body.decode('utf-8')).get('token')
-    except (UnicodeDecodeError, ValueError, AttributeError):
-        return set()
+    except (UnicodeDecodeError, ValueError, AttributeError) as error:
+        raise GhcrError(f'GHCR token response invalid for {repo}:{tag}: {error}') from error
     if not bearer:
-        return set()
+        raise GhcrError(f'GHCR token response missing token for {repo}:{tag}')
 
     accept = ', '.join((
         'application/vnd.oci.image.index.v1+json',
@@ -1011,14 +1058,16 @@ def ci_image_manifest_arches(owner, tag, token=None, fetch=None):
         f'https://ghcr.io/v2/{repo}/manifests/{tag}',
         {'Authorization': f'Bearer {bearer}', 'Accept': accept},
     )
-    if status != 200:
+    if status == 404:
         return set()
+    if status != 200:
+        raise GhcrError(f'GHCR manifest lookup failed for {repo}:{tag} (status {status})')
     try:
         doc = json.loads(body.decode('utf-8'))
-    except (UnicodeDecodeError, ValueError):
-        return set()
+    except (UnicodeDecodeError, ValueError) as error:
+        raise GhcrError(f'GHCR manifest JSON invalid for {repo}:{tag}: {error}') from error
     if not isinstance(doc, dict):
-        return set()
+        raise GhcrError(f'GHCR manifest payload is not a JSON object for {repo}:{tag}')
 
     manifests = doc.get('manifests')
     if isinstance(manifests, list):
@@ -1036,61 +1085,101 @@ def ci_image_manifest_arches(owner, tag, token=None, fetch=None):
     config = doc.get('config')
     digest = config.get('digest') if isinstance(config, dict) else None
     if not digest:
-        return set()
+        raise GhcrError(f'GHCR manifest missing config digest for {repo}:{tag}')
     status, body = fetcher(
         f'https://ghcr.io/v2/{repo}/blobs/{digest}',
         {'Authorization': f'Bearer {bearer}'},
     )
     if status != 200:
-        return set()
+        raise GhcrError(f'GHCR config blob lookup failed for {repo}:{tag} (status {status})')
     try:
         cfg = json.loads(body.decode('utf-8'))
-    except (UnicodeDecodeError, ValueError):
-        return set()
-    if isinstance(cfg, dict) and cfg.get('os') == 'linux':
+    except (UnicodeDecodeError, ValueError) as error:
+        raise GhcrError(f'GHCR config blob JSON invalid for {repo}:{tag}: {error}') from error
+    if not isinstance(cfg, dict):
+        raise GhcrError(f'GHCR config blob payload is not a JSON object for {repo}:{tag}')
+    if cfg.get('os') == 'linux':
         arch = cfg.get('architecture')
         if arch and arch != 'unknown':
             return {arch}
     return set()
 
 
-def ci_missing_images(owner, selected_jobs=None, check_arches=None):
-    """Compute GHCR image refs and missing per-arch builds / manifests."""
+def ci_missing_images(owner, selected_jobs=None, selected_arches=None, check_arches=None,
+                      *, allow_push=False, stock=False, epoch=None):
+    """Compute CI image refs and missing per-arch builds / manifests."""
+    if stock:
+        return {
+            'images': {spec.key: spec.stock for spec in CI_IMAGES},
+            'build_images': False,
+            'missing_builds': {'include': []},
+            'missing_manifests': [],
+        }
     if check_arches is None:
         token = os.environ.get('GHCR_TOKEN') or None
         check_arches = lambda own, tag: ci_image_manifest_arches(own, tag, token=token)
+    images = ci_images(owner, epoch=epoch)
     missing_builds = []
     missing_manifests = []
     for spec in CI_IMAGES:
         if selected_jobs is not None and not any(selected_jobs.get(job) for job in spec.jobs):
             continue
-        present = check_arches(owner, ci_image_tag(spec))
-        if not (set(spec.arches) <= present):
-            ref = ci_image_ref(spec, owner)
-            missing_manifests.append({'key': spec.key, 'ref': ref, 'arches': list(spec.arches)})
-            for arch in spec.arches:
-                missing_builds.append({
-                    'key': spec.key,
-                    'ref': ref,
-                    'arch': arch,
-                    'runner': CI_IMAGE_RUNNERS[arch],
-                    'dockerfile': spec.dockerfile,
-                    'build_args': [f'{k}={v}' for k, v in spec.build_args],
-                })
+        needed_arches = [a for a in spec.arches if selected_arches is None or a in selected_arches]
+        if not needed_arches:
+            needed_arches = list(spec.arches)
+        present = check_arches(owner, ci_image_tag(spec, epoch=epoch))
+        if not (set(needed_arches) <= present):
+            if allow_push:
+                ref = images[spec.key]
+                missing_manifests.append({'key': spec.key, 'ref': ref, 'arches': list(spec.arches)})
+                for arch in spec.arches:
+                    missing_builds.append({
+                        'key': spec.key,
+                        'ref': ref,
+                        'arch': arch,
+                        'runner': CI_IMAGE_RUNNERS[arch],
+                        'dockerfile': spec.dockerfile,
+                        'build_args': [f'{k}={v}' for k, v in spec.build_args],
+                    })
+            else:
+                images[spec.key] = spec.stock
+                print(f'note: {spec.key} missing for {needed_arches}; falling back to {spec.stock}',
+                      file=sys.stderr, flush=True)
     return {
-        'images': ci_images(owner),
+        'images': images,
         'build_images': bool(missing_builds),
         'missing_builds': {'include': missing_builds},
         'missing_manifests': missing_manifests,
     }
 
 
-def print_ci_images(owner, jobs_json=None, check_ghcr=False):
+def print_ci_images(owner, jobs_json=None, check_ghcr=False, *, allow_push=False, stock=False, epoch=None):
     selected_jobs = None
+    selected_arches = None
     if jobs_json:
         parsed = json.loads(jobs_json)
-        selected_jobs = parsed['jobs'] if isinstance(parsed.get('jobs'), dict) else parsed
-    payload = ci_missing_images(owner, selected_jobs=selected_jobs) if check_ghcr else {'images': ci_images(owner)}
+        if isinstance(parsed, dict) and isinstance(parsed.get('jobs'), dict):
+            selected_jobs = parsed['jobs']
+            if isinstance(parsed.get('arches'), list):
+                selected_arches = parsed['arches']
+        else:
+            selected_jobs = parsed
+    try:
+        if stock or check_ghcr:
+            payload = ci_missing_images(
+                owner,
+                selected_jobs=selected_jobs,
+                selected_arches=selected_arches,
+                allow_push=allow_push,
+                stock=stock,
+                epoch=epoch,
+            )
+        else:
+            payload = {'images': ci_images(owner, epoch=epoch)}
+    except GhcrError as error:
+        prefix = '::error::' if GROUPS else ''
+        print(f'{prefix}validate.py --ci-images: {error}', file=sys.stderr, flush=True)
+        return 1
     print(json.dumps(payload, separators=(',', ':')), flush=True)
     return 0
 
@@ -1300,6 +1389,86 @@ def _lock_file(lock_path, timeout=30.0):
             _SHARED_PASSES_THREAD_LOCK.release()
 
 
+def _replace_atomic(src, dst):
+    """Replace `dst` with `src`, retrying briefly on transient Windows PermissionError."""
+    attempts = 3 if os.name == 'nt' else 1
+    for idx in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if idx == attempts - 1:
+                raise
+            time.sleep(0.05)
+
+
+def _file_sha256(path):
+    """Return hex SHA-256 of `path`, or None if unreadable."""
+    try:
+        digest = hashlib.sha256()
+        with open(path, 'rb') as stream:
+            while chunk := stream.read(65536):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return None
+
+
+def artifacts_digest(check):
+    """Return a SHA-256 hex digest of `check.artifacts_dir` files, or None if missing/empty."""
+    if not check.artifacts_dir:
+        return None
+    directory = ROOT / check.artifacts_dir
+    if not directory.is_dir():
+        return None
+    files = sorted(p for p in directory.glob(check.artifacts_glob) if p.is_file())
+    if not files:
+        return None
+    digest = hashlib.sha256()
+    for file in files:
+        rel = file.relative_to(directory).as_posix()
+        digest.update(rel.encode('utf-8', 'surrogateescape') + b'\0')
+        file_hash = _file_sha256(file)
+        if file_hash is None:
+            return None
+        digest.update(file_hash.encode('ascii') + b'\0')
+    return digest.hexdigest()
+
+
+def _producer_artifacts_fresh(dep_check, dep_state, dep_covered):
+    """True when `dep_check`'s artifacts on disk match this worktree's recorded fingerprint."""
+    if not dep_check.artifacts_dir:
+        return True
+    if not dep_covered or not isinstance(dep_state, dict):
+        return False
+    if dep_state.get('artifacts_fingerprint') != dep_covered:
+        return False
+    expected = dep_state.get('artifacts_digest')
+    if not isinstance(expected, str) or not expected:
+        return False
+    return artifacts_digest(dep_check) == expected
+
+
+def _after_artifacts_fresh(check, state):
+    """True when every artifact-producing `after` dependency is fresh in this worktree."""
+    if not check.after:
+        return True
+    by_name = {c.name: c for c in CHECKS}
+    for dep_name in check.after:
+        dep_check = by_name.get(dep_name)
+        if dep_check is None or not dep_check.artifacts_dir:
+            continue
+        dep_covered = fingerprint(dep_check)
+        if not dep_covered:
+            return False
+        with _WORKTREE_STATE_LOCK:
+            raw = state.get(dep_name)
+            dep_state = dict(raw) if isinstance(raw, dict) else {}
+        if not _producer_artifacts_fresh(dep_check, dep_state, dep_covered):
+            return False
+    return True
+
+
 def _write_json_atomic(path, payload, *, prefix, indent=2):
     """Write `payload` as JSON to `path` via a same-directory temp file and os.replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1310,7 +1479,7 @@ def _write_json_atomic(path, payload, *, prefix, indent=2):
             temporary = Path(stream.name)
             json.dump(payload, stream, indent=indent)
             stream.write('\n')
-        os.replace(temporary, path)
+        _replace_atomic(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -1410,7 +1579,7 @@ def _write_text_atomic(path, text, *, prefix):
                                          prefix=prefix, suffix='.tmp', delete=False) as stream:
             temporary = Path(stream.name)
             stream.write(text)
-        os.replace(temporary, path)
+        _replace_atomic(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -1687,6 +1856,14 @@ def _execute_check_item(item, records, report, state, state_file, passes_file, s
         record['diagnostic_excerpt'] = failure.detail or None
         if GROUPS:
             _console_print(f'::error::{check.name}: {failure}')
+    except Exception as error:
+        reason = f'internal error: {error}'
+        result, detail = f'FAIL: {reason}', ''
+        record['status'] = 'failed'
+        record['failure_reason'] = reason
+        record['diagnostic_excerpt'] = None
+        if GROUPS:
+            _console_print(f'::error::{check.name}: {reason}')
     elapsed = time.monotonic() - started
     seconds = f'{elapsed:.0f} s'
     execution['finished_at'] = utc_now()
@@ -1694,24 +1871,43 @@ def _execute_check_item(item, records, report, state, state_file, passes_file, s
     record['steps'] = step_timings
     record['execution'] = execution
     record['ccache'] = check_ccache_status(check.name, steps)
+    log_sha256 = None
     if (OUT / f'{check.name}.log').is_file():
-        record['log_path'] = str((OUT / f'{check.name}.log').resolve())
+        log_file = (OUT / f'{check.name}.log').resolve()
+        record['log_path'] = str(log_file)
+        log_sha256 = _file_sha256(log_file)
     if record['status'] == 'passed' and covered:
+        if check.artifacts_dir:
+            digest = artifacts_digest(check)
+            if digest is not None:
+                state_entry['artifacts_fingerprint'] = covered
+                state_entry['artifacts_digest'] = digest
         pass_entry = {
             'execution': execution,
             'compiler_crash_retried': retried,
             'log_path': record['log_path'],
+            'log_sha256': log_sha256,
         }
         if passes_file is not None:
-            record_shared_pass(check.name, covered, pass_entry, path=passes_file)
-            with _SHARED_PASSES_THREAD_LOCK:
-                shared_passes.setdefault(check.name, {})[covered] = pass_entry
+            if _after_artifacts_fresh(check, state):
+                try:
+                    record_shared_pass(check.name, covered, pass_entry, path=passes_file)
+                    with _SHARED_PASSES_THREAD_LOCK:
+                        shared_passes.setdefault(check.name, {})[covered] = pass_entry
+                except (OSError, TimeoutError) as error:
+                    _console_print(f'  warning: could not record shared pass for {check.name}: {error}')
+            else:
+                _console_print(
+                    f'  note: not sharing {check.name} pass (stale or missing upstream artifacts in this worktree)')
         else:
             state_entry.update({'result': 'pass', 'fingerprint': covered, **pass_entry})
-    with _WORKTREE_STATE_LOCK:
-        state[check.name] = state_entry
-        snapshot = dict(state)
-        save_worktree_state(state_file, snapshot)
+    try:
+        with _WORKTREE_STATE_LOCK:
+            state[check.name] = state_entry
+            snapshot = dict(state)
+            save_worktree_state(state_file, snapshot)
+    except OSError as error:
+        _console_print(f'  warning: could not save worktree state for {check.name}: {error}')
     line = _format_check_line(check.name, result, record, seconds)
     return line, detail, record['status'] == 'passed'
 
@@ -1769,12 +1965,19 @@ def _apply_static_item(item, records, report):
         record['execution'] = execution if isinstance(execution, dict) else None
         retried = reused_entry.get('compiler_crash_retried')
         record['compiler_crash_retried'] = retried if isinstance(retried, bool) else None
+        candidate = None
         if from_shared:
-            candidate = reused_entry.get('log_path')
-            if isinstance(candidate, str) and candidate and Path(candidate).is_file():
+            raw_candidate = reused_entry.get('log_path')
+            if isinstance(raw_candidate, str) and raw_candidate and Path(raw_candidate).is_file():
+                candidate = raw_candidate
+        else:
+            local_log = OUT / f'{check.name}.log'
+            if local_log.is_file():
+                candidate = str(local_log.resolve())
+        if candidate is not None:
+            expected_sha = reused_entry.get('log_sha256')
+            if not isinstance(expected_sha, str) or not expected_sha or _file_sha256(Path(candidate)) == expected_sha:
                 record['log_path'] = candidate
-        elif (OUT / f'{check.name}.log').is_file():
-            record['log_path'] = str((OUT / f'{check.name}.log').resolve())
         result = 'pass (unchanged)'
         current_wt = (report['source'].get('worktree')
                       if isinstance(report.get('source'), dict) else None) or str(ROOT.resolve())
@@ -1784,6 +1987,14 @@ def _apply_static_item(item, records, report):
         record['failure_reason'] = result.partition(': ')[2]
     line = _format_check_line(check.name, result, record, seconds)
     return line, record['status'] == 'reused'
+
+
+def _effective_locks(check):
+    """Return lock names for `check`, adding `win-deps` when sharing DRIVELINK_DEPS_CACHE."""
+    locks = set(check.locks)
+    if WINDOWS and os.environ.get('DRIVELINK_DEPS_CACHE') and check.name in ('host-win', 'installer'):
+        locks.add('win-deps')
+    return locks
 
 
 def _run_scheduled(work, records, report, state, state_file, passes_file, shared_passes,
@@ -1798,25 +2009,34 @@ def _run_scheduled(work, records, report, state, state_file, passes_file, shared
     done = set()
     failed = False
     running = 0
-    pending = []
+    pending_indexed = []
+    first_unavailable_idx = None
 
-    for item in work:
+    for idx, item in enumerate(work):
         check, _, covered, result, _, _ = item
         if result is None:
-            pending.append(item)
+            pending_indexed.append((idx, item))
             continue
-        if fail_fast and failed:
-            records[check.name]['input_fingerprint'] = covered
-            records[check.name]['status'] = 'skipped_after_failure'
-            line = _format_check_line(check.name, 'not run (--fail-fast)', records[check.name], '')
-            ok = False
-        else:
-            line, ok = _apply_static_item(item, records, report)
-            if not ok:
-                failed = True
+        line, ok = _apply_static_item(item, records, report)
+        if not ok and first_unavailable_idx is None:
+            first_unavailable_idx = idx
         summary_lines[check.name] = line
         _print_check_outcome(line, '')
         done.add(check.name)
+
+    pending = []
+    for idx, item in pending_indexed:
+        if fail_fast and first_unavailable_idx is not None and idx > first_unavailable_idx:
+            check, _, covered, *_ = item
+            record = records[check.name]
+            record['input_fingerprint'] = covered
+            record['status'] = 'skipped_after_failure'
+            line = _format_check_line(check.name, 'not run (--fail-fast)', record, '')
+            summary_lines[check.name] = line
+            _print_check_outcome(line, '')
+            done.add(check.name)
+        else:
+            pending.append(item)
 
     def can_acquire(kind):
         if kind == 'build':
@@ -1859,19 +2079,23 @@ def _run_scheduled(work, records, report, state, state_file, passes_file, shared
             )
             summary_lines[check.name] = line
             _print_check_outcome(line, detail)
-        except BaseException:
+        except BaseException as error:
             if check.name not in summary_lines:
+                reason = f'internal error: {error}'
                 records[check.name]['status'] = 'failed'
-                summary_lines[check.name] = _format_check_line(check.name, 'FAIL: internal error',
-                                                               records[check.name], '')
-            raise
+                records[check.name]['failure_reason'] = reason
+                line = _format_check_line(check.name, f'FAIL: {reason}', records[check.name], '')
+                summary_lines[check.name] = line
+                _print_check_outcome(line, '')
+            if isinstance(error, (KeyboardInterrupt, SystemExit)):
+                raise
         finally:
             for attr in ('step_gate', 'line_prefix', 'console_lock'):
                 if hasattr(_STEP_RUN_CONTEXT, attr):
                     delattr(_STEP_RUN_CONTEXT, attr)
             gate.release_unused(mark_failed=not passed)
             with cond:
-                active_locks.difference_update(check.locks)
+                active_locks.difference_update(_effective_locks(check))
                 done.add(check.name)
                 if not passed:
                     failed = True
@@ -1896,12 +2120,13 @@ def _run_scheduled(work, records, report, state, state_file, passes_file, shared
             remaining = []
             for item in pending:
                 check, steps, *_ = item
+                check_locks = _effective_locks(check)
                 deps_ready = all(dep in done for dep in check.after if dep in selected_names)
-                locks_free = not (set(check.locks) & active_locks)
+                locks_free = not (check_locks & active_locks)
                 first_kind = steps[0].kind if steps else None
                 slot_ready = True if first_kind is None else can_acquire(first_kind)
                 if not (fail_fast and failed) and deps_ready and locks_free and slot_ready:
-                    active_locks.update(check.locks)
+                    active_locks.update(check_locks)
                     if first_kind is not None:
                         reserve(first_kind)
                     running += 1
@@ -1959,6 +2184,12 @@ def main(argv=None):
                         help='JSON from --affected (or jobs mapping) to scope --check-ghcr')
     parser.add_argument('--check-ghcr', action='store_true',
                         help='with --ci-images, query GHCR for missing image tags/architectures')
+    parser.add_argument('--allow-push', action='store_true',
+                        help='with --ci-images --check-ghcr, emit build/manifest matrices for missing tags')
+    parser.add_argument('--stock', action='store_true',
+                        help='with --ci-images, emit stock ubuntu:/ros: image refs without querying GHCR')
+    parser.add_argument('--image-epoch', default=None, metavar='YYYY-MM',
+                        help='override the monthly UTC epoch used in prebuilt CI image tags')
     args = parser.parse_args(argv)
     if args.max_builds < 1:
         parser.error('--max-builds must be at least 1')
@@ -1968,7 +2199,14 @@ def main(argv=None):
         return print_affected(args.affected or None, all_arches=args.all_arches)
 
     if args.ci_images:
-        return print_ci_images(args.owner, jobs_json=args.jobs_json, check_ghcr=args.check_ghcr)
+        return print_ci_images(
+            args.owner,
+            jobs_json=args.jobs_json,
+            check_ghcr=args.check_ghcr,
+            allow_push=args.allow_push,
+            stock=args.stock,
+            epoch=args.image_epoch,
+        )
 
     if args.deps_key:
         print(deps_cache_key())
@@ -2032,6 +2270,39 @@ def main(argv=None):
             work.append((check, check.plan(str(args.jobs)), covered, None, None, False))
         except Unavailable as missing:
             work.append((check, None, covered, f'UNAVAILABLE: {missing}', None, False))
+
+    # Reused upstream dependencies from another worktree (or with missing/stale
+    # local artifacts) must run in this worktree before a to-run consumer check.
+    current_wt = (report['source'].get('worktree')
+                  if isinstance(report.get('source'), dict) else None) or str(ROOT.resolve())
+    work_index = {item[0].name: idx for idx, item in enumerate(work)}
+    changed = True
+    while changed:
+        changed = False
+        for check, _, _, result, _, _ in list(work):
+            if result is not None:
+                continue
+            for dep_name in check.after:
+                dep_idx = work_index.get(dep_name)
+                if dep_idx is None:
+                    continue
+                dep_check, _, dep_covered, dep_result, dep_entry, dep_shared = work[dep_idx]
+                if dep_result != 'reused':
+                    continue
+                dep_exec = dep_entry.get('execution') if isinstance(dep_entry, dict) else None
+                dep_src = dep_exec.get('source') if isinstance(dep_exec, dict) else None
+                dep_wt = dep_src.get('worktree') if isinstance(dep_src, dict) else None
+                same_worktree = (not dep_shared) or (dep_wt == current_wt)
+                dep_state = state.get(dep_name) if isinstance(state.get(dep_name), dict) else {}
+                artifacts_ok = (not dep_check.artifacts_dir) or _producer_artifacts_fresh(
+                    dep_check, dep_state, dep_covered)
+                if same_worktree and artifacts_ok:
+                    continue
+                try:
+                    work[dep_idx] = (dep_check, dep_check.plan(str(args.jobs)), dep_covered, None, None, False)
+                except Unavailable as missing:
+                    work[dep_idx] = (dep_check, None, dep_covered, f'UNAVAILABLE: {missing}', None, False)
+                changed = True
 
     title = ' '.join(args.only) if args.only else args.mode
     summary = [f"DriveLink validation ({title}) at {revision()}, {time.strftime('%Y-%m-%d %H:%M')}"]

@@ -4,6 +4,7 @@ import io
 import json
 import ctypes
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -434,6 +435,11 @@ class CcacheEnvTest(unittest.TestCase):
         self.assertIn('/home/user/.cache/drivelink/wt-1234/src/host/superbuild', agent_steps[0].argv)
         self.assertEqual(deb_steps[0].env['DRIVELINK_SOURCE_DIR'], '/home/user/.cache/drivelink/wt-1234/src')
         self.assertIn('/home/user/.cache/drivelink/wt-1234/src', ros_steps[0].argv)
+
+    def test_superbuild_cmakelists_guards_ccache_auto_find_with_not_win32(self):
+        cmake = (validate.ROOT / 'host' / 'superbuild' / 'CMakeLists.txt').read_text(encoding='utf-8')
+        line = next(l for l in cmake.splitlines() if 'CMAKE_CXX_COMPILER_LAUNCHER' in l)
+        self.assertIn('NOT WIN32', line)
 
 
 class RunTest(unittest.TestCase):
@@ -987,6 +993,142 @@ class SharedPassesTest(unittest.TestCase):
         loaded = validate.load_shared_passes(passes_file)
         self.assertEqual(list(loaded['gen']), ['fp-2', 'fp-3', 'fp-4'])
 
+    def test_reused_upstream_producer_from_other_worktree_reruns_before_consumer_and_stale_artifacts_not_shared(self):
+        deb_calls = []
+        apt_calls = []
+
+        def make_checks(root):
+            def plan_deb(_jobs):
+                return [validate.Step('pkg', ['x'], cwd=root, kind='build')]
+
+            def plan_apt(_jobs):
+                return [validate.Step('repo', ['x'], cwd=root, kind='build')]
+
+            return [
+                validate.Check('deb', '', plan_deb, inputs=('host',),
+                               artifacts_dir='build/deb', artifacts_glob='*.deb'),
+                validate.Check('apt-repo', '', plan_apt, inputs=('host', 'packaging/apt'),
+                               after=('deb',)),
+            ]
+
+        for wt in (self.wt1, self.wt2):
+            (wt / 'host').mkdir(exist_ok=True)
+            (wt / 'host/lib.cpp').write_text('v1\n', encoding='utf-8')
+            (wt / 'packaging/apt').mkdir(parents=True, exist_ok=True)
+            (wt / 'packaging/apt/repo.conf').write_text('v1\n', encoding='utf-8')
+        self.git(self.wt1, 'add', '.')
+        self.git(self.wt1, 'commit', '-q', '-m', 'pkg files')
+        self.git(self.wt2, 'reset', '-q', '--hard', 'HEAD')
+
+        def runner_for(root):
+            def run_fn(check, steps, previous, verbose, timings=None):
+                out = root / 'build' / 'validate'
+                (out / f'{check.name}.log').write_text(f'{check.name} ok', encoding='utf-8')
+                if check.name == 'deb':
+                    deb_calls.append(root.name)
+                    deb_dir = root / 'build/deb'
+                    deb_dir.mkdir(parents=True, exist_ok=True)
+                    (deb_dir / 'pkg.deb').write_bytes(b'fresh-' + (root / 'host/lib.cpp').read_bytes())
+                elif check.name == 'apt-repo':
+                    apt_calls.append(root.name)
+                    deb_file = root / 'build/deb/pkg.deb'
+                    if not deb_file.is_file():
+                        raise validate.Failed('missing build/deb/pkg.deb')
+                return False
+
+            return run_fn
+
+        # wt1 builds deb and passes apt-repo.
+        c1, r1, _, _ = self.run_in_worktree(
+            self.wt1, '--only', 'deb', 'apt-repo',
+            checks=make_checks(self.wt1), check_fn=runner_for(self.wt1),
+        )
+        self.assertEqual(c1, 0)
+        self.assertEqual(deb_calls, ['wt1'])
+        self.assertEqual(apt_calls, ['wt1'])
+
+        # wt2 has stale build/deb (or missing) and edits packaging/apt/repo.conf (apt-repo only).
+        # Even though deb's fingerprint matches wt1, deb MUST re-run in wt2 before apt-repo.
+        (self.wt2 / 'build/deb').mkdir(parents=True, exist_ok=True)
+        (self.wt2 / 'build/deb/pkg.deb').write_bytes(b'stale-from-older-commit')
+        (self.wt2 / 'packaging/apt/repo.conf').write_text('v2\n', encoding='utf-8')
+        deb_calls.clear()
+        apt_calls.clear()
+        c2, r2, _, _ = self.run_in_worktree(
+            self.wt2, '--only', 'deb', 'apt-repo',
+            checks=make_checks(self.wt2), check_fn=runner_for(self.wt2),
+        )
+        self.assertEqual(c2, 0)
+        self.assertEqual(deb_calls, ['wt2'])
+        self.assertEqual(apt_calls, ['wt2'])
+        by_name = {rec['name']: rec for rec in r2['checks']}
+        self.assertEqual(by_name['deb']['status'], 'passed')
+        self.assertEqual(by_name['apt-repo']['status'], 'passed')
+        self.assertEqual((self.wt2 / 'build/deb/pkg.deb').read_bytes(),
+                         b'fresh-' + (self.wt2 / 'host/lib.cpp').read_bytes())
+
+        # If wt2 has stale build/deb and runs `--only apt-repo` alone without deb,
+        # apt-repo's pass MUST NOT be shared into passes.json.
+        (self.wt2 / 'packaging/apt/repo.conf').write_text('v3\n', encoding='utf-8')
+        (self.wt2 / 'build/deb/pkg.deb').write_bytes(b'tampered-stale')
+        c3, _, _, _ = self.run_in_worktree(
+            self.wt2, '--only', 'apt-repo',
+            checks=make_checks(self.wt2), check_fn=runner_for(self.wt2),
+        )
+        self.assertEqual(c3, 0)
+        passes_file = (self.wt1 / '.git' / 'drivelink-validate' / 'passes.json').resolve()
+        apt_bucket = validate.load_shared_passes(passes_file).get('apt-repo', {})
+        with mock.patch.object(validate, 'ROOT', self.wt2), mock.patch.object(validate, 'CI', False):
+            v3_fp = validate.fingerprint(make_checks(self.wt2)[1])
+        self.assertNotIn(v3_fp, apt_bucket)
+
+    def test_reused_pass_verifies_log_sha256_before_claiming_log_path(self):
+        c1, rep1, _, _ = self.run_in_worktree(self.wt1)
+        self.assertEqual(c1, 0)
+        log_path = Path(rep1['checks'][0]['log_path'])
+        self.assertTrue(log_path.is_file())
+
+        # Overwrite wt1's log with a later failing run's output: wt2 must not claim it.
+        log_path.write_text('later failing log', encoding='utf-8')
+        c2, rep2, _, run2 = self.run_in_worktree(self.wt2)
+        self.assertEqual(c2, 0)
+        run2.assert_not_called()
+        self.assertEqual(rep2['checks'][0]['status'], 'reused')
+        self.assertIsNone(rep2['checks'][0]['log_path'])
+
+    def test_record_shared_pass_failure_warns_without_crashing_serial_or_builds(self):
+        for mode in ('serial', 'builds'):
+            with self.subTest(mode=mode), \
+                    mock.patch.object(validate, 'record_shared_pass', side_effect=PermissionError('antivirus lock')):
+                code, rep, out, _ = self.run_in_worktree(
+                    self.wt1, '--only', 'gen', '--force', '--concurrency', mode,
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(rep['checks'][0]['status'], 'passed')
+            self.assertIn('warning: could not record shared pass', out)
+
+    def test_passes_lock_protects_concurrent_multiprocess_writes(self):
+        passes_file = (self.wt1 / '.git' / 'drivelink-validate' / 'passes.json').resolve()
+        tools_dir = str(Path(validate.__file__).resolve().parent)
+        worker_code = (
+            'import pathlib, sys; '
+            f'sys.path.insert(0, {tools_dir!r}); '
+            'import validate; '
+            'p = pathlib.Path(sys.argv[1]); '
+            'idx = int(sys.argv[2]); '
+            "validate.record_shared_pass('gen', f'proc-fp-{idx}', {'idx': idx}, path=p)"
+        )
+        procs = [
+            subprocess.Popen([sys.executable, '-c', worker_code, str(passes_file), str(i)],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            for i in range(6)
+        ]
+        for proc in procs:
+            out, err = proc.communicate(timeout=30)
+            self.assertEqual(proc.returncode, 0, (out, err))
+        loaded = validate.load_shared_passes(passes_file)
+        self.assertEqual(set(loaded['gen']), {f'proc-fp-{i}' for i in range(6)})
+
 
 class GitHubSummaryTest(unittest.TestCase):
     def test_format_duration_handles_none_seconds_minutes_and_rounding(self):
@@ -1103,7 +1245,8 @@ class AffectedTest(unittest.TestCase):
     FILES = ('firmware/main/app.cpp', 'firmware/components/core/core.cpp', 'protocol/frame.h',
              'protocol/defs/core.yaml', 'host/gui/main.cpp', 'host/ros/node.cpp', 'docs/development.md',
              'guide/index.md', 'plans/status.md', '.claude/skill.md', '.github/workflows/ci.yml',
-             'tools/validate.py', 'tools/setup_linux.sh', 'tools/ci.Dockerfile', 'tools/ros.Dockerfile',
+             'tools/validate.py', 'tools/setup_linux.sh', 'tools/setup_windows.py',
+             'tools/apt_repo.py', 'tools/package_fw.py', 'tools/ci.Dockerfile', 'tools/ros.Dockerfile',
              'README.md', 'host/test/installed_packages_smoke.py')
     EVERYTHING = [check.name for check in validate.CHECKS]
 
@@ -1233,6 +1376,23 @@ class AffectedTest(unittest.TestCase):
         self.assertEqual(self.running(jobs), {'native-tests', 'guide-preview', 'host-linux-tests',
                                               'firmware-package', 'apt-repo', 'linux-package', 'ros-deb'})
 
+    def test_setup_windows_selects_windows_jobs(self):
+        checks, jobs, _ = self.change('tools/setup_windows.py')
+        self.assertEqual(checks, ['gen', 'host-win', 'installer'])
+        self.assertTrue(jobs['host-windows-tests'])
+        self.assertTrue(jobs['host-windows-package'])
+
+    def test_apt_repo_and_package_fw_select_guide_preview(self):
+        checks, jobs, _ = self.change('tools/apt_repo.py')
+        self.assertIn('apt-repo', checks)
+        self.assertTrue(jobs['guide-preview'])
+
+        self.git('reset', '-q', '--hard', 'base')
+        checks, jobs, _ = self.change('tools/package_fw.py')
+        self.assertIn('fw-package', checks)
+        self.assertTrue(jobs['firmware-package'])
+        self.assertTrue(jobs['guide-preview'])
+
     def test_only_commits_count(self):
         (self.root / 'firmware/main/app.cpp').write_text('uncommitted')
         self.assertEqual(validate.affected('base')[0], [])
@@ -1359,7 +1519,10 @@ class CiJobsTest(unittest.TestCase):
                 if job in descendants:
                     direct = [n for n in self.needs(spec) if n not in ('changes', 'images')]
                     checks = ''.join(f"needs.{n}.result == 'success' && " for n in direct)
-                    self.assertEqual(spec.get('if'), f'always() && !failure() && !cancelled() && {checks}{flag}')
+                    self.assertEqual(
+                        spec.get('if'),
+                        f"always() && !failure() && !cancelled() && needs.changes.result == 'success' && {checks}{flag}",
+                    )
                 else:
                     self.assertEqual(spec.get('if'), flag)
 
@@ -1374,12 +1537,68 @@ class CiJobsTest(unittest.TestCase):
                 self.assertEqual(found, expected)
 
     def test_a_job_s_own_inputs_are_what_its_steps_run(self):
+        # Artifact-only inputs come from an upstream job's artifact rather than a direct invocation here.
+        artifact_inputs = {('guide-preview', 'tools/package_fw.py')}
         for job, spec in validate.CI_JOBS.items():
             script = '\n'.join(str(step.get('run', '')) for step in self.jobs[job]['steps'])
             for path in spec.inputs:
                 with self.subTest(job=job, path=path):
-                    self.assertIn(path, script)
+                    if (job, path) not in artifact_inputs:
+                        self.assertIn(path, script)
                     self.assertTrue((validate.ROOT / path).is_file())
+
+    def test_every_script_run_by_a_job_or_its_actions_selects_that_job(self):
+        import yaml
+        script_re = re.compile(r'(?:tools|host|firmware)/[A-Za-z0-9_./-]+\.(?:py|sh)')
+        action_steps = {}
+        for action_yml in (validate.ROOT / '.github/actions').glob('*/action.yml'):
+            doc = yaml.safe_load(action_yml.read_text(encoding='utf-8'))
+            action_steps[f'./.github/actions/{action_yml.parent.name}'] = [
+                (str(s.get('if', '')), set(script_re.findall(str(s.get('run', '')))))
+                for s in doc.get('runs', {}).get('steps', [])
+            ]
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            subprocess.run(['git', 'init', '-q'], cwd=root, check=True, capture_output=True)
+            all_scripts = set()
+            job_scripts = {}
+            for job, spec in self.filtered.items():
+                is_win_job = 'windows' in str(spec.get('runs-on', '')).lower()
+                scripts = set()
+                for step in spec.get('steps', []):
+                    scripts.update(script_re.findall(str(step.get('run', ''))))
+                    uses = str(step.get('uses', ''))
+                    for cond, found in action_steps.get(uses, ()):
+                        if "runner.os == 'Windows'" in cond and not is_win_job:
+                            continue
+                        if "runner.os != 'Windows'" in cond and is_win_job:
+                            continue
+                        scripts.update(found)
+                job_scripts[job] = scripts
+                all_scripts.update(scripts)
+            for rel in sorted(all_scripts):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text('v1', encoding='utf-8')
+            subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@e', 'add', '.'],
+                           cwd=root, check=True, capture_output=True)
+            subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '-m', 'base'],
+                           cwd=root, check=True, capture_output=True)
+            subprocess.run(['git', 'tag', 'base'], cwd=root, check=True, capture_output=True)
+
+            with mock.patch.object(validate, 'ROOT', root):
+                for job, scripts in job_scripts.items():
+                    for rel in sorted(scripts):
+                        with self.subTest(job=job, script=rel):
+                            (root / rel).write_text('v2', encoding='utf-8')
+                            subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@e',
+                                            'commit', '-q', '-am', 'edit'],
+                                           cwd=root, check=True, capture_output=True)
+                            checks, own, _ = validate.affected('base')
+                            jobs = validate.ci_jobs(checks, own)
+                            self.assertTrue(jobs[job], f'changing {rel} did not select {job}')
+                            subprocess.run(['git', 'reset', '-q', '--hard', 'base'],
+                                           cwd=root, check=True, capture_output=True)
 
     def test_every_check_but_the_local_only_ones_runs_in_ci(self):
         in_ci = {name for spec in validate.CI_JOBS.values() for name in spec.checks}
@@ -1405,7 +1624,11 @@ class CiJobsTest(unittest.TestCase):
     def test_the_changes_job_and_triggers_cover_every_pr_and_ci_full(self):
         self.assertEqual(self.on['pull_request']['types'], ['opened', 'synchronize', 'reopened', 'labeled'])
         self.assertIn('workflow_dispatch', self.on)
+        self.assertIn('schedule', self.on)
         changes = self.jobs['changes']
+        self.assertIn("github.event.label.name == 'ci:full'", str(changes.get('if', '')))
+        raw_ci = (validate.ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        self.assertIn("github.event.label.name != 'ci:full'", raw_ci)
         self.assertGreater(changes.get('timeout-minutes', 0), 0)
         self.assertIn('run', changes['outputs'])
         checkout = next(step for step in changes['steps'] if str(step.get('uses', '')).startswith('actions/checkout'))
@@ -1417,8 +1640,11 @@ class CiJobsTest(unittest.TestCase):
         self.assertIn('ci:full', env_text)
         self.assertNotIn('aux_controller', script)
         for job, spec in self.jobs.items():
-            if self.TAG_ONLY in str(spec.get('if', '')):
+            if self.TAG_ONLY in str(spec.get('if', '')) and job not in ('images-build', 'images'):
                 self.assertNotIn('changes', self.needs(spec), job)
+        release_needs = self.needs(self.jobs['release'])
+        self.assertIn('ros', release_needs)
+        self.assertIn("needs.ros.result == 'success'", str(self.jobs['release'].get('if', '')))
 
 
 class AptRepoPlanTest(unittest.TestCase):
@@ -1695,6 +1921,32 @@ class WorkflowCacheTest(unittest.TestCase):
         self.assertEqual(deps_restore_jobs, self.EXPECTED_DEPS_JOBS)
         self.assertEqual(deps_save_jobs, self.EXPECTED_DEPS_JOBS)
 
+    def test_tag_builds_disable_caches_and_document_toolcache_exceptions(self):
+        # Every compiler/FetchContent cache restore/save and GHCR image job must be off on v* tags;
+        # only the two documented toolcache exceptions (windows-qt and setup-node npm) use actions/cache.
+        toolcache_exceptions = {'guide-preview', 'apt-publish'}
+        for job, spec in self.jobs.items():
+            steps = spec.get('steps', [])
+            if not isinstance(steps, list):
+                continue
+            for step in steps:
+                uses = str(step.get('uses', ''))
+                if uses.startswith('actions/cache'):
+                    cond = str(step.get('if', ''))
+                    is_guarded = ("!startsWith(github.ref, 'refs/tags/v')" in cond
+                                  or self.PUSH_SAVE_GATE in cond)
+                    self.assertTrue(is_guarded, f'{job} cache step {step.get("name")} must be off on tags')
+                if uses == 'actions/setup-node@v4':
+                    self.assertIn(job, toolcache_exceptions)
+                if uses == './.github/actions/windows-qt':
+                    self.assertIn(job, {'host-windows-tests', 'host-windows-package'})
+
+        changes_run = '\n'.join(str(s.get('run', '')) for s in self.jobs['changes']['steps'])
+        self.assertIn('refs/tags/v*', changes_run)
+        self.assertIn('--stock', changes_run)
+        for img_job in ('images-build', 'images'):
+            self.assertIn("!startsWith(github.ref, 'refs/tags/v')", str(self.jobs[img_job].get('if', '')))
+
 
 class CiImagesTest(unittest.TestCase):
     """Prebuilt CI image hashing, GHCR manifest inspection, and ci.yml wiring (stdlib only)."""
@@ -1718,25 +1970,29 @@ class CiImagesTest(unittest.TestCase):
             (root / 'tools/ci.Dockerfile').write_bytes(b'FROM ubuntu:26.04\n')
             (root / 'tools/ros.Dockerfile').write_bytes(b'FROM ros:jazzy\n')
             with mock.patch.object(validate, 'ROOT', root):
-                ci_h1 = validate.ci_image_hash('tools/ci.Dockerfile')
-                ros_h1 = validate.ci_image_hash('tools/ros.Dockerfile')
+                ci_h1 = validate.ci_image_hash('tools/ci.Dockerfile', epoch='2026-12')
+                ros_h1 = validate.ci_image_hash('tools/ros.Dockerfile', epoch='2026-12')
                 self.assertEqual(len(ci_h1), 12)
                 self.assertRegex(ci_h1, r'^[0-9a-f]{12}$')
 
+                # Monthly epoch rotation changes the hash; explicit epoch is deterministic.
+                self.assertEqual(validate.ci_image_hash('tools/ci.Dockerfile', epoch='2026-12'), ci_h1)
+                self.assertNotEqual(validate.ci_image_hash('tools/ci.Dockerfile', epoch='2027-01'), ci_h1)
+
                 # CRLF normalization produces identical hashes.
                 (root / 'tools/ci.Dockerfile').write_bytes(b'FROM ubuntu:26.04\r\n')
-                self.assertEqual(validate.ci_image_hash('tools/ci.Dockerfile'), ci_h1)
+                self.assertEqual(validate.ci_image_hash('tools/ci.Dockerfile', epoch='2026-12'), ci_h1)
 
                 # Changing ros.Dockerfile affects only ros.Dockerfile, not ci.Dockerfile.
                 (root / 'tools/ros.Dockerfile').write_bytes(b'FROM ros:lyrical\n')
-                self.assertEqual(validate.ci_image_hash('tools/ci.Dockerfile'), ci_h1)
-                self.assertNotEqual(validate.ci_image_hash('tools/ros.Dockerfile'), ros_h1)
+                self.assertEqual(validate.ci_image_hash('tools/ci.Dockerfile', epoch='2026-12'), ci_h1)
+                self.assertNotEqual(validate.ci_image_hash('tools/ros.Dockerfile', epoch='2026-12'), ros_h1)
 
                 # Changing setup_linux.sh rotates both.
                 (root / 'tools/setup_linux.sh').write_bytes(b'#!/bin/sh\necho v2\n')
-                self.assertNotEqual(validate.ci_image_hash('tools/ci.Dockerfile'), ci_h1)
+                self.assertNotEqual(validate.ci_image_hash('tools/ci.Dockerfile', epoch='2026-12'), ci_h1)
                 spec = validate.CI_IMAGES[0]
-                ref = validate.ci_image_ref(spec, 'TarunTom1')
+                ref = validate.ci_image_ref(spec, 'TarunTom1', epoch='2026-12')
                 self.assertTrue(ref.startswith('ghcr.io/taruntom1/drivelink-ci:base-ubuntu-26.04-'))
 
     def test_ci_image_manifest_arches_parses_index_single_and_errors(self):
@@ -1770,10 +2026,39 @@ class CiImagesTest(unittest.TestCase):
 
         self.assertEqual(validate.ci_image_manifest_arches('taruntom1', 'base-tag', fetch=fake_fetch_single),
                          {'amd64'})
-        self.assertEqual(validate.ci_image_manifest_arches('taruntom1', 'missing', fetch=lambda u, h: (404, b'')),
-                         set())
-        self.assertEqual(validate.ci_image_manifest_arches('taruntom1', 'err', fetch=lambda u, h: (0, b'bad')),
-                         set())
+
+        # 401/403 on authenticated token request falls back to anonymous token fetch.
+        token_attempts = []
+
+        def fake_fetch_anon_fallback(url, headers):
+            if 'ghcr.io/token' in url:
+                token_attempts.append('Authorization' in headers)
+                if 'Authorization' in headers:
+                    return 403, b''
+                return 200, json.dumps({'token': 'anon2'}).encode()
+            return 404, b''
+
+        self.assertEqual(
+            validate.ci_image_manifest_arches('taruntom1', 'missing', token='bad', fetch=fake_fetch_anon_fallback),
+            set(),
+        )
+        self.assertEqual(token_attempts, [True, False])
+
+        # Only HTTP 404 returns empty set; network/5xx/malformed responses raise GhcrError.
+        def fake_404(url, headers):
+            if 'ghcr.io/token' in url:
+                return 200, json.dumps({'token': 'anon'}).encode()
+            return 404, b''
+
+        self.assertEqual(validate.ci_image_manifest_arches('taruntom1', 'missing', fetch=fake_404), set())
+        for err_fetch in (
+            lambda u, h: (0, b''),
+            lambda u, h: (502, b'bad gateway'),
+            lambda u, h: (200, json.dumps({'token': 'anon'}).encode()) if 'token' in u else (500, b'err'),
+            lambda u, h: (200, b'not-json'),
+        ):
+            with self.assertRaises(validate.GhcrError):
+                validate.ci_image_manifest_arches('taruntom1', 'err', fetch=err_fetch)
 
     def test_ci_missing_images_scopes_selected_jobs_and_rebuilds_incomplete_multiarch(self):
         checked = []
@@ -1781,7 +2066,7 @@ class CiImagesTest(unittest.TestCase):
         def fake_check(owner, tag):
             checked.append(tag)
             if tag.startswith('host-'):
-                return {'amd64'}  # missing arm64 -> rebuild both amd64 and arm64
+                return {'amd64'}  # missing arm64 -> rebuild both amd64 and arm64 when allow_push=True
             if tag.startswith('base-'):
                 return {'amd64'}
             return set()
@@ -1790,9 +2075,9 @@ class CiImagesTest(unittest.TestCase):
             'taruntom1',
             selected_jobs={'native-tests': True, 'host-linux-tests': True, 'ros': False},
             check_arches=fake_check,
+            allow_push=True,
+            epoch='2026-12',
         )
-        # Only image-base, image-host, and image-agent? No, agent job is unselected;
-        # image-base (native-tests) and image-host (host-linux-tests) are checked.
         self.assertEqual(len(checked), 2)
         self.assertTrue(result['build_images'])
         builds = result['missing_builds']['include']
@@ -1802,10 +2087,48 @@ class CiImagesTest(unittest.TestCase):
         ])
         self.assertEqual([m['key'] for m in result['missing_manifests']], ['image-host'])
 
+        # An amd64-only PR does not fail or fall back when only arm64 is missing on GHCR.
+        pr_amd64 = validate.ci_missing_images(
+            'taruntom1',
+            selected_jobs={'native-tests': True, 'host-linux-tests': True},
+            selected_arches=['amd64'],
+            check_arches=fake_check,
+            allow_push=False,
+            epoch='2026-12',
+        )
+        self.assertFalse(pr_amd64['build_images'])
+        self.assertTrue(pr_amd64['images']['image-host'].startswith('ghcr.io/'))
+
+        # A PR missing its required arch falls back cleanly to the stock image without pushing.
+        pr_fallback = validate.ci_missing_images(
+            'taruntom1',
+            selected_jobs={'native-tests': True, 'host-linux-tests': True},
+            selected_arches=['amd64'],
+            check_arches=lambda owner, tag: set(),
+            allow_push=False,
+            epoch='2026-12',
+        )
+        self.assertFalse(pr_fallback['build_images'])
+        self.assertEqual(pr_fallback['images']['image-base'], 'ubuntu:26.04')
+        self.assertEqual(pr_fallback['images']['image-host'], 'ubuntu:26.04')
+
+        # --stock emits stock images without querying GHCR.
+        called = []
+        stock_res = validate.ci_missing_images(
+            'taruntom1',
+            check_arches=lambda owner, tag: called.append(tag) or set(),
+            stock=True,
+        )
+        self.assertEqual(called, [])
+        self.assertFalse(stock_res['build_images'])
+        self.assertEqual(stock_res['images']['image-base'], 'ubuntu:26.04')
+        self.assertEqual(stock_res['images']['image-ros-jazzy'], 'ros:jazzy')
+
         complete = validate.ci_missing_images(
             'taruntom1',
             selected_jobs={'native-tests': True},
             check_arches=lambda owner, tag: {'amd64'},
+            epoch='2026-12',
         )
         self.assertFalse(complete['build_images'])
         self.assertEqual(complete['missing_builds'], {'include': []})
@@ -1814,21 +2137,37 @@ class CiImagesTest(unittest.TestCase):
     def test_ci_images_cli_prints_json(self):
         out = ReportTest.Output()
         with mock.patch('sys.stdout', out):
-            code = validate.main(['--ci-images', '--owner', 'TarunTom1'])
+            code = validate.main(['--ci-images', '--owner', 'TarunTom1', '--image-epoch', '2026-12'])
         self.assertEqual(code, 0)
         payload = json.loads(out.getvalue())
         self.assertEqual(set(payload['images']), {spec.key for spec in validate.CI_IMAGES})
+
+        out = ReportTest.Output()
+        with mock.patch('sys.stdout', out):
+            code = validate.main(['--ci-images', '--owner', 'TarunTom1', '--stock'])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out.getvalue())['images']['image-base'], 'ubuntu:26.04')
 
         out = ReportTest.Output()
         with mock.patch('sys.stdout', out), \
                 mock.patch.object(validate, 'ci_image_manifest_arches', return_value={'amd64', 'arm64'}):
             code = validate.main([
                 '--ci-images', '--owner', 'taruntom1', '--check-ghcr',
-                '--jobs-json', json.dumps({'jobs': {'native-tests': True}}),
+                '--jobs-json', json.dumps({'jobs': {'native-tests': True}, 'arches': ['amd64']}),
             ])
         self.assertEqual(code, 0)
         payload = json.loads(out.getvalue())
         self.assertFalse(payload['build_images'])
+
+        err = io.StringIO()
+        with mock.patch('sys.stderr', err), \
+                mock.patch.object(validate, 'ci_image_manifest_arches', side_effect=validate.GhcrError('boom')):
+            code = validate.main([
+                '--ci-images', '--owner', 'taruntom1', '--check-ghcr',
+                '--jobs-json', json.dumps({'jobs': {'native-tests': True}}),
+            ])
+        self.assertEqual(code, 1)
+        self.assertIn('boom', err.getvalue())
 
     def test_workflow_uses_prebuilt_images_and_keeps_stock_jobs_clean(self):
         raw_text = (validate.ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
@@ -1844,11 +2183,18 @@ class CiImagesTest(unittest.TestCase):
         changes_run = '\n'.join(str(s.get('run', '')) for s in changes['steps'])
         self.assertIn('--ci-images', changes_run)
         self.assertIn('--check-ghcr', changes_run)
+        self.assertIn('--allow-push', changes_run)
+        self.assertIn('--stock', changes_run)
 
         for img_job in ('images-build', 'images'):
             self.assertEqual(jobs[img_job]['permissions']['packages'], 'write')
             self.assertGreater(int(jobs[img_job]['timeout-minutes']), 0)
+            self.assertIn("github.event_name != 'pull_request'", str(jobs[img_job].get('if', '')))
+            self.assertIn("!startsWith(github.ref, 'refs/tags/v')", str(jobs[img_job].get('if', '')))
+        build_run = '\n'.join(str(s.get('run', '')) for s in jobs['images-build']['steps'])
+        self.assertIn("'imagetools', 'inspect'", build_run)
         images_run = '\n'.join(str(s.get('run', '')) for s in jobs['images']['steps'])
+        self.assertIn("'imagetools', 'inspect'", images_run)
         self.assertIn('imagetools', images_run)
         self.assertTrue(any("needs.images-build.result != 'success'" in str(s.get('if', ''))
                             for s in jobs['images']['steps']))
@@ -1856,12 +2202,15 @@ class CiImagesTest(unittest.TestCase):
         for job in self.PROFILED_JOBS:
             spec = jobs[job]
             self.assertIn('needs.changes.outputs', spec.get('container', ''), job)
-            script = '\n'.join(str(s.get('run', '')) for s in spec['steps'])
-            self.assertNotIn('apt-get install', script, job)
+            steps = spec['steps']
+            bootstrap = next((s for s in steps if s.get('name') == 'Bootstrap git for the checkout'), None)
+            self.assertIsNotNone(bootstrap, job)
+            self.assertIn("!startsWith(needs.changes.outputs", bootstrap.get('if', ''), job)
+            self.assertIn("'ghcr.io/'", bootstrap.get('if', ''), job)
+            script = '\n'.join(str(s.get('run', '')) for s in steps)
             self.assertIn('tools/setup_linux.sh --check', script, job)
-            for line in script.splitlines():
-                if 'setup_linux.sh' in line:
-                    self.assertIn('--check', line, job)
+            self.assertIn('tools/setup_linux.sh ', script, job)
+            self.assertIn("startsWith(needs.changes.outputs", script, job)
 
         for job, prefix in self.STOCK_CONTAINER_JOBS.items():
             self.assertTrue(jobs[job].get('container', '').startswith(prefix), job)
@@ -2030,7 +2379,7 @@ class SchedulerTest(unittest.TestCase):
             self.assertEqual([s.kind for s in validate.plan_host('linux', 'linux', '4')],
                              ['build', 'build', 'test', 'test', 'test'])
             self.assertEqual([s.kind for s in validate.plan_agent('4')], ['build', 'build', 'test'])
-            self.assertEqual([s.kind for s in validate.plan_deb('4')], ['build'])
+            self.assertEqual([s.kind for s in validate.plan_deb('4')], ['build', 'test', 'build'])
             self.assertEqual([s.kind for s in validate.plan_apt_repo('4')], ['build', 'test'])
             self.assertEqual([s.kind for s in validate.plan_ros('4')], ['build', 'build', 'test'])
             self.assertEqual([s.kind for s in validate.plan_ros_jazzy('4')],
@@ -2038,10 +2387,17 @@ class SchedulerTest(unittest.TestCase):
             self.assertEqual([s.kind for s in validate.plan_ros_deb('4')],
                              ['build', 'build', 'build', 'build'])
             self.assertEqual([s.kind for s in validate.plan_ros_deb_install('4')],
-                             ['build', 'build', 'test', 'test'])
+                             ['build', 'test', 'build', 'build', 'test', 'test'])
             self.assertEqual([s.kind for s in validate.idf_build('firmware')('4')], ['build'])
             self.assertEqual([s.kind for s in validate.plan_fw_package('4')], ['build', 'build'])
             self.assertEqual([s.kind for s in validate.plan_guide('4')], ['test', 'build', 'test'])
+
+        with mock.patch.object(validate, 'WINDOWS', True), \
+                mock.patch.object(validate, 'plan_host_win'), \
+                mock.patch.object(validate.shutil, 'which', return_value='C:/ISCC.exe'), \
+                mock.patch.object(validate, 'find_ccache', return_value=None), \
+                mock.patch.dict(validate.os.environ, {'PATH': ''}, clear=True):
+            self.assertEqual([s.kind for s in validate.plan_installer('4')], ['build', 'test', 'build'])
 
         with mock.patch.object(validate, 'CI', True), \
                 mock.patch.object(validate, 'need_docker'):
@@ -2413,6 +2769,86 @@ class SchedulerTest(unittest.TestCase):
         self.assertEqual(set(passes), set(names))
         for name in names:
             self.assertIn(f'  {name:<11} pass', summary_txt)
+
+    def test_worker_non_failed_exception_releases_slot_and_reports_failure(self):
+        checks = [
+            validate.Check('boom', '', lambda _j: [self.py_step('s', kind='build')]),
+            validate.Check('after_boom', '', lambda _j: [self.py_step('s', kind='build')]),
+        ]
+
+        def flaky_run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
+            if name == 'boom':
+                raise OSError('spawn error')
+            return REAL_RUN_STEP(name, step, log, verbose, line_prefix=line_prefix, console_lock=console_lock)
+
+        with mock.patch.object(validate, 'ROOT', self.root), \
+                mock.patch.object(validate, 'OUT', self.out), \
+                mock.patch.object(validate, 'WINDOWS', False), \
+                mock.patch.object(validate, 'GROUPS', False), \
+                mock.patch.object(validate, 'CI', False), \
+                mock.patch.object(validate, 'CHECKS', checks), \
+                mock.patch.object(validate, 'revision', return_value='ccccccc'), \
+                mock.patch.object(validate, 'source_snapshot', return_value=dict(self.source)), \
+                mock.patch.object(validate, 'shared_passes_path', return_value=self.shared_passes), \
+                mock.patch.object(validate, 'fingerprint', side_effect=lambda c: f'fp-{c.name}'), \
+                mock.patch.object(validate, 'run_step', side_effect=flaky_run_step), \
+                mock.patch('sys.stdout', ReportTest.Output()):
+            code = validate.main(['full', '--concurrency', 'builds', '--max-builds', '1'])
+
+        self.assertEqual(code, 1)
+        report = json.loads((self.out / 'summary.json').read_text(encoding='utf-8'))
+        by_name = {r['name']: r for r in report['checks']}
+        self.assertEqual(by_name['boom']['status'], 'failed')
+        self.assertIn('spawn error', by_name['boom']['failure_reason'])
+        self.assertEqual(by_name['after_boom']['status'], 'passed')
+
+    def test_fail_fast_parity_with_unavailable_and_reused_checks(self):
+        def plan_unavail(_jobs):
+            raise validate.Unavailable('missing tool')
+
+        results = {}
+        for mode in ('serial', 'builds', 'full'):
+            shared = self.root / f'shared-{mode}' / 'passes.json'
+            out = self.root / f'out-{mode}'
+            checks = [
+                validate.Check('a', '', lambda _j: [self.py_step('s', kind='build')]),
+                validate.Check('b', '', plan_unavail),
+                validate.Check('c', '', lambda _j: [self.py_step('s', kind='build')]),
+                validate.Check('d', '', lambda _j: [self.py_step('s', kind='build')]),
+            ]
+            # Seed a shared pass for 'c'.
+            validate.record_shared_pass('c', 'fp-c', {'execution': {'source': dict(self.source)}}, path=shared)
+            with mock.patch.object(validate, 'ROOT', self.root), \
+                    mock.patch.object(validate, 'OUT', out), \
+                    mock.patch.object(validate, 'WINDOWS', False), \
+                    mock.patch.object(validate, 'GROUPS', False), \
+                    mock.patch.object(validate, 'CI', False), \
+                    mock.patch.object(validate, 'CHECKS', checks), \
+                    mock.patch.object(validate, 'revision', return_value='ccccccc'), \
+                    mock.patch.object(validate, 'source_snapshot', return_value=dict(self.source)), \
+                    mock.patch.object(validate, 'shared_passes_path', return_value=shared), \
+                    mock.patch.object(validate, 'fingerprint', side_effect=lambda c: f'fp-{c.name}'), \
+                    mock.patch('sys.stdout', ReportTest.Output()):
+                code = validate.main(['full', '--concurrency', mode, '--fail-fast'])
+            self.assertEqual(code, 1)
+            report = json.loads((out / 'summary.json').read_text(encoding='utf-8'))
+            results[mode] = {r['name']: r['status'] for r in report['checks']}
+
+        expected = {'a': 'passed', 'b': 'unavailable', 'c': 'reused', 'd': 'skipped_after_failure'}
+        for mode in ('serial', 'builds', 'full'):
+            self.assertEqual(results[mode], expected, mode)
+
+    def test_windows_deps_cache_serializes_host_win_and_installer(self):
+        hw = validate.Check('host-win', '', lambda _j: [])
+        inst = validate.Check('installer', '', lambda _j: [])
+        with mock.patch.object(validate, 'WINDOWS', True), \
+                mock.patch.dict(validate.os.environ, {'DRIVELINK_DEPS_CACHE': 'C:/deps'}, clear=False):
+            self.assertIn('win-deps', validate._effective_locks(hw))
+            self.assertIn('win-deps', validate._effective_locks(inst))
+        with mock.patch.object(validate, 'WINDOWS', True), \
+                mock.patch.dict(validate.os.environ, {'DRIVELINK_DEPS_CACHE': ''}, clear=False):
+            self.assertNotIn('win-deps', validate._effective_locks(hw))
+            self.assertNotIn('win-deps', validate._effective_locks(inst))
 
 
 if __name__ == '__main__':
