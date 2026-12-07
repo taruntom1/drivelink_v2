@@ -130,7 +130,14 @@ def run(cli_path, endpoint, loop_rate):
 
         # The aux vanishes while armed.
         cli('set', f'{BUS_SIM}:{bus}:{BUS_PRESENT_MASK}=0')
-        status = wait(lambda: (lambda s: s if s['arm_state'] != 1 else None)(cli('status')), 'LinkLost to disarm')
+        def link_disarmed():
+            # Keep the command watchdog fed while waiting for the aux link's
+            # own fault. A prefix cannot refresh the motor setpoint.
+            io.command()
+            status = cli('status')
+            return status if status['arm_state'] != 1 else None
+
+        status = wait(link_disarmed, 'LinkLost to disarm')
         assert status['arm_state'] == 2, ('a disarming fault', status)
         wait(lambda: diag_active(cli, LINK, LINK_DOWN, link), 'LinkDown')
         wait(lambda: not diag_active(cli, LINK, LINK_LOST, link), 'LinkLost to clear after disarm')

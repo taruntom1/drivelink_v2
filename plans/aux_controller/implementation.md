@@ -1983,16 +1983,40 @@ control period of additional response time. Capture the DriveLink stack on
 COM4 at both supported test sizes and defer powered acceptance to Phase 12,
 including the F411 repeat of the powered procedure.
 
-- [ ] Move cyclic reply scratch storage into the engine. Check the ESP32-S3
+- [x] Move cyclic reply scratch storage into the engine. Check the ESP32-S3
   stack frames and the multi-node RAM estimate.
-- [ ] Verify live gains and reset retries at 2 kHz / 125 Hz, arm and mode
+- [x] Verify live gains and reset retries at 2 kHz / 125 Hz, arm and mode
   boundary reply loss, and S3 timer rearming.
-- [ ] Repeat the raw-I/O smoke on three historical revisions with its original
+- [x] Repeat the raw-I/O smoke on three historical revisions with its original
   assertion. Track the separate GUI failure, and cover readiness cancellation
   and simulated output shutdown in the host tests.
 - [ ] Run `gen native fw fw-nolog host-win aux-native aux-s3 agent ros`.
   With operator approval, record clean 10,000-exchange SPI and I2C windows,
   aux timing and COM4 stack margins on 4096- and 3072-byte loop stacks.
+
+**Review evidence.** Ten Windows runs per historical revision, with the
+original five-sample tolerance, produced 2 velocity failures at `8e21638`,
+5 at `cfa063e` and 1 at `abafac0`. One additional `cfa063e` run reached the
+command watchdog during the link-loss check. Keep feeding command prefixes
+when testing the independent link-loss disarm. The Windows
+`multipleLoopsAndNoValueWrites` failure was separate and did not recur in
+five targeted runs from the 8b tree.
+
+Five tick captures per cutoff at `cfa063e` recorded requested and applied
+duty, encoder count and velocity, motor force, link state, and loop timing.
+After the first 15 ticks of each capture, the 30 Hz filter produced 112
+zero-duty ticks with nonzero requested duty. Every one followed a requested
+sign change while unforced and cyclic. One example went from -0.034 to
++0.229 requested duty while the indicated velocity fell from 3.01 to
+0.96 rad/s and applied duty was zero. The shared motor reversal guard
+produced the zero as intended. At 5 Hz the same capture procedure saw
+none. Use 5 Hz in the vdev fixture and keep the original five-sample
+criterion. Local traces are under `build/phase8-review/`.
+
+The normal ESP32-S3 ELF shows 96 bytes for `processReply`, 96 bytes for
+`decodeReplyIntoScratch`, and 176 bytes for the inner decoder. The review
+measured 1,184, 96 and 1,200 bytes on the former path. The new path
+reduces these three frames from 2,480 to 368 bytes.
 
 ### Phase 9 — STM32F411 target
 
