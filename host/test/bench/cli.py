@@ -96,12 +96,12 @@ class Device:
                     raise
             time.sleep(min(.05, max(0, deadline - time.monotonic())))
 
-    def reboot(self, save=True):
-        """Request REBOOT once, then wait for INFO."""
+    def reboot(self, save=True, *, probe='info'):
+        """Request REBOOT once, then poll the selected readiness read."""
         if save:
             self('save')
         self('reboot')
-        return self.connect()
+        return self.connect(probe=probe)
 
 
 def run_json(cli_path, endpoint, *command, timeout):

@@ -111,21 +111,18 @@ install.
 
 | Module | Contents | Built from |
 |---|---|---|
-| `cli.py` | `Device(cli, endpoint)`: `__call__`, `frames`, `refused`, `connect`, `reboot`. One timeout policy: 20 s by default, longer per command where needed. `retryable_rejection`. A REBOOT-then-`info` poll that never resends a mutation | `motor_smoke.Device`, `integration.cli` |
-| `endpoints.py` | Resolve a role (`main`, `main-console`, `aux-console`, `fixture`) to a port from the inventory by USB serial number (pyserial `list_ports`). Gives `serial://COMx` or `/dev/…` | new |
+| `cli.py` | `Device(cli, endpoint)` with UTF-8 JSON/NDJSON, a 30 s subprocess timeout and per-command overrides. `retryable_rejection` handles explicit no-effect rejections. The 20 s readiness poll repeats only reads after REBOOT | `motor_smoke.Device`, `integration.cli` |
+| `endpoints.py` | Normalize endpoints, recognize serial and vdev, and resolve USB serial numbers through pyserial `list_ports`. A2 maps inventory roles to ports | new |
 | `vdev.py` | Start vdev (`--port 0 --state <tmp>`), read `READY`, stop it; a context manager | `integration.py`, `aux_smoke`, `identity_smoke` |
-| `layout.py` | `Snapshot` (device id, instances, refs, values, temporary labels), `preflight()`, `restore_layout()` with the recovery record, `require_saved_layout()` | `aux_bus_bench`, `motor_smoke.preflight` |
-| `console.py` | Console capture with DTR/RTS low before opening; a context manager that returns the lines | `loop_affinity_smoke.observe_console`, `aux_hil_bench.capture_console` |
+| `layout.py` | `Snapshot` stores the device ID, original instances and values, temporary labels and pending refs. `preserve_layout()` writes a recovery record for physical serial before mutation and calls `restore()` to reconcile and verify cleanup | `aux_bus_bench`, `motor_smoke.preflight` |
+| `console.py` | Console capture with DTR/RTS inactive before opening. Returns decoded text and optionally streams the raw bytes to an exclusive log file | `loop_affinity_smoke.observe_console`, `aux_hil_bench.capture_console` |
 | `stacks.py` | Stack-mark parser and the stack gate (§7.3) | both regex copies |
 | `wait.py` | `wait_until(predicate, what, timeout)` | `aux_smoke.wait` and five others |
 | `evidence.py` | Run directory, report writer (§7.1), file registration | `aux_hil_bench` report |
 | `fixture.py` | Fixture client (Phase C) | new |
 
-**How scripts move over.** Each script keeps its command line. Its private
-helper is replaced with the library's. `motor_smoke.py` keeps re-exporting
-`Device` and `retryable_rejection` until the last script that imports them
-from it has moved. Unit tests use a fake CLI, as `test_aux_bus_bench.py`
-does, and land with the library.
+The smoke scripts keep their command lines and import shared helpers from
+`bench`. The unit tests use a fake CLI.
 
 ## 5. pytest harness — `host/test/hil/`
 

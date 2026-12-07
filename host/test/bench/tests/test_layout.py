@@ -44,7 +44,7 @@ class LayoutTest(unittest.TestCase):
                 cli.fail_reboot = failure
                 record = Path(directory) / 'recovery.json'
                 errors = StringIO()
-                with patch.object(aux_bus, 'preflight', cli.preflight), patch.object(
+                with patch.object(aux_bus.saved, 'preflight', cli.preflight), patch.object(
                         aux_bus, 'configure', lambda device, layout, loop: device.setup_layout(layout, loop)), redirect_stderr(errors):
                     with self.assertRaisesRegex(AssertionError, 'original bench failure') as exc:
                         aux_bus.run(cli, None, record)

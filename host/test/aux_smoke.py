@@ -21,7 +21,7 @@ import math
 import sys
 import time
 
-from bench import Device, Vdev, is_vdev, preflight, preserve_layout, wait_until as wait
+from bench import Device, Vdev, is_vdev, preflight, preserve_layout, wait_until
 from motor_smoke import Groups, MOTOR_RESTORED, set_rates
 
 PID, BUS_SIM, LINK, MOTOR, ENCODER, SERVO = 0x20, 0x42, 0x48, 0x24, 0x25, 0x26
@@ -97,8 +97,8 @@ def run(cli_path, endpoint, loop_rate):
                      f'{SERVO}:{servo}:258', f'{link_ref}:{LINK_STATE}', f'{link_ref}:{LINK_RESETS}',
                      f'{p}:258', f'{MOTOR}:{motor}:257', '5:0:256', '5:0:257'],
                     loop_rate, trace)
-        wait(lambda: io.sample()[4] == CYCLIC, 'a cyclic link')
-        wait(lambda: not diag_active(cli, LINK, LINK_DOWN, link), 'LinkDown to clear')
+        wait_until(lambda: io.sample()[4] == CYCLIC, 'a cyclic link')
+        wait_until(lambda: not diag_active(cli, LINK, LINK_DOWN, link), 'LinkDown to clear')
         print('PASS aux layout saved, rebooted and the link cyclic', flush=True)
 
         cli('arm')
@@ -126,15 +126,15 @@ def run(cli_path, endpoint, loop_rate):
             status = cli('status')
             return status if status['arm_state'] != 1 else None
 
-        status = wait(link_disarmed, 'LinkLost to disarm')
+        status = wait_until(link_disarmed, 'LinkLost to disarm')
         assert status['arm_state'] == 2, ('a disarming fault', status)
-        wait(lambda: diag_active(cli, LINK, LINK_DOWN, link), 'LinkDown')
-        wait(lambda: not diag_active(cli, LINK, LINK_LOST, link), 'LinkLost to clear after disarm')
+        wait_until(lambda: diag_active(cli, LINK, LINK_DOWN, link), 'LinkDown')
+        wait_until(lambda: not diag_active(cli, LINK, LINK_LOST, link), 'LinkLost to clear after disarm')
         cli('ack-fault')
         assert cli('arm', code=5)['detail'] == BLOCKS_ARM
         cli('set', f'{BUS_SIM}:{bus}:{BUS_PRESENT_MASK}=65535')
-        wait(lambda: io.sample()[4] == CYCLIC, 'the link back')
-        wait(lambda: not diag_active(cli, LINK, LINK_DOWN, link), 'LinkDown to clear again')
+        wait_until(lambda: io.sample()[4] == CYCLIC, 'the link back')
+        wait_until(lambda: not diag_active(cli, LINK, LINK_DOWN, link), 'LinkDown to clear again')
         assert io.sample()[5] >= 1, 'the aux reset is counted'
         io.command()
         cli('arm')
@@ -168,7 +168,7 @@ def run_closed_loop(cli_path, endpoint, loop_rate):
         set_rates(cli, info, loop_rate)
         cli.reboot()
         ready = lambda: cli('action', ref('params_ready'))['values'][0] == 1
-        wait(ready, 'initial closed-loop parameters to apply')
+        wait_until(ready, 'initial closed-loop parameters to apply')
         io = Groups(cli, [ref('velocity_sp')], [ref('position'), ref('velocity'), ref('params_pending')],
                     loop_rate, [])
         cli('arm')
@@ -182,7 +182,7 @@ def run_closed_loop(cli_path, endpoint, loop_rate):
         # session and gain acknowledgement once the aux comes back.
         mask = f'{BUS_SIM}:{bus}:{BUS_PRESENT_MASK}'
         cli('set', f'{mask}=0')
-        wait(lambda: not ready(), 'aux to disappear')
+        wait_until(lambda: not ready(), 'aux to disappear')
         cli('set', f'{ref("vel.kp")}=0.2')
         target = ref('velocity_sp')
         cli('testgen-start', 0, target, 'step', 0, 1, 0, 0, 600, 1, code=4)

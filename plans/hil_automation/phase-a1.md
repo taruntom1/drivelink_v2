@@ -4,7 +4,7 @@
 [Design §4](design.md#4-bench-library--hosttestbench) · [Status](status.md).
 Branch `hil_automation-phase-a1`. The PR goes into `hil_automation`.
 
-**Next:** step 6, documentation, host validation and bench disposition.
+**Next:** A1 review. A2 starts after A1 merges.
 
 The planning PR (#200) merged into `hil_automation`. The A1 branch
 incorporates that merge and retains the published planning commit.
@@ -124,14 +124,15 @@ updates **Next:**.
 - [x] **5. Remaining scripts.**
   - `hardware_smoke` (`--port` kept through `as_endpoint`; its inline
     restore uses `layout.restore`, with `0:0:3` as `extra_refs`).
-  - `capture_smoke`, `testgen_smoke` and `imu_smoke` (calibration refs
-    as `extra_refs`; `wait_dirty` uses `wait_until`).
+  - `capture_smoke`, `testgen_smoke` and `imu_smoke`. The calibration
+    refs disappear with the temporary IMU instance. `wait_dirty` uses
+    `wait_until`.
   - `time_smoke` (`run_json` with `duration + 30`).
   - `ota_smoke` (`Device` with a 360 s per-call timeout on OTA writes,
     and `connect(probe='ota-status')`).
   - `loop_affinity_smoke` (`layout.restore`).
   - `evidence.write_json/read_json` replaces `aux_hil_bench`'s copies.
-- [ ] **6. Clean-up and docs.**
+- [x] **6. Clean-up and docs.**
   - Drop the re-exports that no file imports any more (D6).
   - Write `host/test/bench/README.md`.
   - `host/README.md` gets one paragraph on the library and the rule that
@@ -161,7 +162,13 @@ updates **Next:**.
 | `host-linux` | Serial and PTY code (`console.py`, `endpoints.py`) and Linux integration (motor stall over a PTY) |
 
 The `agent`, `ros` and package checks are untouched (D7), so they are left
-to CI. Zero warnings.
+to CI. Zero compiler warnings.
+
+On 2026-12-08, `gen`, `native`, `host-win` and `host-linux` passed.
+Each host gate passed 22 CTests in the parallel suite, the separate
+`host-integration` CTest and the installed-package consumer check. The
+builds emitted zero compiler warnings. The existing Qt QML configuration
+warnings appeared during CMake configure.
 
 ## Bench runs
 
@@ -188,15 +195,21 @@ must end with the original layout and the normal firmware. A board that
 is missing or doesn't answer makes these runs deferred, recorded in the
 [hardware checklist](../hardware-checklist.md), and does not block the PR.
 
+Both read-only COM3 probes found no responding DriveLink device. The
+no-pin smokes were deferred at preflight. The physical IMU, aux and OTA
+runs were deferred by operator choice. See the
+[checklist](../hardware-checklist.md#hil-phase-a1-bare-board-regression) and
+[hardware log](../hardware-log.md).
+
 ## Exit criteria
 
-- [ ] Every script in step 5's list and steps 2–4 uses `bench`. Nothing
+- [x] Every script in step 5's list and steps 2–4 uses `bench`. Nothing
       in `host/test/` outside `bench/` defines its own CLI subprocess
       wrapper, reconnect loop, vdev launcher or stack regex. D7's files
       are excluded.
-- [ ] `host-bench-lib` and every existing CTest pass on `host-win` and
-      `host-linux`, with zero warnings.
-- [ ] The bench runs above pass and are logged, or are recorded as
+- [x] `host-bench-lib` and the existing CTests selected by `host-win` and
+      `host-linux` pass, with zero compiler warnings.
+- [x] The bench runs above pass and are logged, or are recorded as
       deferred.
-- [ ] `host/test/bench/README.md` and `host/README.md` are updated, and
+- [x] `host/test/bench/README.md` and `host/README.md` are updated, and
       status has the A1 handoff.

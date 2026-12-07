@@ -15,8 +15,8 @@ import time
 
 from aux_bus_bench import I2C, SPI, assignments, run as bare_board
 from aux_smoke import (AUX_PID, BLOCKS_ARM, CYCLIC, ENCODER, LINK, LINK_DOWN, LINK_LOST, MOTOR,
-                       PID, SERVO, wait, wiring)
-from bench import Device, capture, is_vdev, read_json, run_json, stacks, write_json
+                       PID, SERVO, wiring)
+from bench import Device, capture, is_vdev, read_json, run_json, stacks, wait_until, write_json
 from bench.layout import RECOVERY_SCRIPT, Snapshot, preflight, preserve_layout, recovery_instruction, restore
 
 
@@ -86,7 +86,7 @@ def event_stream(cli, path):
     with path.open('x', encoding='utf-8') as output, path.with_suffix('.err').open('x') as errors:
         process = subprocess.Popen(cli.argv('events', 1_000_000), stdout=output, stderr=errors)
         try:
-            wait(lambda: path.stat().st_size or process.poll() is not None, 'event stream ready')
+            wait_until(lambda: path.stat().st_size or process.poll() is not None, 'event stream ready')
             require(process.poll() is None, 'CLI event stream exited before the stimulus')
             yield
             require(process.poll() is None, 'CLI event stream exited during the stimulus')
@@ -104,7 +104,7 @@ def closed_loop_consoles(args):
         captures = [threads.submit(capture, port, path=logs[name], stop=stop)
                     for name, port in (('main', args.main_console), ('aux', args.aux_console))]
         try:
-            wait(lambda: all(path.exists() for path in logs.values()) or any(f.done() for f in captures),
+            wait_until(lambda: all(path.exists() for path in logs.values()) or any(f.done() for f in captures),
                  'stack and timing consoles to open')
             for capture in captures:
                 if capture.done():
@@ -323,7 +323,7 @@ class Bench:
             state = self.link()
             return state if state['state'] == CYCLIC else None
 
-        state = wait(ready, 'cyclic link', timeout=15)
+        state = wait_until(ready, 'cyclic link', timeout=15)
         transport = 1 if self.args.transport == 'spi' else 2
         require(state['mcu'] == 1 and state['transport'] == transport and state['program'] == 0,
                 f'unexpected aux HELLO: {state}')
@@ -359,7 +359,7 @@ class Bench:
             return state if (state['good_cycles'] - before['good_cycles'] >= cycles and
                              time.monotonic() - started >= min_seconds) else None
 
-        after = wait(enough, f'{cycles:,} steady-state exchanges', timeout=cycles / self.rate + 20)
+        after = wait_until(enough, f'{cycles:,} steady-state exchanges', timeout=cycles / self.rate + 20)
         end_loop = self.loop_stats()
         self.report['window'] = dict(before=before, after=after, before_status=before_status,
                                      after_status=self.cli('status'), start_loop=start_loop, end_loop=end_loop,
@@ -376,10 +376,10 @@ class Bench:
         cli = self.cli
         ready = self.ref('hil_closed', self.closed_items['params_ready'])
         require(cli('status')['arm_state'] == 0, 'the closed-loop smoke requires disarm')
-        wait(lambda: cli('action', ready)['values'][0] == 1, 'initial gain acknowledgement', timeout=10)
+        wait_until(lambda: cli('action', ready)['values'][0] == 1, 'initial gain acknowledgement', timeout=10)
         self.report['before_reconfigure'] = dict(link=self.link(), diagnostics=self.diagnostics())
         cli('set', *self.assign('hil_closed', telemetry=1, control_hz=1000, **{'vel.kp': 0.25}))
-        wait(lambda: cli('action', ready)['values'][0] == 1, 'reconfiguration and live gains', timeout=20)
+        wait_until(lambda: cli('action', ready)['values'][0] == 1, 'reconfiguration and live gains', timeout=20)
         self.cycle()
         sample = cli('sub-stream', 0)['typed_values'][13:17]
         self.report['closed_loop_state'] = dict(zip(('duty', 'waiting', 'params_pending', 'state_age_us'),
@@ -506,9 +506,9 @@ class Bench:
         cli('cmd-send', 0, 0, *values)
         print('GO: apply the prepared cut during the six-second command window', flush=True)
         cli('keepalive', 0, 20, 300)
-        status = wait(self.fault_status, 'DriveLink fault')
-        wait(lambda: not self.active('hil_node', LINK_LOST), 'LinkLost clear after disarm')
-        wait(lambda: self.active('hil_node', LINK_DOWN), 'LinkDown while the cut remains')
+        status = wait_until(self.fault_status, 'DriveLink fault')
+        wait_until(lambda: not self.active('hil_node', LINK_LOST), 'LinkLost clear after disarm')
+        wait_until(lambda: self.active('hil_node', LINK_DOWN), 'LinkDown while the cut remains')
         after = self.link()
         require(after['lost_cycles'] > before['lost_cycles'], 'expected lost cycles during cut')
         seq_after = self.count('hil_node', 13)

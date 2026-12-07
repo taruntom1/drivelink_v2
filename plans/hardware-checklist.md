@@ -8,6 +8,29 @@ Run these checks as the equipment becomes available. [Bench instructions](../doc
 - [HIL automation](hil_automation/status.md) is automating the checks that need no powered motor. As each one becomes automated, its entry gets an `Automated by:` line.
 - Follow the [Pi setup](https://taruntom1.github.io/drivelink_v2/pi/prepare/) and [ROS 2 setup](https://taruntom1.github.io/drivelink_v2/ros/install/) for released packages. Correct the guide if a physical run exposes a difference.
 
+## HIL Phase A1 bare-board regression
+
+On 2026-12-08, COM3 enumerated but did not answer a read-only INFO probe.
+The board must respond on normal firmware with a clean, disarmed layout
+before these checks can run. See the [hardware log](hardware-log.md).
+
+Run the scripts from `host/test/` with `--cli <cli>`, using
+`--endpoint serial://COM3` unless noted. Verify the original layout and
+settings after each run and log the script's PASS output.
+
+| Deferred check | Equipment and pass criteria |
+|---|---|
+| `hardware_smoke --port COM3` | Bare ESP32-S3. Mock discovery, actions, persistence, diagnostics and restore pass. |
+| `capture_smoke --expect-psram` | Bare ESP32-S3 with PSRAM. Trigger, abort, tick spacing and 1-ref/16-ref tick cost pass. |
+| `testgen_smoke --loop-rate 1000` | Mock motor. Step, chirp, STOP and watchdog handoff pass at 1 kHz. |
+| `loop_affinity_smoke --console COM4` | Native USB console. Affinity settings persist and every required task has more than 1 KiB free. |
+| `time_smoke` | COM3 protocol. Production clock samples meet the script's estimate stability gates. |
+| `identity_smoke --probe <async_probe>` | Windows async probe binary. Unicode, SAVE/reboot, REVERT and original identity restoration pass. |
+| `motor_smoke` | Mock motor. Velocity, position, mode freshness, watchdog and re-arm pass. |
+| `imu_smoke --modules real --missing-sensor --sda 8 --scl 9` | User approval and GPIO 8/9 disconnected. InitFailed appears and ARM is refused. |
+| `aux_bus_bench --confirm-bare-board` and `aux_hil_bench --case bare --confirm-bare-board --out <new-directory>` | User approval and GPIO 4–5 and 10–15 disconnected. Both buses detect and clear overload, LinkDown alone blocks ARM, and COM4 captures the required stacks. Use the [aux bare-board procedure](../docs/bench.md#auxiliary-controller-phase-7). |
+| `ota_smoke --baseline <baseline> --candidate <candidate>` | User approval, matching baseline and distinct candidate images, and the F9 partition table. Confirmation, rollback, NVS preservation and original firmware restoration pass. Use the [OTA procedure](../host/README.md#ota-f9). |
+
 ## Motor, encoder and scope
 
 Use one wiring setup for the base motor tests, sweep, capture and GUI checks. The CLI smoke scripts restore their temporary layouts. For the GUI checks, stage the equivalent real actuator, encoder and controller layout once and select the mode each check requires.

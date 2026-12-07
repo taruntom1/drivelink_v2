@@ -3,6 +3,7 @@ from pathlib import Path
 
 import aux_bus_bench as bench
 from bench import Snapshot
+from bench.layout import SAFE_MODE
 
 
 class BenchCli:
@@ -40,7 +41,7 @@ class BenchCli:
             self.fail_reboot = ''
             self.offline = failure == 'offline'
             if failure == 'safe':
-                self.info['flags'] |= bench.SAFE_MODE
+                self.info['flags'] |= SAFE_MODE
             raise AssertionError(f'original bench failure ({failure})')
         return self.connect()
 
@@ -84,7 +85,7 @@ class BenchCli:
         if op in ('reboot', 'exit-safe-mode'):
             self.running = list(self.saved)
             if op == 'exit-safe-mode':
-                self.info['flags'] &= ~bench.SAFE_MODE
+                self.info['flags'] &= ~SAFE_MODE
             return {}
         raise AssertionError((op, args))
 

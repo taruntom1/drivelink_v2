@@ -85,8 +85,8 @@ Expected to split into four sub-phases.
 - Move the shared plumbing of `hardware_smoke`, `capture_smoke`,
   `testgen_smoke`, `imu_smoke`, `loop_affinity_smoke`, `time_smoke`,
   `identity_smoke`, `aux_bus_bench` and `aux_hil_bench` onto it. Their
-  command lines don't change. `motor_smoke` keeps re-exporting.
-- Confirm pytest is available in CI and in `tools/setup_linux.sh`.
+  command lines stay the same. The scripts import shared helpers directly.
+- Use `unittest` in A1. Confirm or provision pytest for the A2 CI gate.
 - Gate: `host-win` and `host-linux` (the vdev CTests still pass), `gen`,
   `native`, and the bare-board run of each moved script once, by hand,
   logged.

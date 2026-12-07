@@ -43,8 +43,7 @@ from pathlib import Path
 import sys
 import time
 
-from bench import Device, is_vdev, preflight as snapshot_preflight, preserve_layout, retryable_rejection
-from bench.layout import restore as restore_layout
+from bench import Device, is_vdev, preflight, preserve_layout
 
 PID, MOCK_ACT, MOCK_FB, PWM_DIR, QUAD = 0x20, 112, 113, 0x21, 0x22
 MOCK_MOTOR_LAYOUT = ((MOCK_ACT, 'motor_smoke'), (MOCK_FB, 'encoder_smoke'), (PID, 'pid_smoke'))
@@ -57,15 +56,6 @@ POOL_PINS = [1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 39, 40, 41, 42, 47]
 # One per MCPWM operator: the ends of the range, frequencies the default timer
 # divides exactly and one it rounds (33 kHz).
 PWM_FREQS = [5000, 10000, 20000, 33000, 50000, 100000]
-
-
-def preflight(cli, stall_ms=0):
-    info, snapshot = snapshot_preflight(cli, stall_ms=stall_ms)
-    return info, snapshot.instances, snapshot.refs, snapshot.values
-
-
-def restore(cli, snapshot):
-    restore_layout(cli, snapshot, message=MOTOR_RESTORED)
 
 
 def set_rates(cli, info, loop_rate):
@@ -202,7 +192,7 @@ def stall_check(cli, io, values, stall_ms, loop_rate, real=False, motor=None):
 
 def run(cli_path, endpoint, loop_rate=50, report=None, stack_wait=0, stall_ms=0):
     cli = Device(cli_path, endpoint)
-    info, snapshot = snapshot_preflight(cli, stall_ms=stall_ms)
+    info, snapshot = preflight(cli, stall_ms=stall_ms)
     snapshot.temporary = list(MOCK_MOTOR_LAYOUT)
     created, trace = [], []
     with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
@@ -301,7 +291,7 @@ def run_real(cli_path, endpoint, a):
     if is_vdev(cli.connect()):
         sys.exit('motor_smoke.py: error: the device is a vdev, which has no pins and no '
                  'actuator.pwm_dir/feedback.quadrature; no configuration was changed')
-    info, snapshot = snapshot_preflight(cli, stall_ms=a.stall_ms if a.stall else 0)
+    info, snapshot = preflight(cli, stall_ms=a.stall_ms if a.stall else 0)
     snapshot.temporary = list(REAL_MOTOR_LAYOUT)
     created, trace = [], []
     with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
@@ -399,7 +389,7 @@ def pool_check(cli, a):
     is free (7 actuators need 14 of them).
     """
     for type_, count, label, first_param in ((QUAD, 5, 'enc', 1), (PWM_DIR, 7, 'act', 1)):
-        info, snapshot = snapshot_preflight(cli)
+        info, snapshot = preflight(cli)
         snapshot.temporary = [(type_, f'{label}{n}') for n in range(count)]
         with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
             free = iter(POOL_PINS)
@@ -428,7 +418,7 @@ def freq_check(cli, a, trace):
     loop does not use. The signals show each actuator's gate and duty, not its
     pin: the frequency itself needs a scope or a counter on the pin.
     """
-    info, snapshot = snapshot_preflight(cli)
+    info, snapshot = preflight(cli)
     encoder_label = 'freq_enc'
     actuator_labels = [f'freq_act{n}' for n in range(len(PWM_FREQS))]
     controller_labels = [f'freq_pid{n}' for n in range(len(PWM_FREQS))]

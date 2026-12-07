@@ -5,10 +5,9 @@ import json
 from pathlib import Path
 import sys
 
-from aux_smoke import BLOCKS_ARM, LINK, LINK_DOWN, SERVO, diag_active, wait, wiring
-from bench import Device, is_serial, is_vdev
-from bench.layout import (RECOVERY_SCRIPT, SAFE_MODE, Snapshot, preflight, recovery_instruction,
-                          restore as restore_layout, save_recovery)
+from aux_smoke import BLOCKS_ARM, LINK, LINK_DOWN, SERVO, diag_active, wiring
+from bench import Device, is_serial, is_vdev, wait_until
+from bench import layout as saved
 
 
 SPI, I2C = 0x40, 0x41
@@ -56,16 +55,16 @@ def check(cli, layout, loop, group, bus, node):
     type_id, name, _, rate, _, _ = layout
     def budget(active):
         return diag_active(cli, type_id, OVERLOADED, bus) == active
-    wait(lambda: diag_active(cli, LINK, LINK_DOWN, node), f'{name} LinkDown')
-    wait(lambda: budget(False), f'{name} initial budget')
+    wait_until(lambda: diag_active(cli, LINK, LINK_DOWN, node), f'{name} LinkDown')
+    wait_until(lambda: budget(False), f'{name} initial budget')
     assert not diag_active(cli, type_id, BUS_FAULT, bus), f'{name} BusFault on bare board'
 
     # The deliberately slow SPI clock and the packed I2C exchange both
     # exceed half of a 500 us period, even before module execution time.
     cli('set', f'5:{loop}:1=2000')
-    wait(lambda: budget(True), f'{name} BusOverloaded')
+    wait_until(lambda: budget(True), f'{name} BusOverloaded')
     cli('set', f'5:{loop}:1={rate}')
-    wait(lambda: budget(False), f'{name} BusOverloaded to clear')
+    wait_until(lambda: budget(False), f'{name} BusOverloaded to clear')
     blockers = arm_blockers(cli)
     assert blockers == {(LINK, LINK_DOWN, node)}, (name, 'expected LinkDown as sole ARM blocker', blockers)
     assert cli('arm', code=5)['detail'] == BLOCKS_ARM
@@ -81,7 +80,7 @@ def check(cli, layout, loop, group, bus, node):
 
 
 def run(cli, report, recovery_file, *, observe_stacks=None):
-    info, snapshot = preflight(cli)
+    info, snapshot = saved.preflight(cli)
     assert not is_vdev(info), 'requires device firmware'
     assert cli('status')['arm_state'] == 0, 'requires an initially disarmed board'
     types = {item['type']: item['name'] for item in cli('types')}
@@ -92,9 +91,9 @@ def run(cli, report, recovery_file, *, observe_stacks=None):
     assert None not in loops.values(), 'requires a real-time loop and a non-real-time loop'
     snapshot.temporary = [device for layout in LAYOUTS for device in devices(layout)]
     try:
-        save_recovery(recovery_file, snapshot)
+        saved.save_recovery(recovery_file, snapshot)
     except FileExistsError:
-        print(recovery_instruction(RECOVERY_SCRIPT, cli, recovery_file), file=sys.stderr, flush=True)
+        print(saved.recovery_instruction(saved.RECOVERY_SCRIPT, cli, recovery_file), file=sys.stderr, flush=True)
         raise
     evidence, stacks = {}, {}
     for layout in LAYOUTS:
@@ -113,9 +112,9 @@ def run(cli, report, recovery_file, *, observe_stacks=None):
         finally:
             failure = sys.exception()
             try:
-                restore_layout(cli, snapshot)
+                saved.restore(cli, snapshot)
             except Exception as cleanup:
-                print(recovery_instruction(RECOVERY_SCRIPT, cli, recovery_file), file=sys.stderr, flush=True)
+                print(saved.recovery_instruction(saved.RECOVERY_SCRIPT, cli, recovery_file), file=sys.stderr, flush=True)
                 if failure is None:
                     raise
                 failure.add_note(f'Cleanup also failed: {cleanup}')
@@ -148,9 +147,9 @@ if __name__ == '__main__':
     cli = Device(args.cli, args.endpoint)
     if args.restore:
         try:
-            restore_layout(cli, Snapshot.from_json(json.loads(args.restore.read_text(encoding='utf-8'))), allow_safe_mode=True)
+            saved.restore(cli, saved.Snapshot.from_json(json.loads(args.restore.read_text(encoding='utf-8'))), allow_safe_mode=True)
         except Exception:
-            print(recovery_instruction(RECOVERY_SCRIPT, cli, args.restore), file=sys.stderr, flush=True)
+            print(saved.recovery_instruction(saved.RECOVERY_SCRIPT, cli, args.restore), file=sys.stderr, flush=True)
             raise
         args.restore.unlink()
     else:

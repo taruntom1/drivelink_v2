@@ -22,19 +22,11 @@ def main():
     ap.add_argument('--vdev', required=True)
     args = ap.parse_args()
     with Vdev(args.vdev) as vdev:
-        url = vdev.endpoint
-
-        def cli(*command, code=0, endpoint=None):
-            device = Device(args.cli, endpoint or url)
-            if command == ('reboot',) and code == 0:
-                # A PTY may deliver Boot during the next read.
-                return device.reboot(save=False)
-            return device(*command, code=code)
-
+        cli = Device(args.cli, vdev.endpoint)
         assert cli('info')['max_payload'] == 1024
         ping=cli('time-ping')['samples'][0]
         assert ping['accepted'] and ping['esp_tx_us'] >= ping['esp_rx_us']
-        human_time = subprocess.run([args.cli, '--endpoint', url, 'time-ping'],
+        human_time = subprocess.run(cli.argv('time-ping', json_mode=False),
                                     capture_output=True, text=True, timeout=10, check=True)
         assert 'samples' in human_time.stdout and 'mapped_' not in human_time.stdout and 'mapping_' not in human_time.stdout
         assert len(cli('time-sync','1')['samples']) >= 3
@@ -42,7 +34,7 @@ def main():
         from protocol import encode_frame, UartCommProto
         # Invalid pings are dropped; the first time reply must be the valid
         # one, and scanning its CRC proves the queued TX patch was finalized.
-        address,port=url[6:].rsplit(':',1)
+        address,port=cli.endpoint[6:].rsplit(':',1)
         with socket.create_connection((address,int(port)), timeout=3) as raw:
             raw.sendall(encode_frame(2,b'\x01')+encode_frame(2,struct.pack('<BH',2,77))+
                         encode_frame(2,struct.pack('<BH',1,78)))
@@ -63,7 +55,7 @@ def main():
         rejected=next(e for e in cli('diag-entries') if e['source']==4 and e['code']==0x106)
         assert rejected['count']>=2, rejected
         time_check = subprocess.run([sys.executable, str(Path(__file__).with_name('time_smoke.py')),
-            '--cli', args.cli, '--endpoint', url, '--duration', '1', '--warmup-only', '--traffic',
+            '--cli', args.cli, '--endpoint', cli.endpoint, '--duration', '1', '--warmup-only', '--traffic',
             '--report', str(vdev.state/'time-dry-run.json')], capture_output=True, text=True, timeout=25)
         assert time_check.returncode == 0, (time_check.stdout, time_check.stderr)
         print(time_check.stdout, end='')
@@ -78,7 +70,7 @@ def main():
         assert len(cli('instances', 'pending')) == 5
         wiring = (112 << 8) | motor
         assert cli('set', f'113:{encoder}:1={wiring}')['pending_reboot']
-        cli('save'); cli('reboot')
+        cli('save'); cli.reboot(save=False)
         assert len(cli('instances')) == 5
         assert cli('get', '5:0:1')['typed_values'] == [1000]
         assert cli('set', '5:0:1=500')['typed_values'] == [500]
@@ -114,7 +106,7 @@ def main():
         assert cli('status')['arm_state'] == 0
         assert cli('sub-stream', '0')['typed_values'][0] > 0
         assert cli('keepalive', '0', '20', '2')['sent'] == 2
-        csv = subprocess.run([args.cli, '--endpoint', url, 'sub-csv', '0', '3'], capture_output=True, text=True, timeout=10)
+        csv = subprocess.run(cli.argv('sub-csv', 0, 3, json_mode=False), capture_output=True, text=True, timeout=10)
         assert csv.returncode == 0 and csv.stdout.splitlines()[0].startswith('timestamp_us,counter,112:')
         assert len(csv.stdout.splitlines()) == 4
         cli('action', f'112:{motor}:770', 'false', 'true')
@@ -147,19 +139,19 @@ def main():
         cli('diag-info'); cli('diag-entries'); cli('diag-clear')
         cli('set', '5:0:1=NaN', code=2)
         cli('bench-crash', code=5)
-        human = subprocess.run([args.cli, '--endpoint', url, 'info'], capture_output=True, text=True, timeout=20)
+        human = subprocess.run(cli.argv('info', json_mode=False), capture_output=True, text=True, timeout=20)
         assert human.returncode == 0 and f'protocol_version: {CORE_PROTOCOL_VERSION}' in human.stdout
         # External process restarts load config, not just Core reconstruction.
-        url = vdev.restart()
+        cli.endpoint = vdev.restart()
         assert len(cli('instances')) == 5
         assert cli('get', '5:0:1')['typed_values'] == [500]
         assert all(not group['configured'] for group in cli('groups')['groups'])
         # Commit one new-generation instance blob, then interrupt SAVE.
         # Reopening must still load the previous complete generation.
-        url = vdev.restart('--fail-writes-after', '1')
+        cli.endpoint = vdev.restart('--fail-writes-after', '1')
         cli('set', '5:0:1=600'); cli('save', code=5)
         # Three consecutive unclean exits enter safe mode. Nothing is created.
-        url = vdev.restart()
+        cli.endpoint = vdev.restart()
         assert cli('info')['flags'] & 8
         assert cli('info')['running_instances'] == 0
         assert cli('info')['loops'] == []
@@ -170,13 +162,13 @@ def main():
         assert cli('info')['running_instances'] == 5
         assert not cli('info')['flags'] & 8
         cli('remove', '113', str(encoder)); cli('remove', '112', str(motor)); cli('remove', '114', str(imu))
-        cli('save'); cli('reboot'); assert len(cli('instances')) == 2
+        cli('save'); cli.reboot(save=False); assert len(cli('instances')) == 2
         # A second process cannot share the persistent state directory.
         other = subprocess.run(vdev.argv(), capture_output=True, text=True, timeout=10)
         assert other.returncode != 0 and 'already in use' in other.stderr
         if os.name != 'nt':
             assert vdev.stop(graceful=True) == 0
-            url = vdev.restart('--pty')
+            cli.endpoint = vdev.restart('--pty')
             assert cli('info')['protocol_version'] == CORE_PROTOCOL_VERSION
             assert cli('time-ping')['samples'][0]['accepted']
             assert cli('diag-info')['reset_reason'] == 0
@@ -196,7 +188,7 @@ def main():
                     crc = ((crc << 1) ^ (0x07 if crc & 0x80 else 0)) & 255
             body = header + bytes((crc,)) + payload
             frame = b'\xaa\xaa\xaa' + body + binascii.crc_hqx(body, 0xffff).to_bytes(2, 'little')
-            fd = os.open(url[9:], os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK)
+            fd = os.open(cli.endpoint[9:], os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK)
             try:
                 assert os.write(fd, frame) == len(frame)
                 time.sleep(3)
@@ -204,7 +196,7 @@ def main():
                 os.close(fd)
             assert cli('info')['protocol_version'] == CORE_PROTOCOL_VERSION
             assert cli('get', '0:0:3')['typed_values'] == [100], 'undrained REBOOT must be cancelled'
-            cli('save'); cli('reboot'); assert len(cli('instances')) == 2
+            cli('save'); cli.reboot(save=False); assert len(cli('instances')) == 2
         # A loop is an ordinary instance; its id is preserved on the wire
         # and across both protocol reboots and external process restarts.
         extra = cli('add', '5', 'third')['instance']
@@ -212,15 +204,15 @@ def main():
         assert cli('set', f'5:{extra}:1=250')['pending_reboot']
         motor = cli('add', '112', 'third_motor', str(extra))['instance']
         cli('remove', '5', str(extra), code=5)
-        cli('save'); cli('reboot')
+        cli('save'); cli.reboot(save=False)
         loops = cli('info')['loops']
         assert len(loops) == 3 and next(l for l in loops if l['id'] == extra)['realtime']
         assert {e['loop_id'] for e in cli('status')['overruns']} == {0, 1, extra}
         assert cli('get', f'5:{extra}:1')['typed_values'] == [250]
-        cli('set', f'5:{extra}:1=400'); cli('save'); cli('reboot')
+        cli('set', f'5:{extra}:1=400'); cli('save'); cli.reboot(save=False)
         assert cli('get', f'5:{extra}:1')['typed_values'] == [400]
         cli('remove', '112', str(motor)); cli('remove', '5', str(extra))
-        cli('save'); cli('reboot'); assert len(cli('instances')) == 2
+        cli('save'); cli.reboot(save=False); assert len(cli('instances')) == 2
         # Source params and their generated signals are discovered through
         # ordinary item descriptors; both same-loop and cross-loop samples
         # stream through the existing subscription family.
@@ -236,7 +228,7 @@ def main():
         imu_ref = (114 << 24) | (imu << 16) | 256
         assert cli('set', f'115:{fusion}:1={feedback_ref}', f'115:{fusion}:2={imu_ref}')['pending_reboot']
         cli('remove', '114', str(imu), code=5)
-        cli('save'); cli('reboot')
+        cli('save'); cli.reboot(save=False)
         assert cli('get', f'115:{fusion}:1', f'115:{fusion}:2')['typed_values'] == [feedback_ref, imu_ref]
         cli('sub-config', '0', '0', '10', *(f'115:{fusion}:{i}' for i in range(256,261)))
         sample = cli('sub-stream', '0')['typed_values']
@@ -247,38 +239,38 @@ def main():
         assert cli('sub-stream', '0')['typed_values'][3] < 4294967295
         cli('cmd-clear', '0')
         cli('sub-clear', '0')
-        cli('set', f'115:{fusion}:2=0'); cli('save'); cli('reboot')
+        cli('set', f'115:{fusion}:2=0'); cli('save'); cli.reboot(save=False)
         cli('sub-config', '0', '0', '10', f'115:{fusion}:259')
         assert cli('sub-stream', '0')['typed_values'] == [4294967295]
         cli('sub-clear', '0'); cli('remove', '115', str(fusion))
         cli('remove', '113', str(feedback)); cli('remove', '114', str(imu))
-        cli('save'); cli('reboot'); assert len(cli('instances')) == 2
+        cli('save'); cli.reboot(save=False); assert len(cli('instances')) == 2
         from motor_smoke import run as motor_smoke
         from loop_affinity_smoke import run as loop_affinity_smoke
-        loop_affinity_smoke(args.cli, url)
+        loop_affinity_smoke(args.cli, cli.endpoint)
         from imu_smoke import run as imu_smoke
-        imu_smoke(args.cli, url)
+        imu_smoke(args.cli, cli.endpoint)
         from capture_smoke import run as capture_smoke
-        capture_smoke(args.cli, url, loop_rate=200)
+        capture_smoke(args.cli, cli.endpoint, loop_rate=200)
         from testgen_smoke import run as testgen_smoke
-        testgen_smoke(args.cli, url, loop_rate=50, flash_write=True)
+        testgen_smoke(args.cli, cli.endpoint, loop_rate=50, flash_write=True)
         from ota_smoke import simulated as ota_smoke
-        ota_smoke(args.cli, url)
+        ota_smoke(args.cli, cli.endpoint)
         # A reboot_required system setting (test-only), over this transport:
         # staged, unsaved at a crash, then saved and rebooted.
-        transport = ('--pty',) if url.startswith('serial://') else ()
-        url = vdev.restart('--test-setting', *transport)
+        transport = ('--pty',) if cli.endpoint.startswith('serial://') else ()
+        cli.endpoint = vdev.restart('--test-setting', *transport)
         setting = '0:0:32512'
         staged = cli('set', f'{setting}=25')
         assert staged['pending_reboot'] and staged['typed_values'] == [25], staged
         assert cli('get', setting)['typed_values'] == [10]
         assert cli('get-pending', setting)['typed_values'] == [25]
         assert cli('info')['flags'] & 1
-        url = vdev.restart('--test-setting', *transport)
+        cli.endpoint = vdev.restart('--test-setting', *transport)
         assert cli('get-pending', setting)['typed_values'] == [10]
         cli('set', f'{setting}=25'); cli('save')
         assert cli('get', setting)['typed_values'] == [10]
-        cli('reboot')
+        cli.reboot(save=False)
         assert cli('get', setting)['typed_values'] == [25]
         assert cli('get-pending', setting)['typed_values'] == [25]
         assert not cli('info')['flags'] & 1
@@ -286,21 +278,21 @@ def main():
         # timing is live.
         assert cli('set', '0:0:16=6', '0:0:18=12', '0:0:23=64')['pending_reboot']
         assert not cli('set', '0:0:33=50')['pending_reboot']
-        cli('save'); cli('reboot')
+        cli('save'); cli.reboot(save=False)
         assert cli('get', '0:0:16', '0:0:18', '0:0:23', '0:0:33')['typed_values'] == [6, 12, 64, 50]
         assert cli('groups')['subscription_capacity'] == 12
         assert cli('info')['capture_capacity'] == 64 * 1024
         cli('set', '0:0:16=4', '0:0:18=8', '0:0:23=4096'); cli('set', '0:0:33=20')
-        cli('save'); cli('reboot')
-        cli('reboot') # a clean reset: the process kills above count as crashes
+        cli('save'); cli.reboot(save=False)
+        cli.reboot(save=False) # a clean reset: the process kills above count as crashes
         # The loop-stall scenario needs the bench stall: restart the same
         # state with --allow-crash, on the same transport.
-        url = vdev.restart('--allow-crash', *(('--pty',) if url.startswith('serial://') else ()))
-        motor_smoke(args.cli, url, stall_ms=2000)
+        cli.endpoint = vdev.restart('--allow-crash', *(('--pty',) if cli.endpoint.startswith('serial://') else ()))
+        motor_smoke(args.cli, cli.endpoint, stall_ms=2000)
         # The vdev has no pins: the real-module path refuses before any
         # change, whether the endpoint is TCP or (on Linux) a serial PTY.
         refused = subprocess.run([sys.executable, str(Path(__file__).with_name('motor_smoke.py')), '--cli', str(args.cli),
-                                  '--endpoint', url, '--modules', 'real', '--no-motor', '--pwm-pin', '4',
+                                  '--endpoint', cli.endpoint, '--modules', 'real', '--no-motor', '--pwm-pin', '4',
                                   '--dir-pin', '5', '--enc-a', '6', '--enc-b', '7'],
                                  capture_output=True, text=True, timeout=30)
         assert refused.returncode in (1, 2) and 'no configuration was changed' in refused.stderr, refused

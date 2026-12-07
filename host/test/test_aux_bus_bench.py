@@ -40,7 +40,7 @@ class RecoveryTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             record = Path(directory) / 'recovery.json'
-            with patch.object(bench, 'preflight', cli.preflight), patch.object(
+            with patch.object(bench.saved, 'preflight', cli.preflight), patch.object(
                     bench, 'configure', lambda device, layout, loop: device.setup_layout(layout, loop)), patch.object(
                     bench, 'check', check):
                 bench.run(cli, None, record)
