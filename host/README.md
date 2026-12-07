@@ -31,6 +31,10 @@ The automated host checks exercise discovery, identity, concurrency and transpor
 
 New smoke scripts use the [bench library](test/bench/README.md) for CLI calls, readiness polling, vdev processes, layout recovery, console capture and evidence. The offline `host-bench-lib` CTest covers the shared helpers.
 
+### HIL pytest harness (`host/test/hil/`)
+
+The [HIL harness](test/hil/README.md) runs the bare-board and virtual-device suite with one set of tests across both targets (`pytest --target vdev|bench`). CTest runs the offline harness checks as `host-hil-harness-unit` and the virtual-device suite as `host-hil-vdev`. For physical bench runs, copy [bench.example.toml](../docs/bench.example.toml) to `bench.local.toml` at the repository root (gitignored); `build/hil/bench.lock` prevents concurrent board access, and tests missing equipment tags, active image mode or pin approvals are reported as deferred rather than silently skipped.
+
 Run the following physical checks from the repository root. Port examples refer to the [bench configuration](../docs/bench.md). For the identity check, use a disarmed device on normal firmware with saved settings and idle groups. The script creates a temporary mock actuator and restores name, layout and settings.
 
 ```sh

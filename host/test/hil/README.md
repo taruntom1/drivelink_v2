@@ -1,0 +1,55 @@
+# DriveLink HIL pytest harness
+
+`host/test/hil/` runs the same test suite against `drivelink-vdev` in CI and
+against physical hardware on the bench (`--target vdev|bench`).
+
+## Options
+
+| Option | Purpose |
+|---|---|
+| `--target vdev\|bench` | Select virtual device or physical bench (default `vdev`) |
+| `--cli PATH` | Path to `drivelink-cli` |
+| `--vdev PATH` | Path to `drivelink-vdev` (`vdev` target only) |
+| `--probe-async PATH` | Optional path to `async_probe` |
+| `--probe-link PATH` | Optional path to `link_probe` |
+| `--inventory PATH` | Inventory TOML (default `bench.local.toml`; template at [bench.example.toml](../../../docs/bench.example.toml)) |
+| `--image normal\|bench\|hil-app\|aux-spi\|aux-i2c` | Active image on the main board (default `normal`) |
+| `--evidence DIR` | Directory for test evidence, `deferred.json` and `session.json` |
+| `--confirm-pins` | Confirm bare-board pin driving on `--target bench` |
+| `--allow-powered` | Permit `driver_supply = true` or `motor = true` (interactive TTY only) |
+| `--lock-held` | Skip acquiring `build/hil/bench.lock` when a parent runner holds it |
+| `--ota-baseline PATH`, `--ota-candidate PATH` | Firmware images for bench OTA checks |
+
+## Marker schema
+
+Every HIL test must carry `@pytest.mark.hil(...)`:
+
+```python
+@pytest.mark.hil(
+    needs=('bare',),
+    image='normal',
+    drives=('servo',),
+    checklist=('S5-2',),
+    targets=('vdev', 'bench'),
+)
+```
+
+On `--target bench`, a test whose equipment `needs`, active `--image`, harness
+`drives` roles or `--confirm-pins` approval is absent is recorded as **deferred**
+in the terminal `HIL deferred tests` summary and `deferred.json`, rather than
+silently skipped.
+
+## Running
+
+```powershell
+# Offline harness unit tests
+python -m pytest -c host/test/hil/pytest.ini host/test/hil/tests -v
+
+# Against vdev (also run as CTest `host-hil-vdev`)
+python -m pytest -c host/test/hil/pytest.ini host/test/hil --ignore=host/test/hil/tests `
+  --target vdev --cli <cli> --vdev <vdev> --probe-async <async_probe> --probe-link <link_probe>
+
+# Against the bench board
+python -m pytest -c host/test/hil/pytest.ini host/test/hil --ignore=host/test/hil/tests `
+  --target bench --cli <cli> --evidence build/hil/manual-run -v
+```

@@ -80,7 +80,7 @@ def main():
         settings = get(c, refs)
         limits = get(c, [(0,0,i) for i in range(16,21)])
         assert all(limits), limits
-        c.request(4,2,b'\x01'+struct.pack('<BBHI',0,0,16,1),accepted=(1,))
+        c.request(4,2,b'\x01'+struct.pack('<BBHI',0,0,16,1),accepted=(4,))
         motor = c.add(112, 'safety_mock', control['id'])
         if args.any_core:
             c.request(4, 2, b'\x01' + struct.pack('<BBHI', *core_ref, 2), accepted=(8,))
