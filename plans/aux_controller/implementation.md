@@ -1823,7 +1823,7 @@ the two-board digital probes.
 
 ### Phase 8 — Closed-loop motor
 
-  Next: Complete the Phase 8c powered bench gate before merge.
+  Next: Complete the review follow-up and disarmed stack checks.
 
 - **Decisions (2026-12-06):** Split into 8a (wire), 8b (aux runtime
   and timing) and 8c (DriveLink, host and powered bench). Bump the aux link
@@ -1861,7 +1861,7 @@ the two-board digital probes.
     ROS by name.
 - **Gate:** `gen native fw fw-nolog host-win aux-native aux-s3`, plus `agent`
   and `ros` for their new cases (left to CI if the PC can't run `ros`), and
-  the bench checks, which can't be deferred.
+  the disarmed bench checks. Phase 12 owns the powered gate.
 
 #### 8a — Wire codecs
 
@@ -2008,7 +2008,7 @@ including the F411 repeat of the powered procedure.
   open facts (AF pins, JTAG pulls, no
   Fast-mode Plus) against the datasheet and RM0383, and route the link on the
   ROM bootloader's pins (AN2606) for Phase 11. Repeat the Phase 7 and Phase 8
-  bench checks on the F411 on both buses, and run **two aux on one I2C bus**
+  disarmed bench checks on the F411 on both buses, and run **two aux on one I2C bus**
   (an S3 aux and the F411, at different addresses): both cyclic, the bus
   budget, stuck-bus recovery with both on the bus, a partial read on one
   while the other keeps its replies whole, and each aux's exchange-start
@@ -2017,8 +2017,8 @@ including the F411 repeat of the powered procedure.
   transfer). The F411 I2C slave must start each reply at its first byte
   after a partial read (design §5.7).
 - **Gate:** `python tools/validate.py full` (a new check and toolchain),
-  which includes `aux-f411`, plus the F411 bench checks, which can't be
-  deferred.
+  which includes `aux-f411`, plus the disarmed F411 and shared-bus bench
+  checks. Repeat the powered Phase 8 procedure in Phase 12.
 
 ### Phase 10 — Aux bootloader and updates
 
@@ -2081,8 +2081,11 @@ including the F411 repeat of the powered procedure.
 - **Gate:** the [Phase 12 digital evidence checklist](../hardware-checklist.md#three-microcontroller-digital-fixture-phase-12)
   and applicable validation rows. Use measured fixture resolution and
   a clean run at each chosen rate to qualify the evidence. Track the
-  nominal external-pull-up retest and powered actuator checks in the
-  equipment-dependent follow-up.
+  nominal external-pull-up retest and other equipment-dependent checks
+  separately. Complete the [powered closed-loop acceptance](../hardware-checklist.md#powered-closed-loop-acceptance-phase-12)
+  on the S3 and F411 before promotion. Record stack margins, control
+  timing, step and mode responses, live gains, watchdog and link-loss
+  output traces, and physical Tune and ROS teardown.
 
 ### Promote
 

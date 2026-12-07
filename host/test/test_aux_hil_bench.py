@@ -27,12 +27,15 @@ class ConsoleTest(unittest.TestCase):
         parsed = bench.parse_console(
             'driver: transfers=1 stack_free link=2048 stats=1030\n'
             'aux link: cyc_good=50 trips=0 latched=0 max_service_us=66\n'
+            'aux control: ticks=800 missed=0 max_lateness_us=25 timer_errors=0\n'
             'aux driver: transfers=50 nss_falls=50 hal_open_fail=0 stack_free link=1500 stats=1200\n'
             'aux link: cyc_good=60 trips=1 latched=1 max_service_us=82\n'
+            'aux control: ticks=900 missed=0 max_lateness_us=25 timer_err\n'
             'aux driver: transfers=60 hal_open_fail=0 stack_free link=1500'
         )
         self.assertEqual([s['trips'] for s in parsed['link']], [0, 1])
         self.assertEqual([s['transfers'] for s in parsed['driver']], [50])
+        self.assertEqual(parsed['control'], [dict(ticks=800, missed=0, max_lateness_us=25, timer_errors=0)])
 
     def test_missing_or_small_stack_samples(self):
         with self.assertRaises(bench.Pending):

@@ -300,13 +300,25 @@ original outcomes and criteria separately from the Phase 7 and 12 gates.
 | Powered motor and physical ROS | Motor, encoder, driver, current-limited supply and hardware cutoff | Check encoder polarity at low duty, then SPI cascade velocity tracking. Run the physical ROS command check for state, motion tracking and disarm on teardown. |
 | Powered servo | Servo and its supply | Verify physical stop and park response under power on both buses. |
 
-### Closed-loop motor (Phase 8c)
+### Closed-loop disarmed follow-up (Phase 8c)
 
-The 2026-12-07 disarmed smoke passed on SPI and I2C. The motor, encoder,
-driver, current-limited supply and hardware cutoff are still needed for
-the powered checks below. They remain required before the Phase 8c PR
-can merge. Capture DriveLink stack high-water marks and aux timing under
-load during the powered run.
+The initial disarmed smoke passed on SPI and I2C on 2026-12-07. The
+follow-up requires 10,000 clean full-telemetry exchanges with no loop
+overruns on SPI at 10 MHz / 1 kHz and matched-rate I2C at 100 kHz / 50 Hz.
+Capture the loss counters around reconfiguration. On each transport
+capture COM4 stack marks at 4,096 and 3,072 configured bytes, with more
+than 1 KiB free on the link loop in each run. Capture COM5 aux timing
+and verify advancing control ticks with no new misses or timer errors
+in the steady window. Restore firmware, the saved layout and logging.
+
+### Powered closed-loop acceptance (Phase 12)
+
+Complete this gate before promotion. Use the motor, encoder, driver,
+current-limited supply and hardware cutoff. Start with a DriveLink loop
+stack of at least 4,096 bytes. Capture DriveLink stack high-water marks
+on COM4 and aux control timing on COM5 during every powered run. Repeat
+the powered procedure with the F411 target using its corresponding
+timing evidence.
 
 | Check | Pass evidence |
 |---|---|

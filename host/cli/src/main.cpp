@@ -587,7 +587,13 @@ Json run(Client &client, Session &session, const std::vector<std::string> &args,
             for (;;) {
                 checkCancelled();
                 keepalive();
-                const bool ready = client.testgenParamsReady(ref);
+                bool ready;
+                try {
+                    ready = client.testgenParamsReady(ref);
+                } catch (const Error &) {
+                    checkCancelled();
+                    throw;
+                }
                 checkCancelled();
                 if (ready) { return; }
                 if (std::chrono::steady_clock::now() >= deadline) {

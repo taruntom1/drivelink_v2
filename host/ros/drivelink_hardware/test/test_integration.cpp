@@ -1067,9 +1067,16 @@ TEST_P(IntegrationAux, ClaimArmsAndVelocityMovesTheAuxPlant)
     EXPECT_NEAR(meanOver(r, "right_wheel/velocity", 500ms), 3.0, 0.45) << "right velocity";
     EXPECT_FALSE(r.failed()) << r.failure();
 
+    const bool closed_loop = wheels() == WheelLayout::ClosedLoopAux;
+    if (closed_loop) { EXPECT_FALSE(h->auxOutputsOff(1)) << "neither simulated motor is producing output"; }
     ASSERT_TRUE(r.release({kLeftVel, kRightVel}));
     EXPECT_NO_THROW(h->waitArm(false));
     EXPECT_TRUE(r.waitCycles(30));
+    if (closed_loop) {
+        unsigned sequence = 1;
+        EXPECT_TRUE(waitFor([&] { return h->auxOutputsOff(++sequence); }, 2s))
+            << "simulated PWM duty or driver enable remained on";
+    }
     EXPECT_FALSE(r.failed()) << "releasing the claims failed the component: " << r.failure();
 }
 

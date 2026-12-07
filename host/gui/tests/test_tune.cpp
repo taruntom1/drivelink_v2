@@ -1233,6 +1233,21 @@ private slots:
         QVERIFY(tune.run()["text"].toString().contains("acknowledge"));
         tune.stopRun();
         QVERIFY(waitFor([&]{return !c.tuneRunning();}));
+        bool checking=false,ready=false;
+        TestgenStatus stopped;
+        QVERIFY(waitFor([&]{
+            if (!checking && !ready && problem.isEmpty()) {
+                checking=true;
+                c.runOnDevice([&](Client &client){
+                    ready=client.testgenParamsReady({type,drive,aux::kParamsReady});
+                    stopped=client.testgenStatus(0);
+                },[&](const QString &text){problem=text;checking=false;});
+            }
+            return !checking && (ready || !problem.isEmpty());
+        }));
+        QVERIFY2(problem.isEmpty(),qPrintable(problem));
+        QVERIFY(ready);
+        QCOMPARE(stopped.state,TestgenState::Idle);
         QCOMPARE(tune.runCount(),0);
 
         setGain(0.1F);

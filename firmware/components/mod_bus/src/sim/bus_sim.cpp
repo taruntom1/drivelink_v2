@@ -159,6 +159,7 @@ public:
         out.cls = c.cls.load();
         out.motor_magnitude = c.magnitude.load();
         out.motor_reverse = c.reverse.load();
+        out.driver_enabled = m_enable.load();
         out.servo_pulse_us = c.pulse.load();
         out.encoder_count = c.count.load();
         return true;

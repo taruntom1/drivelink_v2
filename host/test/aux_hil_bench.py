@@ -1,6 +1,7 @@
 """Phase 7 two-devkit aux bench. See docs/bench.md before connecting outputs."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from threading import Event
 import time
 
 from aux_bus_bench import (I2C, SPI, assignments, recovery_instruction,
@@ -38,6 +40,7 @@ FAULTS = {
     'i2c-abort': 'abort a transfer, leaving both lines released at the end of the abort',
 }
 STACK_MIN = 1024
+STACK_LOG_PERIOD = '0:0:34'
 CYCLE_COUNT = 10_000
 DUTY_LIMIT = 0.2
 PWM_HZ = 25_000
@@ -115,7 +118,7 @@ def event_stream(cli, path):
             process.wait(timeout=5)
 
 
-def capture_console(port, path, seconds):
+def capture_console(port, path, seconds=None, stop=None):
     """Open the console with the spike's inactive DTR and RTS settings."""
     import serial
 
@@ -124,10 +127,31 @@ def capture_console(port, path, seconds):
     console.dtr = False
     console.rts = False
     with path.open('xb') as output, console:
-        deadline = time.monotonic() + seconds
-        while time.monotonic() < deadline:
+        deadline = time.monotonic() + seconds if seconds is not None else math.inf
+        while time.monotonic() < deadline and (stop is None or not stop.is_set()):
             output.write(console.read(max(1, console.in_waiting)))
+            output.flush()
     return path.read_text(encoding='utf-8', errors='replace')
+
+
+@contextmanager
+def closed_loop_consoles(args):
+    stop = Event()
+    logs = {'main': args.out / 'main-console.log', 'aux': args.out / 'aux-console.log'}
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        captures = [threads.submit(capture_console, port, logs[name], stop=stop)
+                    for name, port in (('main', args.main_console), ('aux', args.aux_console))]
+        try:
+            wait(lambda: all(path.exists() for path in logs.values()) or any(f.done() for f in captures),
+                 'stack and timing consoles to open')
+            for capture in captures:
+                if capture.done():
+                    capture.result()
+            yield logs
+        finally:
+            stop.set()
+        for capture in captures:
+            capture.result()
 
 
 def console_sample(port, path):
@@ -135,8 +159,12 @@ def console_sample(port, path):
 
 
 def parse_console(raw):
-    stats = {'link': [], 'driver': []}
+    stats = {'link': [], 'driver': [], 'control': []}
+    timing = r'aux control: ticks=(\d+) missed=(\d+) max_lateness_us=(\d+) timer_errors=(\d+)'
     for row in raw.splitlines():
+        if match := re.fullmatch(timing, row):
+            fields = ('ticks', 'missed', 'max_lateness_us', 'timer_errors')
+            stats['control'].append(dict(zip(fields, map(int, match.groups()), strict=True)))
         match = re.fullmatch(r'aux (link|driver): (.+)', row)
         if match:
             fields = {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', match[2])}
@@ -203,7 +231,7 @@ def compare_baseline(args, current, aux):
 
 
 @contextmanager
-def saved_layout(cli, path, audit, temporary, device_id):
+def saved_layout(cli, path, audit, temporary, device_id, extra_refs=()):
     if path.exists():
         raise RuntimeError(recovery_instruction(cli, path))
     info, original, refs, values = preflight(cli)
@@ -212,6 +240,10 @@ def saved_layout(cli, path, audit, temporary, device_id):
     require(cli('status')['arm_state'] == 0, 'start disarmed')
     capture = cli('capture-status')
     require(capture['state'] == 'idle' and not capture['configured'], 'start with no configured capture')
+    extra = [ref for ref in extra_refs if ref not in refs]
+    if extra:
+        refs += extra
+        values += cli('get', *extra)['typed_values']
     snapshot = dict(device_id=info['device_id'], instances=original, refs=refs, values=values, temporary=temporary)
     save_recovery(path, snapshot)
     audit['original'] = snapshot
@@ -249,7 +281,7 @@ class Bench:
         self.cli, self.args, self.report = cli, args, report
         self.bus_type, self.rate, self.realtime, self.bus_config = TRANSPORTS[args.transport]
         if args.case == 'closed-loop' and args.transport == 'i2c':
-            self.rate = 25
+            self.rate = 50
             self.bus_config = {**self.bus_config, 'clock_hz': 100_000}
 
     def configure(self, info):
@@ -291,6 +323,10 @@ class Bench:
         cli('set', *config)
         cli('set', *live_config)
         config += live_config
+        if args.case == 'closed-loop':
+            stack_settings = [f'5:{self.loop}:5={args.stack_bytes}', f'{STACK_LOG_PERIOD}=1']
+            cli('set', *stack_settings)
+            config += stack_settings
         refs = [item.split('=', 1)[0] for item in config]
         stored = cli('get-pending', *refs)['typed_values']
         after = cli.reboot()
@@ -357,17 +393,19 @@ class Bench:
     def loop_stats(self):
         return self.cli('sub-stream', 0)['typed_values'][-4:]
 
-    def steady(self, cycles=CYCLE_COUNT):
+    def steady(self, cycles=CYCLE_COUNT, min_seconds=0):
         before = self.cycle()
         before_status = self.cli('status')
         start_loop = self.loop_stats()
         noncyclic = set()
+        started = time.monotonic()
 
         def enough():
             state = self.link()
             if state['state'] != CYCLIC:
                 noncyclic.add(state['state'])
-            return state if state['good_cycles'] - before['good_cycles'] >= cycles else None
+            return state if (state['good_cycles'] - before['good_cycles'] >= cycles and
+                             time.monotonic() - started >= min_seconds) else None
 
         after = wait(enough, f'{cycles:,} steady-state exchanges', timeout=cycles / self.rate + 20)
         end_loop = self.loop_stats()
@@ -380,11 +418,12 @@ class Bench:
                 f'unexpected steady-state loss: {before} -> {after}')
         require(start_loop[1] == end_loop[1], 'overrun in the clean exchange window')
 
-    def closed_loop(self):
+    def closed_loop(self, logs):
         cli = self.cli
         ready = self.ref('hil_closed', self.closed_items['params_ready'])
         require(cli('status')['arm_state'] == 0, 'the closed-loop smoke requires disarm')
         wait(lambda: cli('action', ready)['values'][0] == 1, 'initial gain acknowledgement', timeout=10)
+        self.report['before_reconfigure'] = dict(link=self.link(), diagnostics=self.diagnostics())
         cli('set', *self.assign('hil_closed', telemetry=1, control_hz=1000, **{'vel.kp': 0.25}))
         wait(lambda: cli('action', ready)['values'][0] == 1, 'reconfiguration and live gains', timeout=20)
         self.cycle()
@@ -394,7 +433,21 @@ class Bench:
         duty, waiting, pending, age = sample
         require(duty == 0 and waiting and not pending and age < 2_000_000,
                 f'unexpected disarmed closed-loop state: {sample}')
-        self.steady(cycles=max(500, 5 * self.rate))
+        self.report['after_reconfigure'] = dict(link=self.link(), diagnostics=self.diagnostics())
+        self.report['before_steady_diagnostics'] = self.diagnostics()
+        start = logs['aux'].stat().st_size
+        self.steady(min_seconds=12)  # The aux console emits timing about every five seconds.
+        self.report['after_steady_diagnostics'] = self.diagnostics()
+        data = logs['aux'].read_bytes()[start:]
+        # Exclude a partial line at either capture boundary.
+        complete = data[data.find(b'\n') + 1:data.rfind(b'\n') + 1]
+        timing = parse_console(complete.decode(errors='replace'))['control']
+        if len(timing) < 2:
+            raise Pending('COM5 capture lacks two complete control timing samples in the steady window')
+        self.report['steady_control_timing'] = timing
+        require(timing[-1]['ticks'] > timing[0]['ticks'], 'aux control ticks did not advance')
+        require(all(row['missed'] == timing[0]['missed'] and row['timer_errors'] == timing[0]['timer_errors']
+                    for row in timing), f'aux missed a control tick or timer programming failed: {timing}')
         require(cli('status')['arm_state'] == 0, 'the device did not stay disarmed')
 
     def capture(self, item):
@@ -757,7 +810,18 @@ def run(args, report):
     verify_wiring(args, report)
     if args.case in ('hello', 'reject'):
         checkpoint('Keep the active aux bus isolated until the capture is armed')
-    with saved_layout(cli, args.recovery_file, report, modules(args.transport, args.case), args.device_id) as info:
+    closed = args.case == 'closed-loop'
+    if closed:
+        info = cli.connect()
+        realtime = TRANSPORTS[args.transport][2]
+        loops = [loop['id'] for loop in info['loops'] if loop['realtime'] == realtime]
+        require(loops, 'required loop missing')
+        stack_loop = loops[0]
+        extra_refs = (f'5:{stack_loop}:5', STACK_LOG_PERIOD)
+    else:
+        extra_refs = ()
+    with saved_layout(cli, args.recovery_file, report, modules(args.transport, args.case), args.device_id,
+                      extra_refs) as info:
         bench = Bench(cli, args, report)
         bench.configure(info)
         if args.case not in ('hello', 'reject'):
@@ -771,12 +835,21 @@ def run(args, report):
             'sda-release': bench.recovery, 'scl-held': bench.recovery, 'i2c-abort': bench.recovery,
             'peer': bench.peer, 'agent': bench.remote, 'ros': bench.remote,
         }[args.case]
-        action()
+        if closed:
+            with closed_loop_consoles(args) as logs:
+                bench.closed_loop(logs)
+            report['main_stack'] = dict(loop=bench.loop, configured_bytes=args.stack_bytes,
+                                        minimum_free_bytes=parse_main_stacks(
+                                            logs['main'].read_text(encoding='utf-8', errors='replace'),
+                                            [f'core_loop_{bench.loop}']))
+        else:
+            action()
         report['final_diagnostics'] = bench.diagnostics()
         report['aux_final'] = bench.link()
         if args.case == 'hello':
             report['aux'] = report['aux_final']
-        report['aux_stats'] = console_sample(args.aux_console, args.out / 'aux-console.log')
+        report['aux_stats'] = (parse_console(logs['aux'].read_text(encoding='utf-8', errors='replace')) if closed else
+                               console_sample(args.aux_console, args.out / 'aux-console.log'))
         report['device_checks_complete'] = True
     measure_waveform(args, report)
 
@@ -788,6 +861,8 @@ def parse_args(argv=None):
     parser.add_argument('--device-id', default='1cdbd446ff38')
     parser.add_argument('--aux-console', default='COM5')
     parser.add_argument('--main-console', default='COM4')
+    parser.add_argument('--stack-bytes', choices=(3072, 4096), type=int,
+                        help='stack of the link.aux loop during the closed-loop case (default 4096)')
     parser.add_argument('--transport', choices=TRANSPORTS)
     parser.add_argument('--case', choices=CASES)
     parser.add_argument('--node', type=lambda text: int(text, 0))
@@ -815,6 +890,10 @@ def parse_args(argv=None):
         return args
     if not args.case or not args.out:
         parser.error('--case and --out are required')
+    if args.stack_bytes is not None and args.case != 'closed-loop':
+        parser.error('--stack-bytes applies only to --case closed-loop')
+    if args.case == 'closed-loop' and args.stack_bytes is None:
+        args.stack_bytes = 4096
     if args.case == 'bare':
         if args.transport or args.node is not None:
             parser.error('the bare-board case runs both transports')

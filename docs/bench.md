@@ -210,16 +210,20 @@ must agree with the serial run.
 With both devkits bare, the existing harness verified and the driver
 supply off, obtain approval to flash and use the aux PWM/DIR and encoder
 pins from the Phase 7 setup. Run `aux_hil_bench.py --case closed-loop`
-once per transport with separate evidence directories. SPI uses 10 MHz
-at 1 kHz. Use a matched 100 kHz aux I2C image with the jumper harness.
-DriveLink runs the I2C loop at 25 Hz to fit packed full telemetry.
+per transport and stack size (`--stack-bytes 4096`, then `--stack-bytes 3072`)
+with separate evidence directories. SPI uses 10 MHz at 1 kHz. The disarmed
+I2C repeat uses a matched 100 kHz aux image and a 50 Hz loop. The packed
+full-telemetry reservation exceeds the half-period ARM budget at that rate.
 
 The smoke stays disarmed, checks gain acknowledgement, changes the aux
 rate from 500 Hz to 1 kHz and basic telemetry to full, then verifies a
-clean steady window at zero duty. The runner restores the saved layout.
-Back up and restore the original firmware images as well. The
-[powered checklist](../plans/hardware-checklist.md#closed-loop-motor-phase-8c)
-covers the remaining motor and encoder tests.
+clean window of at least 10,000 exchanges at zero duty. Use a normal
+console-enabled DriveLink image. The runner sets `diag.stack_log_s` to one
+second and records COM4 stack marks and COM5 timing while COM3 carries the
+test protocol. The link loop needs more than 1 KiB free. The runner restores
+the saved layout and logging interval. Back up and restore the firmware
+images. The [Phase 12 powered gate](../plans/hardware-checklist.md#powered-closed-loop-acceptance-phase-12)
+covers the remaining motion tests.
 
 ### Auxiliary controller Phase 12 and equipment follow-up
 

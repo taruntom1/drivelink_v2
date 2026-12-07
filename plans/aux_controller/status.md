@@ -396,8 +396,8 @@ acknowledges gain snapshots and can change rate and telemetry while
 disarmed. Tune, Identify and CLI testgen wait for gains by descriptor name.
 Native, vdev, agent and ROS tests passed. The disarmed smoke restored both
 original images and the saved layout after clean steady SPI and I2C windows.
-The [powered gate](../hardware-checklist.md#closed-loop-motor-phase-8c)
-remains open before merge.
+The [powered gate](../hardware-checklist.md#powered-closed-loop-acceptance-phase-12)
+is scheduled for Phase 12 before promotion.
 
 ## Notes for later phases
 
