@@ -23,6 +23,17 @@ class CliTest(unittest.TestCase):
         sleep.assert_called_once_with(.02)
 
         run.reset_mock(side_effect=True)
+        run.side_effect = [completed(5, result=5, detail=42), completed(data={'armed': True})]
+        self.assertEqual(self.device('arm'), {'armed': True})
+        self.assertEqual(run.call_count, 2)
+
+        run.reset_mock(side_effect=True)
+        run.return_value = completed(5, result=5, detail=42)
+        with self.assertRaises(CliError):
+            self.device('disarm')
+        run.assert_called_once()
+
+        run.reset_mock(side_effect=True)
         run.return_value = completed(5, result=5, detail=14)
         with self.assertRaises(CliError):
             self.device('action', '112:0:770')

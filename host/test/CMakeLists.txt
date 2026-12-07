@@ -14,7 +14,8 @@ add_test(NAME host-hil-harness-unit
     ${CMAKE_CURRENT_SOURCE_DIR}/hil/tests)
 set_tests_properties(host-hil-harness-unit PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60)
 add_test(NAME host-integration COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py --cli $<TARGET_FILE:drivelink-cli> --vdev $<TARGET_FILE:drivelink-vdev>)
-set_tests_properties(host-integration PROPERTIES TIMEOUT 180)
+set_tests_properties(host-integration PROPERTIES TIMEOUT 180
+  ENVIRONMENT "DRIVELINK_EXPECTED_VDEV_VERSION=${DRIVELINK_VERSION}-vdev;DRIVELINK_EXPECTED_VDEV_BUILD_ID=${DRIVELINK_VDEV_RESOLVED_BUILD_ID}")
 
 add_test(NAME host-cli-golden COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cli_golden.py --cli $<TARGET_FILE:drivelink-cli> --vdev $<TARGET_FILE:drivelink-vdev>)
 set_tests_properties(host-cli-golden PROPERTIES TIMEOUT 90)

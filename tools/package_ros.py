@@ -225,7 +225,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, default=ROOT / 'build/ros-debs')
     parser.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
-    parser.add_argument('--deps-dir', type=Path, default=os.environ.get('DRIVELINK_DEPS_CACHE'))
+    parser.add_argument('--deps-dir', type=Path, default=os.environ.get('DRIVELINK_DEPS_CACHE') or None)
     args = parser.parse_args()
     try:
         build_packages(args.out.resolve(), args.jobs,

@@ -6,7 +6,7 @@
 #   sudo sh tools/setup_linux.sh [base|agent|host|ros|ros-deb|guide] (default: host)
 #   sh tools/setup_linux.sh --check [base|agent|host|ros|ros-deb|guide] report missing packages
 #
-#   base  compilers, CMake, Ninja, Python 3 and PyYAML: the generator and
+#   base  compilers, CMake, Ninja, ccache, Python 3 and PyYAML: the generator and
 #         firmware native tests (CI job native-tests)
 #   agent the same package list as base, named for what it builds: the host
 #         superbuild without the GUI, so drivelink-agent and its tests
@@ -24,7 +24,8 @@
 #         then run: npm --prefix guide ci).
 #
 # Packages already installed are skipped; nothing is removed or upgraded.
-# ci.yml holds no package list.
+# ci.yml holds no package list; tools/ci.Dockerfile and tools/ros.Dockerfile
+# hash this file to tag prebuilt GHCR CI images.
 set -eu
 
 check=0
@@ -34,7 +35,7 @@ if [ "${1:-}" = "--check" ]; then
 fi
 profile=${1:-host}
 
-base="build-essential cmake ninja-build python3 python3-yaml git ca-certificates gnupg"
+base="build-essential cmake ninja-build ccache python3 python3-yaml git ca-certificates gnupg"
 qt="qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
 qt6-svg-dev qt6-qpa-plugins libgl-dev \
 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates \

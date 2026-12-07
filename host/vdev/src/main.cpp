@@ -1,3 +1,4 @@
+#include "build_info.hpp"
 #include "core/command_service.hpp"
 #include "core_os/boot_info.hpp"
 #include "core_os/clock.hpp"
@@ -425,7 +426,7 @@ struct Server
                 info.safe_mode = core->safeMode();
                 info.records_dropped = diag->dropped;
                 info.events_tx_dropped = diag->tx_dropped;
-                info.version = DRIVELINK_VDEV_VERSION;
+                info.version = drivelink::vdev::version();
                 info.version_len = 10;
                 n = dp::encodeInfoBody(info, bytes.data(), bytes.size());
                 result = dp::ResultCode::Ok;
@@ -1168,9 +1169,9 @@ int main(int argc, char **argv)
         std::filesystem::create_directories(state);
         DirectoryLock lock(state / "process.lock");
         p::Sha256Digest baseline_elf{};
-        const auto source_id=drivelink::parseHex(DRIVELINK_BUILD_ID);
+        const auto source_id=drivelink::parseHex(drivelink::vdev::buildId());
         std::copy_n(source_id.begin(),std::min(source_id.size(),baseline_elf.size()),baseline_elf.begin());
-        core_os::native::setOtaBaseline(baseline_elf,DRIVELINK_VDEV_VERSION);
+        core_os::native::setOtaBaseline(baseline_elf,drivelink::vdev::version());
         core_os::native::setOtaDirectory(state);
 #ifdef _WIN32
         TimerResolution timer_resolution;
