@@ -10,8 +10,8 @@ sub-phases gets one row per sub-phase.
 | Phase | Scope | State | PR |
 |---|---|---|---|
 | Plan | Design, roadmap and status | merged | [#200](https://github.com/taruntom1/drivelink_v2/pull/200) |
-| A1 | Bench library ([plan](phase-a1.md)) | in review | [#201](https://github.com/taruntom1/drivelink_v2/pull/201) |
-| A2 | pytest harness, inventory and lock | planned | |
+| A1 | Bench library ([plan](phase-a1.md)) | merged | [#201](https://github.com/taruntom1/drivelink_v2/pull/201) |
+| A2 | pytest harness, inventory and lock ([plan](phase-a2.md)) | in progress | |
 | A3 | Runner, evidence, stack gate, safety rule text | planned | |
 | A4 | Conformance suite, affected selection | planned | |
 | B | Nightly and dispatched runs (self-hosted runner) | planned | |

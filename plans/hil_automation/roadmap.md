@@ -91,7 +91,7 @@ Expected to split into four sub-phases.
   `native`, and the bare-board run of each moved script once, by hand,
   logged.
 
-**A2 — pytest harness and inventory.**
+**A2 — pytest harness and inventory.** Detailed plan: [phase-a2.md](phase-a2.md).
 - `host/test/hil/`: the `conftest`, the `hil` marker, the fixtures and
   `--target vdev|bench` (design §5).
 - `bench.local.toml` parsing and `docs/bench.example.toml` (§6).
