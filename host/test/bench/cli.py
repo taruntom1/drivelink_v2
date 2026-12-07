@@ -60,7 +60,7 @@ class Device:
     def __call__(self, *command, code=0, timeout=None):
         for attempt in range(10):
             result = self._run(command, timeout)
-            if code == 0 and result.returncode == 5:
+            if code == 0 and result.returncode == 5 and command[0] != 'reboot':
                 envelope = self._envelope(command, result, result.stdout, (5,))
                 if retryable_rejection(command, envelope) and attempt < 9:
                     time.sleep(.02)
@@ -83,9 +83,12 @@ class Device:
     def connect(self, timeout=20, probe='info'):
         """Poll a readiness read, retrying only the expected reconnect errors."""
         deadline = time.monotonic() + timeout
+        command = (probe,)
         while True:
             try:
-                return self(probe, timeout=max(.001, deadline - time.monotonic()))
+                result = self._run(command, max(.001, deadline - time.monotonic()))
+                envelope = self._envelope(command, result, result.stdout, (0,))
+                return envelope.get('data', envelope)
             except CliError as error:
                 rebooted = (error.exit_code == 6 and isinstance(error.envelope, dict)
                             and error.envelope.get('error') == 'device reboot during request')

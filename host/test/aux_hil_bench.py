@@ -16,7 +16,7 @@ import time
 from aux_bus_bench import I2C, SPI, assignments, run as bare_board
 from aux_smoke import (AUX_PID, BLOCKS_ARM, CYCLIC, ENCODER, LINK, LINK_DOWN, LINK_LOST, MOTOR,
                        PID, SERVO, wait, wiring)
-from bench import Device, capture, is_vdev, stacks
+from bench import Device, capture, is_vdev, read_json, run_json, stacks, write_json
 from bench.layout import RECOVERY_SCRIPT, Snapshot, preflight, preserve_layout, recovery_instruction, restore
 
 
@@ -69,20 +69,6 @@ def checkpoint(message):
         raise Pending(message)
 
 
-def write_json(path, data):
-    temporary = path.with_suffix('.tmp')
-    temporary.write_text(json.dumps(data, indent=2, allow_nan=False) + '\n', encoding='utf-8')
-    temporary.replace(path)
-
-
-def read_json(path):
-    return json.loads(path.read_text(encoding='utf-8'))
-
-
-def cli_args(cli, *command):
-    return [str(cli.cli_path), '--endpoint', cli.endpoint, '--json', *map(str, command)]
-
-
 def read_events(path):
     events = []
     for line in path.read_text(encoding='utf-8').splitlines(keepends=True):
@@ -94,18 +80,11 @@ def read_events(path):
     return events
 
 
-def watch_samples(cli, *command):
-    result = subprocess.run(cli_args(cli, *command), check=True, capture_output=True, text=True, timeout=10)
-    samples = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
-    require(samples and all(sample['ok'] for sample in samples), f'no valid samples from {command}')
-    return [sample['data'] for sample in samples]
-
-
 @contextmanager
 def event_stream(cli, path):
     """The watcher owns COM3 during an operator-only stimulus."""
     with path.open('x', encoding='utf-8') as output, path.with_suffix('.err').open('x') as errors:
-        process = subprocess.Popen(cli_args(cli, 'events', 1_000_000), stdout=output, stderr=errors)
+        process = subprocess.Popen(cli.argv('events', 1_000_000), stdout=output, stderr=errors)
         try:
             wait(lambda: path.stat().st_size or process.poll() is not None, 'event stream ready')
             require(process.poll() is None, 'CLI event stream exited before the stimulus')
@@ -504,7 +483,7 @@ class Bench:
         cli('set', *self.assign('hil_pid', mode=1))
         cli('sub-config', 1, self.loop, 10, self.ref('hil_encoder', 256), self.ref('hil_motor', 256))
         self.drive([self.ref('hil_pid', 512)], [1.0], 4)
-        samples = watch_samples(cli, 'sub-stream', 1, 5)
+        samples = [row['data'] for row in run_json(cli.cli_path, cli.endpoint, 'sub-stream', 1, 5, timeout=10)]
         cli('disarm')
         velocities = [sample['typed_values'][0] for sample in samples]
         self.report['motor'] = dict(start_count=start, end_count=end, samples=samples, target_rad_s=1.0)

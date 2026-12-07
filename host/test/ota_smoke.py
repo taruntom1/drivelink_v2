@@ -8,39 +8,25 @@ script reports the current state and leaves explicit recovery commands.
 """
 import argparse
 import hashlib
-import json
 from pathlib import Path
 import struct
-import subprocess
 import tempfile
 import time
+
+from bench import Device, is_vdev
 
 # vdev reports the root VERSION with the -vdev marker (host/vdev/CMakeLists.txt).
 VDEV_VERSION = (Path(__file__).resolve().parents[2] / 'VERSION').read_text(encoding='utf-8').strip() + '-vdev'
 
 
-class Cli:
-    def __init__(self, path, endpoint):
-        self.path, self.endpoint = str(path), endpoint
+OTA_WRITE_TIMEOUT = 360
 
-    def __call__(self, *args, code=0, timeout=360):
-        result = subprocess.run([self.path, '--endpoint', self.endpoint, '--json', *map(str, args)],
-                                capture_output=True, text=True, timeout=timeout)
-        data = json.loads(result.stdout)
-        assert result.returncode == code and data['ok'] == (code == 0), (args, result.returncode, data, result.stderr[-1000:])
-        return data.get('data', data)
 
-    def reboot(self):
-        # Readiness polling never reissues REBOOT: a second reboot of a pending
-        # image would itself cause rollback.
-        self('reboot')
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline:
-            try:
-                return self('ota-status')
-            except (AssertionError, json.JSONDecodeError):
-                time.sleep(.1)
-        raise AssertionError('device did not return after reboot')
+def reboot(cli):
+    # OTA readiness follows the running image. A second REBOOT of an
+    # unconfirmed image would trigger rollback.
+    cli('reboot')
+    return cli.connect(probe='ota-status')
 
 
 def identity(image):
@@ -51,7 +37,7 @@ def identity(image):
 
 
 def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
-    cli = Cli(cli_path, endpoint)
+    cli = Device(cli_path, endpoint)
     original = cli('instances')
     assert all(x['type'] == 5 for x in original), 'requires a loops-only bare-board layout'
     info = cli('info')
@@ -69,23 +55,23 @@ def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
         digest = hashlib.sha256(b).hexdigest()
         assert cli('ota-begin', len(b), digest)['offset'] == 0
         assert cli('arm', code=5)['detail'] == 47
-        assert cli('ota-write', 0, b[:512].hex())['offset'] == 512
-        assert cli('ota-write', 0, b[:512].hex())['offset'] == 512
+        assert cli('ota-write', 0, b[:512].hex(), timeout=OTA_WRITE_TIMEOUT)['offset'] == 512
+        assert cli('ota-write', 0, b[:512].hex(), timeout=OTA_WRITE_TIMEOUT)['offset'] == 512
         changed = bytes((b[0] ^ 1,)) + b[1:512]
-        assert cli('ota-write', 0, changed.hex(), code=5)['detail'] == 49
-        assert cli('ota-write', 600, b[:32].hex(), code=5)['detail'] == 49
+        assert cli('ota-write', 0, changed.hex(), code=5, timeout=OTA_WRITE_TIMEOUT)['detail'] == 49
+        assert cli('ota-write', 600, b[:32].hex(), code=5, timeout=OTA_WRITE_TIMEOUT)['detail'] == 49
         assert cli('ota-finish', code=5)['detail'] == 46
         cli('ota-abort')
         # A reset during a partial upload must keep the confirmed app.
-        cli('ota-begin', len(b), digest); cli('ota-write', 0, b[:512].hex())
-        partial = cli.reboot()
+        cli('ota-begin', len(b), digest); cli('ota-write', 0, b[:512].hex(), timeout=OTA_WRITE_TIMEOUT)
+        partial = reboot(cli)
         assert partial['elf_sha256'] == hash_a and not partial['pending_confirm'] and partial['state'] == 0, partial
-        cli('ota-begin', 512, '00' * 32); cli('ota-write', 0, b[:512].hex())
+        cli('ota-begin', 512, '00' * 32); cli('ota-write', 0, b[:512].hex(), timeout=OTA_WRITE_TIMEOUT)
         assert cli('ota-finish', code=5)['detail'] == 50
         cli('ota-abort')
         assert cli('ota-status')['boot_slot'] == start['running_slot']
 
-        ready = cli('ota-upload', candidate, '--upload-only')
+        ready = cli('ota-upload', candidate, '--upload-only', timeout=OTA_WRITE_TIMEOUT)
         assert ready['state'] == 2 and ready['boot_slot'] == start['running_slot'], ready
         if stack_wait:
             # Let the normal console logger observe the config task's deepest
@@ -93,21 +79,21 @@ def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
             time.sleep(stack_wait)
         assert cli('arm', code=5)['detail'] == 47
         cli('ota-abort')
-        aborted = cli.reboot()
+        aborted = reboot(cli)
         assert aborted['elf_sha256'] == hash_a and not aborted['pending_confirm'], aborted
 
-        confirmed = cli('ota-upload', candidate)
+        confirmed = cli('ota-upload', candidate, timeout=OTA_WRITE_TIMEOUT)
         assert confirmed['confirmed'] and confirmed['elf_sha256'] == hash_b, confirmed
-        if info['firmware_version'].endswith('-vdev'):
-            assert cli('info')['firmware_version'].endswith('-vdev'), 'OTA must preserve simulator identity for hardware preflights'
-        assert cli.reboot()['elf_sha256'] == hash_b
-        pending = cli('ota-upload', baseline, '--no-confirm', '--window', 1)
+        if is_vdev(info):
+            assert is_vdev(cli('info')), 'OTA must preserve simulator identity for hardware preflights'
+        assert reboot(cli)['elf_sha256'] == hash_b
+        pending = cli('ota-upload', baseline, '--no-confirm', '--window', 1, timeout=OTA_WRITE_TIMEOUT)
         assert pending['pending_confirm'] and pending['elf_sha256'] == hash_a, pending
         assert cli('arm', code=5)['detail'] == 48
         assert cli('ota-abort', code=5)['detail'] == 48
-        rollback = cli.reboot()
+        rollback = reboot(cli)
         assert rollback['elf_sha256'] == hash_b and not rollback['pending_confirm'], rollback
-        restored = cli('ota-upload', baseline)
+        restored = cli('ota-upload', baseline, timeout=OTA_WRITE_TIMEOUT)
         assert restored['confirmed'] and restored['elf_sha256'] == hash_a, restored
         assert cli('instances') == original
         assert cli('get', *refs)['values'] == settings
@@ -127,7 +113,7 @@ def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
 
 def simulated(cli_path, endpoint):
     """Same campaign with structurally valid non-executable native fixtures."""
-    assert Cli(cli_path, endpoint)('info')['firmware_version'] == VDEV_VERSION, 'synthetic images require a fresh vdev baseline'
+    assert Device(cli_path, endpoint)('info')['firmware_version'] == VDEV_VERSION, 'synthetic images require a fresh vdev baseline'
     def fixture(seed):
         data = bytearray(4176)
         data[0] = 0xe9; data[1] = 1; data[12] = 9; data[23] = 1
@@ -147,13 +133,13 @@ def simulated(cli_path, endpoint):
         unicode_dir.mkdir()
         baseline, candidate = Path(folder) / 'native-a.bin', unicode_dir / 'firmw\u00e9.bin'
         baseline.write_bytes(fixture(11)); candidate.write_bytes(fixture(77))
-        Cli(cli_path, endpoint)('ota-upload', baseline)
+        Device(cli_path, endpoint)('ota-upload', baseline, timeout=OTA_WRITE_TIMEOUT)
         run(cli_path, endpoint, baseline, candidate)
         if endpoint.startswith('tcp://'):
             from ota_cli_failure import check, pipeline_reboot
-            cli = Cli(cli_path, endpoint)
+            cli = Device(cli_path, endpoint)
             check(cli_path, endpoint, candidate, boot_reconnect=True)
-            cli('ota-upload', baseline)
+            cli('ota-upload', baseline, timeout=OTA_WRITE_TIMEOUT)
             check(cli_path, endpoint, candidate, hold_commit=True)
             ready = cli('ota-status')
             assert ready['state'] == 2 and ready['boot_slot'] == ready['running_slot'], ready
@@ -161,7 +147,7 @@ def simulated(cli_path, endpoint):
             pipeline_reboot(cli, endpoint, baseline, candidate)
             check(cli_path, endpoint, candidate, mismatch=True)
             assert cli('ota-status')['pending_confirm']
-            rolled_back = cli.reboot()
+            rolled_back = reboot(cli)
             assert rolled_back['elf_sha256'] == identity(baseline)[1] and not rolled_back['pending_confirm'], rolled_back
 
 

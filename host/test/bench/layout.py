@@ -38,14 +38,15 @@ class Snapshot:
                    [tuple(item) for item in data['temporary']], list(data.get('pending_refs', ())))
 
 
-def preflight(cli, *, extra_refs=(), stall_ms=0):
+def preflight(cli, *, extra_refs=(), stall_ms=0, allow_existing_layout=False):
     info = cli.connect()
     assert not info['flags'] & 11, 'pending edits, invalid layout or safe mode'
     status = cli('status')
     assert not status['flags'] & 8, 'unsaved params'
     original = cli('instances')
-    assert all(x['type'] == 5 for x in original), 'requires an original loops-only layout'
-    assert all(not g['configured'] for g in cli('groups')['groups']), 'requires idle groups'
+    if not allow_existing_layout:
+        assert all(x['type'] == 5 for x in original), 'requires an original loops-only layout'
+        assert all(not g['configured'] for g in cli('groups')['groups']), 'requires idle groups'
     # Last, and only while disarmed: the monitor watches loops only while
     # armed, so a disarmed 10 ms stall changes nothing.
     if stall_ms:

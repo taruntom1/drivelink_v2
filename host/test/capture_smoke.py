@@ -14,7 +14,7 @@ import math
 import sys
 import time
 
-from bench import Device, is_serial, is_vdev, preflight, preserve_layout
+from bench import Device, is_serial, is_vdev, preflight, preserve_layout, wait_until
 from motor_smoke import MOTOR_RESTORED, set_rates
 
 ACTUATOR = 112
@@ -45,10 +45,7 @@ def run(cli_path, endpoint, loop_rate=1000, expect_psram=False, stack_wait=0):
 
         def wait_recorded(n):
             # The pre-trigger history fills at the loop's real tick rate.
-            deadline = time.monotonic() + 10
-            while cli('capture-status')['recorded'] < n:
-                assert time.monotonic() < deadline, 'pre-trigger history did not fill'
-                time.sleep(.05)
+            wait_until(lambda: cli('capture-status')['recorded'] >= n, 'pre-trigger history', timeout=10)
         assert cli('capture-arm', code=5)['detail'] == WRONG_STATE
 
         # 1. Step response: threshold trigger on the commanded duty input.

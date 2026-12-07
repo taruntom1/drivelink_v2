@@ -70,6 +70,11 @@ class CliTest(unittest.TestCase):
             self.device.connect()
         self.assertEqual(raised.exception.envelope['error'], 'invalid reply')
         self.assertEqual(run.call_count, 5)
+        run.side_effect = None
+        run.return_value = completed(5, result=5, detail=15)
+        with self.assertRaises(CliError):
+            self.device.connect()
+        self.assertEqual(run.call_count, 6)
 
     @patch('bench.cli.time.sleep')
     def test_reboot_polls_without_reissuing(self, sleep, run):
@@ -77,10 +82,12 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.device.reboot(), {'booted': True})
         self.assertEqual([call.args[0][-1] for call in run.call_args_list], ['save', 'reboot', 'info', 'info'])
         run.reset_mock(side_effect=True)
-        run.return_value = completed(4)
-        with self.assertRaises(CliError):
-            self.device.reboot(save=False)
-        self.assertEqual([call.args[0][-1] for call in run.call_args_list], ['reboot'])
+        for rejection in (completed(4), completed(5, result=5, detail=15)):
+            run.reset_mock()
+            run.return_value = rejection
+            with self.assertRaises(CliError):
+                self.device.reboot(save=False)
+            self.assertEqual([call.args[0][-1] for call in run.call_args_list], ['reboot'])
 
     def test_frames_and_run_json_parse_ndjson(self, run):
         run.return_value = subprocess.CompletedProcess(

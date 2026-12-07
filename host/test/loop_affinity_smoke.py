@@ -10,8 +10,7 @@ from pathlib import Path
 import re
 import time
 
-from bench import Device, capture as capture_console, stacks
-from motor_smoke import preflight
+from bench import Device, capture as capture_console, preflight, preserve_layout, stacks
 
 
 def observe_console(port, seconds, expected, bench):
@@ -35,7 +34,7 @@ def observe_console(port, seconds, expected, bench):
 
 def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=None):
     cli = Device(cli_path, endpoint)
-    info, original, _, _ = preflight(cli)
+    info, snapshot = preflight(cli)
     assert cli('status')['arm_state'] == 0, 'requires a disarmed device'
     capture = cli('capture-status')
     assert capture['state'] == 'idle' and not capture['configured'], 'requires idle, unconfigured capture'
@@ -47,13 +46,17 @@ def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=
         {'name': 'core_0', 'value': 0}, {'name': 'core_1', 'value': 1}, {'name': 'any', 'value': 2}]
     core_refs = [f"5:{loop['id']}:3" for loop in info['loops']]
     original_cores = cli('get', *core_refs)['typed_values'] if core_refs else []
-    created = []
+    snapshot.refs.extend(core_refs)
+    snapshot.values.extend(original_cores)
+    snapshot.pending_refs = core_refs
+    placement = ((True, 'aff_rt', 112, 'aff_motor'), (False, 'aff_bg', 114, 'aff_imu'))
+    snapshot.temporary = [entry for _, loop, module, label in placement for entry in ((5, loop), (module, label))]
     evidence = {'original_cores': original_cores}
-    try:
+    with preserve_layout(cli, info, snapshot, message='PASS loop placement restored original layout and core selections'):
         loops = []
-        for realtime, module in ((True, 112), (False, 114)):
-            loop = cli('add', 5, 'aff_rt' if realtime else 'aff_bg')['instance']
-            created.append((5, loop)); loops.append(loop)
+        for realtime, label, module, module_label in placement:
+            loop = cli('add', 5, label)['instance']
+            loops.append(loop)
             ref = f'5:{loop}:3'
             assert cli('get-pending', ref)['typed_values'] == [2]
             for choice, value in (('core_0', 0), ('core_1', 1), ('0', 0), ('1', 1), ('any', 2), ('2', 2)):
@@ -63,8 +66,7 @@ def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=
                 cli('set', f'{ref}={invalid}', code=2)  # rejected by discovered CLI enum validation
                 assert cli('get-pending', ref)['typed_values'] == [2]
             cli('set', f'5:{loop}:1=50', f'5:{loop}:2={str(realtime).lower()}')
-            instance = cli('add', module, 'aff_motor' if realtime else 'aff_imu', loop)['instance']
-            created.append((module, instance))
+            cli('add', module, module_label, loop)
         cli.reboot()
         assert cli('get', *core_refs)['typed_values'] == original_cores if core_refs else True
         for loop in loops:
@@ -98,27 +100,10 @@ def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=
             expected = {f"core_loop_{loop['id']}": (-1 if value == 2 else value)
                         for loop, value in zip(info['loops'], original_cores)}
             expected.update({f'core_loop_{loop}': -1 for loop in loops})
-            try:
-                evidence.update(observe_console(console, stack_seconds, expected, bench))
-            finally:
-                # Consume any console-induced Boot with a bounded read-only
-                # readiness query before issuing cleanup mutations. Never
-                # retry an uncertain mutation to hide a reboot.
-                cli.connect()
+            # The console closes before preserve_layout reconnects for cleanup.
+            evidence.update(observe_console(console, stack_seconds, expected, bench))
         print('PASS loop placement enum discovery, new default, choices, invalid values, pending edits, ticking and persistence', flush=True)
         print('Loop stats (ticks, overruns, last/max us):', evidence['loop_stats'], flush=True)
-    finally:
-        # Include every entry as soon as ADD succeeds, so partial setup cleans up.
-        cli('disarm')
-        cli('discard')
-        running = {(x['type'], x['instance']) for x in cli('instances')}
-        for type_, instance in reversed(created):
-            if (type_, instance) in running:
-                cli('remove', type_, instance)
-        cli.reboot()
-        assert cli('instances') == original
-        assert cli('get', *core_refs)['typed_values'] == original_cores if core_refs else True
-        print('PASS loop placement restored original layout and core selections', flush=True)
     evidence['pass'] = True
     if report:
         Path(report).write_text(json.dumps(evidence, indent=2))

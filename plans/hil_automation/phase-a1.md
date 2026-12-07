@@ -4,7 +4,7 @@
 [Design §4](design.md#4-bench-library--hosttestbench) · [Status](status.md).
 Branch `hil_automation-phase-a1`. The PR goes into `hil_automation`.
 
-**Next:** step 5, finish migrating the smoke scripts.
+**Next:** step 6, documentation, host validation and bench disposition.
 
 The planning PR (#200) merged into `hil_automation`. The A1 branch
 incorporates that merge and retains the published planning commit.
@@ -121,7 +121,7 @@ updates **Next:**.
     - `require_free` names the missing and low tasks.
     - `capture` with a fake `serial.Serial` sets DTR/RTS before `open`,
       streams to the path and stops on the event or the deadline.
-- [ ] **5. Remaining scripts.**
+- [x] **5. Remaining scripts.**
   - `hardware_smoke` (`--port` kept through `as_endpoint`; its inline
     restore uses `layout.restore`, with `0:0:3` as `extra_refs`).
   - `capture_smoke`, `testgen_smoke` and `imu_smoke` (calibration refs
