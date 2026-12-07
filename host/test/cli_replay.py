@@ -100,6 +100,10 @@ def run_case(cli, command, json_mode, interrupt_readiness=None):
                             assert data[4:8] == pack('BBH', 112, 0, 2), data.hex()
                             readiness_calls += 1
                             body = pack('IIIIH', int(readiness_calls == 1), 0, 0, 0, 0)
+                            if readiness_calls == 2 and interrupt_readiness == 'boot':
+                                # Boot invalidates the pending readiness request.
+                                peer.sendall(encode_frame(192, pack('BHBBQI', 3, 0, 4, 0, 0, 123)))
+                                continue
                             if readiness_calls == 2 and interrupt_readiness == 'sigint':
                                 assert child_ready.wait(timeout=5)
                                 os.kill(process.pid, signal.SIGINT)
@@ -128,8 +132,6 @@ def run_case(cli, command, json_mode, interrupt_readiness=None):
                     else:
                         raise AssertionError((family, op, data.hex()))
                     peer.sendall(encode_frame(65, bytes([V, data[1], family, op, 0, 0]) + body))
-                    if (family, op) == (8, 1) and readiness_calls == 2 and interrupt_readiness == 'boot':
-                        peer.sendall(encode_frame(192, pack('BHBBQI', 3, 0, 4, 0, 0, 123)))
                     if (family, op) == (1, 1) and command[0] in ('events', 'status'):
                         for kind, event in (EVENTS if command[0] == 'events' else EVENTS[:1]):
                             peer.sendall(encode_frame(kind, event))

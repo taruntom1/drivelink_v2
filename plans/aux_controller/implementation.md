@@ -1968,7 +1968,7 @@ both images and the saved layout.
 - [x] Pass `gen native fw fw-nolog host-win aux-native aux-s3 agent ros`
   with zero warnings. With operator approval verify disarmed SPI and I2C
   operation and restore the two images and saved layout. Retain the powered
-  [bench criteria](../hardware-checklist.md#closed-loop-motor-phase-8c) until
+  [bench criteria](../hardware-checklist.md#powered-closed-loop-acceptance-phase-12) until
   the hardware results are recorded.
 
 The nine software checks passed at `42a01ca`. The disarmed smoke passed
