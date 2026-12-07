@@ -16,7 +16,7 @@ import time
 from aux_bus_bench import I2C, SPI, assignments, run as bare_board
 from aux_smoke import (AUX_PID, BLOCKS_ARM, CYCLIC, ENCODER, LINK, LINK_DOWN, LINK_LOST, MOTOR,
                        PID, SERVO, wait, wiring)
-from bench import Device, is_vdev
+from bench import Device, capture, is_vdev, stacks
 from bench.layout import RECOVERY_SCRIPT, Snapshot, preflight, preserve_layout, recovery_instruction, restore
 
 
@@ -39,7 +39,6 @@ FAULTS = {
     'scl-held': 'hold SCL low through an entire clear attempt, then release',
     'i2c-abort': 'abort a transfer, leaving both lines released at the end of the abort',
 }
-STACK_MIN = 1024
 STACK_LOG_PERIOD = '0:0:34'
 CYCLE_COUNT = 10_000
 DUTY_LIMIT = 0.2
@@ -118,28 +117,12 @@ def event_stream(cli, path):
             process.wait(timeout=5)
 
 
-def capture_console(port, path, seconds=None, stop=None):
-    """Open the console with the spike's inactive DTR and RTS settings."""
-    import serial
-
-    console = serial.Serial(baudrate=115200, timeout=.2)
-    console.port = port
-    console.dtr = False
-    console.rts = False
-    with path.open('xb') as output, console:
-        deadline = time.monotonic() + seconds if seconds is not None else math.inf
-        while time.monotonic() < deadline and (stop is None or not stop.is_set()):
-            output.write(console.read(max(1, console.in_waiting)))
-            output.flush()
-    return path.read_text(encoding='utf-8', errors='replace')
-
-
 @contextmanager
 def closed_loop_consoles(args):
     stop = Event()
     logs = {'main': args.out / 'main-console.log', 'aux': args.out / 'aux-console.log'}
     with ThreadPoolExecutor(max_workers=2) as threads:
-        captures = [threads.submit(capture_console, port, logs[name], stop=stop)
+        captures = [threads.submit(capture, port, path=logs[name], stop=stop)
                     for name, port in (('main', args.main_console), ('aux', args.aux_console))]
         try:
             wait(lambda: all(path.exists() for path in logs.values()) or any(f.done() for f in captures),
@@ -155,7 +138,7 @@ def closed_loop_consoles(args):
 
 
 def console_sample(port, path):
-    return parse_console(capture_console(port, path, 12))
+    return parse_console(capture(port, seconds=12, path=path))
 
 
 def parse_console(raw):
@@ -176,7 +159,7 @@ def parse_console(raw):
     if not stats['link'] or not stats['driver']:
         raise Pending('COM5 capture lacks complete aux link and driver samples')
     for row in stats['driver']:
-        require(min(row['link'], row['stats']) > STACK_MIN, f'aux stack below gate: {row}')
+        require(min(row['link'], row['stats']) > stacks.STACK_MIN, f'aux stack below gate: {row}')
     return stats
 
 
@@ -195,14 +178,15 @@ def motor_settings(path):
 
 
 def parse_main_stacks(raw, loops):
-    stacks = {}
-    for name, value in re.findall(r'Stack high-water:\s+(\S+)\s+(\d+) bytes free', raw):
-        stacks[name] = min(stacks.get(name, int(value)), int(value))
+    free = stacks.parse(raw)
     expected = {'main', *loops}
-    if missing := expected - stacks.keys():
+    if missing := expected - free.keys():
         raise Pending(f'COM4 capture lacks stack marks for {sorted(missing)}')
-    require(all(stacks[name] > STACK_MIN for name in expected), f'DriveLink stack below gate: {stacks}')
-    return stacks
+    try:
+        stacks.require_free(free, expected)
+    except AssertionError as error:
+        raise RuntimeError(f'DriveLink stack below gate: {free}') from error
+    return free
 
 
 def record_tick_runtime(capture, timestamp):
@@ -790,7 +774,7 @@ def run(args, report):
             checkpoint('Confirm COM3 GPIO4–5 and GPIO10–15 are disconnected and motor power is off')
 
         def stack_evidence(transport, loops):
-            raw = capture_console(args.main_console, args.out / f'{transport}-main.log', 35)
+            raw = capture(args.main_console, seconds=35, path=args.out / f'{transport}-main.log')
             return parse_main_stacks(raw, loops)
 
         bare_board(cli, args.out / 'bare.json', args.recovery_file, observe_stacks=stack_evidence)

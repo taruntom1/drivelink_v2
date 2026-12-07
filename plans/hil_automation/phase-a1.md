@@ -4,7 +4,7 @@
 [Design §4](design.md#4-bench-library--hosttestbench) · [Status](status.md).
 Branch `hil_automation-phase-a1`. The PR goes into `hil_automation`.
 
-**Next:** step 4, shared console capture and stack checks.
+**Next:** step 5, finish migrating the smoke scripts.
 
 The planning PR (#200) merged into `hil_automation`. The A1 branch
 incorporates that merge and retains the published planning commit.
@@ -111,7 +111,7 @@ updates **Next:**.
     - a vdev endpoint without a record,
     - `extra_refs` restored,
     - a snapshot JSON round trip.
-- [ ] **4. `console.py` and `stacks.py`.**
+- [x] **4. `console.py` and `stacks.py`.**
   - `loop_affinity_smoke.observe_console` and
     `aux_hil_bench.capture_console`/`parse_main_stacks` use them. The
     affinity parsing stays in `loop_affinity_smoke`.

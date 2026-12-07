@@ -10,29 +10,15 @@ from pathlib import Path
 import re
 import time
 
-from motor_smoke import Device, preflight
+from bench import Device, capture as capture_console, stacks
+from motor_smoke import preflight
 
 
 def observe_console(port, seconds, expected, bench):
-    import serial  # Only hardware console checks need pyserial.
-    chunks = []
-    console = serial.Serial(baudrate=115200, timeout=.2)
-    console.port = port
-    # Native USB control-line transitions can reset the ESP. Configure the
-    # inactive lines before opening, just as for the protocol transport.
-    console.dtr = False
-    console.rts = False
-    console.open()
-    with console:
-        deadline = time.monotonic() + seconds
-        while time.monotonic() < deadline:
-            chunks.append(console.read(max(1, console.in_waiting)))
-    text = b''.join(chunks).decode(errors='replace')
-    stacks = {name: int(free) for name, free in re.findall(
-        r'Stack high-water:\s+(\S+)\s+(\d+) bytes free', text)}
+    text = capture_console(port, seconds=seconds)
+    free = stacks.parse(text)
     names = {'main', 'uart_rx', 'uart_tx', 'diag', 'esp_timer', 'core_cfg'} | set(expected)
-    assert names <= stacks.keys(), ('missing stack observations', names - stacks.keys(), text)
-    assert all(stacks[name] > 1024 for name in names), stacks
+    stacks.require_free(free, names)
     observations = {}
     if bench:
         pattern = (r'Bench affinity: (\S+) requested=(-?\d+) initial=(-?\d+) '
@@ -44,7 +30,7 @@ def observe_console(port, seconds, expected, bench):
             assert request == initial == requested, (name, observations[name])
             assert initial_cpu in (0, 1) and after in (0, 1) and after_cpu == after
             assert requested == -1 or after == requested, (name, observations[name])
-    return {'stacks': stacks, 'affinities': observations, 'console': text}
+    return {'stacks': free, 'affinities': observations, 'console': text}
 
 
 def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=None):
