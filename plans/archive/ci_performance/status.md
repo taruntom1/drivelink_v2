@@ -20,7 +20,7 @@ sub-phases has one row per sub-phase (`4a`, `4b`, …) in place of its own.
 | 6 | Passes shared across worktrees | merged | [#191](https://github.com/taruntom1/drivelink_v2/pull/191) |
 | 7 | Three concurrency levels | merged | [#192](https://github.com/taruntom1/drivelink_v2/pull/192) |
 | Review | Pre-promotion audit fixes (H1–H2, M1–M6, L1–L6, ROS activate state seeding) | merged | [#194](https://github.com/taruntom1/drivelink_v2/pull/194) |
-| Promote | `ci-performance` → `main` | in progress | |
+| Promote | `ci-performance` → `main` | in review | [#196](https://github.com/taruntom1/drivelink_v2/pull/196) |
 
 ## Baseline
 
