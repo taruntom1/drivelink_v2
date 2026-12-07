@@ -73,7 +73,15 @@ def main():
 
         try:
             url = start()
-            assert cli('info')['max_payload'] == 1024
+            info = cli('info')
+            assert info['max_payload'] == 1024
+            expected_version = os.environ.get('DRIVELINK_EXPECTED_VDEV_VERSION')
+            if expected_version:
+                assert info['firmware_version'] == expected_version, (info['firmware_version'], expected_version)
+            expected_build_id = os.environ.get('DRIVELINK_EXPECTED_VDEV_BUILD_ID')
+            if expected_build_id:
+                elf_sha256 = cli('ota-status')['elf_sha256']
+                assert elf_sha256.lower().startswith(expected_build_id.lower()), (elf_sha256, expected_build_id)
             ping=cli('time-ping')['samples'][0]
             assert ping['accepted'] and ping['esp_tx_us'] >= ping['esp_rx_us']
             human_time = subprocess.run([args.cli, '--endpoint', url, 'time-ping'],
