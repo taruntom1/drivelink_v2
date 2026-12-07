@@ -56,6 +56,7 @@ CTestTestfile.cmake
 *.pyd
 __pycache__/
 *.egg-info/
+.pytest_cache/
 dist/
 
 # Virtual environment folders
