@@ -18,6 +18,11 @@ were verified after every run. A subsequent COM4 capture found at least
 with the two temporary affinity loops remain deferred because COM3 timed
 out during the COM4 follow-up. See the [hardware log](hardware-log.md).
 
+On 2026-12-08 (Phase A2), `pytest host/test/hil --target bench` passed all
+13 bare normal-image tests on COM3 without `--confirm-pins` and reported 32
+tests deferred (pin-driving checks awaiting approval, `bench` and `hil-app`
+image checks, COM4 `console`-tag bench affinity check, and OTA binary checks).
+
 Run the scripts from `host/test/` with `--cli <cli>`, using
 `--endpoint serial://COM3` unless noted. Verify the original layout and
 settings after each run and log the script's PASS output.
@@ -376,4 +381,6 @@ through its native USB port, COM4. Flash verification passed. The latest
 COM3 smoke campaign verified firmware `0.3.2+gec1f566.dirty`, build
 `2c0f9bdb8a8b9527`, and a disarmed loops-only layout at 1,000/100 Hz with
 idle groups after every run. COM3 and COM5 enumerated after the campaign.
-See the [hardware log](hardware-log.md).
+The Phase A2 pytest bench run on COM3 (`5B5E053328`) verified the same
+firmware and disarmed 1,000/100 Hz loops-only layout after cleanup; COM4 and
+COM5 were absent during the A2 run. See the [hardware log](hardware-log.md).

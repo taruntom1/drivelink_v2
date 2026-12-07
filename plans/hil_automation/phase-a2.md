@@ -4,7 +4,7 @@
 [Design §5–§6](design.md#5-pytest-harness--hosttesthil) · [Status](status.md).
 Branch `hil_automation-phase-a2`. The PR goes into `hil_automation`.
 
-**Next:** Step 6 (CTest integration, docs, gate, and bench run).
+**Next:** A2 review. A3 starts after A2 merges.
 
 Phase A1 (`host/test/bench/`) merged into `hil_automation` in PR #201.
 `origin/aux_controller` has no new commits since `hil_automation` branched, so
@@ -70,7 +70,7 @@ updates **Next:**.
   - Extract `run(...)` in `host/test/hardware_smoke.py` (CLI unchanged).
   - Add `test_{core,capture,testgen,loop_affinity,time,identity,motor,servo,imu,aux,link,ota,uart_comm}.py`
     under `host/test/hil/`.
-- [ ] **6. CTest integration, docs, gate and bench run.**
+- [x] **6. CTest integration, docs, gate and bench run.**
   - Add `host-hil-harness-unit` and `host-hil-vdev` to
     `host/test/CMakeLists.txt`; retire `host-identity`, `host-servo` and
     `host-aux`.
@@ -100,6 +100,11 @@ updates **Next:**.
 
 Zero compiler warnings.
 
+On 2026-12-08, `gen`, `native`, `host-win` and `host-linux` passed with zero
+compiler warnings (`host-hil-harness-unit` and `host-hil-vdev` passed on both
+Windows and Linux, along with `host-bench-lib`, `host-integration` and the
+installed-package consumer check).
+
 ## Bench runs
 
 Run once by hand on the bare board (`--target bench`) without `--confirm-pins`
@@ -118,14 +123,23 @@ and `deferred.json`, lock contention rejects a second concurrent run, and the
 original disarmed loops-only layout is restored. Log in `plans/hardware-log.md`
 and record any missing/unapproved checks in `plans/hardware-checklist.md`.
 
+On 2026-12-08, `pytest --target bench` ran against COM3 (`1cdbd446ff38`, USB
+serial `5B5E053328`, normal firmware `0.3.2+gec1f566.dirty`): 12/13 bare
+normal-image tests passed immediately and `test_smoke_safety_firmware` passed
+after updating `smoke_safety_firmware.py` line 83 from `accepted=(1,)` to
+`accepted=(4,)` (`Result::NoMemory`/`Detail::Capacity`). 32 tests were reported
+deferred in `HIL deferred tests` and `build/hil/a2-bench-check/deferred.json`,
+concurrent `BenchLock` contention exited 3 before touching COM3, and the
+disarmed 1,000/100 Hz loops-only layout was verified after cleanup.
+
 ## Exit criteria
 
-- [ ] `docs/bench.example.toml` parses cleanly through `bench.load_inventory`,
+- [x] `docs/bench.example.toml` parses cleanly through `bench.load_inventory`,
       and `BenchLock` blocks live contention and recovers stale locks.
-- [ ] `host-bench-lib`, `host-hil-harness-unit`, `host-hil-vdev` and
+- [x] `host-bench-lib`, `host-hil-harness-unit`, `host-hil-vdev` and
       `host-integration` pass in `host-win` and `host-linux` with zero
       compiler warnings.
-- [ ] All §8.1 scripts and the 22 `uart_comm` tests are collected in
+- [x] All §8.1 scripts and the 22 `uart_comm` tests are collected in
       `host/test/hil/` with strict `@pytest.mark.hil` metadata.
-- [ ] Bare-board `pytest --target bench` run is logged or recorded as deferred,
+- [x] Bare-board `pytest --target bench` run is logged or recorded as deferred,
       and `status.md` has the A2 handoff.

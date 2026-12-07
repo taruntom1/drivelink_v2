@@ -11,7 +11,7 @@ sub-phases gets one row per sub-phase.
 |---|---|---|---|
 | Plan | Design, roadmap and status | merged | [#200](https://github.com/taruntom1/drivelink_v2/pull/200) |
 | A1 | Bench library ([plan](phase-a1.md)) | merged | [#201](https://github.com/taruntom1/drivelink_v2/pull/201) |
-| A2 | pytest harness, inventory and lock ([plan](phase-a2.md)) | in progress | |
+| A2 | pytest harness, inventory and lock ([plan](phase-a2.md)) | in review | |
 | A3 | Runner, evidence, stack gate, safety rule text | planned | |
 | A4 | Conformance suite, affected selection | planned | |
 | B | Nightly and dispatched runs (self-hosted runner) | planned | |
@@ -57,6 +57,22 @@ tests also use the shared launcher. `gen`, `native`, `host-win` and
 `host-linux` passed. Physical checks are recorded in the
 [hardware checklist](../hardware-checklist.md#hil-phase-a1-bare-board-regression).
 
+**A2.** The [HIL pytest harness](../../host/test/hil/README.md) (`--target vdev|bench`,
+strict `@pytest.mark.hil`, explicit `HIL deferred tests` summary and `deferred.json`,
+`evidence`, `layout`, `console`/`aux_console` fixtures) and the
+[bench library](../../host/test/bench/README.md) `inventory` (`bench.local.toml`,
+template in [bench.example.toml](../../docs/bench.example.toml)) and `lock`
+(`build/hil/bench.lock` with stale-PID takeover) modules are ready for A3's
+`tools/hil.py`. All §8.1 workflows and the 22 `uart_comm` tests under
+`image='hil-app'` are collected in `host/test/hil/`, with `host-hil-harness-unit`
+and `host-hil-vdev` replacing `host-identity`, `host-servo` and `host-aux` while
+retaining `host-integration`. `gen`, `native`, `host-win` and `host-linux` passed
+with zero compiler warnings, and the 13 bare normal-image tests passed on COM3
+after fixing `smoke_safety_firmware.py`'s stale `accepted=(1,)` expectation on
+`limits.loops` capacity rejection to `accepted=(4,)` (`Result::NoMemory` /
+`Detail::Capacity`). Pin-driving, `bench`/`hil-app` image, COM4 console stack,
+and OTA binary checks remain deferred.
+
 ## Notes for later phases
 
 - **CI.** `ci.yml` filters jobs only for PRs into `aux_controller` (the
@@ -87,6 +103,15 @@ tests also use the shared launcher. `gen`, `native`, `host-win` and
   steps.
 - **A3.** `bench_fw.py` builds `bench|normal|xip|debug|ota-image`. The
   HIL app (`firmware/test/uart_comm`) has no mode yet.
+- **A3.** Keep `-p no:pytest_embedded` in `host/test/hil/pytest.ini` (or pass
+  `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`) so ESP-IDF's `pytest-embedded` plugin does
+  not collide with `--target`; CMake uses `Python3_FIND_STRATEGY LOCATION` /
+  `Python3_FIND_REGISTRY LAST` so `PATH`'s Python matches CI. On Windows, running
+  Debug host binaries directly requires `C:\Qt\Tools\mingw1310_64\bin` on
+  `PATH`.
+- **A3.** Detailed HIL run execution logging (runner step logs, CLI command
+  transcripts, log retention) was scoped to A3 alongside `tools/hil.py` and
+  `report.json`.
 - **C1.** The pins collide. DriveLink's actuator PWM and DIR bench pins
   (4/5) are also the aux I2C pins, and 10–13 are aux SPI. `aux_bus_bench`
   uses 14 and 15 as `boot0`. Design §12.5 has the tentative harness v1
