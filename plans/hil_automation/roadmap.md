@@ -28,7 +28,8 @@ in its section here, in that phase's own PR.
    is merged.
 2. **Plan with the user.** Before any code, agree the phase's detailed plan,
    a few questions at a time, with options and a recommendation. Record it
-   under the phase's section below:
+   in `phase-<id>.md` in this folder (for example [phase-a1.md](phase-a1.md)),
+   linked from the phase's section below:
    - files,
    - ordered steps as a checklist,
    - tests for each step,
@@ -58,7 +59,7 @@ DriveLink wire or the fixture protocol, as the root `CLAUDE.md` requires.
 
 ## Continuity
 
-- **Inside a phase.** The phase's section has its checklist and a `Next:`
+- **Inside a phase.** The phase's plan file has its checklist and a `Next:`
   line at the top. A session that stops mid-step commits its work in
   progress and says so in `Next:`.
 - **Across phases.** A handoff note in status tells later phases:
@@ -77,7 +78,7 @@ DriveLink wire or the fixture protocol, as the root `CLAUDE.md` requires.
 
 Expected to split into four sub-phases.
 
-**A1 — Bench library.**
+**A1 — Bench library.** Detailed plan: [phase-a1.md](phase-a1.md).
 - `host/test/bench/` with `cli`, `endpoints`, `vdev`, `layout`, `console`,
   `stacks`, `wait` and `evidence` (design §4).
 - Unit tests with a fake CLI.
