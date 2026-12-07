@@ -283,7 +283,7 @@ TEST_CASE("Failed I2C driver initialization releases its port before returning")
     CHECK(conflict == mod_bus::i2cOwner(0x30, 3));
 }
 
-TEST_CASE("RAM estimate charges the registered link allowance")
+TEST_CASE("RAM estimate charges the registered link allowance per node")
 {
     const auto &link = mod_aux_link::kAuxLinkType;
     core::Registry registry;
@@ -292,11 +292,12 @@ TEST_CASE("RAM estimate charges the registered link allowance")
     std::array<uint32_t, core::defs::link_aux::kDesc.items.size()> link_values{};
     const core::LayoutEntry view[]{
         {&link.desc, link.desc.type_id, 0, 0, "link", link_values.data()},
+        {&link.desc, link.desc.type_id, 1, 1, "link2", link_values.data()},
         {&core::defs::bus_spi::kDesc, 0x40, 0, 0, "spi", nullptr},
         {&core::defs::bus_i2c::kDesc, 0x41, 0, 1, "i2c", nullptr},
     };
     const core::CoreConfig config{};
     CHECK(link.ram_bytes >= 6U * 1024U);
     CHECK(core::estimateRam(config, view, &registry) ==
-          core::estimateRam(config, view) + link.ram_bytes - core::kModuleRamBytes);
+          core::estimateRam(config, view) + 2U * (link.ram_bytes - core::kModuleRamBytes));
 }

@@ -151,6 +151,29 @@ class RecoveryTest(unittest.TestCase):
             self.assertTrue(audit['restored'])
             self.assertFalse(path.exists())
 
+    def test_stack_setting_is_restored_separately_from_live_settings(self):
+        class SeparateDomains(HilCli):
+            def __call__(self, op, *args):
+                if op == 'set' and any(a.startswith('5:0:5=') for a in args):
+                    self.assert_single_setting(args)
+                return super().__call__(op, *args)
+
+            @staticmethod
+            def assert_single_setting(args):
+                if len(args) != 1:
+                    raise RuntimeError(f'mixed pending and live writes: {args}')
+
+        with tempfile.TemporaryDirectory() as directory:
+            cli = SeparateDomains()
+            original = {'5:0:5': 4096, bench.STACK_LOG_PERIOD: 30}
+            cli.values.update(original)
+            path = Path(directory) / 'recovery.json'
+            with bench.saved_layout(cli, path, {}, [], 'test-board', tuple(original), ('5:0:5',)):
+                cli('set', '5:0:5=3072')
+                cli('set', f'{bench.STACK_LOG_PERIOD}=1')
+            self.assertEqual({ref: cli.values[ref] for ref in original}, original)
+            self.assertFalse(path.exists())
+
     def test_offline_cleanup_retains_recovery_and_primary_failure(self):
         with tempfile.TemporaryDirectory() as directory, redirect_stderr(StringIO()) as errors:
             cli = HilCli()

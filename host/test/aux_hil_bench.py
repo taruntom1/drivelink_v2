@@ -231,7 +231,7 @@ def compare_baseline(args, current, aux):
 
 
 @contextmanager
-def saved_layout(cli, path, audit, temporary, device_id, extra_refs=()):
+def saved_layout(cli, path, audit, temporary, device_id, extra_refs=(), pending_refs=()):
     if path.exists():
         raise RuntimeError(recovery_instruction(cli, path))
     info, original, refs, values = preflight(cli)
@@ -245,6 +245,8 @@ def saved_layout(cli, path, audit, temporary, device_id, extra_refs=()):
         refs += extra
         values += cli('get', *extra)['typed_values']
     snapshot = dict(device_id=info['device_id'], instances=original, refs=refs, values=values, temporary=temporary)
+    if pending_refs:
+        snapshot['pending_refs'] = pending_refs
     save_recovery(path, snapshot)
     audit['original'] = snapshot
     audit['firmware'] = info
@@ -325,7 +327,8 @@ class Bench:
         config += live_config
         if args.case == 'closed-loop':
             stack_settings = [f'5:{self.loop}:5={args.stack_bytes}', f'{STACK_LOG_PERIOD}=1']
-            cli('set', *stack_settings)
+            for setting in stack_settings:
+                cli('set', setting)
             config += stack_settings
         refs = [item.split('=', 1)[0] for item in config]
         stored = cli('get-pending', *refs)['typed_values']
@@ -817,11 +820,13 @@ def run(args, report):
         loops = [loop['id'] for loop in info['loops'] if loop['realtime'] == realtime]
         require(loops, 'required loop missing')
         stack_loop = loops[0]
-        extra_refs = (f'5:{stack_loop}:5', STACK_LOG_PERIOD)
+        pending_refs = (f'5:{stack_loop}:5',)
+        extra_refs = (*pending_refs, STACK_LOG_PERIOD)
     else:
         extra_refs = ()
+        pending_refs = ()
     with saved_layout(cli, args.recovery_file, report, modules(args.transport, args.case), args.device_id,
-                      extra_refs) as info:
+                      extra_refs, pending_refs) as info:
         bench = Bench(cli, args, report)
         bench.configure(info)
         if args.case not in ('hello', 'reject'):

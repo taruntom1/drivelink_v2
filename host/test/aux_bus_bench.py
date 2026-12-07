@@ -137,7 +137,11 @@ def restore_layout(cli, snapshot, *, allow_safe_mode=False):
             for t, instance, _, name in extra:
                 if (t, name) == (type_id, label):
                     attempt('remove', type_id, instance)
-        attempt('set', *(f'{ref}={value}' for ref, value in zip(snapshot['refs'], snapshot['values'], strict=True)))
+        settings = dict(zip(snapshot['refs'], snapshot['values'], strict=True))
+        pending_refs = snapshot.get('pending_refs', ())
+        for refs in ([ref for ref in settings if ref not in pending_refs], pending_refs):
+            if refs:
+                attempt('set', *(f'{ref}={settings[ref]}' for ref in refs))
 
         # A failed response may have applied the mutation. Reconcile the
         # complete pending state before committing anything to flash.
