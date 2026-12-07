@@ -1823,7 +1823,7 @@ the two-board digital probes.
 
 ### Phase 8 — Closed-loop motor
 
-  Next: Complete the review follow-up and disarmed stack checks.
+  Next: Run the disarmed stack and transport checks when COM3 responds.
 
 - **Decisions (2026-12-06):** Split into 8a (wire), 8b (aux runtime
   and timing) and 8c (DriveLink, host and powered bench). Bump the aux link
@@ -1938,7 +1938,8 @@ gate passing, and both S3 profiles built.
 
 #### 8c — DriveLink and host integration
 
-Next: Complete the Phase 8c review follow-up. Powered acceptance moves to Phase 12.
+Next: Run the follow-up disarmed stack and transport checks when COM3 responds.
+Powered acceptance moves to Phase 12.
 
 **Decisions (2026-12-06).** Reconfigure the control rate and telemetry while
 disarmed. Tune, Identify and CLI testgen use a read-only `params_ready`
@@ -1990,8 +1991,8 @@ including the F411 repeat of the powered procedure.
 - [x] Repeat the raw-I/O smoke on three historical revisions with its original
   assertion. Track the separate GUI failure, and cover readiness cancellation
   and simulated output shutdown in the host tests.
-- [ ] Run `gen native fw fw-nolog host-win aux-native aux-s3 agent ros`.
-  With operator approval, record clean 10,000-exchange SPI and I2C windows,
+- [x] Run `gen native fw fw-nolog host-win aux-native aux-s3 agent ros`.
+- [ ] With operator approval, record clean 10,000-exchange SPI and I2C windows,
   aux timing and COM4 stack margins on 4096- and 3072-byte loop stacks.
 
 **Review evidence.** Ten Windows runs per historical revision, with the
@@ -2017,6 +2018,13 @@ The normal ESP32-S3 ELF shows 96 bytes for `processReply`, 96 bytes for
 `decodeReplyIntoScratch`, and 176 bytes for the inner decoder. The review
 measured 1,184, 96 and 1,200 bytes on the former path. The new path
 reduces these three frames from 2,480 to 368 bytes.
+
+All nine software checks passed in the validation run started at
+`86d9f7b`. Generation and native checks, including the per-node RAM
+test, passed again at `4ed3a39`. Linux CLI replay also passed with both
+readiness interruptions. The [COM4 baseline](../hardware-log.md) confirmed
+stack logging on the running board. COM3 did not answer, leaving the
+closed-loop disarmed checks pending.
 
 ### Phase 9 — STM32F411 target
 
