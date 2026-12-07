@@ -1704,10 +1704,9 @@ class WorkflowTimeoutsTest(unittest.TestCase):
                     jobs[current_job] = int(value)
         return push_branches, jobs
 
-    def test_every_ci_job_has_timeout_and_ci_performance_push_trigger(self):
+    def test_every_ci_job_has_timeout_and_main_push_trigger(self):
         push_branches, jobs = self.parse_ci_workflow()
-        self.assertIn('main', push_branches)
-        self.assertIn('ci-performance', push_branches)
+        self.assertEqual(push_branches, ['main'])
         self.assertGreaterEqual(len(jobs), 17)
         for job, timeout in jobs.items():
             with self.subTest(job=job):
@@ -1725,8 +1724,7 @@ class WorkflowCacheTest(unittest.TestCase):
         'host-windows-tests', 'host-windows-package', 'host-linux-tests', 'agent',
         'ros', 'linux-package', 'ros-deb',
     }
-    PUSH_SAVE_GATE = ("github.event_name == 'push' && "
-                      "(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')")
+    PUSH_SAVE_GATE = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
 
     @staticmethod
     def parse_yaml_subset(text):
@@ -1823,7 +1821,7 @@ class WorkflowCacheTest(unittest.TestCase):
             saves = [s for s in steps if s.get('uses') == 'actions/cache/save@v4']
             for save in saves:
                 self.assertIn(self.PUSH_SAVE_GATE, save.get('if', ''),
-                              f'{job} save step {save.get("name")} must only run on pushes to main/ci-performance')
+                              f'{job} save step {save.get("name")} must only run on pushes to main')
             if uses_ccache:
                 self.assertEqual(len(uses_ccache), 1, job)
                 ccache_jobs.add(job)

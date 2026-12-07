@@ -2,8 +2,7 @@ name: CI
 
 on:
   push:
-    # ci-performance: every job on each merged phase PR (temporary; removed by promote PR).
-    branches: [main, ci-performance]
+    branches: [main]
     # A v<VERSION> tag also publishes a GitHub Release (job release).
     tags: ['v*']
   pull_request:
@@ -240,15 +239,14 @@ jobs:
                 Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             }
           }
-      # ci-performance cache saving is temporary; removed by promote PR.
       - name: Save compiler cache
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.ccache.outputs.dir }}
           key: ${{ steps.ccache.outputs.key }}
       - name: Save FetchContent cache
-        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/drivelink-deps
@@ -320,15 +318,14 @@ jobs:
                 Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             }
           }
-      # ci-performance cache saving is temporary; removed by promote PR.
       - name: Save compiler cache
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.ccache.outputs.dir }}
           key: ${{ steps.ccache.outputs.key }}
       - name: Save FetchContent cache
-        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/drivelink-deps
@@ -411,15 +408,14 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
-      # ci-performance cache saving is temporary; removed by promote PR.
       - name: Save compiler cache
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.ccache.outputs.dir }}
           key: ${{ steps.ccache.outputs.key }}
       - name: Save FetchContent cache
-        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/drivelink-deps
@@ -490,15 +486,14 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
-      # ci-performance cache saving is temporary; removed by promote PR.
       - name: Save compiler cache
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.ccache.outputs.dir }}
           key: ${{ steps.ccache.outputs.key }}
       - name: Save FetchContent cache
-        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/drivelink-deps
@@ -577,15 +572,14 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
-      # ci-performance cache saving is temporary; removed by promote PR.
       - name: Save compiler cache
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.ccache.outputs.dir }}
           key: ${{ steps.ccache.outputs.key }}
       - name: Save FetchContent cache
-        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/drivelink-deps
@@ -672,15 +666,14 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
-      # ci-performance cache saving is temporary; removed by promote PR.
       - name: Save compiler cache
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.ccache.outputs.dir }}
           key: ${{ steps.ccache.outputs.key }}
       - name: Save FetchContent cache
-        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/drivelink-deps
@@ -793,15 +786,14 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
-      # ci-performance cache saving is temporary; removed by promote PR.
       - name: Save compiler cache
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.ccache.outputs.dir }}
           key: ${{ steps.ccache.outputs.key }}
       - name: Save FetchContent cache
-        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/drivelink-deps
@@ -941,9 +933,8 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
-      # ci-performance cache saving is temporary; removed by promote PR.
       - name: Save compiler cache
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.ccache.outputs.dir }}
@@ -1002,9 +993,8 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
-      # ci-performance cache saving is temporary; removed by promote PR.
       - name: Save compiler cache
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.ccache.outputs.dir }}
@@ -1248,9 +1238,8 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
-      # ci-performance cache saving is temporary; removed by promote PR.
       - name: Save compiler cache
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci-performance')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.ccache.outputs.dir }}

@@ -32,8 +32,7 @@ the repository root through the file's containing directory.
   behavior on the device changes. On every pull request, CI runs only the jobs
   whose inputs its changes touch (`tools/validate.py --affected`) and builds
   `amd64` package/ROS cells unless labelled `ci:full` (which adds `arm64`);
-  a skipped job counts as passing. Pushes to `main` (and, until the
-  `ci-performance` promote PR, temporarily to `ci-performance`), `v*` tags,
+  a skipped job counts as passing. Pushes to `main`, `v*` tags,
   and `workflow_dispatch` run every job on both architectures (see
   [CI](docs/development.md#ci-githubworkflowsciyml-and-githubworkflowsdocsyml)).
   Every selected job must pass before a PR is merged. Name in the PR what ran
