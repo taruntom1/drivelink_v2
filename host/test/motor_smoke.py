@@ -40,9 +40,10 @@ import argparse
 import json
 import math
 from pathlib import Path
-import subprocess
 import sys
 import time
+
+from bench import Device, retryable_rejection
 
 PID, MOCK_ACT, MOCK_FB, PWM_DIR, QUAD = 0x20, 112, 113, 0x21, 0x22
 # Bench pins for the extra pool-check instances. They avoid the strapping pins
@@ -52,69 +53,6 @@ POOL_PINS = [1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 39, 40, 41, 42, 47]
 # One per MCPWM operator: the ends of the range, frequencies the default timer
 # divides exactly and one it rounds (33 kHz).
 PWM_FREQS = [5000, 10000, 20000, 33000, 50000, 100000]
-
-
-def retryable_rejection(command, result):
-    """Test harness only: these explicit rejections guarantee no effect.
-
-    A group publisher can lose its single atomic claim to the loop. Unknown
-    outcomes/timeouts and opaque module-action Busy responses are not retried.
-    """
-    if result.get('result') != 5:
-        return False
-    if result.get('detail') == 15:  # Withdrawn, before application
-        return True
-    return result.get('detail') == 14 and command[0] in (
-        'sub-config', 'sub-enable', 'sub-clear', 'cmd-config', 'cmd-clear')
-
-
-class Device:
-    def __init__(self, cli_path, endpoint):
-        self.cli_path, self.endpoint = cli_path, endpoint
-
-    def __call__(self, *command, code=0):
-        for attempt in range(10):
-            p = subprocess.run([str(self.cli_path), '--endpoint', self.endpoint, '--json', *map(str, command)],
-                               capture_output=True, text=True, timeout=20)
-            result = json.loads(p.stdout)
-            if code == 0 and p.returncode == 5 and retryable_rejection(command,result) and attempt < 9:
-                time.sleep(.02)
-                continue
-            break
-        assert p.returncode == code, (command, p.returncode, p.stdout, p.stderr)
-        assert result['ok'] == (code == 0), result
-        return result.get('data', result)
-
-    def frames(self, command, count):
-        """`command COUNT` (status, events): one JSON envelope per frame."""
-        p = subprocess.run([str(self.cli_path), '--endpoint', self.endpoint, '--json', command, str(count)],
-                           capture_output=True, text=True, timeout=20 + count)
-        assert p.returncode == 0, (command, p.returncode, p.stdout, p.stderr)
-        out = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
-        assert all(r['ok'] for r in out), out
-        return [r.get('data', r) for r in out]
-
-    def refused(self, *command):
-        """Run a command that may be refused (exit 5); True when it was."""
-        try:
-            self(*command)
-            return False
-        except AssertionError:
-            self(*command, code=5)
-            return True
-
-    def connect(self):
-        deadline = time.monotonic() + 15
-        while True:
-            try:
-                return self('info')
-            except (AssertionError, json.JSONDecodeError):
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(.3)
-
-    def reboot(self):
-        self('save'); self('reboot'); return self.connect()
 
 
 def preflight(cli, stall_ms=0):

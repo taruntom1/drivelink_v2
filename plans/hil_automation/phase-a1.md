@@ -4,12 +4,10 @@
 [Design §4](design.md#4-bench-library--hosttestbench) · [Status](status.md).
 Branch `hil_automation-phase-a1`. The PR goes into `hil_automation`.
 
-**Next:** step 1, the package skeleton and `cli.py`. The plan is written
-and has not started.
+**Next:** step 2, shared waits and vdev process management.
 
-The branch is cut from `hil_automation-plan` (PR #200, not merged yet),
-so this plan can sit next to the design. Once #200 merges, rebase onto
-`hil_automation` before opening the A1 PR.
+The planning PR (#200) merged into `hil_automation`. The A1 branch
+incorporates that merge and retains the published planning commit.
 
 ## Goal
 
@@ -66,7 +64,7 @@ data; restore before raising; the recovery record is kept on failure.
 Each step is one commit. The commit that finishes a step ticks it here and
 updates **Next:**.
 
-- [ ] **1. Skeleton and `cli.py`.**
+- [x] **1. Skeleton and `cli.py`.**
   - Create `bench/__init__.py`, `cli.py` and `endpoints.py`.
   - `motor_smoke.py` re-exports `Device` and `retryable_rejection`.
   - `tools/tests/test_host_retry.py` patches `bench.cli` instead of
