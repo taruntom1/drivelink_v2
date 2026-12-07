@@ -417,6 +417,8 @@ class Bench:
                                      noncyclic_states=sorted(noncyclic))
         self.report['window']['good_delta'] = after['good_cycles'] - before['good_cycles']
         self.report['window']['lost_delta'] = after['lost_cycles'] - before['lost_cycles']
+        if self.args.case == 'closed-loop':
+            self.report['after_steady_diagnostics'] = self.diagnostics()
         require(not noncyclic and not self.report['window']['lost_delta'],
                 f'unexpected steady-state loss: {before} -> {after}')
         require(start_loop[1] == end_loop[1], 'overrun in the clean exchange window')
@@ -440,7 +442,6 @@ class Bench:
         self.report['before_steady_diagnostics'] = self.diagnostics()
         start = logs['aux'].stat().st_size
         self.steady(min_seconds=12)  # The aux console emits timing about every five seconds.
-        self.report['after_steady_diagnostics'] = self.diagnostics()
         data = logs['aux'].read_bytes()[start:]
         # Exclude a partial line at either capture boundary.
         complete = data[data.find(b'\n') + 1:data.rfind(b'\n') + 1]
