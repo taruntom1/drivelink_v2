@@ -1,4 +1,5 @@
 """Hardware-free checks of the Windows packaging helpers (no builds, no ISCC)."""
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -137,6 +138,54 @@ class BuildDepsCacheTest(unittest.TestCase):
                     mock.patch.dict(os.environ, {'DRIVELINK_DEPS_CACHE': '', 'PATH': ''}, clear=False):
                 package_win.build(out, 4)
             self.assertFalse(any(str(arg).startswith('-DFETCHCONTENT_BASE_DIR=') for arg in calls[1]))
+
+
+class SplitModeCliTest(unittest.TestCase):
+    def test_no_smoke_and_no_installer_skips_smoke_and_iscc(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            with mock.patch.object(package_win.sys, 'platform', 'win32'), \
+                    mock.patch.object(package_win, 'check_tools'), \
+                    mock.patch.object(package_win.version, 'full', return_value='0.3.2'), \
+                    mock.patch.object(package_win, 'build') as build_m, \
+                    mock.patch.object(package_win, 'stage', return_value=out / 'stage') as stage_m, \
+                    mock.patch.object(package_win, 'check_notices') as notices_m, \
+                    mock.patch.object(package_win, 'smoke') as smoke_m, \
+                    mock.patch.object(package_win, 'installer') as inst_m:
+                code = package_win.main(['--out', str(out), '--no-smoke', '--no-installer'])
+            self.assertEqual(code, 0)
+            build_m.assert_called_once()
+            stage_m.assert_called_once()
+            notices_m.assert_called_once()
+            smoke_m.assert_not_called()
+            inst_m.assert_not_called()
+
+    def test_smoke_only_and_installer_only_require_existing_stage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            with mock.patch.object(package_win.sys, 'platform', 'win32'):
+                self.assertEqual(package_win.main(['--out', str(out), '--smoke-only']), 1)
+                self.assertEqual(package_win.main(['--out', str(out), '--installer-only']), 1)
+
+            (out / 'stage').mkdir()
+            with mock.patch.object(package_win.sys, 'platform', 'win32'), \
+                    mock.patch.object(package_win, 'smoke') as smoke_m:
+                self.assertEqual(package_win.main(['--out', str(out), '--smoke-only']), 0)
+            smoke_m.assert_called_once_with(out / 'stage')
+
+            with mock.patch.object(package_win.sys, 'platform', 'win32'), \
+                    mock.patch.object(package_win, 'find_iscc', return_value='C:/ISCC.exe'), \
+                    mock.patch.object(package_win.version, 'full', return_value='0.3.2'), \
+                    mock.patch.object(package_win, 'installer') as inst_m:
+                self.assertEqual(package_win.main(['--out', str(out), '--installer-only']), 0)
+            inst_m.assert_called_once_with(out / 'stage', out.resolve(), None, '0.3.2')
+
+    def test_mutually_exclusive_split_flags_rejected(self):
+        for bad in (['--smoke-only', '--installer-only'], ['--smoke-only', '--no-smoke'],
+                    ['--installer-only', '--no-installer']):
+            with self.subTest(bad=bad), mock.patch('sys.stderr', new=io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    package_win.main(bad)
 
 
 if __name__ == '__main__':

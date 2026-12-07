@@ -21,7 +21,8 @@ if(BUILD_TESTING)
   target_include_directories(agent_tests SYSTEM PRIVATE ../../firmware/test/native/third_party/doctest)
   target_link_libraries(agent_tests PRIVATE drivelink_agent_core)
   add_test(NAME agent-unit COMMAND agent_tests)
-  set_tests_properties(agent-unit PROPERTIES TIMEOUT 30 LABELS agent)
+  set_tests_properties(agent-unit PROPERTIES TIMEOUT 30 LABELS agent
+    ENVIRONMENT "DRIVELINK_EXPECTED_VERSION_FULL=${DRIVELINK_VERSION_FULL}")
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME agent-integration COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/agent_integration.py
     --agent $<TARGET_FILE:drivelink-agent> --cli $<TARGET_FILE:drivelink-cli> --vdev $<TARGET_FILE:drivelink-vdev>)
