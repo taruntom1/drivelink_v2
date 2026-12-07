@@ -1,0 +1,41 @@
+# Local bench hardware inventory template.
+# Copy to `bench.local.toml` at the repository root (gitignored) and fill in
+# the USB serial numbers and board ID for your desk.
+
+[bench]
+name = "desk-1"
+
+[boards.main]
+# 12-hex device_id reported by `drivelink-cli info`; preflight refuses another board.
+device_id = "02444c010203"
+# USB serial numbers resolve ports dynamically via pyserial; `port = "COM3"` may
+# also be supplied when an adapter has no unique USB serial string.
+protocol = { usb_serial = "5A7B000001", role = "main" }
+console = { usb_serial = "3030F90001", role = "main-console" }
+
+[boards.aux]
+console = { usb_serial = "5A7B000002", role = "aux-console" }
+images = ["aux-spi", "aux-i2c"]
+
+[harness]
+# Harness pinout revision (design §12.5), or "none" for a bare board.
+revision = "v1"
+# GPIOs declared bare/unloaded and safe to drive without attached actuators.
+unconnected = [1, 2, 39, 40, 41, 42, 47]
+
+[harness.roles]
+# Role -> DriveLink GPIO mapping. Pin-driving HIL tests resolve pins by role
+# and defer when a required role is absent.
+pwm = 39
+dir = 40
+servo = 41
+
+[equipment]
+# Known tags: bare, console, aux-pair, fixture, imu, motor, servo
+tags = ["bare", "console", "aux-pair"]
+# Must remain false for unattended runs; true requires --allow-powered on a TTY.
+driver_supply = false
+motor = false
+
+[fixture]
+usb_serial = "E661000001"

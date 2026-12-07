@@ -4,7 +4,7 @@
 [Design §5–§6](design.md#5-pytest-harness--hosttesthil) · [Status](status.md).
 Branch `hil_automation-phase-a2`. The PR goes into `hil_automation`.
 
-**Next:** Step 2 (bench inventory and lock).
+**Next:** Step 3 (provision pytest in Linux setup and Windows CI).
 
 Phase A1 (`host/test/bench/`) merged into `hil_automation` in PR #201.
 `origin/aux_controller` has no new commits since `hil_automation` branched, so
@@ -43,7 +43,7 @@ updates **Next:**.
   - Add `/bench.local.toml` to `.gitignore`.
   - Add `plans/hil_automation/phase-a2.md`, link it from `roadmap.md`, and
     mark A1 `merged` and A2 `in progress` in `status.md`.
-- [ ] **2. Bench inventory and lock (`host/test/bench/`).**
+- [x] **2. Bench inventory and lock (`host/test/bench/`).**
   - Add `docs/bench.example.toml` and `host/test/bench/inventory.py` (`tomllib`
     schema validation, SHA-256, `PortSpec.resolve()`, tag/pin/power helpers).
   - Add `host/test/bench/lock.py` (`build/hil/bench.lock` atomic `'x'` +
