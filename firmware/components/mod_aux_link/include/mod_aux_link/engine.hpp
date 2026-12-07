@@ -275,6 +275,7 @@ private:
     bool auxRestarted(const link::CyclicState &state, link::Image image, int64_t now_us);
     void handleState(const link::CyclicState &state, link::Image image, int64_t now_us);
     void serviceSession(int64_t now_us);
+    uint32_t requestStallBudget() const;
     void handleMessage(int64_t now_us);
     void handleHello(const uint8_t *body, size_t len, int64_t now_us);
     void handleConfigure(const uint8_t *body, size_t len, int64_t now_us);
@@ -336,6 +337,7 @@ private:
     std::array<uint8_t, link::kMaxCommandFrameBytes> m_cyc_buf{};
     std::array<uint8_t, link::kMailboxFrameBytes> m_mbx_buf{};
     std::array<uint8_t, link::kMaxTransferBytes> m_tx_buf{};
+    link::CyclicState m_reply_state; ///< scratch owned by the node's loop
 
     // The aux.
     uint16_t m_aux_session = 0;

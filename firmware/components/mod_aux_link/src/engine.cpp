@@ -478,10 +478,9 @@ void AuxLinkEngine::processReply(const mod_bus::Exchange &result, int64_t now_us
     const uint32_t session = request.session;
 
     link::FrameHeader header;
-    link::CyclicState state;
     link::Image image = link::Image::Configured;
-    const link::FrameError error = link::decodeReply(request.layout, m_config.node_id, result.rx.data(),
-                                                     result.rx.size(), header, state, image);
+    const auto error = link::decodeReplyIntoScratch(request.layout, m_config.node_id, result.rx.data(),
+                                                    result.rx.size(), header, m_reply_state, image);
     if (!request.ignore_reply) {
         m_bus.checkedReply(m_config.node_id, error == link::FrameError::None);
     }
@@ -490,7 +489,7 @@ void AuxLinkEngine::processReply(const mod_bus::Exchange &result, int64_t now_us
     } else if (error != link::FrameError::None) {
         countFrameError(error);
         lostCycle();
-    } else if (auxRestarted(state, image, now_us)) {
+    } else if (auxRestarted(m_reply_state, image, now_us)) {
         // A rebooted aux, or one that dropped its configuration, echoes none
         // of our requests: these checks need no SEQ.
     } else if (!m_prev.valid || header.seq != m_prev.seq) {
@@ -498,7 +497,7 @@ void AuxLinkEngine::processReply(const mod_bus::Exchange &result, int64_t now_us
         ++m_counters.seq_errors;
         lostCycle();
     } else {
-        handleState(state, image, now_us);
+        handleState(m_reply_state, image, now_us);
     }
 
     // The aux prepares each reply before it gets the request, so a reply
@@ -640,7 +639,7 @@ void AuxLinkEngine::serviceSession(int64_t now_us)
     }
     if (m_awaiting != 0U) {
         m_stall = m_progress ? 0U : m_stall + 1U;
-        if (m_stall >= link::kRequestStallExchanges) {
+        if (m_stall >= link::kRequestStallExchanges && m_stall >= requestStallBudget()) {
             m_stall = 0;
             if (m_attempts >= link::kRequestAttempts) {
                 restartSession(); // LinkDown: the state is down until HELLO again
@@ -656,6 +655,21 @@ void AuxLinkEngine::serviceSession(int64_t now_us)
         }
     }
     m_progress = false;
+}
+
+uint32_t AuxLinkEngine::requestStallBudget() const
+{
+    const bool control = m_awaiting == link::msg::kSetClosedLoopParamsRequest ||
+                         m_awaiting == link::msg::kResetIntegratorsRequest;
+    if (m_phase != Phase::Running || !control || m_mailbox.sending() || m_period_us == 0U) {
+        return link::kRequestStallExchanges;
+    }
+
+    // The final fragment has been acknowledged, but the aux only applies
+    // the operation and queues its response at the channel's next tick.
+    const uint32_t rate = m_configure.channels[m_control_address.channel].control_hz;
+    const uint32_t control_period_us = (1000000U + rate - 1U) / rate;
+    return link::kRequestStallExchanges + 1U + (control_period_us - 1U) / m_period_us;
 }
 
 void AuxLinkEngine::handleMessage(int64_t now_us)

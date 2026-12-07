@@ -1,7 +1,5 @@
 #include "link_runner.hpp"
 
-#include <algorithm>
-
 #include "esp_log.h"
 #include "esp_task_wdt.h"
 #include "sdkconfig.h"
@@ -101,18 +99,9 @@ void LinkRunner::body()
 void LinkRunner::scheduleControl(drivelink::aux_common::TimeUs now)
 {
     const auto deadline = m_slave.channels().nextControlDeadline(now);
-    if (deadline == m_control_deadline) {
-        return;
-    }
-    const uint32_t delay_us = deadline ? drivelink::aux_common::sinceUs(*deadline, now) : 0U;
-    const esp_err_t err = deadline ? m_control_timer.startOnce(std::max<uint32_t>(1U, delay_us))
-                                   : m_control_timer.stop();
-    if (err == ESP_OK) {
-        m_control_deadline = deadline;
-    } else {
-        // The independent poll timer still wakes the task to service the
-        // control channels and try programming their next deadline again.
-        m_control_deadline.reset();
+    if (!m_control_schedule.update(deadline, now, [this](uint32_t delay) {
+            return (delay == 0U ? m_control_timer.stop() : m_control_timer.startOnce(delay)) == ESP_OK;
+        })) {
         ++m_timer_errors;
     }
 }

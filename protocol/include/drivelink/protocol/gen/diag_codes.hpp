@@ -294,7 +294,7 @@ inline constexpr Code kReplyNodeIdError{55, Source::LinkAux, 0x000C, Severity::W
 inline constexpr Code kReplySeqError{56, Source::LinkAux, 0x000D, Severity::Warning, CodeKind::Counter, false, "ReplySeqError", false, false};
 /// The bus failed an exchange (NACK, timeout or driver error).
 inline constexpr Code kBusError{57, Source::LinkAux, 0x000E, Severity::Warning, CodeKind::Counter, false, "BusError", false, false};
-/// A session request stalled for 16 mailbox exchanges and was sent again.
+/// A mailbox request was sent again after its stall allowance expired.
 inline constexpr Code kRequestRetried{58, Source::LinkAux, 0x000F, Severity::Warning, CodeKind::Counter, false, "RequestRetried", false, false};
 } // namespace link_aux
 

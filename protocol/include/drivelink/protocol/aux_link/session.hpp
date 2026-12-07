@@ -39,9 +39,9 @@ constexpr bool isRequest(uint8_t id) { return id >= 0x01U && id <= 0x7EU; }
 constexpr uint8_t responseTo(uint8_t request) { return static_cast<uint8_t>(request | kResponseBit); }
 } // namespace msg
 
-/// A request fails when its response has not come after this many mailbox
-/// exchanges with no progress in either direction (no fragment accepted or
-/// acked); DriveLink then sends it again.
+/// Base number of mailbox exchanges without progress before a resend.
+/// DriveLink allows one extra control period for an acknowledged live
+/// gain or integrator reset request.
 inline constexpr uint32_t kRequestStallExchanges = 16;
 /// Sends of one request before DriveLink gives up (LinkDown) and restarts the
 /// session.

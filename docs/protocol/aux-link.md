@@ -266,10 +266,13 @@ REJECTED reasons: 1 malformed (the body does not decode), 2 wrong state (for
 example CONFIGURE while it runs its bootloader). DriveLink raises `LinkDown`
 and records the reason.
 
-**Timeout and retries.** A request fails when 16 mailbox exchanges pass with
-no progress in either direction (no fragment accepted or acked) before its
-response is complete. DriveLink sends it again, up to 3 sends in all; after
-the third it raises `LinkDown` and restarts the session.
+**Timeout and retries.** DriveLink allows 16 mailbox exchanges without
+progress (no fragment accepted or acked). Once the aux acknowledges the final
+fragment of a live gain or integrator reset request, DriveLink adds one channel
+control period rounded up to DriveLink loop ticks. The aux applies the request
+at its next control tick. After a stall, DriveLink sends the request again, up
+to 3 sends in all. After the third stall it raises `LinkDown` and restarts the
+session. The cyclic watchdog runs independently.
 
 ### Sequence
 

@@ -190,8 +190,8 @@ size_t encodeState(const Layout &layout, uint8_t node_id, uint8_t seq, const Cyc
     return sealFrame(out, capacity, {Kind::CyclicReply, node_id, seq}, payload);
 }
 
-FrameError decodeState(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
-                       CyclicState &state)
+static FrameError decodeStateIntoScratch(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len,
+                                         FrameHeader &header, CyclicState &s)
 {
     const size_t payload = layout.statePayloadBytes();
     if (frameBytes(payload) > kMaxStateFrameBytes) {
@@ -203,7 +203,6 @@ FrameError decodeState(const Layout &layout, uint8_t node_id, const uint8_t *dat
         return error;
     }
     wire::Reader r(&data[kHeaderBytes], payload);
-    CyclicState s;
     s.session_id = r.readU16Le();
     s.epoch = r.readU16Le();
     s.status = r.readU8();
@@ -213,6 +212,7 @@ FrameError decodeState(const Layout &layout, uint8_t node_id, const uint8_t *dat
         !epochFits(layout, s.epoch) || unconfigured != (s.epoch == 0U)) {
         return FrameError::Malformed;
     }
+    s.channels.fill(ChannelState{});
     for (size_t i = 0; i < layout.size(); ++i) {
         if (layout.at(i) == ChannelClass::Encoder) {
             s.channels[i].count = r.readI32Le();
@@ -240,8 +240,18 @@ FrameError decodeState(const Layout &layout, uint8_t node_id, const uint8_t *dat
         return FrameError::Malformed;
     }
     header = h;
-    state = s;
     return FrameError::None;
+}
+
+FrameError decodeState(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
+                       CyclicState &state)
+{
+    CyclicState scratch;
+    const auto error = decodeStateIntoScratch(layout, node_id, data, len, header, scratch);
+    if (error == FrameError::None) {
+        state = scratch;
+    }
+    return error;
 }
 
 FrameError decodeRequest(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
@@ -262,12 +272,24 @@ FrameError decodeRequest(const Layout &layout, uint8_t node_id, const uint8_t *d
 FrameError decodeReply(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
                        CyclicState &state, Image &image)
 {
-    const FrameError error = decodeState(layout, node_id, data, len, header, state);
+    CyclicState scratch;
+    const auto error = decodeReplyIntoScratch(layout, node_id, data, len, header, scratch, image);
+    if (error == FrameError::None) {
+        state = scratch;
+    }
+    return error;
+}
+
+FrameError decodeReplyIntoScratch(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len,
+                                  FrameHeader &header, CyclicState &scratch, Image &image)
+{
+    const FrameError error = decodeStateIntoScratch(layout, node_id, data, len, header, scratch);
     if (error == FrameError::None) {
         image = Image::Configured;
         return error;
     }
-    if (!layout.empty() && decodeState(Layout{}, node_id, data, len, header, state) == FrameError::None) {
+    if (!layout.empty() &&
+        decodeStateIntoScratch(Layout{}, node_id, data, len, header, scratch) == FrameError::None) {
         image = Image::Empty;
         return FrameError::None;
     }
