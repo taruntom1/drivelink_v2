@@ -160,3 +160,4 @@ the version. With `CONFIG_AUX_S3_STATS_LOG` a task prints every
 - `aux control:` completed and missed control ticks across the channels and
   maximum deadline lateness in µs for the current configuration.
   `timer_errors` counts wake timer errors since the task started.
+  The independent poll wake retries failed timer start or stop operations.

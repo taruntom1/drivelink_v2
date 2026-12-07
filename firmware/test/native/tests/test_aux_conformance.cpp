@@ -204,6 +204,104 @@ TEST_CASE("aux conformance (DriveLink): a lost setpoint cannot cross an arm or m
     }
 }
 
+TEST_CASE("aux conformance (DriveLink): a boundary waits for its valid reply")
+{
+    for (const auto transport : kTransports) {
+        for (const auto fault : {aux_test::BusFault::Kind::DropReply, aux_test::BusFault::Kind::CorruptReplyByte}) {
+            CAPTURE(static_cast<int>(transport));
+            CAPTURE(static_cast<int>(fault));
+            const auto config = transport == link::Transport::Spi
+                                    ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01)
+                                    : aux_test::closedLoop(1, 2, 3, 4);
+            Rig rig(boardFor(transport), {config});
+            link::Layout layout;
+            REQUIRE(layout.add(config.cls, config.telemetry));
+            link::CyclicCommand tx;
+            REQUIRE(rig.engine.setClosedLoopParams(0, aux_test::closedLoopParams()));
+            REQUIRE(rig.toCyclic());
+            rig.engine.setArmed(true);
+            rig.engine.setForced(0, false);
+            rig.tick(); // Send the forced arm boundary.
+            rig.engine.setClosedLoopCommand(0, {link::ControlMode::OpenLoop, .25F, 1});
+            rig.bus.injectNext({fault, 5}); // The reply prepared for the boundary.
+            rig.tick();
+            rig.tick(); // Poll the invalid echo and send the boundary again.
+            REQUIRE(rig.adapter.lastCommand(tx, layout, rig.node));
+            CHECK((tx.force_mask & 1U) != 0U);
+            CHECK_FALSE(rig.hal.enable);
+            REQUIRE(rig.tickUntil([&] { return rig.engine.reading(0).closed_loop.duty == .25F; }));
+
+            rig.engine.setClosedLoopCommand(0, {link::ControlMode::Velocity, 1.F, 1});
+            rig.tick();
+            rig.engine.setClosedLoopCommand(0, {link::ControlMode::Velocity, 2.F, 2});
+            rig.bus.injectNext({fault, 5});
+            rig.tick();
+            rig.tick();
+            REQUIRE(rig.adapter.lastCommand(tx, layout, rig.node));
+            CHECK(tx.channels[0].closed_loop.mode == link::ControlMode::Velocity);
+            CHECK(tx.channels[0].closed_loop.counter == 1U);
+            REQUIRE(rig.tickUntil([&] { return rig.engine.reading(0).closed_loop.velocity_target == 2.F; }));
+            CHECK(rig.engine.state() == LinkState::Cyclic);
+        }
+    }
+}
+
+TEST_CASE("aux conformance (DriveLink): live control acknowledgements at 2 kHz / 125 Hz")
+{
+    for (const auto transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        const auto config = transport == link::Transport::Spi
+                                ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01, 125)
+                                : aux_test::closedLoop(1, 2, 3, 4, 125);
+        Rig rig(boardFor(transport), {config}, 0xFF, 500);
+        auto params = aux_test::closedLoopParams();
+        REQUIRE(rig.engine.setClosedLoopParams(0, params));
+        REQUIRE(rig.toCyclic());
+        rig.engine.setArmed(true);
+        rig.engine.setForced(0, false);
+        rig.engine.setClosedLoopCommand(0, {link::ControlMode::OpenLoop, .25F, 1});
+        REQUIRE(rig.tickUntil([&] { return rig.hal.enable; }));
+        const auto epoch = rig.engine.epoch();
+        for (int phase = 0; phase < 16; ++phase) {
+            CAPTURE(phase);
+            const auto waitForPhase = [&] {
+                return rig.tickUntil([&] { return (rig.now() / 500) % 16 == phase; });
+            };
+            REQUIRE(waitForPhase());
+            params.vel.kp += .01F;
+            REQUIRE(rig.engine.setClosedLoopParams(0, params));
+            REQUIRE(rig.tickUntil([&] { return !rig.engine.closedLoopParamsPending(0); }));
+            REQUIRE(waitForPhase());
+            REQUIRE(rig.engine.requestResetIntegrators(0));
+            REQUIRE(rig.tickUntil([&] { return !rig.engine.resetIntegratorsPending(0); }));
+            CHECK(rig.engine.counters().request_retries == 0U);
+        }
+
+        link::Layout layout;
+        REQUIRE(layout.add(config.cls, config.telemetry));
+        const auto geometry = link::transferGeometry(transport, layout);
+        rig.adapter.rewrite_reply = [&](auto &rx) {
+            if (rx.size() >= geometry.txBytes(true)) {
+                auto *data = rx.data() + geometry.tx_mailbox_offset;
+                link::FrameHeader header;
+                link::Fragment fragment;
+                if (link::decodeMailbox(data, link::kMailboxFrameBytes, link::Kind::MailboxReply, rig.node, header,
+                                        fragment) == link::FrameError::None && fragment.fseq != 0U) {
+                    data[0] ^= 1U; // Lose the response while letting the request's fragments be acknowledged.
+                }
+            }
+        };
+        REQUIRE(rig.engine.requestResetIntegrators(0));
+        REQUIRE(rig.tickUntil([&] { return rig.engine.counters().request_retries == 1U; }));
+        CHECK(rig.engine.resetIntegratorsPending(0));
+        rig.adapter.rewrite_reply = {};
+        REQUIRE(rig.tickUntil([&] { return !rig.engine.resetIntegratorsPending(0); }));
+        CHECK(rig.engine.epoch() == epoch);
+        CHECK(rig.engine.state() == LinkState::Cyclic);
+        CHECK(rig.hal.enable);
+    }
+}
+
 TEST_CASE("aux conformance (DriveLink): the largest HELLO in fragments")
 {
     for (const link::Transport transport : kTransports) {

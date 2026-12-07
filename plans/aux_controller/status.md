@@ -21,11 +21,12 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 7 | Two-devkit HIL (first bring-up) | merged | [#185](https://github.com/taruntom1/drivelink_v2/pull/185) |
 | 8a | Closed-loop wire codecs | merged | [#188](https://github.com/taruntom1/drivelink_v2/pull/188) |
 | 8b | Closed-loop aux runtime and S3 timing | merged | [#190](https://github.com/taruntom1/drivelink_v2/pull/190) |
-| 8c | DriveLink and host integration, powered bench | in review | [#193](https://github.com/taruntom1/drivelink_v2/pull/193) |
+| 8c | DriveLink and host integration | merged | [#193](https://github.com/taruntom1/drivelink_v2/pull/193) |
+| 8c follow-up | Review fixes and disarmed stack checks | in review | [#197](https://github.com/taruntom1/drivelink_v2/pull/197) |
 | 9 | STM32F411 target | planned | |
 | 10 | Aux bootloader and updates (the next core version) | planned | |
 | 11 | ROM recovery | planned | |
-| 12 | Three-microcontroller HIL | planned | |
+| 12 | Three-microcontroller HIL and powered closed-loop acceptance | planned | |
 | Promote | `aux_controller` → `main` | planned | |
 
 ## Handoffs
@@ -395,8 +396,17 @@ acknowledges gain snapshots and can change rate and telemetry while
 disarmed. Tune, Identify and CLI testgen wait for gains by descriptor name.
 Native, vdev, agent and ROS tests passed. The disarmed smoke restored both
 original images and the saved layout after clean steady SPI and I2C windows.
-The [powered gate](../hardware-checklist.md#closed-loop-motor-phase-8c)
-remains open before merge.
+The [powered gate](../hardware-checklist.md#powered-closed-loop-acceptance-phase-12)
+is scheduled for Phase 12 before promotion.
+
+**Phase 8c review follow-up.** The reply decoder uses per-node scratch, and
+live requests allow an aux control period after the final fragment is
+acknowledged. Windows tick captures identified expected reversal blanking
+after encoder sample bursts in the desktop plant. The smoke now uses a 5 Hz
+encoder filter and the original five-sample velocity check. COM4 stack
+logging was confirmed on the running board. The closed-loop SPI/I2C bench
+and its 4,096- and 3,072-byte stack checks remain
+[pending](../hardware-checklist.md#closed-loop-disarmed-follow-up-phase-8c).
 
 ## Notes for later phases
 

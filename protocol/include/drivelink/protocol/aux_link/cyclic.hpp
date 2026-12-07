@@ -175,4 +175,9 @@ FrameError decodeRequest(const Layout &layout, uint8_t node_id, const uint8_t *d
 FrameError decodeReply(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len, FrameHeader &header,
                        CyclicState &state, Image &image);
 
+/// Like decodeReply, using caller-owned scratch, which may be modified on failure.
+/// Inspect scratch only after success. Header and image are unchanged on failure.
+FrameError decodeReplyIntoScratch(const Layout &layout, uint8_t node_id, const uint8_t *data, size_t len,
+                                  FrameHeader &header, CyclicState &scratch, Image &image);
+
 } // namespace drivelink::protocol::aux_link

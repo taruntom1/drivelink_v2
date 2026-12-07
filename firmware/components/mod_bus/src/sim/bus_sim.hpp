@@ -32,6 +32,7 @@ struct SimChannelState {
     uint8_t cls = 0;
     uint16_t motor_magnitude = 0; ///< 0..32767
     bool motor_reverse = false;
+    bool driver_enabled = false; ///< shared driver enable of this simulated aux
     uint16_t servo_pulse_us = 0;
     int32_t encoder_count = 0;
 };

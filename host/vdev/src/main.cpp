@@ -504,6 +504,18 @@ struct Server
         else if(action=="drop-confirm") {unsigned n=0;if(command>>n && n<=32) {drop_confirm=n;}}
         else if(action=="drop-confirm-reply") {unsigned n=0;if(command>>n && n<=32) {drop_confirm_reply=n;}}
         else if(action=="wires") {unsigned tx=0,rx=0;if(command>>tx>>rx && tx<64 && rx<64) {wire_tx=tx;wire_rx=rx;}}
+        else if (action == "aux-outputs") {
+            unsigned node = 0;
+            std::ofstream output(scenario_file.string() + ".stats", std::ios::trunc);
+            if (command >> node && node <= 255U) {
+                for (uint8_t channel = 0; channel < 2; ++channel) {
+                    mod_bus::sim::SimChannelState state;
+                    if (mod_bus::sim::simChannel(static_cast<uint8_t>(node), channel, state) && state.open) {
+                        output << state.motor_magnitude << ' ' << state.driver_enabled << '\n';
+                    }
+                }
+            }
+        }
         else if(action=="stats") {
             std::ofstream output(scenario_file.string()+".stats",std::ios::trunc);
             output<<"prefix "<<prefix_commands<<"\nvalues "<<value_commands<<'\n';

@@ -442,6 +442,36 @@ TEST_CASE("Aux cyclic: 13-byte layouts that look like the empty image")
     }
 }
 
+TEST_CASE("Aux cyclic: reusing reply scratch clears data absent from the next image")
+{
+    al::Layout full, basic;
+    REQUIRE(full.add(al::ChannelClass::ClosedLoop, al::Telemetry::Full));
+    REQUIRE(basic.add(al::ChannelClass::ClosedLoop, al::Telemetry::Basic));
+    al::CyclicState reply, scratch;
+    reply.epoch = 1;
+    reply.channels[0].closed_loop.vel.integrator = 3.F;
+    std::array<uint8_t, al::kMaxStateFrameBytes> buf{};
+    al::FrameHeader header;
+    al::Image image = al::Image::Empty;
+
+    auto n = al::encodeState(full, 1, 1, reply, buf.data(), buf.size());
+    REQUIRE(al::decodeReplyIntoScratch(full, 1, buf.data(), n, header, scratch, image) == al::FrameError::None);
+    CHECK(image == al::Image::Configured);
+    CHECK(scratch.channels[0].closed_loop.vel.integrator == 3.F);
+    n = al::encodeState(basic, 1, 2, reply, buf.data(), buf.size());
+    REQUIRE(al::decodeReplyIntoScratch(basic, 1, buf.data(), n, header, scratch, image) == al::FrameError::None);
+    CHECK(scratch.channels[0].closed_loop.vel.integrator == 0.F);
+
+    reply.epoch = 0;
+    reply.status = al::status_flag::kUnconfigured;
+    n = al::encodeState(al::Layout{}, 1, 3, reply, buf.data(), buf.size());
+    scratch.channels[0].count = 123;
+    REQUIRE(al::decodeReplyIntoScratch(full, 1, buf.data(), n, header, scratch, image) == al::FrameError::None);
+    CHECK(image == al::Image::Empty);
+    CHECK(scratch.channels[0].count == 0);
+    CHECK(scratch.epoch == 0);
+}
+
 TEST_CASE("Aux cyclic: 16 channels use every mask bit")
 {
     al::Layout layout;

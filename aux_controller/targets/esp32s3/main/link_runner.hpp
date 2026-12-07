@@ -13,8 +13,8 @@
 // task reads under a spinlock.
 
 #include <cstdint>
-#include <optional>
 
+#include "aux_s3/control_timer.hpp"
 #include "drivelink/aux_common/link_slave.hpp"
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
@@ -67,7 +67,7 @@ private:
     rtos_util::StoppableTask m_task;
     rtos_util::TaskTimer m_poll_timer;
     rtos_util::TaskTimer m_control_timer;
-    std::optional<drivelink::aux_common::TimeUs> m_control_deadline;
+    ControlTimer m_control_schedule;
     uint32_t m_timer_errors = 0;
 
     mutable portMUX_TYPE m_snapshot_lock = portMUX_INITIALIZER_UNLOCKED;

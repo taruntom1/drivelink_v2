@@ -682,7 +682,7 @@ codes:
   - {source: link_aux, code: 12, name: ReplyNodeIdError, severity: warning, kind: counter, description: "A reply carried another node id."}
   - {source: link_aux, code: 13, name: ReplySeqError, severity: warning, kind: counter, description: "A cyclic reply did not echo the previous request's SEQ (a lost request)."}
   - {source: link_aux, code: 14, name: BusError, severity: warning, kind: counter, description: "The bus failed an exchange (NACK, timeout or driver error)."}
-  - {source: link_aux, code: 15, name: RequestRetried, severity: warning, kind: counter, description: "A session request stalled for 16 mailbox exchanges and was sent again."}
+  - {source: link_aux, code: 15, name: RequestRetried, severity: warning, kind: counter, description: "A mailbox request was sent again after its stall allowance expired."}
 
   # Hardware aux bus diagnostics
   - source: bus_spi

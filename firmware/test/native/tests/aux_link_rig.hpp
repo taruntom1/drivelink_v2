@@ -58,9 +58,11 @@ struct Rig {
     {
     }
 
-    Rig(const ac::Board &aux_board, const std::vector<link::ChannelConfig> &channels, uint8_t engine_node = 0xFF)
+    Rig(const ac::Board &aux_board, const std::vector<link::ChannelConfig> &channels, uint8_t engine_node = 0xFF,
+        uint32_t period_us = kPeriodUs)
         : board(aux_board), bus(aux_board.transport), adapter(bus), node(ac::nodeId(board, 0)),
-          engine(adapter, EngineConfig{engine_node == 0xFF ? node : engine_node, kMajor, kMinor, kPatch})
+          engine(adapter, EngineConfig{engine_node == 0xFF ? node : engine_node, kMajor, kMinor, kPatch}),
+          period_us(period_us)
     {
         bootAux(identity());
         REQUIRE(adapter.attach(engine_node == 0xFF ? node : engine_node));
@@ -68,7 +70,7 @@ struct Rig {
         for (const link::ChannelConfig &c : channels) {
             REQUIRE(engine.addChannel(c, owner++) >= 0);
         }
-        engine.setTiming(kPeriodUs, 0);
+        engine.setTiming(period_us, 0);
     }
 
     void bootAux(const ac::SlaveIdentity &id)
@@ -93,7 +95,7 @@ struct Rig {
     {
         engine.poll(now());
         engine.startExchange(now());
-        bus.advanceAndPoll(kPeriodUs, kPeriodUs);
+        bus.advanceAndPoll(period_us, period_us);
     }
 
     /// Tick until `done` holds; false if it never does within `max_ticks`.
@@ -120,6 +122,7 @@ struct Rig {
     FakeBusAdapter adapter;
     uint8_t node;
     AuxLinkEngine engine;
+    uint32_t period_us;
 };
 
 inline link::Layout layoutFor(link::Transport transport)

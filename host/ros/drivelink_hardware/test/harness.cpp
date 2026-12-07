@@ -652,6 +652,18 @@ void Harness::vdevScenario(unsigned sequence, const std::string &action)
     }
 }
 
+bool Harness::auxOutputsOff(unsigned sequence)
+{
+    vdevScenario(sequence, "aux-outputs 0");
+    std::ifstream input(m_impl->dir / "scenario.stats");
+    unsigned left_duty = 0, left_enable = 0, right_duty = 0, right_enable = 0;
+    if (!(input >> left_duty >> left_enable >> right_duty >> right_enable))
+    {
+        m_impl->fail("aux outputs", "two open simulated motor channels are required");
+    }
+    return left_duty == 0 && left_enable == 0 && right_duty == 0 && right_enable == 0;
+}
+
 std::string Harness::diag() const { return m_impl->diag(); }
 
 namespace

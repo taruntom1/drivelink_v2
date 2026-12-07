@@ -27,12 +27,15 @@ class ConsoleTest(unittest.TestCase):
         parsed = bench.parse_console(
             'driver: transfers=1 stack_free link=2048 stats=1030\n'
             'aux link: cyc_good=50 trips=0 latched=0 max_service_us=66\n'
+            'aux control: ticks=800 missed=0 max_lateness_us=25 timer_errors=0\n'
             'aux driver: transfers=50 nss_falls=50 hal_open_fail=0 stack_free link=1500 stats=1200\n'
             'aux link: cyc_good=60 trips=1 latched=1 max_service_us=82\n'
+            'aux control: ticks=900 missed=0 max_lateness_us=25 timer_err\n'
             'aux driver: transfers=60 hal_open_fail=0 stack_free link=1500'
         )
         self.assertEqual([s['trips'] for s in parsed['link']], [0, 1])
         self.assertEqual([s['transfers'] for s in parsed['driver']], [50])
+        self.assertEqual(parsed['control'], [dict(ticks=800, missed=0, max_lateness_us=25, timer_errors=0)])
 
     def test_missing_or_small_stack_samples(self):
         with self.assertRaises(bench.Pending):
@@ -146,6 +149,29 @@ class RecoveryTest(unittest.TestCase):
             self.assertEqual(cli.running, cli.original)
             self.assertEqual(cli.values, cli.original_values)
             self.assertTrue(audit['restored'])
+            self.assertFalse(path.exists())
+
+    def test_stack_setting_is_restored_separately_from_live_settings(self):
+        class SeparateDomains(HilCli):
+            def __call__(self, op, *args):
+                if op == 'set' and any(a.startswith('5:0:5=') for a in args):
+                    self.assert_single_setting(args)
+                return super().__call__(op, *args)
+
+            @staticmethod
+            def assert_single_setting(args):
+                if len(args) != 1:
+                    raise RuntimeError(f'mixed pending and live writes: {args}')
+
+        with tempfile.TemporaryDirectory() as directory:
+            cli = SeparateDomains()
+            original = {'5:0:5': 4096, bench.STACK_LOG_PERIOD: 30}
+            cli.values.update(original)
+            path = Path(directory) / 'recovery.json'
+            with bench.saved_layout(cli, path, {}, [], 'test-board', tuple(original), ('5:0:5',)):
+                cli('set', '5:0:5=3072')
+                cli('set', f'{bench.STACK_LOG_PERIOD}=1')
+            self.assertEqual({ref: cli.values[ref] for ref in original}, original)
             self.assertFalse(path.exists())
 
     def test_offline_cleanup_retains_recovery_and_primary_failure(self):

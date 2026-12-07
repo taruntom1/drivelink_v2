@@ -151,6 +151,7 @@ class Harness
     // a write of `<sequence> <action>` (e.g. `1 loop-stall 0 4000`) runs the
     // action once; the file is replaced atomically.
     void vdevScenario(unsigned sequence, const std::string &action);
+    bool auxOutputsOff(unsigned sequence);
 
     // The children's recent stderr and exit status, for failure messages.
     std::string diag() const;

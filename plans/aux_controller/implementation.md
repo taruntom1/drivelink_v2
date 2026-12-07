@@ -1823,7 +1823,7 @@ the two-board digital probes.
 
 ### Phase 8 — Closed-loop motor
 
-  Next: Complete the Phase 8c powered bench gate before merge.
+  Next: Run the disarmed stack and transport checks when COM3 responds.
 
 - **Decisions (2026-12-06):** Split into 8a (wire), 8b (aux runtime
   and timing) and 8c (DriveLink, host and powered bench). Bump the aux link
@@ -1861,7 +1861,7 @@ the two-board digital probes.
     ROS by name.
 - **Gate:** `gen native fw fw-nolog host-win aux-native aux-s3`, plus `agent`
   and `ros` for their new cases (left to CI if the PC can't run `ros`), and
-  the bench checks, which can't be deferred.
+  the disarmed bench checks. Phase 12 owns the powered gate.
 
 #### 8a — Wire codecs
 
@@ -1938,7 +1938,8 @@ gate passing, and both S3 profiles built.
 
 #### 8c — DriveLink and host integration
 
-Next: Run the powered SPI and I2C bench checks when the equipment is available.
+Next: Run the follow-up disarmed stack and transport checks when COM3 responds.
+Powered acceptance moves to Phase 12.
 
 **Decisions (2026-12-06).** Reconfigure the control rate and telemetry while
 disarmed. Tune, Identify and CLI testgen use a read-only `params_ready`
@@ -1968,14 +1969,62 @@ both images and the saved layout.
 - [x] Pass `gen native fw fw-nolog host-win aux-native aux-s3 agent ros`
   with zero warnings. With operator approval verify disarmed SPI and I2C
   operation and restore the two images and saved layout. Retain the powered
-  [bench criteria](../hardware-checklist.md#closed-loop-motor-phase-8c) until
+  [bench criteria](../hardware-checklist.md#powered-closed-loop-acceptance-phase-12) until
   the hardware results are recorded.
 
 The nine software checks passed at `42a01ca`. The disarmed smoke passed
 on SPI at 10 MHz / 1 kHz and I2C at 100 kHz / 25 Hz, including a live
 change from basic to full telemetry. Both images and the saved layout
 were restored. The [hardware log](../hardware-log.md) records the run.
-The powered checklist remains a gate for merge.
+The Phase 8c PR merged. The powered checklist is a Phase 12 gate before promotion.
+
+**Review follow-up decisions (2026-12-07).** Complete the software and
+disarmed checks first. Give acknowledged live gain and reset requests one
+control period of additional response time. Capture the DriveLink stack on
+COM4 at both supported test sizes and defer powered acceptance to Phase 12,
+including the F411 repeat of the powered procedure.
+
+- [x] Move cyclic reply scratch storage into the engine. Check the ESP32-S3
+  stack frames and the multi-node RAM estimate.
+- [x] Verify live gains and reset retries at 2 kHz / 125 Hz, arm and mode
+  boundary reply loss, and S3 timer rearming.
+- [x] Repeat the raw-I/O smoke on three historical revisions with its original
+  assertion. Track the separate GUI failure, and cover readiness cancellation
+  and simulated output shutdown in the host tests.
+- [x] Run `gen native fw fw-nolog host-win aux-native aux-s3 agent ros`.
+- [ ] With operator approval, record clean 10,000-exchange SPI and I2C windows,
+  aux timing and COM4 stack margins on 4096- and 3072-byte loop stacks.
+
+**Review evidence.** Ten Windows runs per historical revision, with the
+original five-sample tolerance, produced 2 velocity failures at `8e21638`,
+5 at `cfa063e` and 1 at `abafac0`. One additional `cfa063e` run reached the
+command watchdog during the link-loss check. Keep feeding command prefixes
+when testing the independent link-loss disarm. The Windows
+`multipleLoopsAndNoValueWrites` failure was separate and did not recur in
+five targeted runs from the 8b tree.
+
+Five tick captures per cutoff at `cfa063e` recorded requested and applied
+duty, encoder count and velocity, motor force, link state, and loop timing.
+After the first 15 ticks of each capture, the 30 Hz filter produced 112
+zero-duty ticks with nonzero requested duty. Every one followed a requested
+sign change while unforced and cyclic. One example went from -0.034 to
++0.229 requested duty while the indicated velocity fell from 3.01 to
+0.96 rad/s and applied duty was zero. The shared motor reversal guard
+produced the zero as intended. At 5 Hz the same capture procedure saw
+none. Use 5 Hz in the vdev fixture and keep the original five-sample
+criterion. Local traces are under `build/phase8-review/`.
+
+The normal ESP32-S3 ELF shows 96 bytes for `processReply`, 96 bytes for
+`decodeReplyIntoScratch`, and 176 bytes for the inner decoder. The review
+measured 1,184, 96 and 1,200 bytes on the former path. The new path
+reduces these three frames from 2,480 to 368 bytes.
+
+All nine software checks passed in the validation run started at
+`86d9f7b`. Generation and native checks, including the per-node RAM
+test, passed again at `4ed3a39`. Linux CLI replay also passed with both
+readiness interruptions. The [COM4 baseline](../hardware-log.md) confirmed
+stack logging on the running board. COM3 did not answer, leaving the
+closed-loop disarmed checks pending.
 
 ### Phase 9 — STM32F411 target
 
@@ -1991,7 +2040,7 @@ The powered checklist remains a gate for merge.
   open facts (AF pins, JTAG pulls, no
   Fast-mode Plus) against the datasheet and RM0383, and route the link on the
   ROM bootloader's pins (AN2606) for Phase 11. Repeat the Phase 7 and Phase 8
-  bench checks on the F411 on both buses, and run **two aux on one I2C bus**
+  disarmed bench checks on the F411 on both buses, and run **two aux on one I2C bus**
   (an S3 aux and the F411, at different addresses): both cyclic, the bus
   budget, stuck-bus recovery with both on the bus, a partial read on one
   while the other keeps its replies whole, and each aux's exchange-start
@@ -2000,8 +2049,8 @@ The powered checklist remains a gate for merge.
   transfer). The F411 I2C slave must start each reply at its first byte
   after a partial read (design §5.7).
 - **Gate:** `python tools/validate.py full` (a new check and toolchain),
-  which includes `aux-f411`, plus the F411 bench checks, which can't be
-  deferred.
+  which includes `aux-f411`, plus the disarmed F411 and shared-bus bench
+  checks. Repeat the powered Phase 8 procedure in Phase 12.
 
 ### Phase 10 — Aux bootloader and updates
 
@@ -2064,8 +2113,11 @@ The powered checklist remains a gate for merge.
 - **Gate:** the [Phase 12 digital evidence checklist](../hardware-checklist.md#three-microcontroller-digital-fixture-phase-12)
   and applicable validation rows. Use measured fixture resolution and
   a clean run at each chosen rate to qualify the evidence. Track the
-  nominal external-pull-up retest and powered actuator checks in the
-  equipment-dependent follow-up.
+  nominal external-pull-up retest and other equipment-dependent checks
+  separately. Complete the [powered closed-loop acceptance](../hardware-checklist.md#powered-closed-loop-acceptance-phase-12)
+  on the S3 and F411 before promotion. Record stack margins, control
+  timing, step and mode responses, live gains, watchdog and link-loss
+  output traces, and physical Tune and ROS teardown.
 
 ### Promote
 

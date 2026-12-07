@@ -16,7 +16,8 @@ come from the type YAML; there is no Kconfig.
 On the device, wire the node to `bus.spi` or `bus.i2c` and put the aux
 types on the same loop. The node reserves its packed wire time with the bus
 and supplies decoded-frame status for I2C recovery. Its RAM allowance
-includes the link engine and the I2C driver's per-node allocations.
+includes the link engine, its reusable cyclic reply decode storage, and the
+I2C driver's per-node allocations.
 
 Diagnostic codes, stages and arguments are in [diag codes](../../../docs/protocol/diag-codes.md).
 
@@ -63,8 +64,10 @@ allocation is included in the node's RAM allowance when the layout starts.
   prepared them before it reset its mailbox.
 - **HELLO, CONFIGURE, START** over the mailbox, one request at a time. A
   request stalled for `kRequestStallExchanges` (16) mailbox exchanges is sent
-  again (counted in `RequestRetried`); after `kRequestAttempts` (3) sends the
-  session restarts. Every CONFIGURE uses a new epoch.
+  again (counted in `RequestRetried`). After the last request fragment is
+  acknowledged, live gains and integrator reset get an extra aux control
+  period rounded up to loop ticks. After `kRequestAttempts` (3) stalled sends
+  the session restarts. Every CONFIGURE uses a new epoch.
 - **The START switch.** After START Ok: one more command in the old layout
   without "mailbox follows", then the switch transfer, the first in the new
   layout and cyclic-only. Its reply was prepared in the old layout, so it is

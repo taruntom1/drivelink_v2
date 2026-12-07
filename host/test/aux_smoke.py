@@ -92,17 +92,21 @@ def run(cli_path, endpoint, loop_rate):
             f'{SERVO}:{servo}:14={node}', f'{SERVO}:{servo}:1=5',
             f'{PID}:{pid}:1={wiring(MOTOR, motor)}', f'{PID}:{pid}:2={wiring(ENCODER, encoder)}')
         set_rates(cli, info, loop_rate)
-        cli('set', f'{PID}:{pid}:32=0.12', f'{PID}:{pid}:33=0.8', f'{PID}:{pid}:17=0.6', f'{PID}:{pid}:18=8')
+        # The desktop plant publishes counts on its own thread. Filter the
+        # count bursts before the PID turns that scheduling jitter into reversals.
+        cli('set', f'{ENCODER}:{encoder}:6=5', f'{PID}:{pid}:32=0.12', f'{PID}:{pid}:33=0.8',
+            f'{PID}:{pid}:17=0.6', f'{PID}:{pid}:18=8')
         cli.reboot()
         states = {(r['type'], r['instance']): r['state'] for r in cli('instances')}
         assert all(states[c] == 0 for c in created), ('every aux instance runs', states)
         link_ref = f'{LINK}:{link}'
         p = f'{PID}:{pid}'
         # Samples: encoder count, velocity, motor applied duty, servo pulse,
-        # link state, link reset count.
+        # link state, resets, requested duty, force, loop ticks and overruns.
         io = Groups(cli, [f'{p}:514', f'{p}:512', f'{p}:513', f'{SERVO}:{servo}:512'],
                     [f'{ENCODER}:{encoder}:258', f'{ENCODER}:{encoder}:256', f'{MOTOR}:{motor}:256',
-                     f'{SERVO}:{servo}:258', f'{link_ref}:{LINK_STATE}', f'{link_ref}:{LINK_RESETS}'],
+                     f'{SERVO}:{servo}:258', f'{link_ref}:{LINK_STATE}', f'{link_ref}:{LINK_RESETS}',
+                     f'{p}:258', f'{MOTOR}:{motor}:257', '5:0:256', '5:0:257'],
                     loop_rate, trace)
         wait(lambda: io.sample()[4] == CYCLIC, 'a cyclic link')
         wait(lambda: not diag_active(cli, LINK, LINK_DOWN, link), 'LinkDown to clear')
@@ -118,13 +122,22 @@ def run(cli_path, endpoint, loop_rate):
         io.command()
         cli('set', f'{p}:16=1')  # velocity mode
         velocity = io.drive([0, 2, 0, .5], 4)
-        tail = [s[1] for s in velocity[-20:]]
-        assert abs(sum(tail) / len(tail) - 2) < .4, ('a velocity loop through the aux', tail)
+        tail = velocity[-5:]
+        assert tail and abs(sum(s[1] for s in tail) / len(tail) - 2) < .4, (
+            'a velocity loop through the aux', tail, cli('diag-entries'))
+        assert all(s[4] == CYCLIC and not s[7] for s in tail), ('raw motor stays released on a cyclic link', tail)
         print('PASS open loop, velocity loop and servo through the aux', flush=True)
 
         # The aux vanishes while armed.
         cli('set', f'{BUS_SIM}:{bus}:{BUS_PRESENT_MASK}=0')
-        status = wait(lambda: (lambda s: s if s['arm_state'] != 1 else None)(cli('status')), 'LinkLost to disarm')
+        def link_disarmed():
+            # Keep the command watchdog fed while waiting for the aux link's
+            # own fault. A prefix cannot refresh the motor setpoint.
+            io.command()
+            status = cli('status')
+            return status if status['arm_state'] != 1 else None
+
+        status = wait(link_disarmed, 'LinkLost to disarm')
         assert status['arm_state'] == 2, ('a disarming fault', status)
         wait(lambda: diag_active(cli, LINK, LINK_DOWN, link), 'LinkDown')
         wait(lambda: not diag_active(cli, LINK, LINK_LOST, link), 'LinkLost to clear after disarm')
