@@ -61,6 +61,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/windows-qt
+      - name: Install pytest for host-hil-vdev
+        run: python -m pip install --disable-pip-version-check pytest==9.0.2
       - name: Build (warnings are errors), test (GUI offscreen), check the installed packages
         timeout-minutes: 45
         run: python tools/validate.py --only host-win

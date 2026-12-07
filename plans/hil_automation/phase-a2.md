@@ -4,7 +4,7 @@
 [Design §5–§6](design.md#5-pytest-harness--hosttesthil) · [Status](status.md).
 Branch `hil_automation-phase-a2`. The PR goes into `hil_automation`.
 
-**Next:** Step 3 (provision pytest in Linux setup and Windows CI).
+**Next:** Step 4 (pytest harness core).
 
 Phase A1 (`host/test/bench/`) merged into `hil_automation` in PR #201.
 `origin/aux_controller` has no new commits since `hil_automation` branched, so
@@ -52,7 +52,7 @@ updates **Next:**.
   - Re-export from `bench/__init__.py` and document in `bench/README.md`.
   - Offline unit tests in `bench/tests/test_inventory.py` and
     `bench/tests/test_lock.py`.
-- [ ] **3. Provision `pytest` in Linux setup and Windows CI.**
+- [x] **3. Provision `pytest` in Linux setup and Windows CI.**
   - Add `python3-pytest` to the `host` profile in `tools/setup_linux.sh`.
   - Add `pytest==9.0.2` installation to `host-windows-tests` in
     `.github/workflows/ci.yml`.

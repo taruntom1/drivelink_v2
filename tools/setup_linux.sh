@@ -11,7 +11,7 @@
 #   agent the same package list as base, named for what it builds: the host
 #         superbuild without the GUI, so drivelink-agent and its tests
 #         (validate.py agent, CI job agent) and the 24.04 packages (deb)
-#   host  base plus Ubuntu's Qt 6 (6.10, the GUI's API floor) for the host
+#   host  base plus pytest and Ubuntu's Qt 6 (6.10, the GUI's API floor) for the host
 #         superbuild with the GUI and its offscreen Qt Quick tests
 #         (validate.py host-linux, CI job host-linux)
 #   ros   base plus ROS 2 for drivelink_hardware (validate.py ros and
@@ -53,7 +53,7 @@ ros_distro() {
 
 case "$profile" in
     base|agent) wanted="$base" ;;
-    host) wanted="$base $qt" ;;
+    host) wanted="$base $qt python3-pytest" ;;
     ros)
         distro=$(ros_distro)
         # ros-base: rclcpp, ament and launch; ros2-control/-controllers: the
