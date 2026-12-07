@@ -4,7 +4,7 @@
 [Design §4](design.md#4-bench-library--hosttestbench) · [Status](status.md).
 Branch `hil_automation-phase-a1`. The PR goes into `hil_automation`.
 
-**Next:** step 2, shared waits and vdev process management.
+**Next:** step 3, shared snapshot and layout recovery.
 
 The planning PR (#200) merged into `hil_automation`. The A1 branch
 incorporates that merge and retains the published planning commit.
@@ -83,7 +83,7 @@ updates **Next:**.
   - Add the CTest `host-bench-lib`:
     `python -m unittest discover -s bench/tests -t .`, run from
     `host/test`, with a 30 s timeout.
-- [ ] **2. `wait.py` and `vdev.py`.**
+- [x] **2. `wait.py` and `vdev.py`.**
   - Move `integration.py`, `aux_smoke.py`, `identity_smoke.py` and
     `servo_smoke.py` onto `Vdev`, `wait_until` and `Device`.
     `integration.py` keeps its restart sequence through `Vdev.restart`.

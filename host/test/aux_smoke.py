@@ -18,12 +18,11 @@ groups and restores the original saved layout and settings on exit.
 """
 import argparse
 import math
-import subprocess
 import sys
-import tempfile
 import time
 
-from motor_smoke import Device, Groups, preflight, restore, set_rates
+from bench import Device, Vdev, wait_until as wait
+from motor_smoke import Groups, preflight, restore, set_rates
 
 PID, BUS_SIM, LINK, MOTOR, ENCODER, SERVO = 0x20, 0x42, 0x48, 0x24, 0x25, 0x26
 AUX_PID = 0x27
@@ -61,17 +60,6 @@ def diag_active(cli, source, code, instance):
         if entry['source'] == source and entry['code'] == code and entry['instance'] == instance:
             return bool(entry['state'] & 2)
     return False
-
-
-def wait(predicate, what, timeout=5.0):
-    deadline = time.monotonic() + timeout
-    while True:
-        value = predicate()
-        if value:
-            return value
-        if time.monotonic() >= deadline:
-            raise AssertionError(('timed out waiting for', what))
-        time.sleep(.05)
 
 
 def run(cli_path, endpoint, loop_rate):
@@ -220,17 +208,9 @@ def main():
     if bool(args.endpoint) == bool(args.vdev):
         ap.error('supply exactly one of --endpoint or --vdev')
     if args.vdev:
-        with tempfile.TemporaryDirectory(prefix='drivelink-aux-') as state:
-            proc = subprocess.Popen([args.vdev, '--port', '0', '--state', state],
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            try:
-                ready = proc.stdout.readline().strip()
-                assert ready.startswith('READY '), (ready, proc.stderr.read())
-                run(args.cli, ready[6:], args.loop_rate)
-                run_closed_loop(args.cli, ready[6:], args.loop_rate)
-            finally:
-                proc.kill()
-                proc.communicate(timeout=10)
+        with Vdev(args.vdev) as vdev:
+            run(args.cli, vdev.endpoint, args.loop_rate)
+            run_closed_loop(args.cli, vdev.endpoint, args.loop_rate)
     else:
         run(args.cli, args.endpoint, args.loop_rate)
         run_closed_loop(args.cli, args.endpoint, args.loop_rate)

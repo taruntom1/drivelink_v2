@@ -17,11 +17,11 @@ import argparse
 import json
 import math
 from pathlib import Path
-import subprocess
 import sys
-import tempfile
 import time
-from motor_smoke import Device, POOL_PINS, loop0_overruns, preflight, restore, set_rates
+
+from bench import Device, Vdev
+from motor_smoke import POOL_PINS, loop0_overruns, preflight, restore, set_rates
 
 SERVO = 0x23  # 35: actuator.servo_pwm
 
@@ -628,18 +628,8 @@ def main():
             args.pwm_pin = 4
 
     if args.vdev:
-        with tempfile.TemporaryDirectory(prefix='drivelink-servo-') as state:
-            proc = subprocess.Popen(
-                [args.vdev, '--port', '0', '--state', state],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            )
-            try:
-                ready = proc.stdout.readline().strip()
-                assert ready.startswith('READY '), (ready, proc.stderr.read())
-                run(args.cli, ready[6:], args)
-            finally:
-                proc.kill()
-                proc.communicate(timeout=10)
+        with Vdev(args.vdev) as vdev:
+            run(args.cli, vdev.endpoint, args)
     else:
         run(args.cli, args.endpoint, args)
 

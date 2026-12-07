@@ -4,47 +4,21 @@ Requires saved clean settings, idle groups and a disarmed normal device.
 Optional async_probe checks rename while armed with a temporary mock actuator.
 """
 import argparse
-import json
 import subprocess
-import tempfile
-import time
+
+from bench import Device, Vdev, wait_until
 
 
 def run(cli, endpoint, probe=None, expected_id=None):
-    def command(*args, code=0):
-        result = subprocess.run([cli, '--endpoint', endpoint, '--json', *args],
-                                capture_output=True, encoding='utf-8', timeout=30)
-        assert result.returncode == code, (args, result.returncode, result.stdout, result.stderr)
-        data = json.loads(result.stdout)
-        assert data['ok'] == (code == 0), data
-        return data.get('data', data)
-
-    def connected():
-        deadline = time.monotonic() + 20
-        while True:
-            try:
-                return command('info')
-            except AssertionError:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(.2)
-
-    def reboot():
-        command('reboot')
-        return connected()
+    command = Device(cli, endpoint)
 
     def dirty(expected):
-        # CH343 can deliver queued status frames after a fresh command reply.
-        # Poll state, without treating host delivery time as device timing.
-        deadline = time.monotonic() + 10
-        while True:
-            status = command('status')
-            if bool(status['flags'] & 8) == expected:
-                return
-            assert time.monotonic() < deadline, ('dirty state did not arrive', expected, status)
-            time.sleep(.1)
+        # CH343 can deliver queued frames. Poll the flag without treating
+        # host delivery time as device timing.
+        wait_until(lambda: bool(command('status')['flags'] & 8) == expected,
+                   ('dirty state', expected), timeout=10, interval=.1)
 
-    original = connected()
+    original = command.connect()
     assert original['protocol_version'] == 12 and len(original['device_id']) == 12
     if expected_id:
         assert original['device_id'] == expected_id
@@ -62,9 +36,9 @@ def run(cli, endpoint, probe=None, expected_id=None):
             dirty(True)
         command('name', 'saved identity'); command('save')
         dirty(False)
-        assert reboot()['name'] == 'saved identity'
+        assert command.reboot(save=False)['name'] == 'saved identity'
         command('name', 'unsaved')
-        assert reboot()['name'] == 'saved identity'
+        assert command.reboot(save=False)['name'] == 'saved identity'
         command('name', 'revert me'); command('revert')
         assert command('name')['name'] == 'saved identity'
         command('name', 'x' * 17, code=2)
@@ -72,7 +46,7 @@ def run(cli, endpoint, probe=None, expected_id=None):
         assert command('name')['name'] == 'saved identity'
         if probe:
             mock = command('add', '112', 'identity_mock')['instance']
-            command('save'); reboot()
+            command('save'); command.reboot(save=False)
             result = subprocess.run([probe, endpoint], capture_output=True, encoding='utf-8', timeout=45)
             assert result.returncode == 0, (result.stdout, result.stderr)
             print(result.stdout, end='')
@@ -82,7 +56,7 @@ def run(cli, endpoint, probe=None, expected_id=None):
         if mock is not None:
             command('remove', '112', str(mock))
         command('name', original['name']); command('save')
-        restored = reboot()
+        restored = command.reboot(save=False)
         assert command('instances') == layout
         assert restored['name'] == original['name'] and restored['device_id'] == original['device_id']
         dirty(False)
@@ -102,16 +76,8 @@ def main():
     if args.endpoint:
         run(args.cli, args.endpoint, args.probe)
     else:
-        with tempfile.TemporaryDirectory(prefix='drivelink-identity-') as state:
-            process = subprocess.Popen([args.vdev, '--port', '0', '--state', state,
-                                        '--device-id', '02444c010203'], stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, encoding='utf-8')
-            try:
-                ready = process.stdout.readline().strip()
-                assert ready.startswith('READY '), ready
-                run(args.cli, ready[6:], args.probe, '02444c010203')
-            finally:
-                process.kill(); process.communicate(timeout=10)
+        with Vdev(args.vdev, '--device-id', '02444c010203') as vdev:
+            run(args.cli, vdev.endpoint, args.probe, '02444c010203')
 
 
 if __name__ == '__main__':
