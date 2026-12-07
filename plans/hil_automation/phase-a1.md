@@ -4,7 +4,7 @@
 [Design §4](design.md#4-bench-library--hosttestbench) · [Status](status.md).
 Branch `hil_automation-phase-a1`. The PR goes into `hil_automation`.
 
-**Next:** step 3, shared snapshot and layout recovery.
+**Next:** step 4, shared console capture and stack checks.
 
 The planning PR (#200) merged into `hil_automation`. The A1 branch
 incorporates that merge and retains the published planning commit.
@@ -92,7 +92,7 @@ updates **Next:**.
     `Vdev` with a fake executable (a small Python script that prints
     `READY tcp://…`) covers start, a bad READY line with stderr in the
     error, restart reusing the state, and kill on exit.
-- [ ] **3. `layout.py`.**
+- [x] **3. `layout.py`.**
   - Move `restore_layout`, `require_saved_layout`, `save_recovery`,
     `recovery_instruction` and `layout_keys` from `aux_bus_bench`, and
     `preflight` from `motor_smoke`, onto `Snapshot`.

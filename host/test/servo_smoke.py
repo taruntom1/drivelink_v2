@@ -20,8 +20,8 @@ from pathlib import Path
 import sys
 import time
 
-from bench import Device, Vdev
-from motor_smoke import POOL_PINS, loop0_overruns, preflight, restore, set_rates
+from bench import Device, Vdev, preflight, preserve_layout
+from motor_smoke import MOTOR_RESTORED, POOL_PINS, loop0_overruns, set_rates
 
 SERVO = 0x23  # 35: actuator.servo_pwm
 
@@ -190,15 +190,14 @@ def wait_diag_active(cli, code, instance, expected_active, timeout=3.0):
 
 
 def run_functional(cli, args, trace):
-    info, original, refs, settings = preflight(cli)
-    created = []
-    try:
+    info, snapshot = preflight(cli)
+    snapshot.temporary = [(SERVO, 'servo_smoke')]
+    with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED, abort_capture=True):
         # 1. Discovery
         check_discovery(cli)
 
         # 2. Unset-pin failure (InitFailed stage 1, ARM refused with StartFailed)
-        inst = cli('add', SERVO, 'servo_smoke', 0)['instance']
-        created.append((SERVO, inst))
+        inst = cli('add', SERVO, snapshot.temporary[0][1], 0)['instance']
         base = f'{SERVO}:{inst}'
         set_rates(cli, info, args.loop_rate)
         cli.reboot()
@@ -492,22 +491,17 @@ def run_functional(cli, args, trace):
 
         if args.stack_wait:
             time.sleep(args.stack_wait)
-    finally:
-        cli('disarm')
-        cli('capture-abort')
-        restore(cli, created, original, refs, settings)
 
 
 def run_pool_check(cli, args):
     """Verify ESP32-S3 LEDC pool limits: 8 channels max, 4 distinct frequency timers max."""
     # A: 8 channels at shared 50 Hz succeed; 9th fails with InitFailed and blocks ARM.
-    info, original, refs, settings = preflight(cli)
-    created = []
-    try:
+    info, snapshot = preflight(cli)
+    snapshot.temporary = [(SERVO, f'srv_ch{n}') for n in range(9)]
+    with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
         assert len(POOL_PINS) >= 9, POOL_PINS
-        for n in range(9):
-            inst = cli('add', SERVO, f'srv_ch{n}', 0)['instance']
-            created.append((SERVO, inst))
+        for n, (_, label) in enumerate(snapshot.temporary):
+            inst = cli('add', SERVO, label, 0)['instance']
             cli('set', f'{SERVO}:{inst}:{P_PWM_PIN}={POOL_PINS[n]}',
                 f'{SERVO}:{inst}:{P_PWM_FREQ_HZ}=50')
         set_rates(cli, info, args.loop_rate)
@@ -527,16 +521,13 @@ def run_pool_check(cli, args):
             assert overruns == 0, ('pool channel check overruns', overruns)
         print(f'PASS pool channel limit: 8 servos started on 1 timer, 9th failed (InitFailed) and ARM refused ({overruns} overruns)',
               flush=True)
-    finally:
-        restore(cli, created, original, refs, settings)
 
     # B: 4 distinct frequencies succeed; 5th distinct frequency fails with InitFailed.
-    info, original, refs, settings = preflight(cli)
-    created = []
-    try:
+    info, snapshot = preflight(cli)
+    snapshot.temporary = [(SERVO, f'srv_frq{n}') for n in range(len(POOL_FREQS))]
+    with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
         for n, freq in enumerate(POOL_FREQS):
-            inst = cli('add', SERVO, f'srv_frq{n}', 0)['instance']
-            created.append((SERVO, inst))
+            inst = cli('add', SERVO, snapshot.temporary[n][1], 0)['instance']
             cli('set', f'{SERVO}:{inst}:{P_PWM_PIN}={POOL_PINS[n]}',
                 f'{SERVO}:{inst}:{P_PWM_FREQ_HZ}={freq}')
         set_rates(cli, info, args.loop_rate)
@@ -556,8 +547,6 @@ def run_pool_check(cli, args):
             assert overruns == 0, ('pool timer check overruns', overruns)
         print(f'PASS pool timer limit: 4 distinct frequencies started, 5th failed (InitFailed) and ARM refused ({overruns} overruns)',
               flush=True)
-    finally:
-        restore(cli, created, original, refs, settings)
 
 
 def run(cli_path, endpoint, args):

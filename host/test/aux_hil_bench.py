@@ -13,11 +13,11 @@ import sys
 from threading import Event
 import time
 
-from aux_bus_bench import (I2C, SPI, assignments, recovery_instruction,
-                           restore_layout, run as bare_board, save_recovery)
+from aux_bus_bench import I2C, SPI, assignments, run as bare_board
 from aux_smoke import (AUX_PID, BLOCKS_ARM, CYCLIC, ENCODER, LINK, LINK_DOWN, LINK_LOST, MOTOR,
                        PID, SERVO, wait, wiring)
-from motor_smoke import Device, preflight
+from bench import Device, is_vdev
+from bench.layout import RECOVERY_SCRIPT, Snapshot, preflight, preserve_layout, recovery_instruction, restore
 
 
 TRANSPORTS = {
@@ -233,38 +233,24 @@ def compare_baseline(args, current, aux):
 @contextmanager
 def saved_layout(cli, path, audit, temporary, device_id, extra_refs=(), pending_refs=()):
     if path.exists():
-        raise RuntimeError(recovery_instruction(cli, path))
-    info, original, refs, values = preflight(cli)
+        raise RuntimeError(recovery_instruction(RECOVERY_SCRIPT, cli, path))
+    info, snapshot = preflight(cli, extra_refs=extra_refs)
     require(info['device_id'] == device_id, f'expected board {device_id}, found {info["device_id"]}')
-    require(not info['firmware_version'].endswith('-vdev'), 'hardware firmware required')
+    require(not is_vdev(info), 'hardware firmware required')
     require(cli('status')['arm_state'] == 0, 'start disarmed')
     capture = cli('capture-status')
     require(capture['state'] == 'idle' and not capture['configured'], 'start with no configured capture')
-    extra = [ref for ref in extra_refs if ref not in refs]
-    if extra:
-        refs += extra
-        values += cli('get', *extra)['typed_values']
-    snapshot = dict(device_id=info['device_id'], instances=original, refs=refs, values=values, temporary=temporary)
-    if pending_refs:
-        snapshot['pending_refs'] = pending_refs
-    save_recovery(path, snapshot)
-    audit['original'] = snapshot
+    snapshot.temporary = list(temporary)
+    snapshot.pending_refs = list(pending_refs)
+    audit['original'] = snapshot.to_json()
     audit['firmware'] = info
+    started = False
     try:
-        yield info
+        with preserve_layout(cli, info, snapshot, recovery_file=path):
+            started = True
+            yield info
     finally:
-        failure = sys.exception()
-        try:
-            restore_layout(cli, snapshot)
-        except BaseException as cleanup:
-            audit['restored'] = False
-            print(recovery_instruction(cli, path), file=sys.stderr, flush=True)
-            if failure is None:
-                raise
-            failure.add_note(f'Cleanup also failed: {cleanup}. See {path.resolve()}.')
-        else:
-            path.unlink()
-            audit['restored'] = True
+        audit['restored'] = started and not path.exists()
 
 
 def modules(transport, case):
@@ -948,7 +934,7 @@ def main(argv=None):
         return 0
     if args.restore:
         cli = Device(args.cli, args.endpoint)
-        restore_layout(cli, read_json(args.restore), allow_safe_mode=True)
+        restore(cli, Snapshot.from_json(read_json(args.restore)), allow_safe_mode=True)
         args.restore.unlink()
         return 0
     args.out.mkdir(parents=True, exist_ok=False)

@@ -21,8 +21,8 @@ import math
 import sys
 import time
 
-from bench import Device, Vdev, wait_until as wait
-from motor_smoke import Groups, preflight, restore, set_rates
+from bench import Device, Vdev, is_vdev, preflight, preserve_layout, wait_until as wait
+from motor_smoke import Groups, MOTOR_RESTORED, set_rates
 
 PID, BUS_SIM, LINK, MOTOR, ENCODER, SERVO = 0x20, 0x42, 0x48, 0x24, 0x25, 0x26
 AUX_PID = 0x27
@@ -64,13 +64,14 @@ def diag_active(cli, source, code, instance):
 
 def run(cli_path, endpoint, loop_rate):
     cli = Device(cli_path, endpoint)
-    info, original, refs, settings = preflight(cli)
-    assert info['firmware_version'].endswith('-vdev'), 'aux_smoke.py runs on vdev only (bus.sim)'
+    info, snapshot = preflight(cli)
+    assert is_vdev(info), 'aux_smoke.py runs on vdev only (bus.sim)'
+    snapshot.temporary = [(BUS_SIM, 'aux_bus'), (LINK, 'aux0'), (MOTOR, 'aux_motor'),
+                          (ENCODER, 'aux_enc'), (SERVO, 'aux_servo'), (PID, 'aux_pid')]
     created, trace = [], []
-    try:
+    with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
         check_discovery(cli)
-        for type_, label in ((BUS_SIM, 'aux_bus'), (LINK, 'aux0'), (MOTOR, 'aux_motor'),
-                             (ENCODER, 'aux_enc'), (SERVO, 'aux_servo'), (PID, 'aux_pid')):
+        for type_, label in snapshot.temporary:
             created.append((type_, cli('add', type_, label, 0)['instance']))
         bus, link, motor, encoder, servo, pid = (i for _, i in created)
         node = wiring(LINK, link)
@@ -140,17 +141,16 @@ def run(cli_path, endpoint, loop_rate):
         io.drive([.2, 0, 0, 0], .3)
         cli('disarm')
         print('PASS aux gone: LinkLost disarmed, LinkDown blocked ARM; back: cyclic and ARM again', flush=True)
-    finally:
-        restore(cli, created, original, refs, settings)
 
 
 def run_closed_loop(cli_path, endpoint, loop_rate):
     cli = Device(cli_path, endpoint)
-    info, original, refs, settings = preflight(cli)
-    assert info['firmware_version'].endswith('-vdev')
+    info, snapshot = preflight(cli)
+    assert is_vdev(info)
+    snapshot.temporary = [(BUS_SIM, 'closed_bus'), (LINK, 'closed_aux'), (AUX_PID, 'closed_pid')]
     created = []
-    try:
-        for type_, label in ((BUS_SIM, 'closed_bus'), (LINK, 'closed_aux'), (AUX_PID, 'closed_pid')):
+    with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
+        for type_, label in snapshot.temporary:
             created.append((type_, cli('add', type_, label, 0)['instance']))
         bus, node, pid = (i for _, i in created)
         p = f'{AUX_PID}:{pid}'
@@ -194,8 +194,6 @@ def run_closed_loop(cli_path, endpoint, loop_rate):
         assert result['status']['reason'] == 'completed', result
         assert cli('status')['arm_state'] == 0
         print('PASS closed-loop I2C plant, testgen timeout, and testgen after gain acknowledgement', flush=True)
-    finally:
-        restore(cli, created, original, refs, settings)
 
 
 def main():

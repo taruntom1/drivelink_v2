@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 import aux_hil_bench as bench
-from test_aux_bus_bench import BenchCli
+from bench.tests.fakes import BenchCli
 
 
 class HilCli(BenchCli):

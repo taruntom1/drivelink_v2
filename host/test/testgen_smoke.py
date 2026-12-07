@@ -12,22 +12,25 @@ import math
 from pathlib import Path
 import sys
 import time
-from motor_smoke import (Device, preflight, restore, set_rates, setup_real,
-                         MOCK_ACT, MOCK_FB, PID)
+
+from bench import Device, is_vdev, preflight, preserve_layout
+from motor_smoke import MOCK_ACT, MOCK_FB, MOTOR_RESTORED, PID, REAL_MOTOR_LAYOUT, set_rates, setup_real
 
 
 def run(cli_path, endpoint, loop_rate=1000, real=None, stack_wait=0, report=None, flash_write=False):
     cli = Device(cli_path, endpoint)
-    if real and cli.connect()['firmware_version'].endswith('-vdev'):
+    if real and is_vdev(cli.connect()):
         raise AssertionError('real modules require a physical device; no configuration changed')
-    info, original, refs, settings = preflight(cli)
+    info, snapshot = preflight(cli)
+    mock_layout = ((MOCK_ACT, 'tg_motor'), (MOCK_FB, 'tg_encoder'), (PID, 'tg_pid'))
+    snapshot.temporary = list(REAL_MOTOR_LAYOUT if real else mock_layout)
     created, results = [], []
     amplitude = real.probe_duty if real else .1
-    try:
+    with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED, abort_capture=True):
         if real:
             _, _, pid = setup_real(cli, real, created)
         else:
-            for type_, label in ((MOCK_ACT, 'tg_motor'), (MOCK_FB, 'tg_encoder'), (PID, 'tg_pid')):
+            for type_, label in snapshot.temporary:
                 created.append((type_, cli('add', type_, label, 0)['instance']))
             motor, encoder, controller = [i for _, i in created]
             pid = f'{PID}:{controller}'
@@ -151,9 +154,6 @@ def run(cli_path, endpoint, loop_rate=1000, real=None, stack_wait=0, report=None
                 cli('testgen-run', 0, 20, int((duration + 5) * 1000), 0, target, 'chirp_log',
                     0, amplitude, .5, 3, max(1, int(duration * 1000)), 1)
                 remaining -= duration
-    finally:
-        cli('disarm'); cli('capture-abort')
-        restore(cli, created, original, refs, settings)
     if report:
         Path(report).write_text(json.dumps({'pass': True, 'endpoint': endpoint, 'results': results}, indent=2))
 
