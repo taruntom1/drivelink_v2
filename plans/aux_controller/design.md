@@ -998,7 +998,8 @@ it runs on SPI or I2C.
   change. The aux applies it at the next control tick and acknowledges it;
   "params pending" shows the gap. DriveLink answers the host when the local
   param write completes. Tune, Identify and test generation wait for the
-  latest aux acknowledgement before starting. After an aux reset or a
+  latest aux acknowledgement before starting, using the controller's
+  read-only `params_ready` action by descriptor name. After an aux reset or a
   reconfiguration DriveLink sends the snapshot again before START, and the
   aux acknowledges that it has staged it for the configured epoch.
 - **Cyclic state, per closed-loop channel:** the basic signals, or the full

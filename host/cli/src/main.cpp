@@ -571,7 +571,35 @@ Json run(Client &client, Session &session, const std::vector<std::string> &args,
         c.frequency_start = protocol::defs::f32FromBits(parseValue(scalar, args[first+5]));
         c.frequency_end = protocol::defs::f32FromBits(parseValue(scalar, args[first+6]));
         c.duration_ms = id(first+7, UINT32_MAX); c.repeat = id(first+8, UINT32_MAX);
-        if (!run) { return toJson(client.testgenStart(c)); }
+        InterruptScope interrupt_scope;
+        const auto generation = client.session().generation();
+        const auto descriptors = client.items(c.target.type);
+        const auto readiness = std::ranges::find_if(descriptors, isTestgenReadinessAction);
+        const auto waitForParams = [&](const auto &keepalive) {
+            if (readiness == descriptors.end()) { return; }
+            const Ref ref{c.target.type, c.target.instance, readiness->id};
+            const auto deadline = std::chrono::steady_clock::now() + kTestgenParamsWait;
+            const auto checkCancelled = [&] {
+                if (interrupted || client.session().generation() != generation) {
+                    throw Error(ErrorKind::Cancelled, "testgen start cancelled while waiting for parameters");
+                }
+            };
+            for (;;) {
+                checkCancelled();
+                keepalive();
+                const bool ready = client.testgenParamsReady(ref);
+                checkCancelled();
+                if (ready) { return; }
+                if (std::chrono::steady_clock::now() >= deadline) {
+                    throw Error(ErrorKind::Timeout, "the controller did not acknowledge its parameters");
+                }
+                std::this_thread::sleep_for(kTestgenParamsPoll);
+            }
+        };
+        if (!run) {
+            waitForParams([] {});
+            return toJson(client.testgenStart(c));
+        }
         const auto group_id = static_cast<uint8_t>(id(1, 255));
         const auto period = id(2, 1000), timeout = id(3, 3600000);
         const Ref watchdog{0,0,4}; const auto limit = client.get({&watchdog,1}).values[0];
@@ -582,7 +610,7 @@ Json run(Client &client, Session &session, const std::vector<std::string> &args,
             if (g.kind == GroupKind::Command && g.id == group_id) { group = g; }
         }
         if (!group.configured) { usage("command group is not configured"); }
-        InterruptScope interrupt_scope;
+        waitForParams([] {});
         bool owns_arm = false;
         try {
             owns_arm = true; // ARM may apply even if its reply is lost.
@@ -592,6 +620,7 @@ Json run(Client &client, Session &session, const std::vector<std::string> &args,
                 if (!client.command(group_id, group.epoch, counter++)) { throw Error(ErrorKind::Connection, "keepalive queue full"); }
             };
             feed();
+            waitForParams(feed);
             const auto started = client.testgenStart(c);
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
             auto next = std::chrono::steady_clock::now();

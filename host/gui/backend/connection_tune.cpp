@@ -239,6 +239,7 @@ void LocalConnection::startTuneRun() {
     const auto key=setup->controller.key;
     TuneRun run;
     run.setup=*setup;run.generation=m_snapshot->generation;run.loop=setup->controller.loop;run.serial=++m_tuneSerial;
+    run.armEpoch=m_armEpoch;
     run.elapsed.start();
     // The controller takes no manual command during the run; its value group
     // sends 0 for it until the signal ends (then a fresh frame).
@@ -328,9 +329,27 @@ void LocalConnection::startTuneChain() {
     auto c=m_context;auto session=c?c->getSession():nullptr;
     if(!m_tuneRun) {return;}
     if(!session || !m_snapshot) {endTuneRun(tr("Not connected"));return;}
-    // The step confirmed under one ARM never starts under another.
-    if(m_tuneRun->identify && (!m_ownArm || armState()!=1 || m_armEpoch!=m_tuneRun->armEpoch)) {
-        endTuneRun(tr("The ARM changed before the step started; nothing ran"));return;
+    if(m_tuneRun->stopRequested || m_tuneRun->cancelRequested) {
+        endTuneRun(tr("The run was stopped before it started"));return;
+    }
+    // A run confirmed under one ARM never starts under another.
+    if(!m_ownArm || armState()!=1 || m_armEpoch!=m_tuneRun->armEpoch ||
+       m_snapshot->generation!=m_tuneRun->generation || (m_agent && !m_lease.mine())) {
+        endTuneRun(tr("The ARM changed before the run started. Nothing ran."));return;
+    }
+    if(!m_tuneRun->paramsReady) {
+        const auto key=m_tuneRun->setup.controller.key;
+        const auto type=m_snapshot->types.find(key.first);
+        if(type!=m_snapshot->types.end()) {
+            const auto &items=type->second.items;
+            const auto found=std::ranges::find_if(items,[](const auto &entry) {
+                return isTestgenReadinessAction(entry.second.descriptor);
+            });
+            if(found!=items.end()) {
+                waitForTuneParams({key.first,key.second,found->first});
+                return;
+            }
+        }
     }
     const auto &setup=m_tuneRun->setup;
     const auto loop=setup.controller.loop;
@@ -389,6 +408,43 @@ void LocalConnection::startTuneChain() {
             self->syncTune(); // a short signal may already have ended
         });
     } catch(const Error &e) {endTuneRun(tr("The run did not start: %1").arg(errorText(e)));}
+}
+
+void LocalConnection::waitForTuneParams(Ref ref) {
+    auto c=m_context;auto session=c?c->getSession():nullptr;
+    if(!m_tuneRun || !session) {return;}
+    auto &run=*m_tuneRun;
+    if(!run.paramsWait.isValid()) {
+        run.paramsWait.start();
+        runPhase(TuneView::Phase::Starting,tr("Waiting for the controller to acknowledge its parameters"),-1);
+    }
+    if(run.paramsWait.elapsed()>=kTestgenParamsWait.count()) {
+        endTuneRun(tr("The controller did not acknowledge its parameters. Nothing ran."));return;
+    }
+    const auto serial=run.serial;
+    const QPointer<LocalConnection> self(this);
+    try {
+        Client(*session).async([ref](Client &client) {
+            return client.testgenParamsReady(ref);
+        },[self,c,serial](std::expected<bool,Error> result) {
+            if(!self || !self->current(c) || !self->m_tuneRun || self->m_tuneRun->serial!=serial) {return;}
+            if(!result) {
+                self->endTuneRun(tr("Controller readiness could not be read. Nothing ran. %1").arg(errorText(result.error())));
+                return;
+            }
+            if(*result) {
+                self->m_tuneRun->paramsReady=true;
+                self->m_tuneRun->elapsed.restart();
+                self->startTuneChain();
+                return;
+            }
+            QTimer::singleShot(kTestgenParamsPoll,self.data(),[self,serial] {
+                if(self && self->m_tuneRun && self->m_tuneRun->serial==serial) {self->startTuneChain();}
+            });
+        });
+    } catch(const Error &e) {
+        endTuneRun(tr("Controller readiness could not be read. Nothing ran. %1").arg(errorText(e)));
+    }
 }
 
 void LocalConnection::stopTuneRun() {

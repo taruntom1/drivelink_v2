@@ -27,7 +27,7 @@ inline constexpr uint8_t kUnsafePin = 18;
 struct SimChannelState {
     bool open = false;
     /// The channel's class as its last open gave it (the aux link's
-    /// ChannelClass wire value: 1 motor, 2 encoder, 3 servo), 0 for none
+    /// ChannelClass wire value: 1 motor, 2 encoder, 3 servo, 4 closed loop), 0 for none
     /// since the aux booted. A closed channel keeps it.
     uint8_t cls = 0;
     uint16_t motor_magnitude = 0; ///< 0..32767

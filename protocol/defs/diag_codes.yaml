@@ -764,3 +764,15 @@ codes:
   - {source: actuator_aux_servo_pwm, code: 2, name: DriverFault, severity: error, kind: latched, disarms: true, description: "The aux reports a fault on the servo channel; output is stopped. Clears on the next tick without the fault bit whose stop succeeded; ACK_FAULT is still required."}
   - {source: actuator_aux_servo_pwm, code: 3, name: ConfigInvalid, severity: warning, kind: latched, blocks_arm: true, description: "Cross-parameter calibration/limit check failed; output is stopped (even in hold_park) and ARM is blocked until parameters are corrected. Clears automatically when valid."}
   - {source: actuator_aux_servo_pwm, code: 4, name: ConfigRejected, severity: error, kind: latched, blocks_arm: true, description: "The aux refused the channel at CONFIGURE (a pin it lacks, one without a pulse output, a pin conflict, a frequency its timers can't share). The node's ConfigRejectReason record and last_refusal signal give the reason. Clears when a CONFIGURE accepts it."}
+
+  - source: controller_aux_cascade_pid
+    code: 1
+    name: InitFailed
+    severity: error
+    kind: record
+    clears: false
+    arg0: "stage (1 a pin left unset, 2 node unwired or not a link.aux node, 3 the node refused the channel; core 0x100..0x103 retain their meaning)"
+    arg1: unused
+    description: "The closed-loop aux controller failed to start."
+  - {source: controller_aux_cascade_pid, code: 2, name: DriverFault, severity: error, kind: latched, disarms: true, description: "The aux reports a hardware fault on the closed-loop channel. Clears on recovery; ACK_FAULT is still required."}
+  - {source: controller_aux_cascade_pid, code: 3, name: ConfigRejected, severity: error, kind: latched, blocks_arm: true, description: "The aux refused the closed-loop channel at CONFIGURE. The node reports the reason. Clears when a CONFIGURE accepts it."}

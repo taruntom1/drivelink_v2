@@ -37,6 +37,8 @@ struct HarnessError : std::runtime_error
     using std::runtime_error::runtime_error;
 };
 
+enum class WheelLayout { Mock, RawAux, ClosedLoopAux };
+
 class Harness
 {
   public:
@@ -53,11 +55,11 @@ class Harness
     // device loss. The CLI, the library and the agent (--device
     // robot=serial:///dev/pts/N) take the serial:// endpoint the same way.
     //
-    // aux = true (aux controller Phase 5b): the wheels' actuators and feedbacks
-    // are actuator.aux_pwm_dir and feedback.aux_quadrature on a link.aux node
-    // ("aux0", timeout 200 ms) on vdev's bus.sim ("aux_bus"), same labels; the
-    // controllers find them by the same item names.
-    static std::unique_ptr<Harness> start(bool pty = false, bool aux = false);
+    // RawAux uses separate PWM/DIR and quadrature channels on link.aux.
+    // ClosedLoopAux places each cascade and its motor and encoder on one
+    // channel. Both use bus.sim with a 200 ms link timeout and keep the
+    // same controller labels and mapped item names.
+    static std::unique_ptr<Harness> start(bool pty = false, WheelLayout wheels = WheelLayout::Mock);
     ~Harness(); // SIGTERM to the agent, then the vdev; SIGKILL after 5 s; removes the temp dir
 
     Harness(const Harness &) = delete;

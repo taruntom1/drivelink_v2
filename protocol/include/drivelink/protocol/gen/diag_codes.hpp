@@ -26,6 +26,7 @@ enum class Source : uint8_t {
     ActuatorAuxPwmDir = 0x24,
     FeedbackAuxQuadrature = 0x25,
     ActuatorAuxServoPwm = 0x26,
+    ControllerAuxCascadePid = 0x27,
     ImuBno055 = 0x30,
     BusSpi = 0x40,
     BusI2c = 0x41,
@@ -199,6 +200,16 @@ inline constexpr Code kConfigInvalid{81, Source::ActuatorAuxServoPwm, 0x0003, Se
 inline constexpr Code kConfigRejected{82, Source::ActuatorAuxServoPwm, 0x0004, Severity::Error, CodeKind::Latched, true, "ConfigRejected", true, false};
 } // namespace actuator_aux_servo_pwm
 
+namespace controller_aux_cascade_pid {
+/// The closed-loop aux controller failed to start.
+/// arg0: stage (1 a pin left unset, 2 node unwired or not a link.aux node, 3 the node refused the channel; core 0x100..0x103 retain their meaning). arg1: unused.
+inline constexpr Code kInitFailed{83, Source::ControllerAuxCascadePid, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
+/// The aux reports a hardware fault on the closed-loop channel. Clears on recovery; ACK_FAULT is still required.
+inline constexpr Code kDriverFault{84, Source::ControllerAuxCascadePid, 0x0002, Severity::Error, CodeKind::Latched, true, "DriverFault", false, true};
+/// The aux refused the closed-loop channel at CONFIGURE. The node reports the reason. Clears when a CONFIGURE accepts it.
+inline constexpr Code kConfigRejected{85, Source::ControllerAuxCascadePid, 0x0003, Severity::Error, CodeKind::Latched, true, "ConfigRejected", true, false};
+} // namespace controller_aux_cascade_pid
+
 namespace imu_bno055 {
 /// Instance failed to start; esp_err carries the underlying bus or driver error.
 /// arg0: stage: 1 pins, 2 bus, 3 identity/config, 4 calibration restore; core stages 0x100 through 0x103 retain their meaning. arg1: for a port conflict in stage 2, port << 16 | owner type << 8 | owner instance; otherwise unused.
@@ -311,7 +322,7 @@ inline constexpr Code kInitFailed{25, Source::ImuMock, 0x0001, Severity::Error, 
 
 } // namespace codes
 
-inline constexpr size_t kSlotCount = 83;
+inline constexpr size_t kSlotCount = 86;
 
 /// Every live code, indexed by slot.
 inline constexpr std::array<Code, kSlotCount> kCodeTable = {{
@@ -398,6 +409,9 @@ inline constexpr std::array<Code, kSlotCount> kCodeTable = {{
     codes::actuator_aux_servo_pwm::kDriverFault,
     codes::actuator_aux_servo_pwm::kConfigInvalid,
     codes::actuator_aux_servo_pwm::kConfigRejected,
+    codes::controller_aux_cascade_pid::kInitFailed,
+    codes::controller_aux_cascade_pid::kDriverFault,
+    codes::controller_aux_cascade_pid::kConfigRejected,
 }};
 
 } // namespace drivelink::protocol::defs::diag

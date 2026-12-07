@@ -1,0 +1,55 @@
+type: controller.aux_cascade_pid
+type_id: 0x27
+realtime: any
+emergency_stop: true
+description: "A cascade controller that runs its motor and encoder loop on a link.aux node."
+items:
+  - {id: 1, kind: param, name: node, type: u32, flags: [reboot_required], ref: link}
+  - {id: 2, kind: param, name: pwm_pin, type: u8, default: 255, flags: [reboot_required]}
+  - {id: 3, kind: param, name: dir_pin, type: u8, default: 255, flags: [reboot_required]}
+  - {id: 4, kind: param, name: pin_a, type: u8, default: 255, flags: [reboot_required]}
+  - {id: 5, kind: param, name: pin_b, type: u8, default: 255, flags: [reboot_required]}
+  - {id: 6, kind: param, name: pwm_freq_hz, type: u32, unit: Hz, min: 5000, max: 100000, default: 25000, flags: [reboot_required]}
+  - {id: 7, kind: param, name: pullup, type: bool, default: true, flags: [reboot_required]}
+  - {id: 8, kind: param, name: glitch_ns, type: u16, unit: ns, min: 0, max: 10000, default: 1000, flags: [reboot_required]}
+  - {id: 9, kind: param, name: control_hz, type: u16, unit: Hz, min: 1, max: 1000, default: 1000, flags: [locked_while_armed], description: "Control rate on the aux. The board validates the requested rate at CONFIGURE."}
+  - {id: 10, kind: param, name: telemetry, type: enum, values: {basic: 0, full: 1}, default: basic, flags: [locked_while_armed], description: "Full telemetry includes both PID term sets. Basic telemetry omits these terms from the cyclic exchange."}
+  - {id: 16, kind: param, name: mode, type: enum, values: {open_loop: 0, velocity: 1, position: 2}, default: open_loop, tune: true}
+  - {id: 17, kind: param, name: duty_limit, type: f32, min: 0, max: 1, default: 1}
+  - {id: 18, kind: param, name: velocity_limit, type: f32, unit: rad/s, min: 0.001, max: 1000, default: 100}
+  - {id: 32, kind: param, name: vel.kp, type: f32, min: 0, max: 1000, default: 0, tune: true}
+  - {id: 33, kind: param, name: vel.ki, type: f32, min: 0, max: 1000, default: 0, tune: true}
+  - {id: 34, kind: param, name: vel.kd, type: f32, min: 0, max: 1000, default: 0, tune: true}
+  - {id: 35, kind: param, name: vel.d_cutoff, type: f32, min: 0, max: 5000, default: 0, tune: true}
+  - {id: 48, kind: param, name: pos.kp, type: f32, min: 0, max: 1000, default: 0, tune: true}
+  - {id: 49, kind: param, name: pos.ki, type: f32, min: 0, max: 1000, default: 0, tune: true}
+  - {id: 50, kind: param, name: pos.kd, type: f32, min: 0, max: 1000, default: 0, tune: true}
+  - {id: 51, kind: param, name: pos.d_cutoff, type: f32, min: 0, max: 5000, default: 0, tune: true}
+  - {id: 64, kind: param, name: motor_invert, type: bool, default: false, flags: [locked_while_armed]}
+  - {id: 65, kind: param, name: motor_duty_cap, type: f32, min: 0, max: 1, default: 1}
+  - {id: 66, kind: param, name: counts_per_rev, type: f32, min: 1, max: 1000000, default: 1440, flags: [reboot_required]}
+  - {id: 67, kind: param, name: gear_ratio, type: f32, min: 0.001, max: 10000, default: 1, flags: [reboot_required]}
+  - {id: 68, kind: param, name: velocity_cutoff, type: f32, unit: Hz, min: 0, max: 5000, default: 30}
+  - {id: 69, kind: param, name: encoder_invert, type: bool, default: false, flags: [locked_while_armed]}
+  - {id: 256, kind: signal, name: position, type: f32, unit: "rad"}
+  - {id: 257, kind: signal, name: velocity, type: f32, unit: "rad/s"}
+  - {id: 258, kind: signal, name: duty, type: f32, unit: ""}
+  - {id: 259, kind: signal, name: velocity_target, type: f32, unit: "rad/s"}
+  - {id: 260, kind: signal, name: waiting_for_command, type: bool, unit: ""}
+  - {id: 261, kind: signal, name: params_pending, type: bool, description: "True until the node is cyclic and the aux has acknowledged the latest parameters."}
+  - {id: 262, kind: signal, name: state_age_us, type: u32, unit: us, description: "Age of the last state in this epoch. The maximum value denotes no current state."}
+  - {id: 272, kind: signal, name: vel.error, type: f32}
+  - {id: 273, kind: signal, name: vel.p_term, type: f32}
+  - {id: 274, kind: signal, name: vel.i_term, type: f32}
+  - {id: 275, kind: signal, name: vel.d_term, type: f32}
+  - {id: 276, kind: signal, name: vel.integrator, type: f32}
+  - {id: 288, kind: signal, name: pos.error, type: f32}
+  - {id: 289, kind: signal, name: pos.p_term, type: f32}
+  - {id: 290, kind: signal, name: pos.i_term, type: f32}
+  - {id: 291, kind: signal, name: pos.d_term, type: f32}
+  - {id: 292, kind: signal, name: pos.integrator, type: f32}
+  - {id: 512, kind: input, name: velocity_sp, type: f32, unit: rad/s, min: -1000, max: 1000, testgen: true}
+  - {id: 513, kind: input, name: position_sp, type: f32, unit: rad, testgen: true}
+  - {id: 514, kind: input, name: duty_sp, type: f32, min: -1, max: 1, testgen: true}
+  - {id: 768, kind: action, name: reset_integrators, runs_in: loop}
+  - {id: 769, kind: action, name: params_ready, runs_in: loop, results: [{name: ready, type: bool}], description: "Read readiness without changing the controller. True when the node is cyclic and the aux has acknowledged the latest parameters."}

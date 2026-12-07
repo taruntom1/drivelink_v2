@@ -38,6 +38,11 @@ vdev registers `bus.sim`, the simulated aux bus ([mod_bus](../../firmware/compon
 
 A plant thread (`src/aux_plant.cpp`, 1 kHz) moves the encoders: on each simulated aux the k-th encoder channel follows the k-th motor channel, in channel order (the order the aux instances started, which is layout order; a channel the aux opened and then closed keeps its place), as a first-order motor of 2880 counts/s at full duty (2 rev/s at 1440 counts/rev) and a 0.1 s time constant. A count the plant did not write (a freshly booted aux) restarts it from that count, at rest. Servo pulses have no plant. The host suite's `host-aux` (`host/test/aux_smoke.py`) drives it end to end.
 
+`controller.aux_cascade_pid` uses a combined motor and encoder channel.
+Its encoder follows that channel's own motor and the aux's simulated
+control deadlines run between bus exchanges. This lets the same plant
+exercise the controller over a slower I2C connection.
+
 vdev links the shared motor logic for the aux types, so it also has `actuator.pwm_dir`'s and `feedback.quadrature`'s factories, which fail (`src/motor_hw_sim.cpp`); vdev does not register those two types.
 
 ## Transport

@@ -131,6 +131,34 @@ TEST_CASE("aux conformance (DriveLink): closed-loop gains, telemetry, force and 
     }
 }
 
+TEST_CASE("aux conformance (DriveLink): change the closed-loop geometry while disarmed")
+{
+    for (const link::Transport transport : kTransports) {
+        CAPTURE(static_cast<int>(transport));
+        const auto config = transport == link::Transport::Spi
+            ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01, 500, link::Telemetry::Basic)
+            : aux_test::closedLoop(1, 2, 3, 4, 500, link::Telemetry::Basic);
+        Rig rig(boardFor(transport), {config});
+        REQUIRE(rig.engine.setClosedLoopParams(0, aux_test::closedLoopParams()));
+        REQUIRE(rig.toCyclic());
+        const auto first_epoch = rig.slave->activeEpoch();
+        rig.engine.setArmed(true);
+        CHECK_FALSE(rig.engine.setClosedLoopConfig(0, 1000, link::Telemetry::Full));
+        rig.engine.setArmed(false);
+        REQUIRE(rig.engine.setClosedLoopConfig(0, 1000, link::Telemetry::Full));
+        CHECK(rig.engine.closedLoopParamsPending(0));
+        REQUIRE(rig.toCyclic());
+        CHECK(rig.slave->activeEpoch() != first_epoch);
+        CHECK_FALSE(rig.engine.closedLoopParamsPending(0));
+        CHECK_FALSE(rig.hal.enable);
+
+        rig.engine.setArmed(true);
+        rig.engine.setForced(0, false);
+        rig.engine.setClosedLoopCommand(0, {link::ControlMode::Velocity, 1.F, 1});
+        REQUIRE(rig.tickUntil([&] { return rig.engine.reading(0).closed_loop.vel.p_term == .5F; }));
+    }
+}
+
 TEST_CASE("aux conformance (DriveLink): a lost setpoint cannot cross an arm or mode boundary")
 {
     for (const link::Transport transport : kTransports) {

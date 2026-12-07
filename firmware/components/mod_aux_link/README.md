@@ -173,6 +173,34 @@ Tests: the backends against the engine and aux_common over `FakeBus`
 (`test_aux_types_module.cpp`); vdev runs them with a plant
 ([vdev README](../../../host/vdev/README.md#aux-controllers)).
 
+## Closed-loop controller
+
+[`controller.aux_cascade_pid`](../../../docs/protocol/types/controller.aux_cascade_pid.md)
+owns one combined PWM/DIR and quadrature channel on its `link.aux` node.
+Configure the aux pin numbers, then save and reboot to create the channel.
+The node and controller share a loop on either SPI or I2C. `control_hz`
+sets the aux control timer. `telemetry` selects basic state or full PID
+terms, including integrators. The DriveLink loop sets the bus rate.
+Changing the control rate or telemetry while disarmed renegotiates the
+node's CONFIGURE and restages gains for all its closed-loop channels.
+
+The active input's receipt advances the command counter once per receipt
+after the latest ARM or mode boundary. The core emergency-stop list
+sets the channel's force bit from the monitor. The same aux watchdog and
+output reversal rules apply as for a raw motor channel.
+
+The controller publishes the last state, `state_age_us` (maximum with no
+state from the current configuration), and `params_pending`. With basic
+telemetry the PID term signals read zero once new state arrives. PARAM SET
+answers when DriveLink applies the local value. The loop-context
+`params_ready` action returns true when the link is cyclic and the latest
+gain snapshot has been acknowledged. The `reset_integrators` action
+queues one reset and returns Busy if the link is down or another reset
+is pending.
+
+The native suite checks descriptor parity, the force bit before loop
+disarm, live reconfiguration and fresh receipts on both simulated buses.
+
 ## Timeout
 
 The aux watchdog timeout is `timeout_ms`, or with 0 (the default) the floor:

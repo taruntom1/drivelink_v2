@@ -51,6 +51,7 @@ add_executable(drivelink-vdev
   ${COMPONENTS}/mod_aux_link/src/module.cpp
   ${COMPONENTS}/mod_aux_link/src/backends.cpp
   ${COMPONENTS}/mod_aux_link/src/aux_types.cpp
+  ${COMPONENTS}/mod_aux_link/src/aux_controller.cpp
   ${COMPONENTS}/mod_aux_link/src/native/reset_line_native.cpp
   ${COMPONENTS}/mod_bus/src/sim/bus_sim.cpp)
 target_include_directories(drivelink-vdev PRIVATE ${COMPONENTS}/mod_servo/include

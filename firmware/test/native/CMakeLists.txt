@@ -94,6 +94,7 @@ set(FIRMWARE_SOURCES
     ${COMPONENTS_DIR}/mod_aux_link/src/module.cpp
     ${COMPONENTS_DIR}/mod_aux_link/src/backends.cpp
     ${COMPONENTS_DIR}/mod_aux_link/src/aux_types.cpp
+    ${COMPONENTS_DIR}/mod_aux_link/src/aux_controller.cpp
     ${COMPONENTS_DIR}/mod_aux_link/src/native/reset_line_native.cpp
     ${COMPONENTS_DIR}/mod_bus/src/sim/bus_sim.cpp
 )

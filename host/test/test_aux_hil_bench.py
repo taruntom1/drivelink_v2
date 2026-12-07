@@ -92,7 +92,7 @@ class EvidenceTest(unittest.TestCase):
 class RecoveryTest(unittest.TestCase):
     def test_drive_sends_values_before_prefix_only_keepalives(self):
         cli = Mock()
-        args = SimpleNamespace(transport='spi')
+        args = SimpleNamespace(transport='spi', case='motor')
         runner = bench.Bench(cli, args, {})
         runner.loop = 0
         runner.drive(['38:0:512'], [.5], 2)

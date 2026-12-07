@@ -53,6 +53,7 @@ Monitor estimates incoming serial load at the 921600 baud 8N1 baseline, or 92,16
 ## Tune session (H2e-2)
 
 - Auto re-run uses the Run path while Tune is visible, after gains settle for 0.5 seconds and differ from the last run. It requires an explicit Run under this window's current ARM. DISARM, faults, Boot, link loss or changing controller require a new Run. A gain change during a run sends STOP and ABORT once, discards the run and holds the controller at zero until STATUS confirms the signal stopped.
+- For a controller offering `params_ready`, Tune and Identify wait up to five seconds for the controller to acknowledge the latest gains before setting up capture and starting the test signal. Stop, a changed ARM or a lost lease cancels the wait.
 - Opening a session changes only local state and requires a new Run before Auto re-run. Restore matches controller type, label and gain names, then checks value types and ranges. Session files use versioned JSON with validated input, and imported strings render as plain text. [Session codec](backend/tune_session.cpp)
 - Recovery autosaves a copy after one second of changes and writes immediately on device change or close. A recovered file stays available until the operator chooses Restore or Discard, except that a newly recorded run can replace it. Explicit save, open and discard fence pending writes before removing the recovery file.
 

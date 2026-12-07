@@ -166,6 +166,9 @@ public:
     /// arm/mode transition. The engine serializes that boundary on the wire.
     /// Only setForced is cross-context.
     void setClosedLoopCommand(size_t channel, const link::ClosedLoopCommand &command);
+    /// Change the aux rate and cyclic layout while disarmed. The engine
+    /// negotiates a new session and stages the saved gain snapshots again.
+    bool setClosedLoopConfig(size_t channel, uint16_t rate, link::Telemetry telemetry);
     /// The engine assigns the address and coalesces identical snapshots.
     bool setClosedLoopParams(size_t channel, const link::ClosedLoopParams &params);
     bool closedLoopParamsPending(size_t channel) const;

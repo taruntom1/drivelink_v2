@@ -1823,7 +1823,7 @@ the two-board digital probes.
 
 ### Phase 8 — Closed-loop motor
 
-  Next: 8b is done. Plan 8c after the 8b PR merges.
+  Next: Complete the Phase 8c powered bench gate before merge.
 
 - **Decisions (2026-12-06):** Split into 8a (wire), 8b (aux runtime
   and timing) and 8c (DriveLink, host and powered bench). Bump the aux link
@@ -1938,16 +1938,44 @@ gate passing, and both S3 profiles built.
 
 #### 8c — DriveLink and host integration
 
-Register the new controller, exercise the vdev plant and wait for applied
-gains from Tune, Identify and testgen. Verify descriptor parity, emergency
-force and the agent and ROS paths. Complete the Phase 8 software and
-powered bench gate above.
+Next: Run the powered SPI and I2C bench checks when the equipment is available.
 
-  Bind the module's active-mode input receipt to the link engine's command
-  counter. Advance it on a receipt after the latest ARM or mode boundary.
-  Use the engine's parameter acknowledgement and reset APIs. In vdev, give
-  the simulated closed-loop motor and encoder the same channel index and
-  service the aux's control timer independently of bus transfers.
+**Decisions (2026-12-06).** Reconfigure the control rate and telemetry while
+disarmed. Tune, Identify and CLI testgen use a read-only `params_ready`
+action discovered by name. Keep the PARAM SET reply at local acceptance.
+If the powered setup remains unavailable, open a draft PR into
+`aux_controller` and leave the powered gate pending for completion before
+merge. The operator confirmed the bare harness and approved the disarmed
+COM3/COM5 run with GPIO 1/2/6/7, the driver supply off, and restoration of
+both images and the saved layout.
+
+**Implementation checklist** (estimated 3,100–3,800 changed lines)
+
+- [x] Define the controller and diagnostics in `protocol/defs/`, generate
+  descriptors and register its `mod_aux_link` factory in firmware and vdev.
+  Use the active input's receipt after ARM or the mode boundary to advance
+  the command counter. Bind gain snapshots, reset acknowledgements, state
+  and emergency force. Cover descriptor parity, reconfiguration, lost
+  frames and watchdog force in firmware native tests.
+- [x] Simulate control deadlines between bus exchanges in `mod_bus` and
+  couple the motor and encoder on the same channel in `host/vdev`. Extend
+  native SPI and I2C conformance, the host vdev smoke, the agent scenario
+  and ROS integration.
+- [x] Share gain readiness handling across `host/libdrivelink`, CLI testgen
+  and the GUI Tune and Identify start paths. Verify delayed acknowledgement,
+  timeout and cancellation with the vdev host and GUI tests. Update the
+  firmware, host and vdev references.
+- [x] Pass `gen native fw fw-nolog host-win aux-native aux-s3 agent ros`
+  with zero warnings. With operator approval verify disarmed SPI and I2C
+  operation and restore the two images and saved layout. Retain the powered
+  [bench criteria](../hardware-checklist.md#closed-loop-motor-phase-8c) until
+  the hardware results are recorded.
+
+The nine software checks passed at `42a01ca`. The disarmed smoke passed
+on SPI at 10 MHz / 1 kHz and I2C at 100 kHz / 25 Hz, including a live
+change from basic to full telemetry. Both images and the saved layout
+were restored. The [hardware log](../hardware-log.md) records the run.
+The powered checklist remains a gate for merge.
 
 ### Phase 9 — STM32F411 target
 

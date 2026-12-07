@@ -1523,7 +1523,7 @@ def scenario_S_aux_layout(ctx):
     vdev, vdev_url = start_vdev('vdev-aux', ctx['vdev'], ctx['tmp'] / 'aux')
     agent = Proc('agent-aux', [ctx['agent_exe'], '--port', '0', '--token', TOKEN, '--device', f'aux={vdev_url}',
                                '--retry-ms', '300', '--no-advertise'])
-    bus_sim, link, servo = 0x42, 0x48, 0x26
+    bus_sim, link, servo, cascade = 0x42, 0x48, 0x26, 0x27
 
     def run(*command):
         return data(cli(url, *map(str, command), device='aux', token=TOKEN))
@@ -1545,12 +1545,17 @@ def scenario_S_aux_layout(ctx):
         wait_for(lambda: run('info'), 'the device through the agent')
         names = {t['type']: t['name'] for t in run('types')}
         expect(names.get(bus_sim) == 'bus.sim' and names.get(link) == 'link.aux'
-               and names.get(servo) == 'actuator.aux_servo_pwm', 'aux types by name', names=names)
+               and names.get(servo) == 'actuator.aux_servo_pwm'
+               and names.get(cascade) == 'controller.aux_cascade_pid', 'aux types by name', names=names)
         bus = run('add', bus_sim, 'aux_bus', 0)['instance']
         node = run('add', link, 'aux0', 0)['instance']
         arm = run('add', servo, 'aux_servo', 0)['instance']
+        pid = run('add', cascade, 'aux_pid', 0)['instance']
+        items = {item['name']: item['id'] for item in run('items', cascade)}
+        prefix = f'{cascade}:{pid}'
+        pins = dict(node=(link << 8) | node, pwm_pin=1, dir_pin=2, pin_a=3, pin_b=4)
         run('set', f'{link}:{node}:1={(bus_sim << 8) | bus}', f'{servo}:{arm}:14={(link << 8) | node}',
-            f'{servo}:{arm}:1=5')
+            f'{servo}:{arm}:1=5', *(f'{prefix}:{items[name]}={value}' for name, value in pins.items()))
         run('save')
         run('reboot')
         # The node raises LinkDown at start and clears it once the link is
@@ -1563,12 +1568,15 @@ def scenario_S_aux_layout(ctx):
             return False
         wait_for(cyclic, 'a cyclic link (LinkDown cleared)')
         states = {(r['type'], r['instance']): r['state'] for r in run('instances')}
-        expect(states.get((servo, arm)) == 0 and states.get((link, node)) == 0, 'the aux instances run',
-               states=states)
+        expect(all(states.get(key) == 0 for key in ((servo, arm), (link, node), (cascade, pid))),
+               'the aux instances run', states=states)
+        ready = f'{prefix}:{items["params_ready"]}'
+        run('set', f'{prefix}:{items["vel.kp"]}=0.25')
+        wait_for(lambda: run('action', ready)['values'][0] == 1, 'the latest gain acknowledgement')
     finally:
         agent.kill()
         vdev.kill()
-    return 'bus.sim, link.aux and an aux servo added, saved and rebooted through the agent: the link is cyclic'
+    return 'aux servo and closed-loop motor saved and rebooted through the agent, with live gains acknowledged'
 
 
 def scenario_Q_group_limits(ctx):
