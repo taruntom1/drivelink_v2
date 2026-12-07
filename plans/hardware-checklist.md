@@ -5,6 +5,7 @@ Run these checks as the equipment becomes available. [Bench instructions](../doc
 - Record each run in the [hardware log](hardware-log.md) with the build, setup and check IDs. Cite one result for multiple IDs where it meets each criterion. Retire checks after they pass and their results are logged.
 - Add future deferred checks here with the command, equipment, verification and pass criteria. Dry-run the same script against vdev or the bare board with mock modules.
 - Before each powered motor procedure, put the wheels off the ground, use a current-limited supply and a low duty cap, and keep a hand on the power switch. For floor bring-up, lower the wheels at the script's prompt after verifying polarity. Restore layouts, settings and normal firmware as each procedure requires.
+- [HIL automation](hil_automation/status.md) is automating the checks that need no powered motor. As each one becomes automated, its entry gets an `Automated by:` line.
 - Follow the [Pi setup](https://taruntom1.github.io/drivelink_v2/pi/prepare/) and [ROS 2 setup](https://taruntom1.github.io/drivelink_v2/ros/install/) for released packages. Correct the guide if a physical run exposes a difference.
 
 ## Motor, encoder and scope

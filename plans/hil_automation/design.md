@@ -1,0 +1,557 @@
+# HIL automation — Design
+
+[Roadmap](roadmap.md) · [Status](status.md). Feature branch `hil_automation`,
+cut from `aux_controller` on 2026-12-07.
+
+The goal is to run every hardware check that needs no powered motor
+unattended: with one command, every night, and with structured evidence
+that drafts the hardware log row. A new module's bench test should be
+about 50 lines with no new plumbing. Powered motion, a real IMU's
+calibration, the Pi and the robot on the floor stay manual (§10).
+
+---
+
+## 1. Where we start
+
+Measured on `aux_controller` at `d4b85be`.
+
+- **Scripts.** About 20 bench scripts:
+  - `host/test/*_smoke.py`, `aux_bus_bench.py`, `aux_hil_bench.py`,
+    `ros_*_check.py` and `deploy_check.py`, which drive `drivelink-cli`, one
+    process per command.
+  - `firmware/test/uart_comm/`, raw pyserial. Its pytest suite needs the
+    HIL app flashed.
+
+  A person runs them one at a time on COM3 (protocol), COM4 (console) and
+  COM5 (aux console). `aux_hil_bench.py` alone has 19 operator
+  `checkpoint()` prompts.
+- **No automation.** `tools/validate.py` never opens a port, and its report
+  always says `hardware_status: not_run`. CI uses only GitHub-hosted
+  runners and builds the HIL app without running it.
+- **Duplicated plumbing.** One person running the scripts by hand never
+  forced them to share code:
+  - 9 CLI wrappers, with timeouts of 20, 25, 30, 60 or 360 s.
+  - 6 reconnect loops.
+  - 5 snapshot/restore variants. The most robust is
+    `aux_bus_bench.restore_layout`, which keeps a recovery file.
+  - 2 console captures, each with its own copy of the stack-mark regex.
+  - `--port` in some scripts and `--endpoint` in others.
+  - Reports in some scripts and not in others.
+
+  `motor_smoke.py`'s `Device`, `preflight` and `restore` act as the shared
+  library.
+- **No electrical loopback.** Floating pins are only checked as "count = 0".
+  Frequency and pulse width are read off a scope by hand (`motor_smoke.py`
+  `--freq-check`, checklist S5-2), and the waveform numbers are typed into
+  `wave.json`.
+- **Hand-kept records.** `plans/hardware-log.md` has 125 prose rows written
+  by hand. `plans/hardware-checklist.md` has about 24 deferred checks plus
+  13 deferred aux rows.
+- **Already working on vdev.** Many scripts take `--endpoint` and already
+  run on vdev in CTest: `integration.py`, `host-identity`, `host-servo` and
+  `host-aux`. The same test code reaching both targets is the base this
+  design builds on.
+
+## 2. Principles
+
+1. **One test, two targets.** A HIL test runs against vdev in CI and against
+   the board on the bench (`--target vdev|bench`). The bench path can't rot
+   unnoticed, and most of a new test is debugged without hardware.
+2. **The device describes itself.** Tests find types, items, ids and limits
+   in the descriptor (host rules). They hard-code only what the test is
+   about.
+3. **Timing comes from devices.** Never time anything with host clocks over
+   the CH343 (`docs/bench.md`, "Status backlog"). Use device timestamps and
+   counters, or fixture edge timestamps.
+4. **Always restore, with a record.** Every run snapshots the layout and
+   settings to an on-disk recovery record before the first change. It
+   restores and verifies at the end, and prints the recovery command if the
+   restore fails. The runner always flashes the normal image back and checks
+   that bench commands are refused.
+5. **Evidence first.** Every run writes one report with the same schema. The
+   log row, the PR's bench section and the checklist status come from it.
+6. **Safety rules don't move silently.** The only rule change is the
+   standing harness approval (§9). It is written into `CLAUDE.md` and
+   `docs/bench.md` in the PR that implements it. Powered runs ask every
+   time.
+7. **Use what is there.** Build on `motor_smoke.Device`,
+   `aux_bus_bench.restore_layout` and `save_recovery`,
+   `loop_affinity_smoke.observe_console`, `tools/bench_fw.py`,
+   `tools/wsl_serial.py` and `validate.py`'s `Step` and `idf_env`. Don't
+   write them a second time.
+
+## 3. Architecture
+
+```
+            tools/hil.py  (runner: lock, preflight, images, suites, rerun, report, log)
+                 │
+                 ▼
+        pytest  host/test/hil/  (markers, fixtures, --target vdev|bench)
+                 │
+                 ▼
+        host/test/bench/  (library)
+   cli · endpoints · vdev · layout · console · stacks · wait · evidence · fixture
+        │               │                  │                     │
+        ▼               ▼                  ▼                     ▼
+  drivelink-cli     drivelink-vdev    COM4 / COM5 consoles   RP2350 fixture (USB CDC)
+  serial://COMx                                              harness ⇄ DriveLink pins
+        │                                                         │
+        └──────────────────── DriveLink (COM3) ◄──────────────────┘
+                              aux S3 devkit (COM5) ◄── aux bus harness
+```
+
+`bench.local.toml` (§6) tells the runner and the fixtures what is on this
+bench: boards, ports, harness and equipment.
+
+## 4. Bench library — `host/test/bench/`
+
+This is a Python package next to the scripts. A script in `host/test/` runs
+with its own directory on `sys.path`, so `from bench import …` works with no
+install.
+
+| Module | Contents | Built from |
+|---|---|---|
+| `cli.py` | `Device(cli, endpoint)`: `__call__`, `frames`, `refused`, `connect`, `reboot`. One timeout policy: 20 s by default, longer per command where needed. `retryable_rejection`. A REBOOT-then-`info` poll that never resends a mutation | `motor_smoke.Device`, `integration.cli` |
+| `endpoints.py` | Resolve a role (`main`, `main-console`, `aux-console`, `fixture`) to a port from the inventory by USB serial number (pyserial `list_ports`). Gives `serial://COMx` or `/dev/…` | new |
+| `vdev.py` | Start vdev (`--port 0 --state <tmp>`), read `READY`, stop it; a context manager | `integration.py`, `aux_smoke`, `identity_smoke` |
+| `layout.py` | `Snapshot` (device id, instances, refs, values, temporary labels), `preflight()`, `restore_layout()` with the recovery record, `require_saved_layout()` | `aux_bus_bench`, `motor_smoke.preflight` |
+| `console.py` | Console capture with DTR/RTS low before opening; a context manager that returns the lines | `loop_affinity_smoke.observe_console`, `aux_hil_bench.capture_console` |
+| `stacks.py` | Stack-mark parser and the stack gate (§7.3) | both regex copies |
+| `wait.py` | `wait_until(predicate, what, timeout)` | `aux_smoke.wait` and five others |
+| `evidence.py` | Run directory, report writer (§7.1), file registration | `aux_hil_bench` report |
+| `fixture.py` | Fixture client (Phase C) | new |
+
+**How scripts move over.** Each script keeps its command line. Its private
+helper is replaced with the library's. `motor_smoke.py` keeps re-exporting
+`Device` and `retryable_rejection` until the last script that imports them
+from it has moved. Unit tests use a fake CLI, as `test_aux_bus_bench.py`
+does, and land with the library.
+
+## 5. pytest harness — `host/test/hil/`
+
+- **Options.**
+  - `--target vdev|bench`.
+  - `--cli` and `--vdev` (vdev only).
+  - `--inventory` (bench only; default `bench.local.toml` at the repo root).
+  - `--evidence <dir>`.
+  - `--allow-powered`: never set by the runner on its own; asked at an
+    interactive terminal.
+- **Marker.** Every test carries one:
+
+  ```python
+  @pytest.mark.hil(needs=('bare',), image='normal', drives=('pwm', 'dir'),
+                   checklist=('S5-2',), targets=('vdev', 'bench'))
+  ```
+
+  - `needs` names equipment tags: `bare`, `console`, `aux-pair`, `fixture`,
+    `imu`, `motor`, `servo`. The inventory provides the tags. A test whose
+    tags are missing is reported as **deferred** with the missing tag, not
+    skipped silently.
+  - `image` is `normal`, `bench`, `hil-app` or `aux-spi`/`aux-i2c` for the
+    aux.
+  - `drives` names the pin roles the test drives (§9).
+  - `checklist` names the checklist IDs this test can satisfy.
+  - `targets` restricts where the test runs.
+- **Fixtures.**
+
+  | Fixture | Scope | What it gives |
+  |---|---|---|
+  | `bench` | session | The inventory, or a vdev stand-in |
+  | `device` | session | A connected `Device` after preflight |
+  | `layout` | function | Snapshot with a recovery record; restore and verify in teardown |
+  | `console` | function | COM4 capture |
+  | `aux_console` | function | COM5 capture |
+  | `vdev` | module | A started vdev |
+  | `fixture` | session | The fixture client after self-qualification (Phase C) |
+  | `evidence` | function | Directory and metrics recorder |
+
+- **Existing scripts.** In the first step, a test calls the script's
+  `run()`-style function with a library `Device`, so nothing is rewritten
+  twice. Scripts become thin command-line wrappers over the same functions.
+  `firmware/test/uart_comm/` (already pytest) is collected under the
+  `hil-app` image.
+- **CTest.** A `host-hil-vdev` test runs the harness with `--target vdev` in
+  `host-win` and `host-linux`. It replaces the separate vdev CTests as their
+  scripts move over. pytest must be present in CI and in
+  `tools/setup_linux.sh`; Phase A1 checks this.
+
+## 6. Bench inventory and lock
+
+`bench.local.toml` sits at the repo root and is gitignored.
+`docs/bench.example.toml` is committed and checked by a unit test.
+
+```toml
+[bench]
+name = "desk-1"
+
+[boards.main]            # DriveLink
+device_id = "…"          # as `info` reports it; preflight refuses another board
+protocol = { usb_serial = "5A7B…", role = "main" }   # CH343 → COMx
+console  = { usb_serial = "…", role = "main-console" }   # native USB
+
+[boards.aux]             # second S3 devkit
+console = { usb_serial = "…", role = "aux-console" }
+images = ["aux-spi", "aux-i2c"]
+
+[harness]
+revision = "v1"          # §8.6 pinout; "none" for a bare board
+unconnected = [1, 2, 39, 40, 41, 42, 47]   # declared bare: safe to drive unloaded
+[harness.roles]          # role → DriveLink GPIO, when wired to the fixture
+pwm = 39
+dir = 40
+
+[equipment]
+tags = ["bare", "console", "aux-pair"]     # + "fixture", "imu", "motor" …
+driver_supply = false    # must be false for any unattended run
+motor = false
+
+[fixture]
+usb_serial = "E661…"
+```
+
+- **Lock.** `build/hil/bench.lock` holds the owner (PID, host, command,
+  start time). `hil.py lock` shows it. A stale lock, whose process is gone,
+  is taken over with a note in the report. Every runner entry point takes
+  the lock. `wsl_serial.py run` and the GUI bench checks get a "lock held"
+  warning in Phase A3. The rule "check that nobody else uses the board"
+  becomes a check.
+
+## 7. Runner — `tools/hil.py`
+
+```
+hil.py run [--suite bare|bare-bench|aux-pair|fixture|nightly] [--affected [BASE]] [--only EXPR] [--keep-image]
+hil.py status            # inventory, ports present, boards answering, lock, last run
+hil.py lock | unlock     # take or show the bench lock
+hil.py review RUN        # validate added evidence offline (as aux_hil_bench --review)
+hil.py log RUN [--write] # draft the hardware-log row
+```
+
+A run goes through these steps:
+
+1. **Lock and inventory.** Take the lock and load the inventory. Refuse if
+   `driver_supply` or `motor` is true and `--allow-powered` was not given
+   at an interactive terminal.
+2. **Preflight per board.** The port is present, `info` answers, the
+   `device_id` matches, the board is disarmed, nothing is pending and it is
+   not in safe mode.
+3. **Images.** Group the selected tests by `image`. Build through
+   `bench_fw.py` (new mode `hil-app`) and flash only when the running app's
+   ELF SHA differs from the build's. Find the SHA the way `jtag.py` does.
+4. **Run pytest** per image group, with JUnit XML and the evidence
+   directory.
+5. **Rerun.** A failed test runs once more on its own, following
+   `docs/bench.md` ("rerun once before suspecting the firmware"). The
+   report keeps both results. "Pass after rerun" is its own verdict and is
+   counted.
+6. **Restore.** Flash `normal` and check that `bench-crash` is refused,
+   with the same result the hardware log records after every restore. Restore the aux devkit's
+   recorded image. Verify that every board is disarmed.
+7. **Report** (§7.1), unlock, and exit with 0 (pass), 1 (fail), 2
+   (pending or deferred only) or 3 (harness error).
+
+**Suites** are marker expressions over `needs` and `image`:
+
+| Suite | Contents |
+|---|---|
+| `bare` | Tests that need only `bare`/`console` on the normal image |
+| `bare-bench` | `bare` plus the `bench` image tests (stall, crash, safe mode) |
+| `aux-pair` | Tests that need both devkits |
+| `fixture` | Tests that need the fixture |
+| `nightly` | Everything the inventory can satisfy |
+
+**Affected selection.** A table in `hil.py` maps path prefixes to marker
+expressions: `firmware/components/mod_servo` runs the servo tests plus the
+core smoke, and `firmware/components/core` runs `bare`. `--affected BASE`
+uses `validate.py`'s git diff helper. A change under `firmware/` that the
+table doesn't cover selects `bare`.
+
+### 7.1 Report — `build/hil/<run-id>/report.json`
+
+`<run-id>` is `YYYYMMDD-HHMMSS-<sha7>`.
+
+```json
+{
+  "schema": 1,
+  "run": {"id": "…", "git": {"sha": "…", "dirty": false, "branch": "…"}, "suite": "bare", "started": "…", "ended": "…"},
+  "bench": {"name": "desk-1", "inventory_sha": "…", "harness": "v1", "tags": ["bare", "console"]},
+  "boards": {"main": {"device_id": "…", "port": "COM3", "images": [{"mode": "normal", "elf_sha": "…", "version": "…"}]}},
+  "tests": [{"id": "hil/test_core.py::test_smoke", "verdict": "pass", "rerun": false,
+             "duration_s": 12.3, "metrics": {}, "evidence": ["…"], "checklist": []}],
+  "stacks": {"main": {"core_cfg": 2632}},
+  "restore": {"image": "normal", "bench_refused": true, "disarmed": true, "layout_verified": true},
+  "verdict": "pass"
+}
+```
+
+Verdicts:
+
+- `pass`, `fail`
+- `pass-after-rerun`
+- `pending`: evidence waits for review, such as an external waveform.
+- `deferred`: equipment is missing, and the missing tags are named.
+- `error`: the harness itself failed.
+
+### 7.2 Log and checklist
+
+- `hil.py log RUN` drafts the `hardware-log.md` row in its present format:
+  date, step, what ran (suite, build SHA and ELF hash, ports, board), the
+  result (counts, numbers, stack marks, restore state) and the evidence
+  path. `--write` inserts it at the top of the table. The prose a person
+  adds goes in a `note` field.
+- **Checklist IDs.** Each checklist entry keeps its markdown and gains a
+  stable ID if it lacks one, plus an `Automated by:` line that names the
+  test. A run prints the deferred checks it satisfied. The checklist stays
+  markdown: a YAML source rendered to markdown would add a generator for no
+  gain.
+
+### 7.3 Stack gate
+
+`stacks.py` reads the COM4 marks during console-enabled tests. It fails a
+run when any task has 1024 bytes free or fewer (the `docs/bench.md` rule).
+It also fails when a task drops more than 256 bytes below its entry in
+`host/test/hil/stack_baseline.json`. The baseline holds the minimum free
+bytes per task, by image, and is changed deliberately in a PR that says
+why.
+
+## 8. Tests the automation unlocks
+
+### 8.1 Bare-board suite (Phase A)
+
+These scripts and smokes move into the harness, each with its present pass
+criteria:
+
+- `hardware_smoke`
+- `smoke_protocol_firmware`, `smoke_core_firmware`, `smoke_safety_firmware`
+  (`--bench`, `--wdt`) and `smoke_sources_firmware`
+- `capture_smoke` and `testgen_smoke` (mock)
+- `loop_affinity_smoke` with the console
+- `time_smoke`
+- `identity_smoke`
+- `motor_smoke` (mock, `--no-motor`, `--pool-check`, `--stall` on the bench
+  image)
+- `servo_smoke --no-servo`
+- `imu_smoke --missing-sensor`
+- `aux_bus_bench`
+- the `link_probe` rate trial (no pin change)
+- `ota_smoke` (baseline and candidate)
+- the `pytest_uart_comm` suite on the HIL app
+
+### 8.2 Descriptor-driven conformance
+
+One generic test works through every type in `types` that the bench can
+host:
+
+1. Add it on a fitting loop.
+2. Set each item to its default, minimum and maximum from the descriptor.
+   A refused value must come back with the documented result.
+3. Save and reboot.
+4. Read everything back.
+5. Run its no-effect actions.
+6. Remove it and verify the restore.
+
+On vdev it covers every type. On the bench, types with pins take them from
+the inventory's `unconnected` list (§9), and types that need a peer, such
+as `link.aux` without its bus, are listed with a reason. A new module gets
+this coverage with no test code. `docs/adding-a-module.md` gains a step:
+check that the conformance run covers it, and add a dedicated HIL test when
+behaviour needs more than this.
+
+### 8.3 Fixture tests (Phases C–E)
+
+| Capability | Tests |
+|---|---|
+| Edge timestamps | PWM frequency and duty sweep across the six MCPWM operators (Runtime settings 3, `--freq-check`); servo pulse width and period (S5-2); time from DISARM or the watchdog to safe outputs; DIR held until a full zero-duty period (reversal rule) |
+| GPIO read and drive | Enable and force lines, interlocks |
+| Quadrature out | Count, direction, velocity estimate against a known rate, overflow, glitch rejection, filter |
+| Plant emulator | Closed-loop velocity and position tracking, testgen step and chirp, Tune and plant identification against a known plant, `--stall` with physical effect visible (the encoder stops) |
+| I2C target (BNO055) | IMU signals and scaling (#136), missing and late sensor, NACK, clock stretch, held lines, calibration save and restore |
+| UART endpoint | Runtime settings 5b real pin-change trial |
+| Aux bus tap and faults | Phase 12 digital fixture rows |
+
+## 9. Safety model: standing harness approval
+
+**Rule change**, approved in principle by the user on 2026-12-07. It is
+written into the root `CLAUDE.md` ("Hardware checks") and `docs/bench.md` in
+Phase A3. Until then, the present rule applies: ask before driving output
+pins.
+
+An automated run (`tools/hil.py`, manual or nightly) may drive a DriveLink or
+aux output pin without asking when all of these hold:
+
+1. The pin is in the inventory as wired to the declared harness revision
+   (`harness.roles`) or as unconnected (`harness.unconnected`). Tests take
+   pins from the inventory by role, never as literals. The runner refuses a
+   test whose `drives` roles the inventory lacks.
+2. The inventory declares `driver_supply = false` and `motor = false`, and
+   no `motor`, `servo` or `imu` hardware is attached to a driven pin.
+3. Preflight passed: the right board by `device_id`, disarmed, nothing
+   pending, the lock held.
+4. Teardown restores the layout, the normal image and the disarmed state.
+   On any failure the report records whether that was verified.
+
+Anything else asks per run, as today: a test that needs `motor` or `servo`
+power, a pin outside the inventory, or a JTAG write. Powered tests need
+`--allow-powered` at an interactive terminal, so the nightly job can never
+run them. The fixture drives DriveLink's EN and GPIO0 only open-drain (it
+pulls low or releases), so it can't fight the devkit's own reset circuit.
+
+## 10. What stays manual
+
+- Powered motor and encoder checks: F5a/F5b with a motor, H2e Tune on a
+  motor, the Phase 12 powered gate.
+- A real BNO055's full 3/3/3/3 calibration (F6).
+- The servo with its supply (S5-3).
+- The Pi 5, its UART wiring and the packages (H3b-2, H3c, H3d, F8).
+- ROS on stands and on the floor (H4a–H4d).
+- The 400 kHz aux I2C retest with external pull-ups, until the fixture
+  harness carries pull-ups.
+
+The runner can still run a manual check's preflight and evidence steps
+with `--allow-powered`, and the report is the same.
+
+## 11. Electrical loopback — decision
+
+With a programmable fixture, loopback becomes the **fixed harness between
+DriveLink and the fixture**. DriveLink's outputs go to fixture inputs, and
+fixture outputs (quadrature, I2C target, faults) go to DriveLink's inputs.
+Self-loops on DriveLink alone, an output jumpered to one of its own inputs,
+are **not built**. Two reasons:
+
+- They need a bench-only probe opcode to read the input, which is a wire
+  change.
+- They measure less than the fixture does: no sub-microsecond timestamps,
+  no quadrature with known phase, no protocol emulation.
+
+Two passive loops remain:
+
+1. **The fixture's self-qualification loop.** Some fixture outputs are
+   jumpered to its own inputs. Before every fixture run, the fixture
+   measures its own generated PWM and quadrature and fails if the error
+   exceeds its stated resolution. Phase 12 already asks for this ("verify
+   the fixture's timing and clean pass-through").
+2. **The S3↔S3 aux bus harness** (Phase 7). It stays. Phase E has the
+   fixture tap or sit between the boards on it.
+
+## 12. Fixture — RP2350
+
+**Choice.** The fixture is an RP2350 board (Pico 2 class), with RP2040 as a
+fallback. The reasons:
+
+- Its PIO state machines (12 on the RP2350) handle edge-accurate capture,
+  quadrature generation and I2C/SPI target emulation with bit-level faults.
+- It is 3.3 V, like the S3, and costs little.
+- USB CDC to the host.
+
+The STM32H723 planned for aux Phase 12 is revisited at Phase E (§12.5).
+
+### 12.1 Firmware — `fixture/`
+
+- A new top-level directory using the Pico SDK (C/C++). It gets its own
+  `CLAUDE.md` and README.
+- A `validate.py` check, `fixture`, builds it with zero warnings, and CI
+  gets a job for it.
+- Pure logic (command codec, plant model, quadrature schedule, BNO055
+  register model) builds natively with native tests.
+- The version follows the root `VERSION` (`tools/version.py`).
+
+### 12.2 Host protocol
+
+- **Framing.** COBS-framed binary over USB CDC with a CRC-16 per frame.
+- **HELLO.** Gives the fixture protocol version, firmware version, board
+  ID, capability list and channel map. The host refuses a version it
+  doesn't know: no backward compatibility, the same rule as the DriveLink
+  wire.
+- **Control.** Small request/response messages: configure channel, start,
+  stop, set output, reset target, query.
+- **Bulk.** Edge-timestamp streams in their own message type, so traces
+  don't block control.
+- **Specification.** `fixture/docs/protocol.md`. It is separate from the
+  DriveLink wire and versioned on its own.
+
+### 12.3 Channels
+
+- **Capture.** Up to 8 inputs. Each edge is timestamped by a PIO counter at
+  the system clock (6.7 ns at 150 MHz). The firmware reduces edges to
+  period, high time and edge counts, or streams raw edges.
+- **Outputs.** Static levels, quadrature (rate, direction, index,
+  glitches, A/B skew) and the plant emulator (D1).
+- **Bus targets.** An I2C target (BNO055 register model, faults) and a UART.
+- **Reset lines.** Open-drain only: DriveLink EN and GPIO0, aux EN and
+  GPIO0.
+
+### 12.4 Self-qualification
+
+A run starts with these steps:
+
+1. Generate PWM at three frequencies and quadrature at two rates on the
+   loop pairs.
+2. Measure them.
+3. Compare against the fixture's stated resolution.
+4. Record the result in the report.
+
+The run refuses to start if the error is out of range.
+
+### 12.5 Harness v1 — DriveLink pin plan (tentative; final in Phase C)
+
+The bench pins collide. Actuator PWM and DIR are on 4/5, which are also the
+aux I2C pins. 10–13 are aux SPI, and 14/15 are the buses' `boot0` lines in
+`aux_bus_bench`. Harness v1 therefore uses other pins:
+
+| Role | DriveLink GPIO | Fixture side |
+|---|---|---|
+| `pwm`, `dir` | 39, 40 | capture 0, 1 |
+| `servo` | 41 | capture 2 |
+| `enc_a`, `enc_b` | 17, 18 | quadrature out |
+| `imu_sda`, `imu_scl` | 8, 9 (the example IMU's) | I2C target |
+| `uart_tx`, `uart_rx` | 47, 21 | UART |
+| `en`, `boot` | EN, GPIO0 | open-drain |
+
+- Every signal line gets a 330 Ω series resistor, and the grounds are
+  common.
+- The strapping pins (0 except as BOOT, 3, 45, 46) and 38/48 stay free.
+- Pin 42 stays free for the BNO055 bench wiring (41/42) used in the latest
+  run.
+- The final pinout and photos go in `docs/bench.md`.
+
+At Phase E, either the RP2350's PIO captures and injects faults on 10 MHz
+SPI and 100–400 kHz I2C, so the H723 is dropped from the aux Phase 12 plan,
+or the H723 stays for the aux bus only. Whichever it is gets recorded in
+both plans.
+
+## 13. Self-hosted runner (Phase B)
+
+- **Workflow.** `.github/workflows/hil.yml`, separate from `ci.yml`.
+- **Runner.** Labels `[self-hosted, windows, drivelink-bench]`, on the bench
+  PC, as a service under a non-admin user.
+- **Triggers.**
+  - `schedule`: nightly, on the integration branch: `hil_automation` for
+    now, `main` after promotion.
+  - `workflow_dispatch`, with a `ref` input, for a maintainer to run a PR's
+    branch.
+  - Never `pull_request` or `pull_request_target`: a fork can't reach the
+    bench. A `tools/tests` check asserts that no other workflow names the
+    `drivelink-bench` label.
+- **Steps.**
+  1. Check out the ref.
+  2. `validate.py --only host-win`, for the CLI and vdev.
+  3. `hil.py run --suite nightly`.
+  4. Upload `build/hil/<run-id>/` as an artifact.
+  5. On a dispatched ref with an open PR, post the summary as a comment
+     with `gh`.
+- **Contention.** `concurrency: bench`. The runner takes the bench lock. If
+  a person holds it, the job ends as "skipped: bench busy" and does not
+  wait.
+- **Recovery.** Before Phase C, a wedged board makes the run fail with the
+  recovery command in the report. From Phase C, the fixture resets it
+  through EN, and an optional switchable USB hub power-cycles it.
+
+## 14. Open points
+
+- Whether pytest is already in every CI image and in `setup_linux.sh`
+  (Phase A1).
+- How agent and ROS cases run through `wsl_serial.py run` inside a suite
+  (Phase A3 or later): COM3 disappears from Windows while lent.
+- `hil-app` mode in `bench_fw.py`, or a flash step in `hil.py`.
+- Whether the plant emulator (D1) also feeds vdev scenarios, so one plant
+  model serves both.
+- A `hil-phase` skill like `aux-phase` (status note).
