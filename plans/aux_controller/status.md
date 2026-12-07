@@ -21,11 +21,12 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 7 | Two-devkit HIL (first bring-up) | merged | [#185](https://github.com/taruntom1/drivelink_v2/pull/185) |
 | 8a | Closed-loop wire codecs | merged | [#188](https://github.com/taruntom1/drivelink_v2/pull/188) |
 | 8b | Closed-loop aux runtime and S3 timing | merged | [#190](https://github.com/taruntom1/drivelink_v2/pull/190) |
-| 8c | DriveLink and host integration, powered bench | in review | [#193](https://github.com/taruntom1/drivelink_v2/pull/193) |
+| 8c | DriveLink and host integration | merged | [#193](https://github.com/taruntom1/drivelink_v2/pull/193) |
+| 8c follow-up | Review fixes and disarmed stack checks | in progress | |
 | 9 | STM32F411 target | planned | |
 | 10 | Aux bootloader and updates (the next core version) | planned | |
 | 11 | ROM recovery | planned | |
-| 12 | Three-microcontroller HIL | planned | |
+| 12 | Three-microcontroller HIL and powered closed-loop acceptance | planned | |
 | Promote | `aux_controller` → `main` | planned | |
 
 ## Handoffs

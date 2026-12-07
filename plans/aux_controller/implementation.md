@@ -1938,7 +1938,7 @@ gate passing, and both S3 profiles built.
 
 #### 8c — DriveLink and host integration
 
-Next: Run the powered SPI and I2C bench checks when the equipment is available.
+Next: Complete the Phase 8c review follow-up. Powered acceptance moves to Phase 12.
 
 **Decisions (2026-12-06).** Reconfigure the control rate and telemetry while
 disarmed. Tune, Identify and CLI testgen use a read-only `params_ready`
@@ -1975,7 +1975,24 @@ The nine software checks passed at `42a01ca`. The disarmed smoke passed
 on SPI at 10 MHz / 1 kHz and I2C at 100 kHz / 25 Hz, including a live
 change from basic to full telemetry. Both images and the saved layout
 were restored. The [hardware log](../hardware-log.md) records the run.
-The powered checklist remains a gate for merge.
+The Phase 8c PR merged. The powered checklist is a Phase 12 gate before promotion.
+
+**Review follow-up decisions (2026-12-07).** Complete the software and
+disarmed checks first. Give acknowledged live gain and reset requests one
+control period of additional response time. Capture the DriveLink stack on
+COM4 at both supported test sizes and defer powered acceptance to Phase 12,
+including the F411 repeat of the powered procedure.
+
+- [ ] Move cyclic reply scratch storage into the engine. Check the ESP32-S3
+  stack frames and the multi-node RAM estimate.
+- [ ] Verify live gains and reset retries at 2 kHz / 125 Hz, arm and mode
+  boundary reply loss, and S3 timer rearming.
+- [ ] Repeat the raw-I/O smoke on three historical revisions with its original
+  assertion. Track the separate GUI failure, and cover readiness cancellation
+  and simulated output shutdown in the host tests.
+- [ ] Run `gen native fw fw-nolog host-win aux-native aux-s3 agent ros`.
+  With operator approval, record clean 10,000-exchange SPI and I2C windows,
+  aux timing and COM4 stack margins on 4096- and 3072-byte loop stacks.
 
 ### Phase 9 — STM32F411 target
 
