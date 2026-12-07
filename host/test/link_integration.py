@@ -5,8 +5,6 @@ device cannot be reached at another rate. TCP runs the same trials without them
 (the only transport on Windows).
 """
 import argparse
-import json
-import queue
 import subprocess
 import sys
 import tempfile
@@ -14,40 +12,32 @@ import threading
 import time
 from pathlib import Path
 
+from bench import CliError, Device, Vdev
+
 RATES = (115200, 230400, 460800, 921600, 1000000, 1500000, 2000000, 3000000)
 TRIAL_MS = 5000
 TIMEOUT_KIND, REJECTED_KIND = 1, 3  # drivelink::ErrorKind
 
 
-class Device:
+class LinkScenario:
     def __init__(self, args, root, pty):
         self.args, self.root, self.pty = args, root, pty
-        self.process, self.lines = None, queue.Queue()
         self.scenario, self.sequence = Path(root) / 'scenario', 0
 
-    def start(self):
-        self.lines = queue.Queue()
+        self.scenario.write_text('')
+        self.extra = ('--link-trial-ms', str(TRIAL_MS), '--scenario-file', self.scenario,
+                      *(('--pty',) if pty else ()))
+        self.vdev = Vdev(args.vdev, *self.extra, state=self.root / 'state')
+
+    @property
+    def endpoint(self):
+        return self.vdev.endpoint
+
+    def restart(self):
+        self.vdev.stop()
         self.sequence = 0
         self.scenario.write_text('')
-        self.process = subprocess.Popen(
-            [self.args.vdev, '--state', f'{self.root}/state', '--link-trial-ms', str(TRIAL_MS), '--scenario-file',
-             str(self.scenario), *(['--pty'] if self.pty else ['--port', '0'])],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-
-        def pump(stream, lines):
-            for line in stream:
-                lines.put(line.strip())
-        threading.Thread(target=pump, args=(self.process.stdout, self.lines), daemon=True).start()
-        line = self.lines.get(timeout=15)
-        assert line.startswith('READY '), line
-        self.endpoint = line[6:]
-
-    def kill(self):
-        if self.process is not None:
-            self.process.kill()
-            self.process.wait(timeout=10)
-            self.process.stdout.close()
-            self.process = None
+        self.vdev.restart(*self.extra)
 
     def inject(self, action):
         self.sequence += 1
@@ -57,7 +47,9 @@ class Device:
         expected = f'SCENARIO {self.sequence} {action.split()[0]}'
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            line = self.lines.get(timeout=5)
+            line = self.vdev.read_line(timeout=5)
+            if line is None:
+                break
             if line == expected:
                 return
         raise AssertionError(f'no {expected}')
@@ -78,62 +70,61 @@ class Device:
     def state(self):
         return self.probe('--baud', 'auto', 'state')
 
-    def cli(self, *command, ok=True, json_mode=True, timeout=30):
-        argv = [self.args.cli, '--endpoint', self.endpoint, *(['--json'] if json_mode else []), *map(str, command)]
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
-        assert (result.returncode == 0) == ok, (command, result.returncode, result.stdout, result.stderr)
-        if not json_mode:
-            return result.stdout
-        return json.loads(result.stdout.strip().splitlines()[-1])
-
-
 def check_cli(device):
     """CLI --baud auto (default), link-confirm, info link_trial_ms, and reboot trial hint."""
+    cli = Device(device.args.cli, device.endpoint)
     # Default --baud is auto: connects cleanly without --baud and shows link_trial_ms == 0.
-    info = device.cli('info')['data']
+    info = cli('info')
     assert info['link_trial_ms'] == 0, info
     # No trial running: link-confirm reports no_trial without sending LINK_CONFIRM.
     before = device.confirms()
-    none = device.cli('link-confirm')['data']
+    none = cli('link-confirm')
     assert none['confirmed'] is False and none['outcome'] == 'no_trial', none
     assert device.confirms() == before
 
     # Stage 460800 (enum 2), save, reboot (readable output prints pending trial + confirm command).
-    device.cli('set', '0:0:48=2')
-    device.cli('save')
-    text = device.cli('reboot', json_mode=False)
+    cli('set', '0:0:48=2')
+    cli('save')
+    result = subprocess.run(cli.argv('reboot', json_mode=False), capture_output=True,
+                            encoding='utf-8', timeout=30, check=True)
+    text = result.stdout
     assert 'link-confirm' in text and '460800' in text, text
     # Auto-detect finds 460800 in trial and link-confirm confirms it.
     deadline = time.monotonic() + 8
     while True:
         try:
-            trial_info = device.cli('info')['data']
+            trial_info = cli('info')
             if trial_info['link_trial_ms'] > 0:
                 break
         except AssertionError:
             pass
         assert time.monotonic() < deadline, 'CLI did not see link trial after reboot'
         time.sleep(0.2)
-    confirmed = device.cli('link-confirm')['data']
+    confirmed = cli('link-confirm')
     assert confirmed['confirmed'] is True and confirmed['outcome'] == 'confirmed', confirmed
     assert confirmed['running']['baud'] == 460800 and confirmed['link_trial_ms'] == 0, confirmed
     if device.pty:
         assert confirmed['baud'] == 460800, confirmed
         # Explicit --baud auto and fixed --baud 460800 both work; wrong fixed baud times out.
-        assert device.cli('--baud', 'auto', 'info')['data']['link_trial_ms'] == 0
-        assert device.cli('--baud', '460800', 'info')['data']['link_trial_ms'] == 0
-        device.cli('--baud', '115200', '--timeout-ms', '300', 'info', ok=False)
+        assert cli('--baud', 'auto', 'info')['link_trial_ms'] == 0
+        assert cli('--baud', '460800', 'info')['link_trial_ms'] == 0
+        try:
+            cli('--baud', '115200', '--timeout-ms', '300', 'info')
+        except CliError as error:
+            assert error.exit_code not in (None, 0), error
+        else:
+            raise AssertionError('wrong fixed baud unexpectedly connected')
 
     # Unconfirmed trial reverts back to 460800.
-    device.cli('set', '0:0:48=0')
-    device.cli('save')
-    reboot = device.cli('reboot')['data']
+    cli('set', '0:0:48=0')
+    cli('save')
+    reboot = cli('reboot')
     assert reboot['link_trial_pending'] is True and reboot['trial_baud'] == 115200, reboot
     assert 'link-confirm' in reboot['confirm_command'], reboot
     deadline = time.monotonic() + 8
     while True:
         try:
-            trial_info = device.cli('info')['data']
+            trial_info = cli('info')
             if trial_info['link_trial_ms'] > 0:
                 break
         except AssertionError:
@@ -144,8 +135,8 @@ def check_cli(device):
     deadline = time.monotonic() + TRIAL_MS / 1000 + 8
     while True:
         try:
-            after = device.cli('info')['data']
-            running = device.cli('get', '0:0:48')['data']['typed_values'][0]
+            after = cli('info')
+            running = cli('get', '0:0:48')['typed_values'][0]
             if after['link_trial_ms'] == 0 and running == 2:
                 break
         except AssertionError:
@@ -154,20 +145,20 @@ def check_cli(device):
         time.sleep(0.3)
 
     # Restore 921600 (enum 3) and confirm.
-    device.cli('set', '0:0:48=3')
-    device.cli('save')
-    device.cli('reboot')
+    cli('set', '0:0:48=3')
+    cli('save')
+    cli('reboot')
     deadline = time.monotonic() + 8
     while True:
         try:
-            res = device.cli('link-confirm')['data']
+            res = cli('link-confirm')
             if res['confirmed'] is True:
                 break
         except AssertionError:
             pass
         assert time.monotonic() < deadline, 'CLI could not restore 921600'
         time.sleep(0.2)
-    assert device.cli('get', '0:0:48')['data']['typed_values'][0] == 3
+    assert cli('get', '0:0:48')['typed_values'][0] == 3
 
 
 class Output(dict):
@@ -196,8 +187,7 @@ def check_trials(device):
     if device.pty:
         assert out.text('BAUD') == '115200', out.all
     # ... and across a restart of the device.
-    device.kill()
-    device.start()
+    device.restart()
     assert device.state().text('RUNNING') == '115200 43 44'
 
     # Not confirmed: seen in its trial, then back on the confirmed link.
@@ -233,8 +223,7 @@ def check_trials(device):
     deadline = time.monotonic() + 4
     while device.state().text('TRIAL') == '0':
         assert time.monotonic() < deadline, 'the trial did not start'
-    device.kill()
-    device.start()
+    device.restart()
     out = device.state()
     assert out.text('RUNNING') == out.text('NEXT') == '921600 43 44' and out.text('TRIAL') == '0', out.all
 
@@ -317,17 +306,14 @@ def main():
     args = ap.parse_args()
     for pty in (False, True) if sys.platform.startswith('linux') else (False,):
         with tempfile.TemporaryDirectory(prefix='drivelink-link-') as root:
-            device = Device(args, root, pty)
-            try:
-                device.start()
+            device = LinkScenario(args, Path(root), pty)
+            with device.vdev:
                 check_trials(device)
                 if args.cli:
                     check_cli(device)
                 if pty:
                     check_rates(device)
                     check_pins(device)
-            finally:
-                device.kill()
         print('PASS', 'PTY' if pty else 'TCP', flush=True)
 
 

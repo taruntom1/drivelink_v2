@@ -9,8 +9,8 @@ sub-phases gets one row per sub-phase.
 
 | Phase | Scope | State | PR |
 |---|---|---|---|
-| Plan | Design, roadmap and status | in review | [#200](https://github.com/taruntom1/drivelink_v2/pull/200) |
-| A1 | Bench library | planned | |
+| Plan | Design, roadmap and status | merged | [#200](https://github.com/taruntom1/drivelink_v2/pull/200) |
+| A1 | Bench library ([plan](phase-a1.md)) | in review | [#201](https://github.com/taruntom1/drivelink_v2/pull/201) |
 | A2 | pytest harness, inventory and lock | planned | |
 | A3 | Runner, evidence, stack gate, safety rule text | planned | |
 | A4 | Conformance suite, affected selection | planned | |
@@ -47,34 +47,31 @@ One short note per finished phase or sub-phase:
 - known limits,
 - deviations from the design.
 
-**Plan.** This PR adds `design.md`, `roadmap.md` and this file. There is no
-code. The next step is A1: plan it with the user, following the roadmap's
-workflow.
+**Plan.** PR #200 added the design, roadmap and status.
+
+**A1.** The [bench library](../../host/test/bench/README.md) is available for
+A2's fixtures. Shared layout recovery applies to the TCP and PTY vdev
+workflows as well as physical serial. The IMU calibration refs belong to the
+temporary IMU instance and are removed with it. The vdev model, async and link
+tests also use the shared launcher. `gen`, `native`, `host-win` and
+`host-linux` passed. Physical checks are recorded in the
+[hardware checklist](../hardware-checklist.md#hil-phase-a1-bare-board-regression).
 
 ## Notes for later phases
 
 - **CI.** `ci.yml` filters jobs only for PRs into `aux_controller` (the
   `changes` job checks `BASE_REF = aux_controller`). A PR into
   `hil_automation` runs every job, and pushes to `hil_automation` don't
-  trigger CI, because `push.branches` is `[main, aux_controller]`. A1 or A3
-  decides whether to extend both to `hil_automation`. That is a CI change,
-  so the PR runs the full gate (`docs/development.md`, "Checks before a
-  PR").
+  trigger CI, because `push.branches` is `[main, aux_controller]`. Revisit
+  the filter and push branches in A3. Such a change requires the full gate.
 - **Sync.** `aux_controller` is still active (Phases 9–12 are planned).
   Sync it into `hil_automation` before each phase (roadmap, Workflow 1).
   Expect conflicts in `host/test/aux_*` and `docs/bench.md`, because aux
   phases edit them too.
-- **A1.** `motor_smoke.py`'s `Device`, `preflight` and `restore` (lines
-  71–151) are imported by about ten scripts, and
-  `integration.py` imports `retryable_rejection` from it. Keep these
-  exports until the last importer has moved. `test_host_retry.py` tests
-  `Device`.
-- **A1.** Python 3.14.10, pytest 9.2.0 and pyserial 3.5 are on the bench PC
-  (checked 2026-12-07). The CI images are unchecked.
-- **A1.** `aux_bus_bench.restore_layout` is the restore to build on. It
-  handles safe mode, uncertain mutations (it reconciles the pending state
-  before SAVE) and the recovery record. `save_recovery` opens with `'x'`, so
-  an existing record stops a run, on purpose.
+- **A2.** pytest 9.2.0 is available on the Windows bench PC and pytest 9.0.2
+  in Ubuntu 26.04 WSL. The host workflow and `tools/setup_linux.sh` do not
+  explicitly provision pytest. Ensure CI installs it when the new harness
+  starts using it. The A1 library tests use `unittest`.
 - **A2.** Windows serial traps from `docs/bench.md` that the harness must
   handle:
   - The first open after a flash resets the board and loses the first

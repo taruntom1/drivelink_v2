@@ -8,6 +8,27 @@ Run these checks as the equipment becomes available. [Bench instructions](../doc
 - [HIL automation](hil_automation/status.md) is automating the checks that need no powered motor. As each one becomes automated, its entry gets an `Automated by:` line.
 - Follow the [Pi setup](https://taruntom1.github.io/drivelink_v2/pi/prepare/) and [ROS 2 setup](https://taruntom1.github.io/drivelink_v2/ros/install/) for released packages. Correct the guide if a physical run exposes a difference.
 
+## HIL Phase A1 bare-board regression
+
+On 2026-12-08, the bare-board CLI, capture, test generator, identity,
+mock motor and clock checks passed on COM3. The loop placement protocol
+checks also passed. The original disarmed loops-only layout and settings
+were verified after every run. A subsequent COM4 capture found at least
+1,600 B free in each of the eight baseline tasks. Stack observations
+with the two temporary affinity loops remain deferred because COM3 timed
+out during the COM4 follow-up. See the [hardware log](hardware-log.md).
+
+Run the scripts from `host/test/` with `--cli <cli>`, using
+`--endpoint serial://COM3` unless noted. Verify the original layout and
+settings after each run and log the script's PASS output.
+
+| Deferred check | Equipment and pass criteria |
+|---|---|
+| `loop_affinity_smoke --console COM4` | Working COM3 protocol and native USB console. Every required task, including the two temporary loops, has more than 1 KiB free. |
+| `imu_smoke --modules real --missing-sensor --sda 8 --scl 9` | User approval and GPIO 8/9 disconnected. InitFailed appears and ARM is refused. |
+| `aux_bus_bench --confirm-bare-board` and `aux_hil_bench --case bare --confirm-bare-board --out <new-directory>` | User approval and GPIO 4–5 and 10–15 disconnected. Both buses detect and clear overload, LinkDown alone blocks ARM, and COM4 captures the required stacks. Use the [aux bare-board procedure](../docs/bench.md#auxiliary-controller-phase-7). |
+| `ota_smoke --baseline <baseline> --candidate <candidate>` | User approval, matching baseline and distinct candidate images, and the F9 partition table. Confirmation, rollback, NVS preservation and original firmware restoration pass. Use the [OTA procedure](../host/README.md#ota-f9). |
+
 ## Motor, encoder and scope
 
 Use one wiring setup for the base motor tests, sweep, capture and GUI checks. The CLI smoke scripts restore their temporary layouts. For the GUI checks, stage the equivalent real actuator, encoder and controller layout once and select the mode each check requires.
@@ -349,3 +370,10 @@ image. See the [hardware log](hardware-log.md).
 Phase 8c verified both original flash images after the disarmed closed-loop
 smoke. COM3 returned to the saved disarmed loops-only layout at 1,000/100 Hz.
 COM5 returned to its original SPI image. The harness remained bare.
+
+On 2026-12-08 the Phase A1 normal image was written to the main board
+through its native USB port, COM4. Flash verification passed. The latest
+COM3 smoke campaign verified firmware `0.3.2+gec1f566.dirty`, build
+`2c0f9bdb8a8b9527`, and a disarmed loops-only layout at 1,000/100 Hz with
+idle groups after every run. COM3 and COM5 enumerated after the campaign.
+See the [hardware log](hardware-log.md).

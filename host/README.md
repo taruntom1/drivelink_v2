@@ -29,6 +29,8 @@ Preset binaries are under `host/superbuild/build/<preset>/` in component directo
 
 The automated host checks exercise discovery, identity, concurrency and transport through vdev. See the [library checks](../docs/development.md#library-checks) for probe commands and serial prerequisites. The read-only `model_probe ENDPOINT` loads and reloads the device snapshot. For integration failures, run `ctest --preset linux -V -R '^host-integration$' --no-tests=error` from the superbuild, substituting the Windows preset as needed.
 
+New smoke scripts use the [bench library](test/bench/README.md) for CLI calls, readiness polling, vdev processes, layout recovery, console capture and evidence. The offline `host-bench-lib` CTest covers the shared helpers.
+
 Run the following physical checks from the repository root. Port examples refer to the [bench configuration](../docs/bench.md). For the identity check, use a disarmed device on normal firmware with saved settings and idle groups. The script creates a temporary mock actuator and restores name, layout and settings.
 
 ```sh
