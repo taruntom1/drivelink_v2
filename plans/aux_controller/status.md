@@ -22,7 +22,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 8a | Closed-loop wire codecs | merged | [#188](https://github.com/taruntom1/drivelink_v2/pull/188) |
 | 8b | Closed-loop aux runtime and S3 timing | merged | [#190](https://github.com/taruntom1/drivelink_v2/pull/190) |
 | 8c | DriveLink and host integration | merged | [#193](https://github.com/taruntom1/drivelink_v2/pull/193) |
-| 8c follow-up | Review fixes and disarmed stack checks | in review | |
+| 8c follow-up | Review fixes and disarmed stack checks | in review | [#197](https://github.com/taruntom1/drivelink_v2/pull/197) |
 | 9 | STM32F411 target | planned | |
 | 10 | Aux bootloader and updates (the next core version) | planned | |
 | 11 | ROM recovery | planned | |
