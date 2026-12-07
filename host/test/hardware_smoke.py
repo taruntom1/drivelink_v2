@@ -11,15 +11,8 @@ import time
 from bench import Device, as_endpoint, preflight, preserve_layout
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('--cli', required=True)
-    ap.add_argument('--port', default='COM3')
-    ap.add_argument('--report')
-    ap.add_argument('--stack-wait', type=float, default=0, help='Hold temporary loop layout for console stack sampling')
-    args = ap.parse_args()
-
-    cli = Device(args.cli, as_endpoint(args.port))
+def run(cli_path, endpoint, *, stack_wait=0, report=None):
+    cli = Device(cli_path, endpoint)
     original_info, snapshot = preflight(cli, extra_refs=('0:0:3',), allow_existing_layout=True)
     original_layout = snapshot.instances
     rate_refs = [f"5:{loop['id']}:1" for loop in original_info['loops']] + ['0:0:3']
@@ -59,12 +52,22 @@ def main():
         assert {e['loop_id'] for e in status['overruns']} == {l['id'] for l in info['loops']}
         diagnostics = cli('diag-info'); cli('diag-entries')
         cli('bench-crash', code=5)
-        if args.stack_wait:
-            time.sleep(args.stack_wait)
+        if stack_wait:
+            time.sleep(stack_wait)
         print('PASS CLI serial discovery, descriptors, layout, typed params, SAVE/reboot/reload, actions, status and diag')
-    if args.report:
+    if report:
         restored = cli('instances')
-        Path(args.report).write_text(json.dumps({'info': original_info, 'original_layout': original_layout, 'original_rates': original_rates, 'diagnostics': diagnostics, 'restored': restored, 'pass': True}, indent=2))
+        Path(report).write_text(json.dumps({'info': original_info, 'original_layout': original_layout, 'original_rates': original_rates, 'diagnostics': diagnostics, 'restored': restored, 'pass': True}, indent=2))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--cli', required=True)
+    ap.add_argument('--port', default='COM3')
+    ap.add_argument('--report')
+    ap.add_argument('--stack-wait', type=float, default=0, help='Hold temporary loop layout for console stack sampling')
+    args = ap.parse_args()
+    run(args.cli, as_endpoint(args.port), stack_wait=args.stack_wait, report=args.report)
 
 
 if __name__ == '__main__':

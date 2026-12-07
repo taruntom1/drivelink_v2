@@ -4,7 +4,7 @@
 [Design §5–§6](design.md#5-pytest-harness--hosttesthil) · [Status](status.md).
 Branch `hil_automation-phase-a2`. The PR goes into `hil_automation`.
 
-**Next:** Step 5 (wrap design §8.1 scripts and collect uart_comm).
+**Next:** Step 6 (CTest integration, docs, gate, and bench run).
 
 Phase A1 (`host/test/bench/`) merged into `hil_automation` in PR #201.
 `origin/aux_controller` has no new commits since `hil_automation` branched, so
@@ -66,7 +66,7 @@ updates **Next:**.
     and fixtures (`bench`, `vdev`, `device`, `layout`, `console`,
     `aux_console`, `evidence`).
   - Offline harness tests in `host/test/hil/tests/test_harness_unit.py`.
-- [ ] **5. Wrap design §8.1 scripts and collect `uart_comm`.**
+- [x] **5. Wrap design §8.1 scripts and collect `uart_comm`.**
   - Extract `run(...)` in `host/test/hardware_smoke.py` (CLI unchanged).
   - Add `test_{core,capture,testgen,loop_affinity,time,identity,motor,servo,imu,aux,link,ota,uart_comm}.py`
     under `host/test/hil/`.

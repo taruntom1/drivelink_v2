@@ -165,3 +165,39 @@ def test_uses_bench(bench):
     assert result.returncode != 0
     assert 'other-holder' in (result.stdout + result.stderr)
     assert 'should not run when lock is held' not in (result.stdout + result.stderr)
+
+
+def test_uart_comm_collects_all_22_tests_under_hil_app(tmp_path: Path) -> None:
+    inv_path = tmp_path / 'bench.local.toml'
+    inv_path.write_text(
+        EXAMPLE_TOML.read_text(encoding='utf-8').replace('usb_serial = "5A7B000001"', 'port = "COM99"'),
+        encoding='utf-8',
+    )
+    evidence = tmp_path / 'evidence'
+    result = subprocess.run(
+        [
+            sys.executable,
+            '-m',
+            'pytest',
+            '-c',
+            str(HIL_DIR / 'pytest.ini'),
+            str(HIL_DIR / 'test_uart_comm.py'),
+            '--target',
+            'bench',
+            '--inventory',
+            str(inv_path),
+            '--image',
+            'normal',
+            '--evidence',
+            str(evidence),
+            '-rs',
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode in (0, 5), (result.stdout, result.stderr)
+    deferred_data = json.loads((evidence / 'deferred.json').read_text(encoding='utf-8'))
+    assert len(deferred_data['deferred']) == 22
+    assert all(entry['image'] == 'hil-app' for entry in deferred_data['deferred'])
+
