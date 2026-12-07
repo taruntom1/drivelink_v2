@@ -10,9 +10,13 @@ Run these checks as the equipment becomes available. [Bench instructions](../doc
 
 ## HIL Phase A1 bare-board regression
 
-On 2026-12-08, COM3 enumerated but did not answer a read-only INFO probe.
-The board must respond on normal firmware with a clean, disarmed layout
-before these checks can run. See the [hardware log](hardware-log.md).
+On 2026-12-08, the bare-board CLI, capture, test generator, identity,
+mock motor and clock checks passed on COM3. The loop placement protocol
+checks also passed. The original disarmed loops-only layout and settings
+were verified after every run. A subsequent COM4 capture found at least
+1,600 B free in each of the eight baseline tasks. Stack observations
+with the two temporary affinity loops remain deferred because COM3 timed
+out during the COM4 follow-up. See the [hardware log](hardware-log.md).
 
 Run the scripts from `host/test/` with `--cli <cli>`, using
 `--endpoint serial://COM3` unless noted. Verify the original layout and
@@ -20,13 +24,7 @@ settings after each run and log the script's PASS output.
 
 | Deferred check | Equipment and pass criteria |
 |---|---|
-| `hardware_smoke --port COM3` | Bare ESP32-S3. Mock discovery, actions, persistence, diagnostics and restore pass. |
-| `capture_smoke --expect-psram` | Bare ESP32-S3 with PSRAM. Trigger, abort, tick spacing and 1-ref/16-ref tick cost pass. |
-| `testgen_smoke --loop-rate 1000` | Mock motor. Step, chirp, STOP and watchdog handoff pass at 1 kHz. |
-| `loop_affinity_smoke --console COM4` | Native USB console. Affinity settings persist and every required task has more than 1 KiB free. |
-| `time_smoke` | COM3 protocol. Production clock samples meet the script's estimate stability gates. |
-| `identity_smoke --probe <async_probe>` | Windows async probe binary. Unicode, SAVE/reboot, REVERT and original identity restoration pass. |
-| `motor_smoke` | Mock motor. Velocity, position, mode freshness, watchdog and re-arm pass. |
+| `loop_affinity_smoke --console COM4` | Working COM3 protocol and native USB console. Every required task, including the two temporary loops, has more than 1 KiB free. |
 | `imu_smoke --modules real --missing-sensor --sda 8 --scl 9` | User approval and GPIO 8/9 disconnected. InitFailed appears and ARM is refused. |
 | `aux_bus_bench --confirm-bare-board` and `aux_hil_bench --case bare --confirm-bare-board --out <new-directory>` | User approval and GPIO 4–5 and 10–15 disconnected. Both buses detect and clear overload, LinkDown alone blocks ARM, and COM4 captures the required stacks. Use the [aux bare-board procedure](../docs/bench.md#auxiliary-controller-phase-7). |
 | `ota_smoke --baseline <baseline> --candidate <candidate>` | User approval, matching baseline and distinct candidate images, and the F9 partition table. Confirmation, rollback, NVS preservation and original firmware restoration pass. Use the [OTA procedure](../host/README.md#ota-f9). |
@@ -372,3 +370,10 @@ image. See the [hardware log](hardware-log.md).
 Phase 8c verified both original flash images after the disarmed closed-loop
 smoke. COM3 returned to the saved disarmed loops-only layout at 1,000/100 Hz.
 COM5 returned to its original SPI image. The harness remained bare.
+
+On 2026-12-08 the Phase A1 normal image was written to the main board
+through its native USB port, COM4. Flash verification passed. The latest
+COM3 smoke campaign verified firmware `0.3.2+gec1f566.dirty`, build
+`2c0f9bdb8a8b9527`, and a disarmed loops-only layout at 1,000/100 Hz with
+idle groups after every run. COM3 and COM5 enumerated after the campaign.
+See the [hardware log](hardware-log.md).

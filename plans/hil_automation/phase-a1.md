@@ -195,9 +195,12 @@ must end with the original layout and the normal firmware. A board that
 is missing or doesn't answer makes these runs deferred, recorded in the
 [hardware checklist](../hardware-checklist.md), and does not block the PR.
 
-Both read-only COM3 probes found no responding DriveLink device. The
-no-pin smokes were deferred at preflight. The physical IMU, aux and OTA
-runs were deferred by operator choice. See the
+COM3 responded on the bench retry. The CLI, capture, test generator,
+identity, mock motor and three-minute clock checks passed. Loop placement
+passed over COM3. A later COM4 capture verified the stack margin for the
+eight baseline tasks. The stack check with temporary loops remains deferred
+because COM3 timed out during that follow-up. The physical IMU, aux and OTA
+runs remain deferred by operator choice. See the
 [checklist](../hardware-checklist.md#hil-phase-a1-bare-board-regression) and
 [hardware log](../hardware-log.md).
 
