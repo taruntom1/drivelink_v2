@@ -89,6 +89,14 @@ never renumber or reuse it.
 
 - [ ] `python tools/validate.py --only gen native fw fw-nolog` and the [other checks
       for what you touched](development.md#checks-before-a-pr) pass.
+- [ ] Verify descriptor-driven conformance (`host/test/hil/test_conformance.py`)
+      covers the new module on `vdev` (`host-hil-vdev` in `host-win`/`host-linux`)
+      and on the bench (`python tools/hil.py run --suite bare --only test_conformance`).
+      If hardware or peer equipment unavailable on a bare bench is required, add the
+      type with its reason to `BENCH_EXCLUSIONS` in `host/test/hil/_conformance.py`.
+      Add a dedicated HIL test under `host/test/hil/` when behavior needs more than
+      descriptor conformance, and map any new firmware component directory in
+      `AFFECTED_RULES` inside `tools/hil.py`.
 - [ ] On a bare board, an instance can be added, configured, saved and
       reloaded, and a missing device fails cleanly (`InitFailed`, ARM refused).
 - [ ] Checks that need the real hardware get a script with a mock mode and a

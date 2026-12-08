@@ -65,6 +65,8 @@ settings after each run and log the script's PASS output.
 | HIL-OTA | Explicit production OTA baseline, rollback and restoration | `test_ota.py::test_ota_bench` |
 | HIL-IMU-MISSING | Missing-sensor behavior on unloaded I2C | `test_imu.py::test_imu_missing_sensor` |
 | HIL-UART-APP | All 22 standalone UART HIL app cases | `test_uart_comm.py` |
+| HIL-CONFORMANCE | Pinless descriptor-driven conformance across non-GPIO hostable module types | `test_conformance.py::test_conformance_pinless` |
+| HIL-CONFORMANCE-GPIO | Unconnected-pin descriptor-driven conformance across local GPIO module types | `test_conformance.py::test_conformance_gpio` |
 
 **A3 gate pending.** Connect COM4, populate and verify the unloaded bench
 inventory, and obtain the pin approval for the validation campaign. Run
@@ -73,11 +75,28 @@ references, and exercise the UART HIL app separately. Verify normal firmware
 and the saved disarmed layout after each run. Record results in the
 [hardware log](hardware-log.md).
 
+**A4 gate passed.** On 2026-12-08, `python tools/hil.py run --suite bare --only test_conformance`
+passed on COM3 (`1cdbd446ff38`, `normal` image `1adc555af1a0cded`, run
+`20261208-100353-c2fb205`, verified by `hil.py review 20261208-100353-c2fb205`)
+with zero reruns against an unloaded board (`unconnected = [39, 40, 41, 42, 47]`):
+`HIL-CONFORMANCE` verified all 5 non-excluded pinless types (`controller.cascade_pid`,
+`actuator.mock`, `feedback.mock`, `imu.mock`, `fusion.mock`; 6 peer/sensor types
+in `BENCH_EXCLUSIONS`; `bus.sim` unregistered on hardware), `HIL-CONFORMANCE-GPIO`
+verified all 5 local GPIO types (`actuator.pwm_dir`, `feedback.quadrature`,
+`actuator.servo_pwm`, `bus.spi`, `bus.i2c`; 0 skipped), and `hil.py` verified
+normal image, saved 1000/100 Hz loops-only layout, disarmed state, and
+`bench-crash` refusal after cleanup. Logged in the
+[hardware log](hardware-log.md).
+
 The physical gate also settles these review questions (2026-12-08), each only
 checkable on the board:
 
-- The guarded flash's esptool session: reusing the verified stub loader, the
-  460800 baud change, the hard reset after the write and the port close.
+- The guarded flash's esptool session: settled on 2026-12-08 during
+  `hil.py recover 20261208-095728-c2fb205` after fixing `SlotFlash.program` in
+  `tools/bench_fw.py` to set `loader.sync_stub_detected = True` on the already
+  running `esptool` stub; `recovery-flash.log` verified stub reuse (`Stub is
+  already running. No upload is necessary.`), the `460800` baud change, flash
+  verification, the RTS hard reset, and port close before normal verification.
 - An interrupted app write followed by a reset: whether the bootloader falls
   back to the other slot, and that `hil.py recover` then refuses and the manual
   procedure in [bench.md](../docs/bench.md#hil-runner-and-recovery) restores the board.

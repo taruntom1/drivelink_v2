@@ -3,6 +3,21 @@
 `host/test/hil/` runs the same test suite against `drivelink-vdev` in CI and
 against physical hardware on the bench (`--target vdev|bench`).
 
+## Descriptor conformance
+
+`test_conformance.py` discovers every registered non-builtin module type via
+`drivelink-cli types`, auto-provisions any required `ref` companions, verifies
+defaults, parameter bounds/clamping, wire refusals (`ReadOnly`, `GpioNotAllowed`,
+`BadRef`), persistence across `save` + `reboot`, live parameter sweeps, 0-arg
+no-blob actions, and layout removal:
+
+- `test_conformance_pinless` covers all 12 registered types on `vdev` and all
+  non-excluded pinless types on `bench`.
+- `test_conformance_gpio` covers local GPIO types on `bench`, drawing pins from
+  `harness.unconnected` under the `pool` guard.
+- `BENCH_EXCLUSIONS` in `_conformance.py` records types skipped on a bare bench
+  (`imu.bno055`, `link.aux`, and `*.aux_*`) along with their reasons.
+
 ## Options
 
 | Option | Purpose |

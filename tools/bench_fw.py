@@ -151,6 +151,9 @@ class SlotFlash:
         if esp.CHIP_NAME != 'ESP32-S3' or bytes(esp.read_mac()).hex() != self.device_id:
             raise RuntimeError(f'ROM bootloader did not identify board {self.device_id}')
         loader = esp.run_stub()
+        # esptool.main() invokes esp.run_stub() unless sync_stub_detected is set;
+        # mark the stub resident so it reuses this session instead of re-uploading.
+        loader.sync_stub_detected = True
         expected = self.table.read_bytes()
         if not expected or not loader.read_flash(0x8000, 0x1000).startswith(expected):
             raise RuntimeError('production partition table could not be verified')
