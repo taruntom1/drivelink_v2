@@ -10,7 +10,7 @@ Each configured device has its own session, group mappings, control lease, clock
 
 | Change | Owner |
 |---|---|
-| CLI flags, JSON settings and token loading | [Entry point](src/main.cpp), [configuration parser](src/config.cpp) |
+| CLI flags, version, JSON settings and token loading | [Entry point](src/main.cpp), [version helper](src/version.hpp), [configuration parser](src/config.cpp) |
 | Device opening, request forwarding and connection shutdown | [Agent runtime](src/agent.cpp) |
 | Access policy, virtual slots and LIST synthesis | [Group routing](src/groups.cpp) |
 | Lease transitions | [Lease state machine](src/lease.cpp) |

@@ -3,6 +3,7 @@
 #include "groups.hpp"
 #include "history.hpp"
 #include "lease.hpp"
+#include "version.hpp"
 #include "drivelink/agent.hpp"
 #include "drivelink/client.hpp"
 #include "drivelink/link.hpp"
@@ -1683,7 +1684,7 @@ void Agent::run()
         ::gethostname(hostname, sizeof(hostname) - 1);
         AdvertiseSettings settings{d.config.name.empty() ? defaultInstance(hostname) : d.config.name,
                                    discovery::hostLabel(hostname), d.config.bind, d.acceptor.local_endpoint().port(),
-                                   agent::kVersion, DRIVELINK_AGENT_VERSION};
+                                   agent::kVersion, buildVersion()};
         d.advertiser = std::make_unique<Advertiser>(std::move(settings), [](const std::string &line) { log(line); });
         // Advertising is best effort: the agent serves TCP without it.
         try { d.advertiser->start(); }

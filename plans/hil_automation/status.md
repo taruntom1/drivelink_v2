@@ -11,7 +11,7 @@ sub-phases gets one row per sub-phase.
 |---|---|---|---|
 | Plan | Design, roadmap and status | merged | [#200](https://github.com/taruntom1/drivelink_v2/pull/200) |
 | A1 | Bench library ([plan](phase-a1.md)) | merged | [#201](https://github.com/taruntom1/drivelink_v2/pull/201) |
-| A2 | pytest harness, inventory and lock ([plan](phase-a2.md)) | in review | [#202](https://github.com/taruntom1/drivelink_v2/pull/202) |
+| A2 | pytest harness, inventory and lock ([plan](phase-a2.md)) | merged | [#202](https://github.com/taruntom1/drivelink_v2/pull/202) |
 | A3 | Runner, evidence, stack gate, safety rule text | planned | |
 | A4 | Conformance suite, affected selection | planned | |
 | B | Nightly and dispatched runs (self-hosted runner) | planned | |
@@ -75,11 +75,11 @@ and OTA binary checks remain deferred.
 
 ## Notes for later phases
 
-- **CI.** `ci.yml` filters jobs only for PRs into `aux_controller` (the
-  `changes` job checks `BASE_REF = aux_controller`). A PR into
-  `hil_automation` runs every job, and pushes to `hil_automation` don't
-  trigger CI, because `push.branches` is `[main, aux_controller]`. Revisit
-  the filter and push branches in A3. Such a change requires the full gate.
+- **CI.** `main`'s permanent PR path filter (`--affected` + `ci:full` + prebuilt
+  GHCR images + `ccache` / `FetchContent` caches) is now synced into
+  `hil_automation`, and `push.branches` is `[main]`. Revisit push triggers
+  or add the A3 `hil-unit` check/job in A3 (requires the full gate when
+  `.github/` or `tools/validate.py` changes).
 - **Sync.** `aux_controller` is still active (Phases 9–12 are planned).
   Sync it into `hil_automation` before each phase (roadmap, Workflow 1).
   Expect conflicts in `host/test/aux_*` and `docs/bench.md`, because aux
