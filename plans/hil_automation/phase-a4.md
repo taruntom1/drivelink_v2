@@ -5,7 +5,7 @@
 Branch `hil_automation_phase_a4` targets `hil_automation`. A3 is merged (`#204`).
 `origin/aux_controller` has no new commits since `hil_automation` branched, so no sync PR is needed.
 
-**Next:** Commit the Phase A4 changes (including the `tools/bench_fw.py` stub-reuse fix) and open/merge the Phase A4 PR into `hil_automation`.
+**Next:** Review and merge PR #208 into `hil_automation`.
 
 ## Goal
 
