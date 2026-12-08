@@ -9,7 +9,8 @@ from hil._helpers import endpoint_for
 import time_smoke
 
 
-@pytest.mark.hil(needs=('bare',), image='normal', targets=('vdev', 'bench'))
+@pytest.mark.hil(needs=('bare',), image='normal', targets=('vdev', 'bench'),
+                 checklist=('HIL-CLOCK',))
 def test_time_sync(request, bench, evidence):
     endpoint = endpoint_for(request, bench)
     vdev_mode = bench.target == 'vdev'

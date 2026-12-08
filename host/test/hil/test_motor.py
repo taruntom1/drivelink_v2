@@ -10,7 +10,8 @@ from hil._helpers import endpoint_for
 import motor_smoke
 
 
-@pytest.mark.hil(needs=('bare',), image='normal', targets=('vdev', 'bench'))
+@pytest.mark.hil(needs=('bare',), image='normal', targets=('vdev', 'bench'),
+                 checklist=('HIL-MOTOR-MOCK',))
 def test_motor_mock(request, bench, evidence):
     endpoint = endpoint_for(request, bench)
     motor_smoke.run(
@@ -21,7 +22,8 @@ def test_motor_mock(request, bench, evidence):
     )
 
 
-@pytest.mark.hil(needs=('bare',), image='bench', targets=('vdev', 'bench'))
+@pytest.mark.hil(needs=('bare',), image='bench', targets=('vdev', 'bench'),
+                 checklist=('HIL-MOTOR-STALL',))
 def test_motor_mock_stall(bench, evidence):
     if bench.target == 'vdev':
         assert bench.vdev_path is not None

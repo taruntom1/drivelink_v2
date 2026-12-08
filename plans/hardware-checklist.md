@@ -46,6 +46,25 @@ settings after each run and log the script's PASS output.
 | S5-1-FUNCTION | Unloaded servo firmware behavior | `test_servo.py::test_servo_real_no_servo` |
 | S5-1-POOL | Unloaded servo channel and timer pool exhaustion | `test_servo.py::test_servo_pool` |
 | HIL-AUX-BARE | Bare aux bus overload and ARM interlock | `test_aux.py::test_aux_bus_bench` |
+| HIL-CORE-SMOKE | Device discovery, benign diagnostics and normal-image bench refusal | `test_core.py::test_hardware_smoke` |
+| HIL-PROTOCOL | Production UART framing and protocol reply contracts | `test_core.py::test_smoke_protocol_firmware` |
+| HIL-CORE-LAYOUT | Mock layout, reboot persistence and cleanup | `test_core.py::test_smoke_core_firmware` |
+| HIL-SAFE-MODE | Bench safe-mode entry and persisted layout recovery | `test_core.py::test_smoke_core_safe_mode` |
+| HIL-SAFETY | Mock arm, mailbox, watchdog and disarm behaviors | `test_core.py::test_smoke_safety_firmware` |
+| HIL-SAFETY-BENCH | Bench crash behavior and recovery with mock outputs | `test_core.py::test_smoke_safety_bench` |
+| HIL-WATCHDOG | Bench watchdog panic and reboot recovery | `test_core.py::test_smoke_safety_wdt` |
+| HIL-SOURCES | Source references and binding validation with mock modules | `test_core.py::test_smoke_sources_firmware` |
+| HIL-CAPTURE-MOCK | Mock capture trigger and readback | `test_capture.py::test_capture_mock` |
+| HIL-TESTGEN-MOCK | Mock test generator command and signal behavior | `test_testgen.py::test_testgen_mock` |
+| HIL-CLOCK | Device clock fit and held-out timing residual | `test_time.py::test_time_sync` |
+| HIL-IDENTITY | Device identity and saved name restore | `test_identity.py::test_identity` |
+| HIL-LINK-RATE | UART baud trial and restoration on the existing pins | `test_link.py::test_link_rate_trial` |
+| HIL-MOTOR-MOCK | Mock motor control, watchdog and layout round trip | `test_motor.py::test_motor_mock` |
+| HIL-MOTOR-STALL | Bench mock-motor stall and watchdog recovery | `test_motor.py::test_motor_mock_stall` |
+| HIL-IMU-MOCK | Mock IMU signals and settings | `test_imu.py::test_imu_mock` |
+| HIL-OTA | Explicit production OTA baseline, rollback and restoration | `test_ota.py::test_ota_bench` |
+| HIL-IMU-MISSING | Missing-sensor behavior on unloaded I2C | `test_imu.py::test_imu_missing_sensor` |
+| HIL-UART-APP | All 22 standalone UART HIL app cases | `test_uart_comm.py` |
 
 **A3 gate pending.** Connect COM4, populate and verify the unloaded bench
 inventory, and obtain the pin approval for the validation campaign. Run

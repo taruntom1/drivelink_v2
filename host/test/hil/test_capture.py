@@ -7,7 +7,8 @@ import capture_smoke
 from hil._helpers import endpoint_for
 
 
-@pytest.mark.hil(needs=('bare',), image='normal', targets=('vdev', 'bench'))
+@pytest.mark.hil(needs=('bare',), image='normal', targets=('vdev', 'bench'),
+                 checklist=('HIL-CAPTURE-MOCK',))
 def test_capture_mock(request, bench):
     endpoint = endpoint_for(request, bench)
     vdev_mode = bench.target == 'vdev'
