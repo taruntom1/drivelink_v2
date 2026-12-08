@@ -79,13 +79,13 @@ HIL app passed all 22 cases in `20261208-184727-81c041f`. Each run verified
 normal firmware, the saved layout, disarm, and bench-command refusal. See
 the [hardware log](hardware-log.md).
 
-**B1 commissioning pending.** The installed Windows service verified the
-busy skip with the shared lock held. Dispatch the reviewed branch and
-verify the private artifact and public PR comment. Before closing B1,
-log three consecutive qualifying 04:17 IST scheduled runs. Each needs the
-required tests, including all 22 UART HIL cases, valid evidence, COM4 stack
-captures and verified normal restoration. Named GPIO pool and explicit OTA
-image deferrals are allowed. See the [B1 gate](hil_automation/phase-b1.md#gate).
+**B1 scheduled qualification pending.** The installed Windows service verified
+the busy skip with the shared lock held. The live dispatch passed 49 tests and
+verified normal restoration, the private artifact, and the public PR comment.
+Before closing B1, log three consecutive qualifying 04:17 IST scheduled runs.
+Each needs the required tests, including all 22 UART HIL cases, valid evidence,
+COM4 stack captures and verified normal restoration. Named GPIO pool and
+explicit OTA image deferrals are allowed. See the [B1 gate](hil_automation/phase-b1.md#gate).
 
 **A4 gate passed.** On 2026-12-08, after the #208 review fixes,
 `python tools/hil.py run --suite bare --only test_conformance` passed on COM3

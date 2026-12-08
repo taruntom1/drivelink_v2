@@ -554,6 +554,10 @@ both plans.
   the bench. A schedule at 04:17 IST resolves the protected `hil_automation`
   tip once. Enable scheduling after the physical and dispatch gates. Change
   the resolved branch at promotion.
+- **Integration review.** `hil_automation` requires a PR, the CI job selection
+  check and the HIL offline unit check. The sole maintainer reviews the diff and
+  all selected CI results before merging. The approval count for this branch is
+  zero.
 - **Steps.** Check out the resolved SHA. Use `hil.py run --suite nightly
   --build-host --ci-result FILE` to run `host-win` under the shared lock
   before the existing nightly suite. Review the exact report from that
