@@ -13,8 +13,8 @@ sub-phases gets one row per sub-phase.
 | A1 | Bench library ([plan](phase-a1.md)) | merged | [#201](https://github.com/taruntom1/drivelink_v2/pull/201) |
 | A2 | pytest harness, inventory and lock ([plan](phase-a2.md)) | merged | [#202](https://github.com/taruntom1/drivelink_v2/pull/202) |
 | A3 | Runner, evidence, stack gate, safety rule text ([plan](phase-a3.md)) | merged | [#204](https://github.com/taruntom1/drivelink_v2/pull/204) |
-| A4 | Conformance suite, affected selection ([plan](phase-a4.md)) | in review | [#208](https://github.com/drivelinkorg/drivelink_v2/pull/208) |
-| B | Nightly and dispatched runs (self-hosted runner) | planned | |
+| A4 | Conformance suite, affected selection ([plan](phase-a4.md)) | merged | [#208](https://github.com/drivelinkorg/drivelink_v2/pull/208) |
+| B1 | Nightly and dispatched runs ([plan](phase-b1.md)) | in review | [#209](https://github.com/drivelinkorg/drivelink_v2/pull/209) |
 | C1 | Fixture firmware skeleton, protocol, reset lines, harness v1 | planned | |
 | C2 | Capture, GPIO, quadrature, fixture tests | planned | |
 | D | Plant, BNO055 and UART emulators | planned | |
@@ -92,8 +92,9 @@ Later phases can rely on `bench.lock.require_bench_access` for any new bench
 entry point. PR #204 merged on 2026-12-08 after three CI fixes: the offline
 aux recovery tests isolate the bench lock, the GUI OTA lost-reboot test waits
 for a refreshed status, and GUI cleanup checks wait for vdev to release its
-client slot (`Fixture::groupsAfterDisconnect`). The physical A3 gate is still
-pending in the [hardware checklist](../hardware-checklist.md#phase-a3-automated-criteria).
+client slot (`Fixture::groupsAfterDisconnect`). B1 completed the physical A3
+gate and seeded the per-image stack baselines. See the
+[hardware checklist](../hardware-checklist.md#phase-a3-automated-criteria).
 
 **A4.** Descriptor-driven module conformance ([test_conformance.py](../../host/test/hil/test_conformance.py),
 [_conformance.py](../../host/test/hil/_conformance.py)) exercises all hostable

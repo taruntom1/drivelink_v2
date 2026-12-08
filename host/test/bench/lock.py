@@ -77,10 +77,10 @@ class LockInfo:
             or not isinstance(command, str)
             or not isinstance(started, str)
         ):
-            raise ValueError(f'malformed bench lock payload: {data!r}')
+            raise ValueError('malformed bench lock owner fields')
         token, platform = data.get('token', ''), data.get('platform', '')
         if not isinstance(token, str) or not isinstance(platform, str):
-            raise ValueError(f'malformed bench lock payload: {data!r}')
+            raise ValueError('malformed bench lock token or platform')
         return cls(pid, host, command, started, token, platform)
 
 

@@ -68,12 +68,24 @@ settings after each run and log the script's PASS output.
 | HIL-CONFORMANCE | Pinless descriptor-driven conformance across non-GPIO hostable module types | `test_conformance.py::test_conformance_pinless` |
 | HIL-CONFORMANCE-GPIO | Unconnected-pin descriptor-driven conformance across local GPIO module types | `test_conformance.py::test_conformance_gpio` |
 
-**A3 gate pending.** Connect COM4, populate and verify the unloaded bench
-inventory, and obtain the pin approval for the validation campaign. Run
-`bare-bench` twice without a rerun, seed comparable normal and bench stack
-references, and exercise the UART HIL app separately. Verify normal firmware
-and the saved disarmed layout after each run. Record results in the
-[hardware log](hardware-log.md).
+**A3 gate passed during B1.** On 8–9 December 2026 IST, COM3 and COM4
+enumerated on the verified unloaded board, and the user approved the GPIO
+campaign. Runs `20261208-181011-81c041f` and `20261208-182853-81c041f`
+each passed 27 cases in the first attempt. Only the explicit-image OTA
+case deferred. The COM4 minima from both runs seed the normal and bench
+references. Raising the normal `diag` reference by 1,024 B tripped the
+256 B regression check in `20261208-184449-81c041f`. The standalone UART
+HIL app passed all 22 cases in `20261208-184727-81c041f`. Each run verified
+normal firmware, the saved layout, disarm, and bench-command refusal. See
+the [hardware log](hardware-log.md).
+
+**B1 scheduled qualification pending.** The installed Windows service verified
+the busy skip with the shared lock held. The live dispatch passed 49 tests and
+verified normal restoration, the private artifact, and the public PR comment.
+Before closing B1, log three consecutive qualifying 04:17 IST scheduled runs.
+Each needs the required tests, including all 22 UART HIL cases, valid evidence,
+COM4 stack captures and verified normal restoration. Named GPIO pool and
+explicit OTA image deferrals are allowed. See the [B1 gate](hil_automation/phase-b1.md#gate).
 
 **A4 gate passed.** On 2026-12-08, after the #208 review fixes,
 `python tools/hil.py run --suite bare --only test_conformance` passed on COM3
@@ -107,10 +119,10 @@ checkable on the board:
 - An interrupted app write followed by a reset: whether the bootloader falls
   back to the other slot, and that `hil.py recover` then refuses and the manual
   procedure in [bench.md](../docs/bench.md#hil-runner-and-recovery) restores the board.
-- Opening COM3 for the UART HIL app with pyserial's default DTR/RTS neither
-  resets the board nor holds it in the ROM bootloader.
-- `smoke_safety_firmware.py --bench --wdt` finishes inside the harness's 120 s
-  script timeout.
+- The UART HIL app on COM3 passed its readiness check and all 22 tests on
+  the first attempt during B1 (`20261208-184727-81c041f`).
+- `smoke_safety_firmware.py --bench --wdt` finished inside the harness's
+  120 s timeout during both B1 qualification passes.
 - An interrupt during a layout-changing test: whether the 20 s grace before the
   hard kill lets the layout restore finish, or the runner's layout repair does.
 

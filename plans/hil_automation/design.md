@@ -541,29 +541,36 @@ SPI and 100–400 kHz I2C, so the H723 is dropped from the aux Phase 12 plan,
 or the H723 stays for the aux bus only. Whichever it is gets recorded in
 both plans.
 
-## 13. Self-hosted runner (Phase B)
+## 13. Self-hosted runner (Phase B1)
 
-- **Workflow.** `.github/workflows/hil.yml`, separate from `ci.yml`.
-- **Runner.** Labels `[self-hosted, windows, drivelink-bench]`, on the bench
-  PC, as a service under a non-admin user.
-- **Triggers.**
-  - `schedule`: nightly, on the integration branch: `hil_automation` for
-    now, `main` after promotion.
-  - `workflow_dispatch`, with a `ref` input, for a maintainer to run a PR's
-    branch.
-  - Never `pull_request` or `pull_request_target`: a fork can't reach the
-    bench. A `tools/tests` check asserts that no other workflow names the
-    `drivelink-bench` label.
-- **Steps.**
-  1. Check out the ref.
-  2. `validate.py --only host-win`, for the CLI and vdev.
-  3. `hil.py run --suite nightly`.
-  4. Upload `build/hil/<run-id>/` as an artifact.
-  5. On a dispatched ref with an open PR, post the summary as a comment
-     with `gh`.
-- **Contention.** `concurrency: bench`. The runner takes the bench lock. If
-  a person holds it, the job ends as "skipped: bench busy" and does not
-  wait.
+- **Workflow.** The private `drivelinkorg/drivelink-hil-ops` default branch
+  owns `.github/workflows/hil.yml`. The non-admin Windows service registers
+  only with this repo and uses `[self-hosted, windows, drivelink-bench]`.
+  Public DriveLink workflows use hosted runners. The public `tools/tests`
+  guard and the private workflow tests enforce the runner boundary.
+- **Triggers.** A maintainer dispatches the private default branch with a
+  public same-repo branch `ref` and its reviewed full `sha`. The hosted
+  resolver verifies that the SHA is still the branch tip before queueing
+  the bench. A schedule at 04:17 IST resolves the protected `hil_automation`
+  tip once. Enable scheduling after the physical and dispatch gates. Change
+  the resolved branch at promotion.
+- **Integration review.** `hil_automation` requires a PR, the CI job selection
+  check and the HIL offline unit check. The sole maintainer reviews the diff and
+  all selected CI results before merging. The approval count for this branch is
+  zero.
+- **Steps.** Check out the resolved SHA. Use `hil.py run --suite nightly
+  --build-host --ci-result FILE` to run `host-win` under the shared lock
+  before the existing nightly suite. Review the exact report from that
+  invocation, upload the evidence privately, and keep the test exit status.
+  On dispatch, a GitHub-hosted job uses a repository-scoped GitHub App to
+  comment on the public PR if its same-repo head and integration base still
+  match. The comment contains the SHA, counts, reruns and restore status.
+- **Contention.** Use `bench` concurrency and let an active workflow finish.
+  If a local process owns the shared lock, the bench returns `Skipped: bench
+  busy` before host validation or port access.
+- **Reliability gate.** Count three consecutive nights with the required
+  cases executed, validated evidence, and verified restore. Real firmware
+  failures fail Actions and can still count toward the runner gate.
 - **Recovery.** Before Phase C, a wedged board makes the run fail with the
   recovery command in the report. From Phase C, the fixture resets it
   through EN, and an optional switchable USB hub power-cycles it.

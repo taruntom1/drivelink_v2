@@ -208,6 +208,38 @@ or a full `bench_fw.py normal` flash moved the boot slot, restore by hand:
 4. Only then delete `bench-recovery.json`, and record the manual recovery in
    the hardware log.
 
+## Scheduled Windows bench
+
+The private [control repository](https://github.com/drivelinkorg/drivelink-hil-ops)
+owns the self-hosted workflow and service setup. Register the Windows runner
+with that repository as a non-admin service and label it `drivelink-bench`.
+Grant write access only to the bench maintainers and read access to artifact
+readers. Keep the publisher App installed only on the public DriveLink repo.
+Its private key belongs in the private Actions secret used by the hosted
+publisher job.
+
+Set `DRIVELINK_BENCH_LOCK` to the same absolute path for the service and all
+manual tools on the bench PC. Set `DRIVELINK_BENCH_INVENTORY` for the service
+to the verified inventory outside the source checkout. The service and manual
+operators need permission to use the shared lock and recovery directory.
+Verify the protocol and console USB identities, the board ID, the required
+GPIO roles and the unloaded equipment under the service account. Use the
+[inventory template](bench.example.toml) for the file format.
+
+The workflow retains the bench source checkout beside the shared run folders.
+Keep it with the run evidence if a recovery record exists, since the printed
+command references that checkout and its host binaries. Recover the board
+before another run changes the checkout. Acquire the same lock from manual
+processes. A scheduled attempt that encounters a live owner records
+`Skipped: bench busy` before host validation or port access.
+
+Dispatch `hil.yml` from the control repo default branch and put the DriveLink
+branch name and reviewed full SHA into the `ref` and `sha` inputs. Keep
+`HIL_NIGHTLY_ENABLED` unset until the [B1 qualification](../plans/hil_automation/phase-b1.md)
+and dispatch checks pass. Once enabled, scheduled runs resolve the protected
+`hil_automation` tip at 04:17 IST. The private Actions run stores the
+evidence. A matching public PR gets the SHA, counts, reruns and restore status.
+
 ## Smoke scripts
 
 - `firmware/test/uart_comm/smoke_protocol_firmware.py`: diag v3 and time v1 on the
