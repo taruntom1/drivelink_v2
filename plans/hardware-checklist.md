@@ -34,6 +34,26 @@ settings after each run and log the script's PASS output.
 | `aux_bus_bench --confirm-bare-board` and `aux_hil_bench --case bare --confirm-bare-board --out <new-directory>` | User approval and GPIO 4–5 and 10–15 disconnected. Both buses detect and clear overload, LinkDown alone blocks ARM, and COM4 captures the required stacks. Use the [aux bare-board procedure](../docs/bench.md#auxiliary-controller-phase-7). |
 | `ota_smoke --baseline <baseline> --candidate <candidate>` | User approval, matching baseline and distinct candidate images, and the F9 partition table. Confirmation, rollback, NVS preservation and original firmware restoration pass. Use the [OTA procedure](../host/README.md#ota-f9). |
 
+## Phase A3 automated criteria
+
+| ID | Criterion | Automated by |
+|---|---|---|
+| HIL-AFFINITY | Unloaded loop placement, persistence and restoration | `test_loop_affinity.py::test_loop_affinity` |
+| HIL-STACK-NORMAL | COM4 stack marks on normal firmware during loop placement | `test_loop_affinity.py::test_loop_affinity_console` |
+| HIL-STACK-BENCH | COM4 stack marks and effective affinity on bench firmware | `test_loop_affinity.py::test_loop_affinity_bench` |
+| HIL-MOTOR-FUNCTION | Unloaded PWM and encoder firmware behavior | `test_motor.py::test_motor_real_no_motor` |
+| HIL-MOTOR-POOL | Unloaded actuator and encoder pool exhaustion | `test_motor.py::test_motor_pool` |
+| S5-1-FUNCTION | Unloaded servo firmware behavior | `test_servo.py::test_servo_real_no_servo` |
+| S5-1-POOL | Unloaded servo channel and timer pool exhaustion | `test_servo.py::test_servo_pool` |
+| HIL-AUX-BARE | Bare aux bus overload and ARM interlock | `test_aux.py::test_aux_bus_bench` |
+
+**A3 gate pending.** Connect COM4, populate and verify the unloaded bench
+inventory, and obtain the pin approval for the validation campaign. Run
+`bare-bench` twice without a rerun, seed comparable normal and bench stack
+references, and exercise the UART HIL app separately. Verify normal firmware
+and the saved disarmed layout after each run. Record results in the
+[hardware log](hardware-log.md).
+
 ## Motor, encoder and scope
 
 Use one wiring setup for the base motor tests, sweep, capture and GUI checks. The CLI smoke scripts restore their temporary layouts. For the GUI checks, stage the equivalent real actuator, encoder and controller layout once and select the mode each check requires.

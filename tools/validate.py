@@ -225,6 +225,18 @@ def plan_fw_package(jobs):
     return [*build, Step('package', ['python', 'tools/package_fw.py'], env=build[0].env, kind='build')]
 
 
+def plan_hil_unit(_jobs):
+    return [
+        Step('bench library unit tests', [python(), '-m', 'unittest', 'discover', '-s', 'bench/tests', '-t', '.'],
+             ROOT / 'host/test'),
+        Step('HIL harness unit tests',
+             [python(), '-m', 'pytest', '-c', 'host/test/hil/pytest.ini', 'host/test/hil/tests']),
+        Step('HIL runner tests', [python(), '-m', 'unittest', 'discover', '-s', 'tools/tests/hil']),
+        Step('Bench firmware tool tests', [python(), '-m', 'unittest', 'discover', '-s', 'tools/tests', '-p', 'test_bench_fw.py']),
+        Step('WSL lending tests', [python(), '-m', 'unittest', 'discover', '-s', 'tools/tests', '-p', 'test_wsl_serial.py']),
+    ]
+
+
 def plan_gen(jobs):
     need_yaml()
     return [
@@ -816,6 +828,11 @@ FW_APP_INPUTS = (
 
 CHECKS = [
     Check('gen', 'generated files and Theme, generator tests, Python frame reference', plan_gen, reads_docs=True),
+    Check('hil-unit', 'hardware-free bench library, pytest harness and runner tests', plan_hil_unit,
+          inputs=('host/test', 'tools/hil.py', 'tools/bench_fw.py', 'tools/wsl_serial.py',
+                  'tools/tests/hil', 'tools/tests/test_bench_fw.py', 'tools/tests/test_wsl_serial.py',
+                  'tools/validate.py', 'docs/bench.example.toml',
+                  'firmware/test/uart_comm', 'firmware/partitions.csv', 'protocol')),
     Check('guide', 'user guide build, search, links and unit tests', plan_guide, reads_docs=True,
           inputs=('guide', 'protocol/defs', 'tools/gen', 'tools/guide.py', 'tools/version.py',
                   'tools/setup_linux.sh', 'tools/validate.py', 'host/gui/theme', 'packaging/apt',
@@ -937,6 +954,7 @@ CI_JOBS = {
     'firmware-package': CiJob(('fw-package',)),
     'guide-preview': CiJob(('guide',), needs=('host-linux-tests', 'firmware-package', 'apt-repo'),
                            inputs=('tools/apt_repo.py', 'tools/package_fw.py')),
+    'hil-unit': CiJob(('hil-unit',)),
     'native-tests': CiJob(('gen', 'native', 'aux-native')),
 }
 
@@ -1291,7 +1309,7 @@ def select(mode, only, skip, windows=WINDOWS):
     unknown = [name for name in [*(only or []), *(skip or [])] if name not in here]
     if unknown:
         raise SystemExit(f"unknown check on this OS: {', '.join(unknown)} (have: {', '.join(here)})")
-    quick = ['gen', 'native', 'aux-native', *(['host-win'] if windows else ['host-linux', 'agent'])]
+    quick = ['gen', 'hil-unit', 'native', 'aux-native', *(['host-win'] if windows else ['host-linux', 'agent'])]
     wanted = only or (quick if mode == 'quick' else here)
     chosen = [name for name in here if name in wanted and name not in (skip or [])]
     return chosen, [name for name in here if name not in chosen]

@@ -93,6 +93,22 @@ class Inventory:
             raise KeyError(f'harness role {role!r} is not declared in {self.path}')
         return self.harness.roles[role]
 
+    def pool_pins(self, eligible):
+        return tuple(pin for pin in eligible if pin in self.harness.unconnected)
+
+    def unattended_pin_reasons(self, roles):
+        reasons = []
+        missing = self.missing_drive_roles(roles)
+        if missing:
+            reasons.append('missing-harness-role: ' + ', '.join(missing))
+        wired = [role for role in roles if role not in missing
+                 and self.pin_for(role) not in self.harness.unconnected]
+        if wired:
+            reasons.append('gpio-not-declared-unconnected: ' + ', '.join(wired))
+        if self.is_powered() or {'motor', 'servo', 'imu'}.intersection(self.equipment.tags):
+            reasons.append('inventory must declare an unpowered, unloaded bench')
+        return reasons
+
     def is_powered(self) -> bool:
         return self.equipment.driver_supply or self.equipment.motor
 

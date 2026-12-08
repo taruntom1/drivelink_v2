@@ -38,7 +38,9 @@ def _run_pytest(suite: Path, *args: str) -> subprocess.CompletedProcess[str]:
     existing = env.get('PYTHONPATH', '')
     env['PYTHONPATH'] = f'{HOST_TEST_DIR}{os.pathsep}{existing}' if existing else str(HOST_TEST_DIR)
     return subprocess.run(
-        [sys.executable, '-m', 'pytest', '-c', str(HIL_DIR / 'pytest.ini'), str(suite), *args],
+        [sys.executable, '-m', 'pytest', '-c', str(HIL_DIR / 'pytest.ini'),
+         '--rootdir', str(suite), '--confcutdir', str(suite), 'test_sample.py', *args],
+        cwd=suite,
         env=env,
         capture_output=True,
         text=True,
@@ -50,7 +52,7 @@ def test_missing_hil_marker_fails_collection(tmp_path: Path) -> None:
     suite, _ = _write_temp_suite(tmp_path, 'def test_unmarked():\n    pass\n')
     result = _run_pytest(suite, '--collect-only')
     assert result.returncode != 0
-    assert 'missing @pytest.mark.hil' in (result.stdout + result.stderr)
+    assert 'missing @pytest.mark.hil' in (result.stdout + result.stderr), (result.stdout, result.stderr)
 
 
 def test_unknown_hil_marker_argument_fails_collection(tmp_path: Path) -> None:
@@ -163,7 +165,7 @@ def test_uses_bench(bench):
             str(lock_path),
         )
     assert result.returncode != 0
-    assert 'other-holder' in (result.stdout + result.stderr)
+    assert 'other-holder' in (result.stdout + result.stderr), (result.stdout, result.stderr)
     assert 'should not run when lock is held' not in (result.stdout + result.stderr)
 
 

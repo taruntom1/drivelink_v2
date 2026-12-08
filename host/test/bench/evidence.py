@@ -1,5 +1,6 @@
 """Read and atomically replace JSON bench evidence."""
 import json
+import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -13,6 +14,8 @@ def write_json(path, data):
         with stream:
             json.dump(data, stream, indent=2, allow_nan=False)
             stream.write('\n')
+            stream.flush()
+            os.fsync(stream.fileno())
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)

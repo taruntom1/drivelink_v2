@@ -1,10 +1,27 @@
 """Invoke the shipped CLI and preserve the distinction between refusal and uncertainty."""
 import json
+import os
+from pathlib import Path
 import subprocess
 import time
 
 
 DEFAULT_TIMEOUT = 30
+TRANSCRIPT_LIMIT = 8 * 1024 * 1024
+
+
+def record_cli(destination, argv, **result):
+    destination = destination or os.environ.get('DRIVELINK_HIL_CLI_LOG')
+    if not destination:
+        return
+    path = Path(destination)
+    if path.exists() and path.stat().st_size >= TRANSCRIPT_LIMIT:
+        return
+    entry = {'argv': argv, **{key: value[-8192:] if isinstance(value, str) else value
+                            for key, value in result.items()}}
+    with path.open('a', encoding='utf-8') as log:
+        log.write(json.dumps(entry) + '\n')
+
 
 
 class CliError(AssertionError):
@@ -35,23 +52,30 @@ def retryable_rejection(command, result):
 
 
 class Device:
-    def __init__(self, cli_path, endpoint):
+    def __init__(self, cli_path, endpoint, *, transcript=None, env=None):
         self.cli_path, self.endpoint = cli_path, endpoint
+        self.transcript = transcript
+        self.env = env
 
     def argv(self, *command, json_mode=True):
         return [str(self.cli_path), '--endpoint', self.endpoint,
                 *(['--json'] if json_mode else []), *map(str, command)]
 
     def _run(self, command, timeout):
+        argv = self.argv(*command)
         try:
-            return subprocess.run(self.argv(*command), capture_output=True, encoding='utf-8',
-                                  timeout=DEFAULT_TIMEOUT if timeout is None else timeout)
+            result = subprocess.run(argv, capture_output=True, encoding='utf-8', env=self.env,
+                                    timeout=DEFAULT_TIMEOUT if timeout is None else timeout)
+            record_cli(self.transcript, argv, code=result.returncode, stdout=result.stdout, stderr=result.stderr)
+            return result
         except subprocess.TimeoutExpired as error:
+            record_cli(self.transcript, argv, error='timeout; outcome unknown')
             stderr = error.stderr or ''
             if isinstance(stderr, bytes):
                 stderr = stderr.decode('utf-8', errors='replace')
             raise CliError(command, None, None, stderr, 'CLI timed out; outcome unknown') from error
         except UnicodeDecodeError as error:
+            record_cli(self.transcript, argv, error='invalid UTF-8')
             raise CliError(command, None, None, '', 'invalid UTF-8 from CLI') from error
 
     def _envelope(self, command, result, output, accepted):

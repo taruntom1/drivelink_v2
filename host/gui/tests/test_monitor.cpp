@@ -891,6 +891,10 @@ private slots:
     // set back, REVERT (a board has a saved configuration), and close.
     void benchMonitor() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+        }
         if(endpoint.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT to run on a device");}
         QTemporaryDir dir;LocalConnection c;c.setSettingsPath(dir.filePath("gui.ini"));c.connectTo(endpoint);
         QVERIFY2(waitFor([&]{return c.ready() && c.snapshot()->status.has_value();},30000),qPrintable(c.lastError()["message"].toString()));
@@ -1009,6 +1013,10 @@ private slots:
     // param), and disarms. Nothing is saved; the board keeps its layout.
     void benchCommand() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+        }
         const auto inputKey=qEnvironmentVariable("DRIVELINK_GUI_BENCH_INPUT");
         if(endpoint.isEmpty() || inputKey.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT and DRIVELINK_GUI_BENCH_INPUT to run on a device");}
         bool ok=false;const double target=qEnvironmentVariable("DRIVELINK_GUI_BENCH_VALUE","0.1").toDouble(&ok);

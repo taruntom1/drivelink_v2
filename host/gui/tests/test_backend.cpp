@@ -1250,6 +1250,10 @@ private slots:
     // board's original application) the same way.
     void benchOta() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+        }
         const auto candidate=qEnvironmentVariable("DRIVELINK_GUI_BENCH_OTA_IMAGE");
         if(endpoint.isEmpty() || candidate.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT and DRIVELINK_GUI_BENCH_OTA_IMAGE");}
         const auto restore=qEnvironmentVariable("DRIVELINK_GUI_BENCH_OTA_RESTORE");
@@ -1298,6 +1302,10 @@ private slots:
     // and the layout and name are restored afterwards.
     void benchBoard() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+        }
         if(endpoint.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT to run on a device");}
         constexpr uint8_t kMockActuator=112; // actuator.mock, as the fixtures use it
         QTemporaryDir dir;
@@ -1677,6 +1685,10 @@ private slots:
     // restores the configuration the same way. Nothing arms.
     void benchDeviceSettings() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+        }
         if(endpoint.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT to run on a device");}
         Q_INIT_RESOURCE(qmake_DriveLink_Shell);
         Q_INIT_RESOURCE(drivelink_gui_shell_raw_qml_0);registerShellTypes();
@@ -2184,6 +2196,10 @@ private slots:
     // normal bench runs never change serial settings.
     void benchLinkTrial() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+        }
         if(endpoint.isEmpty() || qEnvironmentVariable("DRIVELINK_GUI_BENCH_LINK_TRIAL")!="1") {
             QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT and DRIVELINK_GUI_BENCH_LINK_TRIAL=1 to run");
         }

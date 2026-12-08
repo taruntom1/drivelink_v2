@@ -1554,6 +1554,10 @@ private slots:
     // stopped. The gain ends at its original value (live, not saved).
     void benchTune() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+        }
         const bool stage=qEnvironmentVariable("DRIVELINK_GUI_BENCH_STAGE_MOCK")=="1";
         auto controllerKey=qEnvironmentVariable("DRIVELINK_GUI_BENCH_TUNE");
         auto targetKey=qEnvironmentVariable("DRIVELINK_GUI_BENCH_TARGET");
@@ -1694,6 +1698,10 @@ private slots:
     // _FROM (0), _TO (0.2), _DURATION (1 s), _MIN_GAIN (0), _APPLY (1).
     void benchIdentify() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+        }
         const auto controllerKey=qEnvironmentVariable("DRIVELINK_GUI_BENCH_IDENTIFY");
         if(endpoint.isEmpty() || controllerKey.isEmpty()) {
             QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT and DRIVELINK_GUI_BENCH_IDENTIFY to run on a device");

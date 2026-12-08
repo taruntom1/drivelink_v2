@@ -493,16 +493,16 @@ def run_functional(cli, args, trace):
             time.sleep(args.stack_wait)
 
 
-def run_pool_check(cli, args):
+def run_pool_check(cli, args, *, pins=POOL_PINS):
+    assert len(pins) >= 9 and len(set(pins)) == len(pins), pins
     """Verify ESP32-S3 LEDC pool limits: 8 channels max, 4 distinct frequency timers max."""
     # A: 8 channels at shared 50 Hz succeed; 9th fails with InitFailed and blocks ARM.
     info, snapshot = preflight(cli)
     snapshot.temporary = [(SERVO, f'srv_ch{n}') for n in range(9)]
     with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
-        assert len(POOL_PINS) >= 9, POOL_PINS
         for n, (_, label) in enumerate(snapshot.temporary):
             inst = cli('add', SERVO, label, 0)['instance']
-            cli('set', f'{SERVO}:{inst}:{P_PWM_PIN}={POOL_PINS[n]}',
+            cli('set', f'{SERVO}:{inst}:{P_PWM_PIN}={pins[n]}',
                 f'{SERVO}:{inst}:{P_PWM_FREQ_HZ}=50')
         set_rates(cli, info, args.loop_rate)
         cli.reboot()
@@ -528,7 +528,7 @@ def run_pool_check(cli, args):
     with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
         for n, freq in enumerate(POOL_FREQS):
             inst = cli('add', SERVO, snapshot.temporary[n][1], 0)['instance']
-            cli('set', f'{SERVO}:{inst}:{P_PWM_PIN}={POOL_PINS[n]}',
+            cli('set', f'{SERVO}:{inst}:{P_PWM_PIN}={pins[n]}',
                 f'{SERVO}:{inst}:{P_PWM_FREQ_HZ}={freq}')
         set_rates(cli, info, args.loop_rate)
         cli.reboot()

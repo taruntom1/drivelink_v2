@@ -13,8 +13,8 @@ import time
 from bench import Device, capture as capture_console, preflight, preserve_layout, stacks
 
 
-def observe_console(port, seconds, expected, bench):
-    text = capture_console(port, seconds=seconds)
+def observe_console(port, seconds, expected, bench, *, path=None):
+    text = capture_console(port, seconds=seconds, path=path)
     free = stacks.parse(text)
     names = {'main', 'uart_rx', 'uart_tx', 'diag', 'esp_timer', 'core_cfg'} | set(expected)
     stacks.require_free(free, names)
@@ -32,7 +32,7 @@ def observe_console(port, seconds, expected, bench):
     return {'stacks': free, 'affinities': observations, 'console': text}
 
 
-def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=None):
+def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=None, *, console_log=None):
     cli = Device(cli_path, endpoint)
     info, snapshot = preflight(cli)
     assert cli('status')['arm_state'] == 0, 'requires a disarmed device'
@@ -101,7 +101,7 @@ def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=
                         for loop, value in zip(info['loops'], original_cores)}
             expected.update({f'core_loop_{loop}': -1 for loop in loops})
             # The console closes before preserve_layout reconnects for cleanup.
-            evidence.update(observe_console(console, stack_seconds, expected, bench))
+            evidence.update(observe_console(console, stack_seconds, expected, bench, path=console_log))
         print('PASS loop placement enum discovery, new default, choices, invalid values, pending edits, ticking and persistence', flush=True)
         print('Loop stats (ticks, overruns, last/max us):', evidence['loop_stats'], flush=True)
     evidence['pass'] = True

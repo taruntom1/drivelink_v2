@@ -29,12 +29,16 @@ def test_aux_closed_loop_vdev(bench, vdev):
         'aux_sda',
         'aux_scl',
         'aux_i2c_boot0',
+        'aux_servo',
     ),
     targets=('bench',),
+    checklist=('HIL-AUX-BARE',),
 )
-def test_aux_bus_bench(device, evidence):
+def test_aux_bus_bench(device, bench, evidence, request):
+    roles = request.node.get_closest_marker('hil').kwargs['drives']
     aux_bus_bench.run(
         device,
         evidence.path('aux_bus.json'),
-        evidence.path('aux_recovery.json'),
+        evidence.dir / 'aux_recovery.json',
+        pins={role: bench.inventory.pin_for(role) for role in roles},
     )

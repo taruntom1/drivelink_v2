@@ -24,9 +24,9 @@ REAL_RUN_STEP = validate.run_step
 class SelectTest(unittest.TestCase):
     def test_quick_is_the_fast_checks_for_this_os(self):
         self.assertEqual(validate.select('quick', None, None, windows=True)[0],
-                         ['gen', 'native', 'aux-native', 'host-win'])
+                         ['gen', 'hil-unit', 'native', 'aux-native', 'host-win'])
         self.assertEqual(validate.select('quick', None, None, windows=False)[0],
-                         ['gen', 'native', 'aux-native', 'host-linux', 'agent'])
+                         ['gen', 'hil-unit', 'native', 'aux-native', 'host-linux', 'agent'])
 
     def test_full_is_every_check_of_this_os(self):
         chosen, left_out = validate.select('full', None, None, windows=True)

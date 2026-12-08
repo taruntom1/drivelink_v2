@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -77,6 +78,13 @@ class World:
 
 class ToolTest(unittest.TestCase):
     def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        configured = mock.patch.dict(wsl_serial.os.environ, {
+            'DRIVELINK_BENCH_LOCK': str(Path(directory.name) / 'bench.lock'),
+        })
+        configured.start()
+        self.addCleanup(configured.stop)
         self.world = World(raw('1-6'))
         patches = [mock.patch.object(wsl_serial, 'capture', side_effect=lambda *a, **k: self.world.capture(*a, **k)),
                    mock.patch.object(wsl_serial, 'time', FakeClock())]

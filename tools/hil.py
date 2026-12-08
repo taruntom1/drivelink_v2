@@ -1,0 +1,637 @@
+#!/usr/bin/env python3
+"""Run and review the DriveLink bare-board HIL suites."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import datetime
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+from time import sleep
+
+import bench_fw
+import validate
+
+ROOT = validate.ROOT
+HOST_TEST = ROOT / 'host' / 'test'
+HIL = HOST_TEST / 'hil'
+RUNS = ROOT / 'build' / 'hil'
+HARDWARE_LOG = ROOT / 'plans' / 'hardware-log.md'
+sys.path.insert(0, str(HOST_TEST))
+
+from bench import Device, Snapshot, as_endpoint, load_inventory, read_json, save_recovery, write_json
+from bench.lock import (OWNER_ENV, BenchLock, BenchLockError, bench_lock_path, read_lock,
+                        recovery_path, require_recovered)
+from bench.safety import checked_board, snapshot_board, verify_snapshot
+from bench.uart_hil import open_ready
+
+IMAGES = ('normal', 'bench', 'hil-app')
+SUITES = {'bare': IMAGES[:1], 'bare-bench': IMAGES[:2], 'nightly': IMAGES,
+          'aux-pair': (), 'fixture': ()}
+EXIT = {'pass': 0, 'pass-after-rerun': 0, 'fail': 1, 'pending': 2, 'deferred': 2, 'error': 3}
+PYTEST = [sys.executable, '-m', 'pytest', '-c', str(HIL / 'pytest.ini'), '-p', 'no:cacheprovider']
+
+
+def timestamp():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def output(argv):
+    return subprocess.check_output(argv, cwd=ROOT, encoding='utf-8', timeout=15).strip()
+
+
+def begin_report(suite):
+    now = timestamp()
+    head = output(['git', 'rev-parse', 'HEAD'])
+    git = {'sha': head, 'branch': output(['git', 'rev-parse', '--abbrev-ref', 'HEAD']),
+           'dirty': bool(output(['git', 'status', '--porcelain']))}
+    RUNS.mkdir(parents=True, exist_ok=True)
+    while True:
+        run_id = f'{timestamp():%Y%m%d-%H%M%S}-{head[:7]}'
+        directory = RUNS / run_id
+        try:
+            directory.mkdir()
+            break
+        except FileExistsError:
+            sleep(.1)
+    return directory, {'schema': 1, 'run': {'id': run_id, 'git': git, 'suite': suite,
+                                           'started': now.isoformat(), 'ended': None},
+                       'bench': {}, 'boards': {}, 'tests': [], 'stacks': {}, 'artifacts': [],
+                       'restore': {'attempted': False}, 'errors': [], 'verdict': 'pending'}
+
+
+def invoke(argv, logfile, *, timeout, env=None):
+    with logfile.open('w', encoding='utf-8') as stream:
+        stream.write(subprocess.list2cmdline(argv) + '\n')
+        stream.flush()
+        process = subprocess.Popen(argv, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT,
+                                   env=env, start_new_session=os.name != 'nt')
+        try:
+            return process.wait(timeout)
+        except (KeyboardInterrupt, subprocess.TimeoutExpired):
+            if os.name != 'nt' and process.poll() is None:
+                os.killpg(process.pid, signal.SIGINT)
+            try:
+                process.wait(20)
+            except subprocess.TimeoutExpired:
+                if os.name == 'nt':
+                    subprocess.run(['taskkill', '/F', '/T', '/PID', str(process.pid)],
+                                   stdout=stream, stderr=subprocess.STDOUT, timeout=15)
+                else:
+                    os.killpg(process.pid, signal.SIGKILL)
+                process.wait(10)
+            raise
+
+
+def collect(directory, expression):
+    path = directory / 'collection.json'
+    argv = [*PYTEST, str(HIL), '--ignore=' + str(HIL / 'tests'), '--collect-only',
+            '--hil-collect', str(path)]
+    if expression:
+        argv += ['-k', expression]
+    code = invoke(argv, directory / 'collect.log', timeout=60)
+    if code not in (0, 5):
+        raise RuntimeError(f'pytest collection exited {code}; see collect.log')
+    return read_json(path)
+
+
+def selected(case, suite):
+    if 'bench' not in case['targets']:
+        return False
+    needs = set(case['needs'])
+    if suite in ('aux-pair', 'fixture'):
+        return suite in needs
+    return (case['image'] in SUITES[suite]
+            and (suite == 'nightly' or needs <= {'bare', 'console'}))
+
+
+def case_deferrals(case, inventory, ports, args):
+    needs, drives, pool = case['needs'], case['drives'], case['pool']
+    reasons = []
+    if set(needs) & {'aux-pair', 'fixture', 'motor', 'servo', 'imu'} or case['image'] not in IMAGES:
+        reasons.append('equipment workflow outside the A3 main-board suite')
+    missing = inventory.missing_tags(needs)
+    if missing:
+        reasons.append('missing equipment: ' + ', '.join(missing))
+    if not ports['main']:
+        reasons.append('main protocol port unavailable')
+    if 'console' in needs and not ports['console']:
+        reasons.append('main console port unavailable')
+    if drives or pool:
+        reasons.extend(inventory.unattended_pin_reasons(drives))
+    if pool and len(inventory.pool_pins(pool[1])) < pool[0]:
+        reasons.append(f'needs {pool[0]} eligible unconnected GPIOs for pool check')
+    if case['nodeid'].startswith('test_ota.py::') and not args.ota_baseline:
+        reasons.append('requires explicit IDF-built OTA baseline and candidate binaries')
+    return reasons
+
+
+def available_ports(inventory):
+    from serial.tools.list_ports import comports
+
+    present = {port.device.casefold() for port in comports()}
+
+    def resolve(spec):
+        if not spec:
+            return None
+        try:
+            port = spec.resolve()
+        except RuntimeError:
+            return None
+        return port if port.casefold() in present else None
+
+    return {'main': resolve(inventory.main.protocol), 'console': resolve(inventory.main.console),
+            'aux_console': resolve(inventory.aux.console) if inventory.aux else None}
+
+
+def cli_defaults(args):
+    suffix = '.exe' if os.name == 'nt' else ''
+    preset = 'windows-mingw' if os.name == 'nt' else 'linux'
+    build = ROOT / 'host' / 'superbuild' / 'build' / preset
+    cli = args.cli or build / 'cli' / f'drivelink-cli{suffix}'
+    if not cli.is_file():
+        raise ValueError(f'host CLI missing: {cli}; build the host or supply --cli')
+    probes = {}
+    for name in ('async', 'link'):
+        option = getattr(args, f'probe_{name}', None)
+        path = option or build / 'test' / f'{name}_probe{suffix}'
+        if option and not path.is_file():
+            raise ValueError(f'probe missing: {path}')
+        if path.is_file():
+            probes[name] = path.resolve()
+    return cli.resolve(), probes
+
+
+def host_env():
+    env = dict(os.environ)
+    if os.name == 'nt':
+        env['PATH'] = os.pathsep.join([*map(str, validate.QT_DIRS), env['PATH']])
+    return env
+
+
+def stack_reference(path):
+    reference = read_json(path)
+    if (not isinstance(reference, dict) or set(reference) != {'normal', 'bench'}
+            or any(not isinstance(tasks, dict) or any(not name or type(value) is not int or value <= 1024
+                       for name, value in tasks.items()) for tasks in reference.values())):
+        raise ValueError('stack baseline requires normal/bench maps of task names to free bytes above 1024')
+    return reference
+
+
+def attempt_result(directory, batch, row, session, deferred):
+    node = row['id']
+    phases = session['results'].get(node, [])
+    outcomes = {phase['phase']: phase['outcome'] for phase in phases}
+    if node in deferred:
+        verdict = 'deferred'
+    elif node in session['guard_errors'] or outcomes.get('setup') == 'failed' or outcomes.get('teardown') == 'failed':
+        verdict = 'error'
+    elif outcomes.get('call') == 'failed':
+        verdict = 'fail'
+    elif outcomes == {'setup': 'passed', 'call': 'passed', 'teardown': 'passed'}:
+        verdict = 'pass'
+    else:
+        verdict = 'error'
+    metrics = {}
+    files = [(batch / name).relative_to(directory).as_posix()
+             for name in ('junit.xml', 'pytest.log', 'cli.jsonl') if (batch / name).is_file()]
+    for record in batch.glob('*/evidence.json'):
+        evidence = read_json(record)
+        if evidence['nodeid'] != node:
+            continue
+        metrics.update(evidence['metrics'])
+        files.append(record.relative_to(directory).as_posix())
+        for name in evidence['files']:
+            path = (record.parent / name).resolve()
+            if path.is_relative_to(directory.resolve()) and path.is_file():
+                files.append(path.relative_to(directory).as_posix())
+            elif verdict == 'pass':
+                verdict = 'error'
+    return {'verdict': verdict, 'duration_s': sum(p['duration_s'] for p in phases),
+            'phases': phases, 'reasons': deferred.get(node, []), 'metrics': metrics,
+            'evidence': files, 'batch': batch.name}
+
+
+class Run:
+    def __init__(self, args, directory, report):
+        self.args, self.directory, self.report = args, directory, report
+        self.device = self.lock = self.snapshot = self.flash = None
+        self.images = {}
+        self.active = None
+        self.slot = None
+        self.guard = None
+
+    def note(self, message):
+        print(message, flush=True)
+        with (self.directory / 'runner.log').open('a', encoding='utf-8') as stream:
+            stream.write(f'{timestamp().isoformat()} {message}\n')
+
+    def error(self, exc):
+        self.report['errors'].append(str(exc))
+        self.note(f'ERROR {exc}')
+
+    def execute(self):
+        args = self.args
+        inventory = load_inventory(args.inventory)
+        self.report['bench'] = dict(name=inventory.name, inventory_sha=inventory.sha256,
+                                    harness=inventory.harness.revision, tags=inventory.equipment.tags)
+        reasons = inventory.unattended_pin_reasons(())
+        if reasons:
+            raise RuntimeError('; '.join(reasons))
+        cases = [case for case in collect(self.directory, args.only) if selected(case, args.suite)]
+        with BenchLock(bench_lock_path(args.lock_path)) as lock:
+            self.lock = lock
+            self.report['bench'].update(lock=lock.info.to_dict(), stale_takeover=lock.stale_takeover)
+            require_recovered(lock.path)
+            ports = available_ports(inventory)
+            self.report['boards']['main'] = dict(device_id=inventory.main.device_id, port=ports['main'],
+                                                console=ports['console'], images=[])
+            rows = self.report['tests']
+            for case in cases:
+                missing = case_deferrals(case, inventory, ports, args)
+                rows.append(dict(id=case['nodeid'], image=case['image'], checklist=case['checklist'],
+                                 verdict='deferred' if missing else 'pending', reasons=missing,
+                                 attempts=[], metrics={}, evidence=[], duration_s=0, rerun=False))
+            if not rows:
+                self.report['run']['note'] = (f'{args.suite}: automation deferred until qualified cases exist'
+                                              if not SUITES[args.suite] else f'no collected cases for suite {args.suite}')
+            if not any(row['verdict'] == 'pending' for row in rows):
+                return
+            self.cli, self.probes = cli_defaults(args)
+            self.inventory = inventory
+            self.device = Device(self.cli, as_endpoint(ports['main']),
+                                 transcript=self.directory / 'runner-cli.jsonl', env=host_env())
+            info, instances, ota = checked_board(self.device, inventory.main.device_id)
+            self.active, self.slot = ota['elf_sha256'], ota['running_slot']
+            self.snapshot = snapshot_board(self.device, info, instances)
+            stack_reference(args.stack_baseline)
+            self.stack_file = self.directory / 'stack_baseline.json'
+            shutil.copyfile(args.stack_baseline, self.stack_file)
+
+            for mode in IMAGES:
+                if mode == 'normal' or any(row['image'] == mode and row['verdict'] == 'pending' for row in rows):
+                    self.note(f'Building {mode}')
+                    built = bench_fw.build_app(mode, self.directory / f'build-{mode}.log')
+                    copy = self.directory / f'{mode}.bin'
+                    shutil.copyfile(built.path, copy)
+                    self.images[mode] = bench_fw.app_image(copy)
+            if args.ota_baseline:
+                self.check_ota_images()
+            table = self.directory / 'partition-table.bin'
+            shutil.copyfile(bench_fw.FIRMWARE / 'build' / 'partition_table' / 'partition-table.bin', table)
+            snapshot_file = self.directory / 'snapshot.json'
+            save_recovery(snapshot_file, self.snapshot)
+            self.flash = bench_fw.SlotFlash(ports['main'], inventory.main.device_id, table,
+                                            self.directory / 'flash.log', lock=lock)
+            _, _, current = checked_board(self.device, inventory.main.device_id)
+            if (current['running_slot'], current['elf_sha256']) != (self.slot, self.active):
+                raise RuntimeError('board firmware or active slot changed during the builds')
+            verify_snapshot(self.device, self.snapshot)
+            self.guard = recovery_path(lock.path)
+            self.recovery = dict(run=str(self.directory.resolve()), inventory=str(inventory.path),
+                                 inventory_sha=inventory.sha256, device_id=inventory.main.device_id,
+                                 cli=str(self.cli), slot=self.slot, normal_sha=self.images['normal'].elf_sha,
+                                 partition_sha=file_sha(table),
+                                 command=subprocess.list2cmdline([sys.executable, str(Path(__file__).resolve()),
+                                           'recover', self.directory.name, '--lock-path', str(lock.path)]))
+            write_json(self.guard, self.recovery)
+            try:
+                for mode in IMAGES:
+                    group = [row for row in rows if row['image'] == mode and row['verdict'] == 'pending']
+                    if group:
+                        self.switch(mode)
+                        self.run_group(mode, group, f'{mode}-initial')
+                        for index, row in enumerate(group, 1):
+                            if row['verdict'] == 'fail':
+                                self.verify(mode)
+                                self.run_group(mode, [row], f'{mode}-rerun-{index}')
+            finally:
+                self.restore()
+
+    def check_ota_images(self):
+        a, b = (bench_fw.app_image(path) for path in (self.args.ota_baseline, self.args.ota_candidate))
+        if (a.project != 'drivelink_v2' or b.project != a.project
+                or a.elf_sha != self.images['normal'].elf_sha or a.elf_sha == b.elf_sha
+                or a.version == b.version):
+            raise ValueError('OTA requires the built normal baseline and a distinct production candidate')
+
+    def switch(self, mode):
+        image = self.images[mode]
+        flashed = image.elf_sha != self.active
+        self.note(f'{mode}: {"flashing confirmed app slot" if flashed else "ELF already matches"}')
+        if flashed:
+            # A failed flash leaves the active app unknown until it is read back.
+            self.active = None
+            self.flash.write(self.slot, image)
+        self.verify(mode)
+        self.active = image.elf_sha
+        self.report['boards']['main']['images'].append(
+            dict(mode=mode, elf_sha=image.elf_sha, version=image.version, flashed=flashed, slot=self.slot))
+
+    def verify(self, mode):
+        if mode == 'hil-app':
+            serial_port, _ = open_ready(self.flash.port)
+            serial_port.close()
+        else:
+            _, _, ota = checked_board(self.device, self.inventory.main.device_id)
+            if ota['running_slot'] != self.slot or ota['elf_sha256'] != self.images[mode].elf_sha:
+                raise RuntimeError(f'{mode}: unexpected active firmware or OTA slot')
+            verify_snapshot(self.device, self.snapshot)
+
+    def run_group(self, mode, rows, name):
+        batch = self.directory / name
+        batch.mkdir()
+        argv = [*PYTEST, '-s', '--target', 'bench', '--image', mode, '--inventory', str(self.inventory.path),
+                '--inventory-sha', self.inventory.sha256, '--run-snapshot', str(self.directory / 'snapshot.json'),
+                '--image-sha', self.images[mode].elf_sha, '--image-slot', str(self.slot),
+                '--lock-held', '--lock-path', str(self.lock.path), '--cli', str(self.cli),
+                '--evidence', str(batch), '--junitxml', str(batch / 'junit.xml')]
+        for probe, path in self.probes.items():
+            argv += [f'--probe-{probe}', str(path)]
+        if self.args.ota_baseline:
+            argv += ['--ota-baseline', str(self.args.ota_baseline.resolve()),
+                     '--ota-candidate', str(self.args.ota_candidate.resolve())]
+        argv += [str(HIL / row['id']) for row in rows]
+        self.note(f'{name}: {len(rows)} selected')
+        env = {**host_env(), OWNER_ENV: self.lock.info.token,
+               'DRIVELINK_HIL_CLI_LOG': str(batch / 'cli.jsonl'),
+               'DRIVELINK_HIL_STACK_BASELINE': str(self.stack_file)}
+        code = invoke(argv, batch / 'pytest.log', timeout=1800, env=env)
+        if not (batch / 'session.json').is_file() or not (batch / 'junit.xml').is_file():
+            raise RuntimeError(f'{name}: pytest infrastructure failed (exit {code}); see {batch}')
+        session = read_json(batch / 'session.json')
+        deferred = {item['nodeid']: item['reasons'] for item in read_json(batch / 'deferred.json')['deferred']}
+        for row in rows:
+            if row['id'] not in session['results'] and row['id'] not in deferred:
+                continue
+            attempt = attempt_result(self.directory, batch, row, session, deferred)
+            row['attempts'].append(attempt)
+            row['rerun'] = len(row['attempts']) == 2
+            outcome = attempt['verdict']
+            row['verdict'] = 'pass-after-rerun' if outcome == 'pass' and row['rerun'] else outcome
+            if row['rerun'] and outcome == 'deferred':
+                row['verdict'] = 'fail'
+            row['reasons'].extend(attempt['reasons'])
+            row['duration_s'] += attempt['duration_s']
+            row['metrics'] = attempt['metrics']
+            row['evidence'].extend(attempt['evidence'])
+            if 'stacks' in attempt['metrics']:
+                minimum = self.report['stacks'].setdefault('main', {}).setdefault(mode, {})
+                for task, free in attempt['metrics']['stacks'].items():
+                    minimum[task] = min(minimum.get(task, free), free)
+        if code not in (0, 1) or session['guard_errors'] or any(row['verdict'] in ('pending', 'error') for row in rows):
+            raise RuntimeError(f'{name}: setup, cleanup or evidence failed; see {batch}')
+
+    def restore(self):
+        self.note('Restoring normal firmware and verifying the saved board state')
+        restore = self.report['restore']
+        restore.update(attempted=True, image='normal', image_verified=False, layout_verified=False,
+                       disarmed=False, bench_refused=False)
+        try:
+            restore_board(self.device, self.flash, self.slot, self.images['normal'], self.snapshot, restore)
+            self.guard.unlink()
+        except Exception as exc:
+            self.error(exc)
+            restore['recovery'] = self.recovery['command']
+            self.note(f"Recovery record retained at {self.guard}. Run {restore['recovery']}")
+
+
+def restore_board(device, flash, slot, normal, snapshot, restore):
+    try:
+        info = device.connect(timeout=6)
+    except AssertionError:
+        info = None
+    if info and info['device_id'].lower() != snapshot.device_id.lower():
+        raise RuntimeError('wrong board during restore')
+    ota = device('ota-status') if info else None
+    if ota and (ota['running_slot'] != slot or ota['boot_slot'] != slot
+                or ota['state'] != 0 or ota['pending_confirm']):
+        raise RuntimeError('OTA state or active slot changed; inspect it before recovery')
+    if not ota or ota['elf_sha256'] != normal.elf_sha:
+        if info and device('status')['arm_state'] != 0:
+            raise RuntimeError('device is not disarmed; use the test recovery record first')
+        flash.write(slot, normal)
+    _, _, ota = checked_board(device, snapshot.device_id)
+    if ota['elf_sha256'] != normal.elf_sha or ota['running_slot'] != slot:
+        raise RuntimeError('normal app identity could not be verified')
+    restore.update(image_verified=True, disarmed=True)
+    verify_snapshot(device, snapshot)
+    restore['layout_verified'] = True
+    refusal = device('bench-crash', code=5)
+    if (refusal.get('result'), refusal.get('detail')) != (1, 9):
+        raise RuntimeError(f'normal firmware did not explicitly refuse bench-crash: {refusal}')
+    restore['bench_refused'] = True
+
+
+def overall(report):
+    values = {row['verdict'] for row in report['tests']}
+    if report['errors'] or 'error' in values:
+        return 'error'
+    if 'fail' in values:
+        return 'fail'
+    if 'pass-after-rerun' in values:
+        return 'pass-after-rerun'
+    if 'pass' in values:
+        return 'pass'
+    return 'pending' if 'pending' in values else 'deferred'
+
+
+def run(args):
+    directory, report = begin_report(args.suite)
+    runner = Run(args, directory, report)
+    write_json(directory / 'report.json', report)
+    try:
+        runner.execute()
+    except (Exception, KeyboardInterrupt) as exc:
+        runner.error('interrupted' if isinstance(exc, KeyboardInterrupt) else exc)
+    finally:
+        report['run']['ended'] = timestamp().isoformat()
+        report['verdict'] = overall(report)
+        report['artifacts'] = sorted(path.relative_to(directory).as_posix()
+                                     for path in directory.rglob('*') if path.is_file()
+                                     and path.name != 'report.json')
+        write_json(directory / 'report.json', report)
+        print(f"{report['verdict']}: {directory / 'report.json'}")
+    return EXIT[report['verdict']]
+
+
+def file_sha(path):
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def run_directory(arg):
+    path = Path(arg)
+    return (RUNS / path if not path.is_absolute() and len(path.parts) == 1 else path).resolve()
+
+
+def recover(args):
+    directory = run_directory(args.run)
+    with BenchLock(bench_lock_path(args.lock_path)) as lock:
+        guard = recovery_path(lock.path)
+        record = read_json(guard)
+        if Path(record['run']).resolve() != directory:
+            raise ValueError(f'{directory} does not own the recovery record at {guard}')
+        inventory = load_inventory(record['inventory'])
+        if inventory.sha256 != record['inventory_sha'] or inventory.unattended_pin_reasons(()):
+            raise ValueError('recovery requires the unchanged, unloaded inventory')
+        port = inventory.main.protocol.resolve()
+        cli = Device(record['cli'], as_endpoint(port), transcript=directory / 'recovery-cli.jsonl', env=host_env())
+        snapshot = Snapshot.from_json(read_json(directory / 'snapshot.json'))
+        normal = bench_fw.app_image(directory / 'normal.bin')
+        table = directory / 'partition-table.bin'
+        if (file_sha(table) != record['partition_sha'] or normal.elf_sha != record['normal_sha']
+                or snapshot.device_id != record['device_id'] or snapshot.device_id != inventory.main.device_id):
+            raise ValueError('recovery artifacts do not match the saved board or firmware')
+        flash = bench_fw.SlotFlash(port, inventory.main.device_id, table, directory / 'recovery-flash.log', lock=lock)
+        restore = {}
+        restore_board(cli, flash, record['slot'], normal, snapshot, restore)
+        write_json(directory / 'recovery-result.json', restore)
+        guard.unlink()
+    print('Verified normal image, saved layout, disarm, and bench command refusal.')
+    return 0
+
+
+def read_report(directory):
+    report = read_json(directory / 'report.json')
+    if (report['schema'] != 1 or report['verdict'] not in EXIT or report['verdict'] != overall(report)
+            or report['run']['id'] != directory.name or not report['run']['ended']):
+        raise ValueError('invalid run report schema, identity, or verdict')
+    for name in set(report['artifacts']).union(*(row['evidence'] for row in report['tests'])):
+        path = (directory / name).resolve()
+        if not path.is_relative_to(directory) or not path.is_file():
+            raise ValueError(f'invalid evidence path: {name}')
+    restore = report['restore']
+    if report['verdict'] in ('pass', 'pass-after-rerun') and (
+            not all(restore.get(key) is True for key in ('attempted', 'image_verified', 'layout_verified',
+                                                        'disarmed', 'bench_refused'))
+            or restore.get('image') != 'normal'):
+        raise ValueError('passing report lacks verified normal restoration')
+    return report
+
+
+def review(args):
+    directory = run_directory(args.run)
+    report = read_report(directory)
+    print(f"Evidence verified for {report['run']['id']} ({report['verdict']})")
+    return EXIT[report['verdict']]
+
+
+def draft_log(report, directory, note=''):
+    run, board = report['run'], report['boards'].get('main', {})
+    counts = Counter(row['verdict'] for row in report['tests'])
+    imgs = ', '.join(f"{row['mode']} {row['elf_sha'][:16]}" for row in board.get('images', []))
+    steps = ', '.join(f'{number} {name}' for name, number in sorted(counts.items()))
+    lowest = [free for tasks in report['stacks'].get('main', {}).values() for free in tasks.values()]
+    result = f"{report['verdict']} ({steps or 'no cases'})."
+    if lowest:
+        result += f' Minimum free stack {min(lowest)} B.'
+    if report['restore'].get('bench_refused'):
+        result += ' Normal image and layout restored.'
+    elif report['restore']['attempted']:
+        result += ' Restore unverified.'
+    else:
+        result += ' No restore attempted.'
+    if note:
+        result += ' ' + note
+    evidence = directory.relative_to(ROOT).as_posix() if directory.is_relative_to(ROOT) else directory.as_posix()
+    fields = [run['started'][:10], f"HIL {run['suite']}",
+              f"{run['id']}, {run['git']['sha'][:7]}, {board.get('device_id', '—')} on {board.get('port') or '—'}"
+              + (f', {imgs}' if imgs else ''), f'{result} Evidence: {evidence}/report.json']
+    return '| ' + ' | '.join(field.replace('|', r'\|').replace('\n', ' ') for field in fields) + ' |'
+
+
+def log(args):
+    directory = run_directory(args.run)
+    report = read_report(directory)
+    row = draft_log(report, directory, args.note)
+    if args.write:
+        original = HARDWARE_LOG.read_text(encoding='utf-8')
+        if report['run']['id'] not in original:
+            lines = original.splitlines(keepends=True)
+            divider = next(i for i, line in enumerate(lines) if line.startswith('|---'))
+            lines.insert(divider + 1, row + '\n')
+            HARDWARE_LOG.write_text(''.join(lines), encoding='utf-8')
+    print(row)
+    return 0
+
+
+def status(args):
+    lock = BenchLock(bench_lock_path(args.lock_path))
+    latest = sorted(RUNS.glob('*/report.json'))
+    state = {'latest': str(latest[-1]) if latest else None}
+    owner = read_lock(lock.path)
+    state['lock'] = owner.to_dict() if owner else None
+    state['recovery_pending'] = recovery_path(lock.path).exists()
+    try:
+        inventory = load_inventory(args.inventory)
+    except FileNotFoundError:
+        state['inventory'] = f'missing: {args.inventory}'
+        print(json.dumps(state, indent=2))
+        return 2
+    ports = available_ports(inventory)
+    state.update(bench=inventory.name, inventory_sha=inventory.sha256, ports=ports)
+    try:
+        with lock:
+            require_recovered(lock.path)
+            if ports['main']:
+                cli, _ = cli_defaults(args)
+                info = Device(cli, as_endpoint(ports['main']), env=host_env()).connect()
+                if info['device_id'].lower() != inventory.main.device_id:
+                    raise RuntimeError(f"unexpected board: {info['device_id']}")
+                state['main'] = info
+    except BenchLockError as exc:
+        state['lock'] = exc.owner.to_dict() if exc.owner else str(exc)
+    except (ValueError, RuntimeError, AssertionError) as exc:
+        state['probe'] = str(exc)
+    print(json.dumps(state, indent=2))
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='command', required=True)
+    for name in ('run', 'status', 'lock', 'unlock', 'recover', 'review', 'log'):
+        command = sub.add_parser(name)
+        if name in ('run', 'status'):
+            command.add_argument('--inventory', type=Path, default=ROOT / 'bench.local.toml')
+            command.add_argument('--cli', type=Path)
+        if name in ('run', 'status', 'lock', 'unlock', 'recover'):
+            command.add_argument('--lock-path', type=Path)
+        if name in ('recover', 'review', 'log'):
+            command.add_argument('run')
+        if name == 'run':
+            command.add_argument('--suite', choices=SUITES, default='bare')
+            command.add_argument('--only', help='pytest -k selection expression')
+            command.add_argument('--probe-async', type=Path)
+            command.add_argument('--probe-link', type=Path)
+            command.add_argument('--stack-baseline', type=Path, default=HIL / 'stack_baseline.json')
+            command.add_argument('--ota-baseline', type=Path)
+            command.add_argument('--ota-candidate', type=Path)
+        if name == 'log':
+            command.add_argument('--write', action='store_true')
+            command.add_argument('--note', default='')
+    args = parser.parse_args(argv)
+    if args.command == 'run' and bool(args.ota_baseline) != bool(args.ota_candidate):
+        parser.error('--ota-baseline and --ota-candidate must be supplied together')
+    try:
+        if args.command in ('lock', 'unlock'):
+            path = bench_lock_path(args.lock_path)
+            owner = BenchLock(path).clear_stale() if args.command == 'unlock' else read_lock(path)
+            print(json.dumps(dict(path=str(path), owner=owner.to_dict() if owner else None,
+                                  recovery_pending=recovery_path(path).exists()), indent=2))
+            return 0
+        return {'run': run, 'status': status, 'review': review, 'log': log, 'recover': recover}[args.command](args)
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, AssertionError, subprocess.SubprocessError) as exc:
+        print(f'ERROR {exc}', file=sys.stderr)
+        return 3
+
+
+if __name__ == '__main__':
+    sys.exit(main())

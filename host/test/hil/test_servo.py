@@ -34,7 +34,7 @@ def test_servo_vdev(bench, vdev, evidence):
     needs=('bare',),
     image='normal',
     drives=('servo',),
-    checklist=('S5-2',),
+    checklist=('S5-1-FUNCTION',),
     targets=('bench',),
 )
 def test_servo_real_no_servo(bench, evidence):
@@ -52,8 +52,15 @@ def test_servo_real_no_servo(bench, evidence):
         min_us=1000,
         max_us=2000,
         loop_rate=1000,
-        pool_check=True,
+        pool_check=False,
         report=str(evidence.path('servo_real_no_servo.json')),
         stack_wait=0.0,
     )
     servo_smoke.run(bench.cli_path, endpoint, args)
+
+
+@pytest.mark.hil(needs=('bare',), image='normal', targets=('bench',),
+                 pool=(9, tuple(servo_smoke.POOL_PINS)), checklist=('S5-1-POOL',))
+def test_servo_pool(device, bench):
+    args = argparse.Namespace(loop_rate=1000, modules='real')
+    servo_smoke.run_pool_check(device, args, pins=bench.inventory.pool_pins(servo_smoke.POOL_PINS)[:9])

@@ -29,5 +29,8 @@ def run_uart_comm_script(script_name: str, *args: str, timeout: int = 120) -> su
         encoding='utf-8',
         timeout=timeout,
     )
+    print(result.stdout, end='')
+    if result.stderr:
+        print(result.stderr, end='', file=sys.stderr)
     assert result.returncode == 0, (script_name, result.returncode, result.stdout, result.stderr)
     return result

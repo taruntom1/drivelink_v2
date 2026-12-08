@@ -136,6 +136,47 @@ Use `python tools/jtag.py` ([commands](development.md#jtag-debugging-toolsjtagpy
 - **Overruns are expected.** A one-shot command costs about 45 ms of halt (45
   overruns at 1 kHz), plus every stop.
 
+## HIL pin approval
+
+The A3 runner may drive inventory GPIOs explicitly declared unconnected after
+it acquires the shared bench lock and verifies the matching board is clean and
+disarmed. The inventory must declare an unloaded bench with the driver supply
+and motor off. Resolve every test GPIO from that inventory. Direct pin tests
+still require per-run approval. Wired harness approval starts with Phase C
+qualification. During A3 validation, obtain per-run pin approval before
+driving any outputs.
+
+## HIL runner and recovery
+
+The runner, direct bench pytest and `wsl_serial.py run` share the primary Git
+checkout’s `build/hil/bench.lock`. Set `DRIVELINK_BENCH_LOCK` to the same
+absolute path for separate clones. GUI bench tests report a held lock before
+opening a port. `hil.py lock` displays the owner and `hil.py unlock` only
+clears a provably stale owner. A recovery record survives stale-lock takeover.
+
+The runner builds with `bench_fw.py` and replaces only the verified active
+app slot. It checks the device identity, production partition table and OTA
+select data before an app write. `bench_fw.py hil-app` builds the UART test
+app for this path. Its default standalone partition layout is unsuitable
+for a whole-image flash over DriveLink’s production layout.
+
+Review the report in `build/hil/<run-id>/`. Retain local run directories
+referenced by the hardware log. The report holds every attempt and points to
+pytest output, JUnit XML, stack captures, and bounded CLI transcripts.
+The stack floor is more than 1,024 free bytes. After collecting comparable
+normal and bench COM4 captures, commit both maps in the HIL stack baseline
+with their run IDs in the hardware log. An empty map allows baseline
+collection and still applies the absolute floor. A seeded map additionally
+allows a decrease of up to 256 bytes.
+
+If restoration fails, keep the board unloaded and follow the printed
+`hil.py recover RUN` command. It revalidates the saved board and image before
+restoring normal firmware and checking the layout. If a test left edits or
+temporary instances, reconcile them using its recorded layout recovery
+instructions before retrying recovery. Do not clear the shared recovery
+record until firmware, saved layout, disarm and the bench-crash refusal
+have all been verified.
+
 ## Smoke scripts
 
 - `firmware/test/uart_comm/smoke_protocol_firmware.py`: diag v3 and time v1 on the

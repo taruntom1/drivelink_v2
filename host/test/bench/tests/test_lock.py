@@ -55,12 +55,12 @@ class BenchLockTest(unittest.TestCase):
             self.assertEqual(lock.stale_takeover['previous'], stale.to_dict())
             self.assertEqual(read_lock(self.lock_path).command, 'fresh')
 
-    def test_corrupt_lock_is_taken_over(self):
+    def test_corrupt_lock_fails_closed(self):
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
         self.lock_path.write_text('{broken', encoding='utf-8')
-        with BenchLock(self.lock_path, command='recover') as lock:
-            self.assertIsNotNone(lock.stale_takeover)
-            self.assertIn('corrupt bench lock', lock.stale_takeover['reason'])
+        with self.assertRaisesRegex(BenchLockError, 'corrupt bench lock'):
+            BenchLock(self.lock_path, command='recover').acquire()
+        self.assertEqual(self.lock_path.read_text(), '{broken')
 
     def test_release_does_not_unlink_replaced_lock(self):
         lock = BenchLock(self.lock_path, command='mine')

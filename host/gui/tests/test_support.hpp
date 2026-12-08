@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QQuickItem>
 #include <QTemporaryDir>
@@ -38,6 +39,25 @@ inline void registerShellTypes() {
     (void)registered;
 }
 namespace defs=drivelink::protocol::defs;
+#ifdef BENCH_REPO_ROOT
+inline QString benchContention() {
+    auto path=qEnvironmentVariable("DRIVELINK_BENCH_LOCK");
+    if(path.isEmpty()) {
+        QProcess git;
+        git.start(QStringLiteral("git"), {QStringLiteral("-C"), QStringLiteral(BENCH_REPO_ROOT),
+                  QStringLiteral("worktree"), QStringLiteral("list"), QStringLiteral("--porcelain"), QStringLiteral("-z")});
+        if(!git.waitForFinished(5000) || git.exitCode()!=0) return QStringLiteral("Cannot resolve the shared bench lock");
+        const auto record=git.readAllStandardOutput().split('\0').value(0);
+        if(!record.startsWith("worktree ")) return QStringLiteral("Cannot locate the primary Git worktree");
+        path=QDir(QString::fromUtf8(record.mid(9))).filePath(QStringLiteral("build/hil/bench.lock"));
+    }
+    if(QDir::isRelativePath(path)) return QStringLiteral("DRIVELINK_BENCH_LOCK requires an absolute path");
+    if(QFile::exists(path)) return QStringLiteral("Bench lock held at %1").arg(path);
+    if(QFile::exists(QFileInfo(path).dir().filePath(QStringLiteral("bench-recovery.json"))))
+        return QStringLiteral("Bench recovery is pending");
+    return {};
+}
+#endif
 inline bool waitFor(const std::function<bool()> &condition,int timeout=8000) {
     QElapsedTimer elapsed;elapsed.start();
     while(!condition() && elapsed.elapsed()<timeout) {QCoreApplication::processEvents();QTest::qWait(10);}

@@ -29,11 +29,16 @@ import argparse
 from dataclasses import dataclass
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import time
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'host' / 'test'))
+from bench.lock import BenchLock, BenchLockError, require_recovered
 
 
 VID_PID = '1a86:55d3'
@@ -358,10 +363,17 @@ def main(argv=None):
             return cmd_attach(ctx)
         if args.mode == 'detach':
             return cmd_detach(ctx)
-        return cmd_run(ctx, args.command)
+        if ctx.dry_run:
+            return cmd_run(ctx, args.command)
+        with BenchLock() as lock:
+            require_recovered(lock.path)
+            return cmd_run(ctx, args.command)
     except ToolError as error:
         print(f'ERROR: {error}', file=sys.stderr)
         return error.code
+    except (BenchLockError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f'ERROR: {error}', file=sys.stderr)
+        return REFUSED
     except KeyboardInterrupt:
         print('interrupted', file=sys.stderr)
         return INTERRUPTED

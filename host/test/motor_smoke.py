@@ -382,17 +382,18 @@ def run_motor(cli, io, a, pid, bounded):
     assert abs(position[-1][0] - target) < a.position_tolerance, (target, position[-5:])
 
 
-def pool_check(cli, a):
+def pool_check(cli, a, *, pins=POOL_PINS):
     """A 5th encoder and a 7th actuator fail start, and ARM is refused for it.
 
     The real modules of the main run are removed by then, so every pool pin
     is free (7 actuators need 14 of them).
     """
+    assert len(pins) >= 14 and len(set(pins)) == len(pins), pins
     for type_, count, label, first_param in ((QUAD, 5, 'enc', 1), (PWM_DIR, 7, 'act', 1)):
         info, snapshot = preflight(cli)
         snapshot.temporary = [(type_, f'{label}{n}') for n in range(count)]
         with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
-            free = iter(POOL_PINS)
+            free = iter(pins)
             for n, (_, name) in enumerate(snapshot.temporary):
                 instance = cli('add', type_, name, 0)['instance']
                 cli('set', f'{type_}:{instance}:{first_param}={next(free)}', f'{type_}:{instance}:{first_param + 1}={next(free)}')

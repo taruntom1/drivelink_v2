@@ -15,7 +15,7 @@ Python. CTest runs the offline library tests as `host-bench-lib`, or run
 | `stacks` | `parse` keeps each task's minimum free bytes across all stack marks. `require_free` requires more than 1,024 bytes by default and identifies missing or low tasks. |
 | `evidence` | `write_json` writes UTF-8 to a temporary file beside the destination and replaces the destination on success. `read_json` reads the complete report. |
 | `inventory` | `load_inventory` parses and validates `bench.local.toml` (template in [bench.example.toml](../../../docs/bench.example.toml)), computes its SHA-256, resolves USB serial ports via `endpoints.find_port`, and exposes tag, harness-role and power checks. |
-| `lock` | `BenchLock` atomically acquires `build/hil/bench.lock` with owner PID, host, command and timestamp, refuses live contention or foreign-host locks, takes over stale same-host PIDs with a recorded note, and releases only its own lock. |
+| `lock` | `BenchLock` uses the primary Git checkout’s `build/hil/bench.lock` or an absolute override. It serializes changes to the owner record, verifies runner delegation by PID and token, and takes over only a provably stale owner. |
 
 Treat a timed-out mutation or malformed response as an uncertain outcome.
 Automatic retries are limited to explicit rejections that guarantee the request
