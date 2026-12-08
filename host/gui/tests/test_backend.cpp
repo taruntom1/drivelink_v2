@@ -1184,10 +1184,13 @@ private slots:
         QVERIFY(c.ota()["active"].toBool());QVERIFY(!c.reason().startsWith("Firmware update"));
         const auto disarms=fixture.stats();c.disarm();
         QVERIFY(waitFor([&]{return fixture.stats()!=disarms;}));     // fast DISARM bypasses the busy service queue
+        // Exercise the interval when the post-abort STATUS read is still in flight.
+        fixture.command("slow 400");
         c.abortUpdate();QVERIFY(!c.ota()["canAbort"].toBool());
         QVERIFY2(waitFor([&]{return c.ota()["phase"]=="aborted";},10000),qPrintable(otaText(c)));
-        QVERIFY(waitFor([&]{return c.otaStatus() && c.otaStatus()->state==0;}));
         c.setOtaPauseAt(-1);c.closeUpdate();
+        QVERIFY2(waitFor([&]{return c.updateBlocked().isEmpty();}),qPrintable(c.updateBlocked()));
+        fixture.command("slow 0");
         QVERIFY(fixture.stats().contains("reboots 0\n"));
         // No reply and no reboot: wait out the window; REBOOT is not sent again.
         c.setReconnectWindow(3000);fixture.command("drop-reboot 1");
