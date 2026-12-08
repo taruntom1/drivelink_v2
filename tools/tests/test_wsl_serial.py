@@ -339,7 +339,10 @@ class RunTest(ToolTest):
         command, env = self.child
         self.assertEqual(command, ['wsl.exe', '-e', 'agent'])
         self.assertEqual(env['DRIVELINK_WSL_TTY'], '/dev/ttyACM0')
-        self.assertEqual(env['WSLENV'], 'FOO/p:DRIVELINK_WSL_TTY')
+        # The lend's lock token and lock path reach WSL for bench scripts it runs.
+        self.assertEqual(env['WSLENV'], 'FOO/p:DRIVELINK_WSL_TTY:DRIVELINK_HIL_OWNER:DRIVELINK_BENCH_LOCK/p')
+        self.assertTrue(env['DRIVELINK_HIL_OWNER'])
+        self.assertNotIn('DRIVELINK_HIL_OWNER', wsl_serial.os.environ)  # only for the lend
         self.assert_detached()
 
     def test_cmd_failure_returns_its_code_and_detaches(self):

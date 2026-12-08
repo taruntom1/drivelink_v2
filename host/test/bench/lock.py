@@ -171,12 +171,40 @@ def _guard(path):
 
 
 def delegated_owner(path):
+    """Return the live runner that handed this process its private lock token.
+
+    The token reaches only the runner's child processes. The owner PID is not
+    compared with the parent PID: a Windows venv `python.exe` is a launcher
+    that starts the real interpreter as its own child.
+    """
     owner = read_lock(path)
     if (not owner or not owner.token or owner.token != os.environ.get(OWNER_ENV)
             or owner.host != socket.gethostname() or owner.platform != sys.platform
-            or owner.pid != os.getppid() or not _pid_alive(owner.pid)):
-        raise BenchLockError(path, owner, 'pytest requires the live bench lock owned by its parent runner')
+            or not _pid_alive(owner.pid)):
+        raise BenchLockError(path, owner, 'requires the live bench lock owned by the parent runner')
     return owner
+
+
+def require_bench_access(path=None):
+    """Refuse bench I/O while another process owns the bench or a recovery is pending.
+
+    Allowed: no owner, a stale owner without a pending recovery, this process
+    (direct pytest), or a holder of the owner's token (runner children and
+    `wsl_serial.py run`). Nothing is acquired.
+    """
+    path = bench_lock_path(path)
+    owner = read_lock(path)
+    if owner is not None:
+        if owner.token and owner.token == os.environ.get(OWNER_ENV):
+            return owner
+        mine = (owner.pid == os.getpid() and owner.host == socket.gethostname()
+                and owner.platform in ('', sys.platform))
+        if mine:
+            return owner
+        if not BenchLock(path)._stale(owner):
+            raise BenchLock(path)._busy(owner)
+    require_recovered(path)
+    return None
 
 
 class BenchLock:

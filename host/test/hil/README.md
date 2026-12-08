@@ -36,7 +36,8 @@ Every HIL test must carry `@pytest.mark.hil(...)`:
 
 Pool-only cases declare `pool=(required_count, eligible_gpio_tuple)`. They
 take their pins from the intersection with `harness.unconnected`. The
-runner's private lock and image options require a verified live parent owner.
+runner's private lock and image options require the runner's live lock and
+its private owner token.
 
 On `--target bench`, a test whose equipment `needs`, active `--image`, harness
 `drives` roles or `--confirm-pins` approval is absent is recorded as **deferred**

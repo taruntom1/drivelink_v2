@@ -7,7 +7,7 @@ from .inventory import (AuxBoard, DEFAULT_INVENTORY_PATH, Equipment, FixtureSpec
                         Inventory, KNOWN_TAGS, MainBoard, PortSpec, load_inventory)
 from .layout import (Snapshot, layout_keys, preflight, preserve_layout, recovery_instruction,
                      require_saved_layout, restore, save_recovery)
-from .lock import BenchLock, BenchLockError, DEFAULT_LOCK_PATH, LockInfo, read_lock
+from .lock import BenchLock, BenchLockError, DEFAULT_LOCK_PATH, LockInfo, read_lock, require_bench_access
 from .stacks import STACK_MIN, parse, require_free
 from .vdev import Vdev
 from .wait import wait_until

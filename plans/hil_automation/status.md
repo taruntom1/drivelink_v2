@@ -83,6 +83,13 @@ firmware images built with verified identities. Hosted CI checks the full
 matrix. COM4 and a verified bench inventory were unavailable. The two
 bare-bench passes, real UART HIL campaign and per-image stack baseline are
 recorded as deferred in the [hardware checklist](../hardware-checklist.md#phase-a3-automated-criteria).
+A 2026-12-08 review fixed the Windows guarded flash (wrong interpreter, and
+PID-based delegation broken by venv launchers) and a recovery record that a
+failed restore flash could leave uncleared. It moved run folders beside the
+shared lock, and made `preflight` and `bench_fw.py` flashes honour the lock.
+Five hardware-only questions it raised joined the A3 gate in the checklist.
+Later phases can rely on `bench.lock.require_bench_access` for any new bench
+entry point.
 
 ## Notes for later phases
 

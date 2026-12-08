@@ -523,7 +523,7 @@ private slots:
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
         if(!endpoint.isEmpty()) {
             const auto contention=drivelink::gui::test::benchContention();
-            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
         }
         const auto node=qEnvironmentVariable("DRIVELINK_GUI_BENCH_IMU");
         if(endpoint.isEmpty() || node.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT and DRIVELINK_GUI_BENCH_IMU to run on a device");}

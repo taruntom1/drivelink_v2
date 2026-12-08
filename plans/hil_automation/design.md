@@ -264,7 +264,8 @@ table doesn't cover selects `bare`.
 
 ### 7.1 Report — `build/hil/<run-id>/report.json`
 
-`<run-id>` is `YYYYMMDD-HHMMSS-<sha7>`.
+`<run-id>` is `YYYYMMDD-HHMMSS-<sha7>`. The run folder sits beside the
+shared lock, in the primary checkout, so it outlives the worktree that ran it.
 
 ```json
 {

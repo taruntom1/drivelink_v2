@@ -1556,7 +1556,7 @@ private slots:
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
         if(!endpoint.isEmpty()) {
             const auto contention=drivelink::gui::test::benchContention();
-            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
         }
         const bool stage=qEnvironmentVariable("DRIVELINK_GUI_BENCH_STAGE_MOCK")=="1";
         auto controllerKey=qEnvironmentVariable("DRIVELINK_GUI_BENCH_TUNE");
@@ -1700,7 +1700,7 @@ private slots:
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
         if(!endpoint.isEmpty()) {
             const auto contention=drivelink::gui::test::benchContention();
-            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
         }
         const auto controllerKey=qEnvironmentVariable("DRIVELINK_GUI_BENCH_IDENTIFY");
         if(endpoint.isEmpty() || controllerKey.isEmpty()) {

@@ -16,7 +16,7 @@ import hil
 import bench_fw
 import wsl_serial
 from bench import Snapshot, load_inventory, write_json
-from bench.lock import LOCK_ENV, OWNER_ENV, BenchLock, BenchLockError, bench_lock_path
+from bench.lock import LOCK_ENV, OWNER_ENV, BenchLock, BenchLockError, bench_lock_path, recovery_path
 from bench.safety import checked_board
 from bench.stacks import require_baseline
 
@@ -78,14 +78,17 @@ class HilTest(unittest.TestCase):
             'schema': 1, 'verdict': 'pass-after-rerun', 'errors': [], 'boards': {}, 'stacks': {},
             'run': dict(id='demo', suite='bare', started='2026-12-08', ended='2026-12-08',
                         git={'sha': '1234567890', 'dirty': False}),
-            'tests': [dict(verdict='pass-after-rerun', evidence=['test.log'])],
+            'tests': [dict(verdict='pass-after-rerun', rerun=True, evidence=['test.log'])],
             'restore': dict(attempted=True, image='normal', image_verified=True, layout_verified=True,
                             disarmed=True, bench_refused=True),
             'artifacts': ['test.log'],
         }
         write_json(self.run / 'report.json', report)
         validated = hil.read_report(self.run)
-        self.assertIn('1 pass-after-rerun', hil.draft_log(validated, self.run))
+        row = hil.draft_log(validated, self.run)
+        self.assertIn('1 pass-after-rerun', row)
+        self.assertIn('1 test needed a rerun', row)
+        self.assertEqual(hil.summary(validated), '1 pass-after-rerun; 1 rerun')
         artifact.unlink()
         with self.assertRaisesRegex(ValueError, 'invalid evidence path'):
             hil.read_report(self.run)
@@ -194,6 +197,7 @@ class HilTest(unittest.TestCase):
         run.inventory, run.cli, run.stack_file = self.inventory, self.run / 'cli', self.args.stack_baseline
         run.slot, run.images = 0, {'normal': Mock(elf_sha='a' * 64)}
         run.probes = {}
+        run.flash = Mock()
         row = dict(id=node, attempts=[], reasons=[], duration_s=0, evidence=[])
 
         def fake_pytest(argv, logfile, **kwargs):
@@ -207,6 +211,7 @@ class HilTest(unittest.TestCase):
             write_json(destination / 'session.json', {'results': {node: phases}, 'guard_errors': {}})
             write_json(destination / 'deferred.json', {'deferred': []})
             self.assertEqual(kwargs['env'][OWNER_ENV], 'owner')
+            self.assertEqual(kwargs['env'][LOCK_ENV], str(self.args.lock_path))
             self.assertTrue(argv[-1].endswith(node))
             return 0 if final else 1
 
@@ -214,6 +219,7 @@ class HilTest(unittest.TestCase):
             run.run_group('normal', [row], 'normal-initial')
             self.assertEqual(row['verdict'], 'fail')
             run.run_group('normal', [row], 'normal-rerun-1')
+        run.flash.mark.assert_called_with(True)
         self.assertEqual(row['verdict'], 'pass-after-rerun')
         self.assertEqual([item['verdict'] for item in row['attempts']], ['fail', 'pass'])
         self.assertEqual(len(list(self.run.glob('*/junit.xml'))), 2)
@@ -225,21 +231,164 @@ class HilTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, '1024'):
             require_baseline({'diag': 1024}, {})
 
-    def test_parent_delegation_requires_current_pid_and_token(self):
+    def test_delegation_requires_the_live_owner_token_through_an_intermediate_process(self):
         env = {**os.environ, 'PYTHONPATH': str(hil.HOST_TEST), LOCK_ENV: str(self.args.lock_path)}
         script = 'from bench.lock import bench_lock_path, delegated_owner; delegated_owner(bench_lock_path())'
+        # A Windows venv python.exe starts the real interpreter as its own child.
+        launcher = f'import subprocess, sys; sys.exit(subprocess.call([sys.executable, "-c", {script!r}]))'
         with BenchLock(self.args.lock_path) as lock:
-            env[OWNER_ENV] = lock.info.token
+            token = env[OWNER_ENV] = lock.info.token
             matching = subprocess.run([sys.executable, '-c', script], env=env, capture_output=True)
+            nested = subprocess.run([sys.executable, '-c', launcher], env=env, capture_output=True)
             env[OWNER_ENV] = 'mismatched'
             invalid = subprocess.run([sys.executable, '-c', script], env=env, capture_output=True)
+        env[OWNER_ENV] = token
+        released = subprocess.run([sys.executable, '-c', script], env=env, capture_output=True)
         self.assertEqual(matching.returncode, 0, matching.stderr)
+        self.assertEqual(nested.returncode, 0, nested.stderr)
         self.assertNotEqual(invalid.returncode, 0)
+        self.assertNotEqual(released.returncode, 0)
+
+    def test_slot_flash_uses_the_exported_python_and_reports_a_refusal_before_the_port(self):
+        table, app = self.run / 'partition-table.bin', self.run / 'normal.bin'
+        table.write_bytes(b'table')
+        app.write_bytes(b'app')
+        flash = bench_fw.SlotFlash('COM99', self.inventory.main.device_id, table, self.run / 'flash.log')
+        with BenchLock(self.args.lock_path) as lock:
+            flash.lock = lock
+            write_json(recovery_path(lock.path), dict(run=str(self.run), device_id='000000000000', slot=0,
+                                                      partition_sha='0' * 64))
+            env = {**os.environ, 'PATH': 'exported-idf-path'}
+            with patch.object(bench_fw.validate, 'idf_env', return_value=env), \
+                    patch.object(bench_fw.shutil, 'which', return_value=sys.executable) as which:
+                with self.assertRaises(bench_fw.FlashNotStarted):
+                    flash.write(0, bench_fw.AppImage(app, 'a' * 64, 'v', 'drivelink_v2'))
+            which.assert_called_once_with('python', path='exported-idf-path')
+            with patch.object(bench_fw.validate, 'idf_env', return_value=env), \
+                    patch.object(bench_fw.shutil, 'which', return_value=None):
+                with self.assertRaisesRegex(RuntimeError, 'ESP-IDF python not found'):
+                    flash.write(0, bench_fw.AppImage(app, 'a' * 64, 'v', 'drivelink_v2'))
+        log = (self.run / 'flash.log').read_text(encoding='utf-8')
+        self.assertIn('REFUSED before opening the port', log)
+        self.assertNotIn('requires the live bench lock', log)  # delegation itself passed
+
+    def guarded(self, mutated=False):
+        guard = self.run / 'bench-recovery.json'
+        record = dict(command='recover demo', mutated=mutated, original_sha='b' * 64)
+        write_json(guard, record)
+        return guard, record
+
+    def test_guarded_flash_records_a_possible_write_and_reverts_only_a_refusal(self):
+        guard, record = self.guarded()
+        flash = hil.GuardedFlash(Mock(), guard, record)
+        flash.flash.write.side_effect = bench_fw.FlashNotStarted('refused')
+        with self.assertRaises(bench_fw.FlashNotStarted):
+            flash.write(0, Mock())
+        self.assertFalse(hil.read_json(guard)['mutated'])
+        flash.flash.write.side_effect = RuntimeError('esptool failed mid-write')
+        with self.assertRaises(RuntimeError):
+            flash.write(0, Mock())
+        self.assertTrue(hil.read_json(guard)['mutated'])
+        flash.flash.write.side_effect = bench_fw.FlashNotStarted('refused')
+        with self.assertRaises(bench_fw.FlashNotStarted):
+            flash.write(0, Mock())
+        self.assertTrue(hil.read_json(guard)['mutated'])  # an earlier write still counts
+
+    def restore_run(self, mutated):
+        report = {'errors': [], 'restore': {}, 'tests': []}
+        run = hil.Run(self.args, self.run, report)
+        run.guard, run.recovery = self.guarded(mutated)
+        run.images['normal'] = Mock()
+        run.slot, run.snapshot, run.device = 0, Mock(), Mock()
+        return run, report
+
+    def test_unchanged_board_clears_the_record_when_the_restore_write_cannot_start(self):
+        run, report = self.restore_run(mutated=False)
+        with patch.object(hil, 'restore_board', side_effect=bench_fw.FlashNotStarted('no esptool')), \
+                patch.object(hil, 'board_unchanged') as unchanged:
+            run.restore()
+        unchanged.assert_called_once_with(run.device, run.snapshot, 0, 'b' * 64)
+        self.assertFalse(run.guard.exists())
+        self.assertTrue(report['restore']['unchanged_verified'])
+        self.assertEqual(hil.overall(report), 'error')  # the restore itself still failed
+        self.assertIn('unchanged', hil.draft_log({**report, 'verdict': 'error', 'boards': {}, 'stacks': {},
+                                                  'run': dict(id='demo', suite='bare', started='2026-12-08',
+                                                              git={'sha': '1234567'})}, self.run))
+
+    def test_changed_or_unverified_board_keeps_the_record(self):
+        for mutated, check in ((True, None), (False, RuntimeError('layout differs'))):
+            run, report = self.restore_run(mutated)
+            with patch.object(hil, 'restore_board', side_effect=RuntimeError('flash failed')), \
+                    patch.object(hil, 'board_unchanged', side_effect=check) as unchanged:
+                run.restore()
+            self.assertTrue(run.guard.exists())
+            self.assertEqual(report['restore']['recovery'], 'recover demo')
+            self.assertEqual(unchanged.called, not mutated)
+
+    def test_interrupted_restore_keeps_the_record_and_reports_the_command(self):
+        run, report = self.restore_run(mutated=False)
+        with patch.object(hil, 'restore_board', side_effect=KeyboardInterrupt), \
+                patch.object(hil, 'board_unchanged') as unchanged:
+            with self.assertRaises(KeyboardInterrupt):
+                run.restore()
+        unchanged.assert_not_called()
+        self.assertTrue(run.guard.exists())
+        self.assertEqual(report['restore']['recovery'], 'recover demo')
+        self.assertIn('restore interrupted', report['errors'])
+
+    def test_restore_disarms_and_flashes_a_board_with_a_latched_fault(self):
+        states = iter([1, 2, 2])
+
+        class Board:
+            calls = []
+
+            def connect(self, timeout=20):
+                return {'device_id': '0123456789ab'}
+
+            def __call__(self, op, *args, **kwargs):
+                self.calls.append(op)
+                if op == 'ota-status':
+                    return dict(running_slot=0, boot_slot=0, state=0, pending_confirm=False, elf_sha256='b' * 64)
+                if op == 'status':
+                    return {'arm_state': next(states)}
+                return {}
+
+        board, flash = Board(), Mock()
+        flash.write.side_effect = RuntimeError('stop after the write decision')
+        with self.assertRaisesRegex(RuntimeError, 'stop after'):
+            hil.restore_board(board, flash, 0, Mock(elf_sha='a' * 64),
+                              Snapshot('0123456789ab', [], [], []), {}, recovery_root=self.run)
+        self.assertIn('disarm', board.calls)
+        flash.write.assert_called_once()
+
+    def test_restore_refuses_to_flash_a_board_that_stays_armed(self):
+        board = Mock()
+        board.connect.return_value = {'device_id': '0123456789ab'}
+
+        def call(op, *args, **kwargs):
+            if op == 'ota-status':
+                return dict(running_slot=0, boot_slot=0, state=0, pending_confirm=False, elf_sha256='b' * 64)
+            return {'arm_state': 1} if op == 'status' else {}
+
+        board.side_effect = call
+        flash = Mock()
+        with patch.object(hil, 'wait_until', side_effect=AssertionError('timed out')):
+            with self.assertRaisesRegex(RuntimeError, 'not disarmed'):
+                hil.restore_board(board, flash, 0, Mock(elf_sha='a' * 64),
+                                  Snapshot('0123456789ab', [], [], []), {}, recovery_root=self.run)
+        flash.write.assert_not_called()
+
+    def test_run_folders_sit_beside_the_shared_lock(self):
+        self.assertEqual(hil.runs_root(self.args.lock_path), self.run)
+        self.assertEqual(hil.run_directory('20261208-000000-abcdef0', self.args.lock_path),
+                         (self.run / '20261208-000000-abcdef0').resolve())
 
     def test_wsl_run_holds_shared_lock_for_entire_lend(self):
         with patch.dict(os.environ, {LOCK_ENV: str(self.args.lock_path)}):
             def lending(ctx, command):
                 self.assertEqual(command, ['fake-command'])
+                held = BenchLock(bench_lock_path()).path.read_text(encoding='utf-8')
+                self.assertIn(os.environ[OWNER_ENV], held)  # the lent command may use the bench
                 with self.assertRaises(BenchLockError):
                     BenchLock(bench_lock_path()).acquire()
                 return 0

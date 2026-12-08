@@ -73,6 +73,21 @@ references, and exercise the UART HIL app separately. Verify normal firmware
 and the saved disarmed layout after each run. Record results in the
 [hardware log](hardware-log.md).
 
+The physical gate also settles these review questions (2026-12-08), each only
+checkable on the board:
+
+- The guarded flash's esptool session: reusing the verified stub loader, the
+  460800 baud change, the hard reset after the write and the port close.
+- An interrupted app write followed by a reset: whether the bootloader falls
+  back to the other slot, and that `hil.py recover` then refuses and the manual
+  procedure in [bench.md](../docs/bench.md#hil-runner-and-recovery) restores the board.
+- Opening COM3 for the UART HIL app with pyserial's default DTR/RTS neither
+  resets the board nor holds it in the ROM bootloader.
+- `smoke_safety_firmware.py --bench --wdt` finishes inside the harness's 120 s
+  script timeout.
+- An interrupt during a layout-changing test: whether the 20 s grace before the
+  hard kill lets the layout restore finish, or the runner's layout repair does.
+
 ## Motor, encoder and scope
 
 Use one wiring setup for the base motor tests, sweep, capture and GUI checks. The CLI smoke scripts restore their temporary layouts. For the GUI checks, stage the equivalent real actuator, encoder and controller layout once and select the mode each check requires.

@@ -8,6 +8,7 @@ import shlex
 import sys
 
 from .endpoints import is_serial, is_vdev
+from .lock import require_bench_access
 from .wait import wait_until
 
 SAFE_MODE = 8
@@ -40,6 +41,10 @@ class Snapshot:
 
 def preflight(cli, *, extra_refs=(), stall_ms=0, allow_existing_layout=False):
     info = cli.connect()
+    if is_serial(cli.endpoint) and not is_vdev(info):
+        # A physical board: refuse while another process owns the bench or a
+        # runner recovery is pending, before any change.
+        require_bench_access()
     assert not info['flags'] & 11, 'pending edits, invalid layout or safe mode'
     status = cli('status')
     assert not status['flags'] & 8, 'unsaved params'

@@ -317,7 +317,10 @@ uses the main board only.
 stall and bench stack cases. `nightly` is a local selector that also includes
 the UART HIL app. Use `--suite nightly --only test_uart_comm` for the UART
 campaign alone. Use `--cli PATH` for a host binary outside the default build.
-Writes to the hardware log require an explicit `log RUN --write`.
+Writes to the hardware log require an explicit `log RUN --write`. Run folders
+are created beside the shared lock, in the primary checkout's `build/hil/`, from
+any worktree; `--lock-path` moves both. The guarded app-slot flash runs in the
+exported ESP-IDF Python, not the host Python.
 
 The `hil-unit` validation check and hosted CI job are hardware-free. The
 physical gate and the recovery procedure are in [bench.md](bench.md#hil-runner-and-recovery).

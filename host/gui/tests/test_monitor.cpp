@@ -893,7 +893,7 @@ private slots:
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
         if(!endpoint.isEmpty()) {
             const auto contention=drivelink::gui::test::benchContention();
-            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
         }
         if(endpoint.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT to run on a device");}
         QTemporaryDir dir;LocalConnection c;c.setSettingsPath(dir.filePath("gui.ini"));c.connectTo(endpoint);
@@ -1015,7 +1015,7 @@ private slots:
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
         if(!endpoint.isEmpty()) {
             const auto contention=drivelink::gui::test::benchContention();
-            if(!contention.isEmpty()) QSKIP(qPrintable(contention));
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
         }
         const auto inputKey=qEnvironmentVariable("DRIVELINK_GUI_BENCH_INPUT");
         if(endpoint.isEmpty() || inputKey.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT and DRIVELINK_GUI_BENCH_INPUT to run on a device");}

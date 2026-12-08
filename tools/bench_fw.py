@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import hashlib
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -127,6 +128,13 @@ def active_slot(data):
     return (seq - 1) % 2
 
 
+NOT_STARTED = 3  # _slot-flash exit code: refused before the port was opened
+
+
+class FlashNotStarted(RuntimeError):
+    """The guarded flash stopped before opening the port; the board is untouched."""
+
+
 class SlotFlash:
     """Read back the production flash layout and write one confirmed app slot."""
 
@@ -157,21 +165,43 @@ class SlotFlash:
         from bench.lock import OWNER_ENV
 
         env = {**validate.idf_env(), OWNER_ENV: self.lock.info.token}
-        argv = ['python', str(Path(__file__).resolve()), '_slot-flash', self.port,
+        # Resolve on the exported PATH: Windows CreateProcess would otherwise
+        # pick the python.exe next to this interpreter, which lacks esptool.
+        python = shutil.which('python', path=env.get('PATH'))
+        if not python:
+            raise RuntimeError('ESP-IDF python not found on the exported PATH')
+        argv = [python, str(Path(__file__).resolve()), '_slot-flash', self.port,
                 self.device_id, str(slot), str(self.table), str(image.path), str(self.lock.path)]
         with self.log.open('a', encoding='utf-8') as stream:
             stream.write(subprocess.list2cmdline(argv) + '\n')
             stream.flush()
             done = subprocess.run(argv, env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=180)
+        if done.returncode == NOT_STARTED:
+            raise FlashNotStarted(f'app-slot flash refused before opening the port; see {self.log}')
         if done.returncode:
             raise RuntimeError(f'guarded app-slot flash failed; see {self.log}')
 
 
 def slot_flash(argv):
-    """IDF Python subprocess entry point for a runner-owned flash."""
-    from esptool import main as write_flash
-    from esptool.cmds import detect_chip
+    """IDF Python subprocess entry point for a runner-owned flash.
 
+    Every check runs before the port is opened, and a refusal there exits with
+    NOT_STARTED so recovery knows the board was not touched.
+    """
+    try:
+        port, device_id, slot, table, image, write_flash, detect_chip = prepare_slot_flash(argv)
+    except Exception as error:
+        print(f'REFUSED before opening the port: {type(error).__name__}: {error}', flush=True)
+        return NOT_STARTED
+    esp = detect_chip(port=port)
+    try:
+        SlotFlash(port, device_id, table, None).program(esp, slot, image, write_flash)
+    finally:
+        esp._port.close()
+    return 0
+
+
+def prepare_slot_flash(argv):
     sys.path.insert(0, str(validate.ROOT / 'host' / 'test'))
     from bench import read_json
     from bench.lock import delegated_owner, recovery_path
@@ -179,6 +209,9 @@ def slot_flash(argv):
     port, device_id, slot, table, app, lock = argv
     path = Path(lock)
     delegated_owner(path)
+    from esptool import main as write_flash
+    from esptool.cmds import detect_chip
+
     recovery = read_json(recovery_path(path))
     table, app = Path(table).resolve(), Path(app).resolve()
     slot = int(slot)
@@ -186,13 +219,33 @@ def slot_flash(argv):
             or table.parent != Path(recovery['run']) or app.parent != table.parent
             or hashlib.sha256(table.read_bytes()).hexdigest() != recovery['partition_sha']):
         raise ValueError('app-slot flash does not match the runner recovery record')
-    image = app_image(app)
-    esp = detect_chip(port=port)
+    return port, device_id, slot, table, app_image(app), write_flash, detect_chip
+
+
+def bench_lock_module():
+    path = str(validate.ROOT / 'host' / 'test')
+    if path not in sys.path:
+        sys.path.insert(0, path)
+    from bench import lock
+    return lock
+
+
+def check_bench_access(mode):
+    """Refuse a manual flash while another process owns the bench.
+
+    A pending runner recovery blocks every image but normal, which is the
+    manual restore path; the record stays until the board is verified.
+    """
+    lock = bench_lock_module()
     try:
-        SlotFlash(port, device_id, table, None).program(esp, slot, image, write_flash)
-    finally:
-        esp._port.close()
-    return 0
+        lock.require_bench_access()
+    except lock.BenchLockError:
+        raise
+    except RuntimeError as error:
+        if mode != 'normal':
+            raise
+        print(f'NOTE {error}. Flashing normal firmware as part of the recovery; '
+              'clear the record only after docs/bench.md "HIL runner and recovery" verifies the board.')
 
 
 def main(argv=None):
@@ -240,19 +293,26 @@ def main(argv=None):
     path = OUT / f'{args.mode}.log'
     with path.open('w', encoding='utf-8') as log:
         try:
+            if args.mode != 'ota-image':
+                check_bench_access(args.mode)  # before the build, so a refusal costs nothing
             env = validate.idf_env()
             idf = str(Path(env['IDF_PATH']) / 'tools' / 'idf.py')
             commands = [('build', build)] if args.mode == 'ota-image' else [('build', build), ('flash', flash)]
             for title, command in commands:
+                step = validate.Step(title, ['python', idf, *command], cwd=FIRMWARE,
+                                     env=env, warning_free=(title == 'build'))
                 if title == 'flash':
                     check_config(args.mode)  # fail closed, before opening the port
                     log.write(f'CONFIG_CORE_BENCH_CRASH verified for {args.mode}\n')
-                step = validate.Step(title, ['python', idf, *command], cwd=FIRMWARE,
-                                     env=env, warning_free=(title == 'build'))
-                validate.run_step('bench_fw', step, log, verbose=False)
+                    lock = bench_lock_module()
+                    with lock.BenchLock(lock.bench_lock_path(), command=f'bench_fw.py {args.mode}'):
+                        validate.run_step('bench_fw', step, log, verbose=False)
+                else:
+                    validate.run_step('bench_fw', step, log, verbose=False)
             if args.mode == 'ota-image':
                 check_config(args.mode)
-        except (validate.Unavailable, validate.Failed, OSError) as error:
+        except (validate.Unavailable, validate.Failed, OSError, RuntimeError, ValueError,
+                subprocess.SubprocessError) as error:
             log.write(f'FAIL: {error}\n')
             print(f'FAIL {args.mode}: {error}\nLog: {path}')
             return 1
