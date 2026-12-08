@@ -12,7 +12,7 @@ sub-phases gets one row per sub-phase.
 | Plan | Design, roadmap and status | merged | [#200](https://github.com/taruntom1/drivelink_v2/pull/200) |
 | A1 | Bench library ([plan](phase-a1.md)) | merged | [#201](https://github.com/taruntom1/drivelink_v2/pull/201) |
 | A2 | pytest harness, inventory and lock ([plan](phase-a2.md)) | merged | [#202](https://github.com/taruntom1/drivelink_v2/pull/202) |
-| A3 | Runner, evidence, stack gate, safety rule text ([plan](phase-a3.md)) | in review | [#204](https://github.com/taruntom1/drivelink_v2/pull/204) |
+| A3 | Runner, evidence, stack gate, safety rule text ([plan](phase-a3.md)) | merged | [#204](https://github.com/taruntom1/drivelink_v2/pull/204) |
 | A4 | Conformance suite, affected selection | planned | |
 | B | Nightly and dispatched runs (self-hosted runner) | planned | |
 | C1 | Fixture firmware skeleton, protocol, reset lines, harness v1 | planned | |
@@ -89,15 +89,19 @@ failed restore flash could leave uncleared. It moved run folders beside the
 shared lock, and made `preflight` and `bench_fw.py` flashes honour the lock.
 Five hardware-only questions it raised joined the A3 gate in the checklist.
 Later phases can rely on `bench.lock.require_bench_access` for any new bench
-entry point.
+entry point. PR #204 merged on 2026-12-08 after three CI fixes: the offline
+aux recovery tests isolate the bench lock, the GUI OTA lost-reboot test waits
+for a refreshed status, and GUI cleanup checks wait for vdev to release its
+client slot (`Fixture::groupsAfterDisconnect`). The physical A3 gate is still
+pending in the [hardware checklist](../hardware-checklist.md#phase-a3-automated-criteria).
 
 ## Notes for later phases
 
 - **CI.** `main`'s permanent PR path filter (`--affected` + `ci:full` + prebuilt
   GHCR images + `ccache` / `FetchContent` caches) is now synced into
-  `hil_automation`, and `push.branches` is `[main]`. Revisit push triggers
-  or add the A3 `hil-unit` check/job in A3 (requires the full gate when
-  `.github/` or `tools/validate.py` changes).
+  `hil_automation`, and `push.branches` is `[main]`. A3 added the
+  `hil-unit` check and CI job. Pushes to `hil_automation` still run no CI,
+  so each phase PR is its gate.
 - **Sync.** `aux_controller` is still active (Phases 9–12 are planned).
   Sync it into `hil_automation` before each phase (roadmap, Workflow 1).
   Expect conflicts in `host/test/aux_*` and `docs/bench.md`, because aux
