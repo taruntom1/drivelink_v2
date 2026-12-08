@@ -1,6 +1,6 @@
 # drivelink_bringup
 
-Example two-wheel differential drive with an optional IMU. Released packages, launch arguments and operator recovery are documented in the user guide. [Installation](https://taruntom1.github.io/drivelink_v2/ros/install/) · [Example launch](https://taruntom1.github.io/drivelink_v2/ros/example/) · [Launch reference](https://taruntom1.github.io/drivelink_v2/reference/ros/) · [Recovery](https://taruntom1.github.io/drivelink_v2/ros/recover/)
+Example two-wheel differential drive with an optional IMU. Released packages, launch arguments and operator recovery are documented in the user guide. [Installation](https://drivelinkorg.github.io/drivelink_v2/ros/install/) · [Example launch](https://drivelinkorg.github.io/drivelink_v2/ros/example/) · [Launch reference](https://drivelinkorg.github.io/drivelink_v2/reference/ros/) · [Recovery](https://drivelinkorg.github.io/drivelink_v2/ros/recover/)
 
 Pass `imu_label=""` to `drivelink_diff_drive` in Xacro to omit the sensor. When running `ros2 launch drivelink_bringup example.launch.py`, pass `imu_label:="''"` for a robot without an IMU.
 

@@ -23,7 +23,7 @@ ctest --preset linux
 
 For headless Linux, configure with `cmake --preset linux-no-gui` in the superbuild and build with `cmake --build build/linux-no-gui --parallel`.
 
-Preset binaries are under `host/superbuild/build/<preset>/` in component directories such as `cli/`, `vdev/` and `gui/`. For a manual WSL build, choose a persistent Linux-filesystem build directory to avoid dependency extraction locks on mounted Windows volumes. See the [development guide](../docs/development.md#commands) for toolchain setup, the [validation matrix](../docs/development.md#validation-toolsvalidatepy) for host and installation checks, and the [released package guide](https://taruntom1.github.io/drivelink_v2/reference/packages/) for installation.
+Preset binaries are under `host/superbuild/build/<preset>/` in component directories such as `cli/`, `vdev/` and `gui/`. For a manual WSL build, choose a persistent Linux-filesystem build directory to avoid dependency extraction locks on mounted Windows volumes. See the [development guide](../docs/development.md#commands) for toolchain setup, the [validation matrix](../docs/development.md#validation-toolsvalidatepy) for host and installation checks, and the [released package guide](https://drivelinkorg.github.io/drivelink_v2/reference/packages/) for installation.
 
 ## Verification
 

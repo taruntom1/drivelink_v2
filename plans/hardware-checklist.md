@@ -5,7 +5,7 @@ Run these checks as the equipment becomes available. [Bench instructions](../doc
 - Record each run in the [hardware log](hardware-log.md) with the build, setup and check IDs. Cite one result for multiple IDs where it meets each criterion. Retire checks after they pass and their results are logged.
 - Add future deferred checks here with the command, equipment, verification and pass criteria. Dry-run the same script against vdev or the bare board with mock modules.
 - Before each powered motor procedure, put the wheels off the ground, use a current-limited supply and a low duty cap, and keep a hand on the power switch. For floor bring-up, lower the wheels at the script's prompt after verifying polarity. Restore layouts, settings and normal firmware as each procedure requires.
-- Follow the [Pi setup](https://taruntom1.github.io/drivelink_v2/pi/prepare/) and [ROS 2 setup](https://taruntom1.github.io/drivelink_v2/ros/install/) for released packages. Correct the guide if a physical run exposes a difference.
+- Follow the [Pi setup](https://drivelinkorg.github.io/drivelink_v2/pi/prepare/) and [ROS 2 setup](https://drivelinkorg.github.io/drivelink_v2/ros/install/) for released packages. Correct the guide if a physical run exposes a difference.
 
 ## Motor, encoder and scope
 
@@ -162,7 +162,7 @@ Use the same Pi 5 and ESP wiring for the UART checks. Connect 3.3 V TX and RX cr
 
 ### Published apt install and upgrade (H3d)
 
-- **Run.** On the Pi 5 (Ubuntu 26.04 arm64) with DriveLink packages absent, run `sudo python3 host/test/apt_repo_smoke.py --url https://taruntom1.github.io/drivelink_v2 --phase install`. Keep that installation and, once a newer release is published, repeat with `--phase upgrade`. The install dry run passed on WSL against a locally signed repository. The upgrade phase needs two published versions. H3c tested the service-PID invariant during a local package upgrade.
+- **Run.** On the Pi 5 (Ubuntu 26.04 arm64) with DriveLink packages absent, run `sudo python3 host/test/apt_repo_smoke.py --url https://drivelinkorg.github.io/drivelink_v2 --phase install`. Keep that installation and, once a newer release is published, repeat with `--phase upgrade`. The install dry run passed on WSL against a locally signed repository. The upgrade phase needs two published versions. H3c tested the service-PID invariant during a local package upgrade.
 - **Needs.** Pi 5 with internet access. The upgrade needs a second published release.
 - **Verify.** Check the HTTPS key download and printed fingerprint, the deb822 source for the Pi's codename, and `apt install` of the release's arm64 agent and CLI. Check service state after installation and continuity during `apt upgrade`.
 - **Pass.** Every install step prints PASS. The fingerprint matches `packaging/apt/FINGERPRINT` and `systemctl is-active drivelink-agent` reports active. During upgrade, both versions increase, MainPID is unchanged and the restart notice prints.
@@ -198,7 +198,7 @@ Use the same Pi and installed agent. Start with read-only state on stands, then 
 
 ### Robot bring-up from the published packages (H4c / H4d)
 
-- **Install.** Use a release with the arm64 Lyrical packages and follow the [ROS apt setup](https://taruntom1.github.io/drivelink_v2/ros/install/). Install `ros-lyrical-ros-base ros-lyrical-drivelink-bringup` with apt. Source `/opt/ros/lyrical/setup.bash` in a fresh terminal. Verify that all four DriveLink ROS packages are at the release's arm64 version and that `ros2 pkg prefix drivelink_bringup` prints `/opt/ros/lyrical`.
+- **Install.** Use a release with the arm64 Lyrical packages and follow the [ROS apt setup](https://drivelinkorg.github.io/drivelink_v2/ros/install/). Install `ros-lyrical-ros-base ros-lyrical-drivelink-bringup` with apt. Source `/opt/ros/lyrical/setup.bash` in a fresh terminal. Verify that all four DriveLink ROS packages are at the release's arm64 version and that `ros2 pkg prefix drivelink_bringup` prints `/opt/ros/lyrical`.
 - **Run.** `python3 host/test/ros_bringup_check.py --device <alias> --token-file /etc/drivelink/token --left-label <left label> --right-label <right label> --imu-label <imu label> --controllers-file <robot YAML> --report ros-bringup-check.json` from an interactive terminal. The ROS user must be in the `drivelink` group
 - **Needs.** Pi, ESP, drive motors and encoders, calibrated IMU, GUI client, clear floor and stands
 - **Verify.** Confirm wheels off the floor, current-limited supply, duty cap and power switch. Check forward polarity, then floor travel, IMU yaw, a deliberate DISARM that raises component ERROR, explicit recovery and a GUI Take

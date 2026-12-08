@@ -1,6 +1,6 @@
 # DriveLink desktop GUI
 
-Use the host superbuild for builds and the published guide for operator workflows. The GUI rules own ARM and DISARM authorization, lease handling, callback lifetime, configuration writes and theme constraints. [Host build](../README.md#build) · [GUI rules](CLAUDE.md) · [Operator guide](https://taruntom1.github.io/drivelink_v2/)
+Use the host superbuild for builds and the published guide for operator workflows. The GUI rules own ARM and DISARM authorization, lease handling, callback lifetime, configuration writes and theme constraints. [Host build](../README.md#build) · [GUI rules](CLAUDE.md) · [Operator guide](https://drivelinkorg.github.io/drivelink_v2/)
 
 ## Source map
 
