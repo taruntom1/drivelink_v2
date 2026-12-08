@@ -2,6 +2,7 @@
 from contextlib import redirect_stderr
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,7 +10,17 @@ from unittest.mock import patch
 
 import aux_bus_bench as aux_bus
 from bench import Snapshot, preflight, preserve_layout, restore, save_recovery
+from bench.lock import LOCK_ENV
 from bench.tests.fakes import BenchCli
+
+
+def setUpModule():
+    # preflight checks the shared bench lock for a physical serial board.
+    folder = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(folder.cleanup)
+    patcher = patch.dict('os.environ', {LOCK_ENV: str(Path(folder.name) / 'bench.lock')})
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class LayoutTest(unittest.TestCase):
@@ -71,6 +82,15 @@ class LayoutTest(unittest.TestCase):
         restore(cli, snapshot)
         self.assertEqual(cli.removals, [(aux_bus.SERVO, 0), (aux_bus.LINK, 0), (aux_bus.SPI, 0)])
         self.assertEqual(cli.running, cli.original)
+
+    def test_preflight_refuses_a_pending_runner_recovery_before_any_change(self):
+        record = Path(os.environ[LOCK_ENV]).with_name('bench-recovery.json')
+        record.write_text('{}', encoding='utf-8')
+        self.addCleanup(record.unlink)
+        cli = BenchCli()
+        with self.assertRaisesRegex(RuntimeError, 'unresolved bench recovery'):
+            preflight(cli)
+        self.assertEqual(cli.commands, [])
 
     def test_unexpected_saved_layout_is_never_committed(self):
         cli = BenchCli()

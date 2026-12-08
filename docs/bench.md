@@ -136,6 +136,78 @@ Use `python tools/jtag.py` ([commands](development.md#jtag-debugging-toolsjtagpy
 - **Overruns are expected.** A one-shot command costs about 45 ms of halt (45
   overruns at 1 kHz), plus every stop.
 
+## HIL pin approval
+
+The A3 runner may drive inventory GPIOs explicitly declared unconnected after
+it acquires the shared bench lock and verifies the matching board is clean and
+disarmed. The inventory must declare an unloaded bench with the driver supply
+and motor off. Resolve every test GPIO from that inventory. The inventory
+loader refuses the GPIOs the firmware's GPIO policy reserves (19–20, 22–37 and
+43–44). Direct pin tests
+still require per-run approval. Wired harness approval starts with Phase C
+qualification. During A3 validation, obtain per-run pin approval before
+driving any outputs.
+
+## HIL runner and recovery
+
+The runner, direct bench pytest and `wsl_serial.py run` share the primary Git
+checkout’s `build/hil/bench.lock`. Set `DRIVELINK_BENCH_LOCK` to the same
+absolute path for separate clones. Smoke scripts that call the shared
+`preflight` on a physical board, and `bench_fw.py` flashes, refuse while
+another live process owns that lock. They accept the runner's pytest children
+and the command a `wsl_serial.py run` lends the adapter to. `bench_fw.py`
+holds the lock while it flashes. GUI bench tests fail, rather than skip, when
+the lock file or a recovery record is present. `hil.py lock` displays the
+owner and `hil.py unlock` only clears a provably stale owner. A recovery
+record survives stale-lock takeover.
+
+The runner builds with `bench_fw.py` and replaces only the verified active
+app slot. It checks the device identity, production partition table and OTA
+select data before an app write. `bench_fw.py hil-app` builds the UART test
+app for this path. Its default standalone partition layout is unsuitable
+for a whole-image flash over DriveLink’s production layout.
+
+Run folders sit beside the lock, in the primary checkout’s
+`build/hil/<run-id>/`, so removing a worktree does not remove them. Retain
+the run folders referenced by the hardware log. The report holds every attempt
+and points to pytest output, JUnit XML, stack captures, and bounded CLI
+transcripts. The run's summary line and drafted log row count the tests that
+passed only after a rerun; such a run still exits 0.
+The stack floor is more than 1,024 free bytes. After collecting comparable
+normal and bench COM4 captures, commit both maps in the HIL stack baseline
+with their run IDs in the hardware log. An empty map allows baseline
+collection and still applies the absolute floor. A seeded map additionally
+allows a decrease of up to 256 bytes.
+
+A pending recovery record (`build/hil/bench-recovery.json` next to the lock)
+blocks every later run, direct bench pytest, lend, `preflight` and every
+`bench_fw.py` image except `normal`. The record notes whether any write or
+test could have changed the board. Before restoring, the runner sends DISARM;
+a latched fault does not block the normal-image flash, whose reboot clears it.
+
+If restoration fails, keep the board unloaded and follow the printed
+`hil.py recover RUN` command. It revalidates the saved board and image before
+restoring normal firmware and checking the layout. If one test left its
+layout recovery record, the runner uses that record to remove only the
+test’s known temporary instances and restore its settings. Reconcile any
+remaining edits using the printed test recovery instructions before
+retrying recovery. When no write or test began and the board still runs its
+preflight app, slot and saved layout, the runner and `recover` clear the
+record without flashing and report that normal firmware was not restored.
+
+If `recover` cannot finish, for example because the flash tool is unavailable
+or a full `bench_fw.py normal` flash moved the boot slot, restore by hand:
+
+1. Flash normal firmware with `python tools/bench_fw.py normal`.
+2. Compare `drivelink-cli info`, `instances` and the settings with the run's
+   `snapshot.json`. To restore them, copy the file and run
+   `python host/test/aux_bus_bench.py --cli <cli> --endpoint serial://COM3 --restore <copy>`
+   (it deletes the file it restores from).
+3. Confirm the board is disarmed and that `drivelink-cli --endpoint serial://COM3 bench-crash`
+   is refused (exit 5).
+4. Only then delete `bench-recovery.json`, and record the manual recovery in
+   the hardware log.
+
 ## Smoke scripts
 
 - `firmware/test/uart_comm/smoke_protocol_firmware.py`: diag v3 and time v1 on the

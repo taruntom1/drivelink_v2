@@ -10,7 +10,8 @@ from hil._helpers import endpoint_for
 import motor_smoke
 
 
-@pytest.mark.hil(needs=('bare',), image='normal', targets=('vdev', 'bench'))
+@pytest.mark.hil(needs=('bare',), image='normal', targets=('vdev', 'bench'),
+                 checklist=('HIL-MOTOR-MOCK',))
 def test_motor_mock(request, bench, evidence):
     endpoint = endpoint_for(request, bench)
     motor_smoke.run(
@@ -21,7 +22,8 @@ def test_motor_mock(request, bench, evidence):
     )
 
 
-@pytest.mark.hil(needs=('bare',), image='bench', targets=('vdev', 'bench'))
+@pytest.mark.hil(needs=('bare',), image='bench', targets=('vdev', 'bench'),
+                 checklist=('HIL-MOTOR-STALL',))
 def test_motor_mock_stall(bench, evidence):
     if bench.target == 'vdev':
         assert bench.vdev_path is not None
@@ -49,6 +51,7 @@ def test_motor_mock_stall(bench, evidence):
     needs=('bare',),
     image='normal',
     drives=('pwm', 'dir', 'enc_a', 'enc_b'),
+    checklist=('HIL-MOTOR-FUNCTION',),
     targets=('bench',),
 )
 def test_motor_real_no_motor(bench, evidence):
@@ -58,7 +61,7 @@ def test_motor_real_no_motor(bench, evidence):
         endpoint=as_endpoint(bench.protocol_port),
         modules='real',
         no_motor=True,
-        pool_check=True,
+        pool_check=False,
         freq_check=False,
         pwm_freq=None,
         glitch_ns=None,
@@ -90,3 +93,10 @@ def test_motor_real_no_motor(bench, evidence):
         report=str(evidence.path('motor_real_no_motor.json')),
     )
     motor_smoke.run_real(bench.cli_path, args.endpoint, args)
+
+
+@pytest.mark.hil(needs=('bare',), image='normal', targets=('bench',),
+                 pool=(14, tuple(motor_smoke.POOL_PINS)), checklist=('HIL-MOTOR-POOL',))
+def test_motor_pool(device, bench):
+    args = argparse.Namespace(stack_wait=0.0)
+    motor_smoke.pool_check(device, args, pins=bench.inventory.pool_pins(motor_smoke.POOL_PINS)[:14])

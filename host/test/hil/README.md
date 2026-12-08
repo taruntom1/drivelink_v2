@@ -17,7 +17,7 @@ against physical hardware on the bench (`--target vdev|bench`).
 | `--evidence DIR` | Directory for test evidence, `deferred.json` and `session.json` |
 | `--confirm-pins` | Confirm bare-board pin driving on `--target bench` |
 | `--allow-powered` | Permit `driver_supply = true` or `motor = true` (interactive TTY only) |
-| `--lock-held` | Skip acquiring `build/hil/bench.lock` when a parent runner holds it |
+| `--lock-path PATH` | Absolute shared lock override, also read from `DRIVELINK_BENCH_LOCK` |
 | `--ota-baseline PATH`, `--ota-candidate PATH` | Firmware images for bench OTA checks |
 
 ## Marker schema
@@ -29,10 +29,15 @@ Every HIL test must carry `@pytest.mark.hil(...)`:
     needs=('bare',),
     image='normal',
     drives=('servo',),
-    checklist=('S5-2',),
+    checklist=('S5-1-FUNCTION',),
     targets=('vdev', 'bench'),
 )
 ```
+
+Pool-only cases declare `pool=(required_count, eligible_gpio_tuple)`. They
+take their pins from the intersection with `harness.unconnected`. The
+runner's private lock and image options require the runner's live lock and
+its private owner token.
 
 On `--target bench`, a test whose equipment `needs`, active `--image`, harness
 `drives` roles or `--confirm-pins` approval is absent is recorded as **deferred**

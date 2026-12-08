@@ -19,7 +19,6 @@ if str(HOST_TEST_DIR) not in sys.path:
 from bench import (  # noqa: E402
     BenchLock,
     BenchLockError,
-    DEFAULT_LOCK_PATH,
     Device,
     Inventory,
     Vdev,
@@ -28,12 +27,17 @@ from bench import (  # noqa: E402
     load_inventory,
     preflight,
     preserve_layout,
+    read_json,
+    Snapshot,
     write_json,
 )
 
+from bench.lock import bench_lock_path, delegated_owner, recovery_path, require_recovered
+from bench.safety import checked_board, verify_snapshot
+
 VALID_IMAGES = ('normal', 'bench', 'hil-app', 'aux-spi', 'aux-i2c')
 VALID_TARGETS = ('vdev', 'bench')
-_HIL_KWARGS = frozenset({'needs', 'image', 'drives', 'checklist', 'targets'})
+_HIL_KWARGS = frozenset({'needs', 'image', 'drives', 'checklist', 'targets', 'pool'})
 
 
 @dataclass
@@ -146,12 +150,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption('--probe-async', default=None, help='Optional path to async_probe binary')
     group.addoption('--probe-link', default=None, help='Optional path to link_probe binary')
     group.addoption('--inventory', default=None, help='Path to bench.local.toml (bench target)')
+    group.addoption('--hil-collect', default=None, help='Export collected HIL metadata to JSON')
+    group.addoption('--inventory-sha', default=None, help='Inventory SHA-256 verified by the runner')
+    group.addoption('--image-sha', default=None, help='Expected full running ELF SHA for runner-managed tests')
+    group.addoption('--image-slot', type=int, default=None, help='Expected active slot for runner-managed tests')
+    group.addoption('--run-snapshot', default=None, help='Runner recovery snapshot for between-case checks')
     group.addoption('--image', choices=VALID_IMAGES, default='normal', help='Active firmware image on the bench board')
     group.addoption('--evidence', default=None, help='Directory to store test evidence and deferred.json')
     group.addoption(
         '--confirm-pins',
         action='store_true',
-        help='Confirm bare-board pin driving before Phase A3 standing approval lands',
+        help='Confirm per-run bare-board pin driving for direct pytest',
     )
     group.addoption(
         '--allow-powered',
@@ -161,7 +170,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption(
         '--lock-held',
         action='store_true',
-        help='Skip acquiring build/hil/bench.lock (used when parent runner already holds it)',
+        help='Verify the parent runner owns the shared bench lock',
     )
     group.addoption('--lock-path', default=None, help='Override bench lock path (default build/hil/bench.lock)')
     group.addoption('--ota-baseline', default=None, help='Baseline firmware .bin for bench OTA test')
@@ -172,6 +181,9 @@ def pytest_configure(config: pytest.Config) -> None:
     config._hil_deferred = []
     config._hil_inventory = None
     config._hil_stale_takeover = None
+    config._hil_results = {}
+    config._hil_guard_errors = {}
+    config._hil_owner = None
 
     if config.getoption('--allow-powered') and not sys.stdin.isatty():
         raise pytest.UsageError('--allow-powered requires an interactive terminal')
@@ -188,6 +200,23 @@ def pytest_configure(config: pytest.Config) -> None:
                 'inventory declares driver_supply=true or motor=true; pass --allow-powered at an interactive terminal'
             )
         config._hil_inventory = inventory
+        if config.getoption('--lock-held'):
+            try:
+                path = bench_lock_path(config.getoption('--lock-path'))
+                config._hil_owner = delegated_owner(path)
+                if inventory.sha256 != config.getoption('--inventory-sha'):
+                    raise ValueError('inventory changed after runner preflight')
+                if inventory.unattended_pin_reasons(()):
+                    raise ValueError('runner requires an unpowered, unloaded bench')
+                if (not config.getoption('--run-snapshot') or not config.getoption('--image-sha')
+                        or config.getoption('--image-slot') not in (0, 1)):
+                    raise ValueError('runner requires a recovery snapshot and active image identity')
+                record = read_json(recovery_path(path))
+                if (record['inventory_sha'] != inventory.sha256 or record['slot'] != config.getoption('--image-slot')
+                        or Path(record['run']) / 'snapshot.json' != Path(config.getoption('--run-snapshot'))):
+                    raise ValueError('runner recovery record does not match this session')
+            except (ValueError, OSError, RuntimeError, KeyError) as exc:
+                raise pytest.UsageError(str(exc)) from exc
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -220,6 +249,16 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         if not targets or not set(targets) <= set(VALID_TARGETS):
             raise pytest.UsageError(f'{item.nodeid}: invalid @pytest.mark.hil targets={targets!r}')
 
+        pool = marker.kwargs.get('pool')
+        if pool is not None and (
+                not isinstance(pool, tuple) or len(pool) != 2 or type(pool[0]) is not int
+                or not isinstance(pool[1], tuple) or not 0 < pool[0] <= len(pool[1])
+                or any(type(pin) is not int or not 0 <= pin <= 48 for pin in pool[1])
+                or len(pool[1]) != len(set(pool[1]))):
+            raise pytest.UsageError(f'{item.nodeid}: invalid @pytest.mark.hil pool={pool!r}')
+        item._hil_metadata = dict(nodeid=item.nodeid, needs=needs, image=image, drives=drives,
+                                  checklist=checklist, targets=targets, pool=pool)
+
         if target not in targets:
             item.add_marker(pytest.mark.skip(reason=f'target={target} (only for {", ".join(targets)})'))
             continue
@@ -231,12 +270,17 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                 reasons.append('missing-tag: ' + ', '.join(missing_tags))
             if image != active_image:
                 reasons.append(f'image: requires {image}, active {active_image}')
-            if drives:
-                missing_roles = inventory.missing_drive_roles(drives)
-                if missing_roles:
-                    reasons.append('missing-harness-role: ' + ', '.join(missing_roles))
-                if not confirm_pins:
-                    reasons.append('pin-approval-required: pass --confirm-pins after verifying bare board')
+            if drives or pool:
+                if config._hil_owner:
+                    reasons.extend(inventory.unattended_pin_reasons(drives))
+                else:
+                    missing_roles = inventory.missing_drive_roles(drives)
+                    if missing_roles:
+                        reasons.append('missing-harness-role: ' + ', '.join(missing_roles))
+                    if not confirm_pins:
+                        reasons.append('pin-approval-required: pass --confirm-pins after verifying bare board')
+                if pool and len(inventory.pool_pins(pool[1])) < pool[0]:
+                    reasons.append(f'needs {pool[0]} eligible unconnected GPIOs for pool check')
             if reasons:
                 config._hil_deferred.append(
                     {
@@ -249,6 +293,23 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                     }
                 )
                 item.add_marker(pytest.mark.skip(reason='DEFERRED: ' + '; '.join(reasons)))
+
+
+def pytest_collection_finish(session):
+    output = session.config.getoption('--hil-collect')
+    if output:
+        write_json(Path(output), [item._hil_metadata for item in session.items
+                                  if hasattr(item, '_hil_metadata')])
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    result = yield
+    report = result.get_result()
+    item.config._hil_results.setdefault(item.nodeid, []).append({
+        'phase': report.when, 'outcome': report.outcome, 'duration_s': report.duration,
+        'detail': report.longreprtext[-6000:] if report.longrepr else '',
+    })
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus: int, config: pytest.Config) -> None:
@@ -282,6 +343,9 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             'exitstatus': int(exitstatus),
             'deferred_count': len(deferred),
             'stale_lock_takeover': getattr(session.config, '_hil_stale_takeover', None),
+            'lock': session.config._hil_owner.to_dict() if session.config._hil_owner else None,
+            'results': session.config._hil_results,
+            'guard_errors': session.config._hil_guard_errors,
         },
     )
 
@@ -323,9 +387,8 @@ def bench(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFacto
 
     inventory: Inventory = config._hil_inventory
     lock = None
-    if not config.getoption('--lock-held'):
-        lock_opt = config.getoption('--lock-path')
-        lock = BenchLock(Path(lock_opt) if lock_opt else (REPO_ROOT / DEFAULT_LOCK_PATH))
+    if not config._hil_owner:
+        lock = BenchLock(bench_lock_path(config.getoption('--lock-path')))
         try:
             lock.acquire()
         except BenchLockError as exc:
@@ -333,17 +396,18 @@ def bench(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFacto
         config._hil_stale_takeover = lock.stale_takeover
 
     try:
+        if lock is not None:
+            require_recovered(lock.path)
         protocol_port = inventory.main.protocol.resolve()
-        console_port = (
-            inventory.main.console.resolve()
-            if inventory.main.console is not None and inventory.has_tag('console')
-            else None
-        )
-        aux_console_port = (
-            inventory.aux.console.resolve()
-            if inventory.aux is not None and inventory.has_tag('aux-pair')
-            else None
-        )
+
+        def optional_port(spec):
+            try:
+                return spec.resolve() if spec else None
+            except RuntimeError:
+                return None
+
+        console_port = optional_port(inventory.main.console) if inventory.has_tag('console') else None
+        aux_console_port = optional_port(inventory.aux.console) if inventory.aux and inventory.has_tag('aux-pair') else None
         yield BenchContext(
             target='bench',
             cli_path=cli_path,
@@ -373,6 +437,43 @@ def vdev(bench: BenchContext):
     assert bench.vdev_path is not None
     with Vdev(bench.vdev_path) as process:
         yield process
+
+
+@pytest.fixture(autouse=True)
+def verify_hardware_case(request):
+    config = request.config
+    metadata = getattr(request.node, '_hil_metadata', None)
+    if config.getoption('--target') != 'bench' or not metadata:
+        yield
+        return
+    ctx = request.getfixturevalue('bench')
+    if ctx.image == 'hil-app':
+        yield
+        return
+    if not (config._hil_owner or metadata['drives'] or metadata['pool']):
+        yield
+        return
+    dev = Device(ctx.cli_path, as_endpoint(ctx.protocol_port))
+    snap_path = config.getoption('--run-snapshot')
+    snapshot = Snapshot.from_json(read_json(snap_path)) if config._hil_owner else None
+
+    def verify():
+        try:
+            _, _, ota = checked_board(dev, ctx.inventory.main.device_id)
+            if snapshot:
+                if (ota['elf_sha256'] != config.getoption('--image-sha')
+                        or ota['running_slot'] != config.getoption('--image-slot')):
+                    raise RuntimeError('unexpected active firmware or OTA slot between HIL cases')
+                verify_snapshot(dev, snapshot)
+        except Exception as exc:
+            config._hil_guard_errors[request.node.nodeid] = str(exc)
+            request.session.shouldstop = 'bench preflight or cleanup failed'
+            raise
+
+    verify()
+    yield
+    if snapshot:
+        verify()
 
 
 @pytest.fixture(scope='module')

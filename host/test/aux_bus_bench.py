@@ -32,11 +32,13 @@ def assignments(cli, type_id, instance, **params):
 
 def configure(cli, layout, loop):
     type_id, _, _, rate, node_id, params = layout
+    params = dict(params)
+    servo_pin = params.pop('servo_pin', 1)
     instances = [(module, cli('add', module, label, loop)['instance']) for module, label in devices(layout)]
     bus, node, servo = (instance for _, instance in instances)
     config = [*assignments(cli, type_id, bus, **params),
               *assignments(cli, LINK, node, bus=wiring(type_id, bus), node_id=node_id),
-              *assignments(cli, SERVO, servo, node=wiring(LINK, node), pwm_pin=1)]
+              *assignments(cli, SERVO, servo, node=wiring(LINK, node), pwm_pin=servo_pin)]
     cli('set', *config)
     # SET batches cannot mix pending module parameters and live loop settings.
     rate_config = f'5:{loop}:1={rate}'
@@ -79,7 +81,16 @@ def check(cli, layout, loop, group, bus, node):
     return last
 
 
-def run(cli, report, recovery_file, *, observe_stacks=None):
+def run(cli, report, recovery_file, *, observe_stacks=None, pins=None):
+    layouts = LAYOUTS
+    if pins is not None:
+        layouts = []
+        for type_id, name, realtime, rate, node, defaults in LAYOUTS:
+            params = dict(defaults, servo_pin=pins['aux_servo'])
+            for key in defaults.keys() & {'sclk', 'mosi', 'miso', 'cs0', 'sda', 'scl', 'boot0'}:
+                role = f'aux_{name}_boot0' if key == 'boot0' else f'aux_{key}'
+                params[key] = pins[role]
+            layouts.append((type_id, name, realtime, rate, node, params))
     info, snapshot = saved.preflight(cli)
     assert not is_vdev(info), 'requires device firmware'
     assert cli('status')['arm_state'] == 0, 'requires an initially disarmed board'
@@ -89,14 +100,14 @@ def run(cli, report, recovery_file, *, observe_stacks=None):
     loops = {realtime: next((loop['id'] for loop in info['loops'] if loop['realtime'] == realtime), None)
              for realtime in (True, False)}
     assert None not in loops.values(), 'requires a real-time loop and a non-real-time loop'
-    snapshot.temporary = [device for layout in LAYOUTS for device in devices(layout)]
+    snapshot.temporary = [device for layout in layouts for device in devices(layout)]
     try:
         saved.save_recovery(recovery_file, snapshot)
     except FileExistsError:
         print(saved.recovery_instruction(saved.RECOVERY_SCRIPT, cli, recovery_file), file=sys.stderr, flush=True)
         raise
     evidence, stacks = {}, {}
-    for layout in LAYOUTS:
+    for layout in layouts:
         loop = loops[layout[2]]
         try:
             created, bus, node, config = configure(cli, layout, loop)

@@ -233,6 +233,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 | Check | What it runs | Toolchain it sets up |
 |---|---|---|
 | `guide` | Guide unit tests (`guide/tests/test_build.py`), `tools/guide.py build` (prepare + Astro/Starlight build + Pagefind), and `tools/guide.py check` (links, anchors, alt text, duplicate IDs including SVG `<defs>`, local assets, apt path collisions) | Python 3 with PyYAML, Node 22 (`node`/`npm`), and `guide/node_modules` (`npm --prefix guide ci`) |
+| `hil-unit` | Offline bench library, HIL pytest harness and runner tests | Python with pytest |
 | `gen` | `gen.py --check`, `version.py --check` (every consumer names the root `VERSION`), the generator's tests, the script's own tests (`tools/tests`), `protocol.py`, the GUI `Theme` (`gen_theme.py --check` and its tests), the third-party notices (`gen_notices.py --check` for the GUI, the firmware and the CLI and agent packages' `host/notices/`, and its tests) | The Python that runs the script |
 | `native` | Configure, build and ctest of `firmware/test/native` (C++23) | Windows: explicitly named MSYS2 UCRT64 GCC 16.2 and Qt CMake/CTest/Ninja, isolated `build/ucrt64/` and runtime PATH. Linux: GCC, CMake/CTest and Ninja from `PATH` |
 | `aux-native` | Configure, build and ctest of `aux_controller/test/native` (C++20, no extensions): the aux common code, and the S3 target's board files and pure helpers | The same tools as `native` |
@@ -250,7 +251,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 | `aux-s3` | `idf.py build` of the ESP32-S3 aux target twice, its SPI and its I2C board file (`build/spi`, `build/i2c` inside the target), failing on any `warning:` | As `fw` |
 | `fw-package` | `idf.py reconfigure build` of the firmware (the version is read at configure time), then `tools/package_fw.py`: checks the app image's embedded version and project name, and writes `build/firmware/drivelink-firmware-<version>/` (a merged image for 0x0, the parts at their offsets, the OTA app, the ELF, `flash_args.json`, `README.txt`, licence, `firmware/notices/THIRD_PARTY_NOTICES.txt`, `SHA256SUMS`) | As `fw` (esptool comes with ESP-IDF) |
 
-- **Modes.** `quick` is `gen`, `native`, `aux-native` and the host check of this OS (on Linux also `agent`). `full` is every check. `--only` and `--skip` pick by name. The summary names the checks a run left out. A `full` run with nothing left out is the full gate; a PR needs less ([Checks before a PR](#checks-before-a-pr)).
+- **Modes.** `quick` is `gen`, `hil-unit`, `native`, `aux-native` and the host check of this OS (on Linux also `agent`). `full` is every check. `--only` and `--skip` pick by name. The summary names the checks a run left out. A `full` run with nothing left out is the full gate; a PR needs less ([Checks before a PR](#checks-before-a-pr)).
 - **Concurrency (`--concurrency`, `--max-builds`).** Checks run under one of three levels: `builds` (the local default), `serial` (one check at a time; the default when `CI` is set), or `full` (opt-in for fast iteration). Every `Step` has a `kind` (`build` or `test`, defaulting to `test`): configure, build, `idf.py build`, Bloom, package, and Docker image steps are `build`, while unit, integration, smoke, and verify steps are `test`. Under `builds`, up to `--max-builds` (default `2`) `build` steps from different checks overlap (each CMake build capped by `--jobs`, and each `idf.py build` taking one build slot), while `test` steps take a global lock and never overlap; under `full`, `test` steps overlap too. `Check.after` orders dependent checks (`apt-repo` waits for `deb`; `ros-deb-install` waits for `deb` and `ros-deb`), and `Check.locks` serializes checks that share directories or caches (`fw` and `fw-package` share `firmware/build`; WSL checks share `linux-deps`; `ros-jazzy` and `ros-deb-install` share `docker-ros-jazzy`). Live result lines print as checks finish, per-check logs stay clean in `build/validate/<check>.log` (`-v` prefixes console lines with `[check] `), `--fail-fast` cancels unstarted checks while letting running steps finish, and `summary.txt` / `summary.json` keep `CHECKS` order via locked atomic writes. Within `host-win` and `host-linux`, CTest runs isolated unit/GUI suites with up to 2 parallel workers on Windows and 4 on Linux while `host-concurrency` (`RUN_SERIAL`) and the separate `host-integration` step run alone.
 - **Unchanged checks are skipped.** A check that passed shows as `pass (unchanged)` until a file in its scoped inputs changes. `--force` runs it anyway.
   - A change under `plans/`, `.claude/`, `.agents/` or `.github/` reruns nothing. A change under `docs/` or to a `.md` file reruns `gen` (and `guide` when under `guide/`). Code changes rerun only the checks whose input paths cover the edited subsystem (`gen` always covers the whole checkout).
@@ -295,9 +296,34 @@ On every pull request, CI runs the path-filtered jobs whose inputs the PR touche
 - On Linux, `host-linux` takes the place of `host-win`. A check that cannot run on the PC is left to CI and named in the PR.
 - **Keep `native` local.** CI runs it only on Linux, the PC with UCRT64 GCC.
 - **Run `full`** when a check, a toolchain or the CI workflow changes, and before a release tag. A wording change in `tools/validate.py` needs only `gen`.
-- **Run the bare-board checks** of the affected area when firmware behavior on the device changes, not for comments, docs or a new descriptor hash alone. Ask before driving output pins, restore the configuration, and log the run. Without the board, motor or sensor the check becomes a deferred item in the [hardware checklist](../plans/hardware-checklist.md) and does not block the PR.
+- **Run the bare-board checks** of the affected area when firmware behavior on the device changes, not for comments, docs or a new descriptor hash alone. Follow the standing approval and per-run approval conditions in the [bench rules](bench.md#hil-pin-approval), restore the configuration, and log the run. Without the board, motor or sensor the check becomes a deferred item in the [hardware checklist](../plans/hardware-checklist.md) and does not block the PR.
 - **The PR says** which checks ran locally, at which commit, and which are left to CI.
 - **Every selected CI job must pass before a merge** (jobs skipped by the path filter count as passing; jobs that run only on a tag aside). Rerun a failure that looks unrelated and name it in the PR, whether or not the rerun passes.
+
+### Automated bench runs
+
+Install pytest and pyserial for the Windows host Python and build the host
+tools. Populate the untracked `bench.local.toml` using
+[the inventory template](bench.example.toml). Verify the ports and unloaded
+wiring before starting. For A3, COM4 provides stack evidence and the runner
+uses the main board only.
+
+    python tools/hil.py status
+    python tools/hil.py run --suite bare-bench
+    python tools/hil.py review RUN
+    python tools/hil.py log RUN
+
+`--suite bare` selects normal firmware. `bare-bench` adds the crash, watchdog,
+stall and bench stack cases. `nightly` is a local selector that also includes
+the UART HIL app. Use `--suite nightly --only test_uart_comm` for the UART
+campaign alone. Use `--cli PATH` for a host binary outside the default build.
+Writes to the hardware log require an explicit `log RUN --write`. Run folders
+are created beside the shared lock, in the primary checkout's `build/hil/`, from
+any worktree; `--lock-path` moves both. The guarded app-slot flash runs in the
+exported ESP-IDF Python, not the host Python.
+
+The `hil-unit` validation check and hosted CI job are hardware-free. The
+physical gate and the recovery procedure are in [bench.md](bench.md#hil-runner-and-recovery).
 
 ### JSON report (schema version 1)
 

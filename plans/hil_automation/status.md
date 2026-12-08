@@ -12,7 +12,7 @@ sub-phases gets one row per sub-phase.
 | Plan | Design, roadmap and status | merged | [#200](https://github.com/taruntom1/drivelink_v2/pull/200) |
 | A1 | Bench library ([plan](phase-a1.md)) | merged | [#201](https://github.com/taruntom1/drivelink_v2/pull/201) |
 | A2 | pytest harness, inventory and lock ([plan](phase-a2.md)) | merged | [#202](https://github.com/taruntom1/drivelink_v2/pull/202) |
-| A3 | Runner, evidence, stack gate, safety rule text | planned | |
+| A3 | Runner, evidence, stack gate, safety rule text ([plan](phase-a3.md)) | in review | [#204](https://github.com/taruntom1/drivelink_v2/pull/204) |
 | A4 | Conformance suite, affected selection | planned | |
 | B | Nightly and dispatched runs (self-hosted runner) | planned | |
 | C1 | Fixture firmware skeleton, protocol, reset lines, harness v1 | planned | |
@@ -72,6 +72,24 @@ after fixing `smoke_safety_firmware.py`'s stale `accepted=(1,)` expectation on
 `limits.loops` capacity rejection to `accepted=(4,)` (`Result::NoMemory` /
 `Detail::Capacity`). Pin-driving, `bench`/`hil-app` image, COM4 console stack,
 and OTA binary checks remain deferred.
+
+**A3.** The main-board runner manages the normal, bench and UART HIL builds,
+uses the shared bench lock, restricts standing approval to GPIOs declared
+unconnected, and records each attempt, restore checks and recovery paths.
+See [automated runs](../../docs/development.md#automated-bench-runs) and
+[bench recovery](../../docs/bench.md#hil-runner-and-recovery). The local
+gen, native, aux-native, host-win and hil-unit checks passed. All three
+firmware images built with verified identities. Hosted CI checks the full
+matrix. COM4 and a verified bench inventory were unavailable. The two
+bare-bench passes, real UART HIL campaign and per-image stack baseline are
+recorded as deferred in the [hardware checklist](../hardware-checklist.md#phase-a3-automated-criteria).
+A 2026-12-08 review fixed the Windows guarded flash (wrong interpreter, and
+PID-based delegation broken by venv launchers) and a recovery record that a
+failed restore flash could leave uncleared. It moved run folders beside the
+shared lock, and made `preflight` and `bench_fw.py` flashes honour the lock.
+Five hardware-only questions it raised joined the A3 gate in the checklist.
+Later phases can rely on `bench.lock.require_bench_access` for any new bench
+entry point.
 
 ## Notes for later phases
 

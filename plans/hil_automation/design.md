@@ -206,20 +206,19 @@ motor = false
 usb_serial = "E661…"
 ```
 
-- **Lock.** `build/hil/bench.lock` holds the owner (PID, host, command,
-  start time). `hil.py lock` shows it. A stale lock, whose process is gone,
-  is taken over with a note in the report. Every runner entry point takes
-  the lock. `wsl_serial.py run` and the GUI bench checks get a "lock held"
-  warning in Phase A3. The rule "check that nobody else uses the board"
-  becomes a check.
+- **Lock.** The primary Git checkout’s `build/hil/bench.lock` is shared
+  across its worktrees. Separate clones can set the same absolute
+  `DRIVELINK_BENCH_LOCK`. The lock records PID, host, command and start
+  time. A3 records stale-owner takeover, guards WSL lending through detach,
+  and reports contention before GUI bench tests open the port.
 
 ## 7. Runner — `tools/hil.py`
 
 ```
-hil.py run [--suite bare|bare-bench|aux-pair|fixture|nightly] [--affected [BASE]] [--only EXPR] [--keep-image]
+hil.py run [--suite bare|bare-bench|aux-pair|fixture|nightly] [--only EXPR]
 hil.py status            # inventory, ports present, boards answering, lock, last run
-hil.py lock | unlock     # take or show the bench lock
-hil.py review RUN        # validate added evidence offline (as aux_hil_bench --review)
+hil.py lock | unlock     # show the owner or clear a provably stale lock
+hil.py review RUN        # validate run evidence offline\nhil.py recover RUN       # verify and complete a recorded normal-image restore
 hil.py log RUN [--write] # draft the hardware-log row
 ```
 
@@ -231,9 +230,10 @@ A run goes through these steps:
 2. **Preflight per board.** The port is present, `info` answers, the
    `device_id` matches, the board is disarmed, nothing is pending and it is
    not in safe mode.
-3. **Images.** Group the selected tests by `image`. Build through
-   `bench_fw.py` (new mode `hil-app`) and flash only when the running app's
-   ELF SHA differs from the build's. Find the SHA the way `jtag.py` does.
+3. **Images.** Build through `bench_fw.py`, including its `hil-app`
+   mode. A3 writes only the verified active slot over the production partition
+   table. Skip flashing when the running ELF SHA matches. The standalone
+   UART app is verified by the ROM writer and a UART readiness ping.
 4. **Run pytest** per image group, with JUnit XML and the evidence
    directory.
 5. **Rerun.** A failed test runs once more on its own, following
@@ -252,9 +252,9 @@ A run goes through these steps:
 |---|---|
 | `bare` | Tests that need only `bare`/`console` on the normal image |
 | `bare-bench` | `bare` plus the `bench` image tests (stall, crash, safe mode) |
-| `aux-pair` | Tests that need both devkits |
-| `fixture` | Tests that need the fixture |
-| `nightly` | Everything the inventory can satisfy |
+| `aux-pair` | Tests that need both devkits; deferred in A3 |
+| `fixture` | Tests that need the fixture; deferred in A3 |
+| `nightly` | A3 main-board cases, including the UART HIL app |
 
 **Affected selection.** A table in `hil.py` maps path prefixes to marker
 expressions: `firmware/components/mod_servo` runs the servo tests plus the
@@ -264,7 +264,8 @@ table doesn't cover selects `bare`.
 
 ### 7.1 Report — `build/hil/<run-id>/report.json`
 
-`<run-id>` is `YYYYMMDD-HHMMSS-<sha7>`.
+`<run-id>` is `YYYYMMDD-HHMMSS-<sha7>`. The run folder sits beside the
+shared lock, in the primary checkout, so it outlives the worktree that ran it.
 
 ```json
 {
@@ -375,12 +376,11 @@ pins.
 An automated run (`tools/hil.py`, manual or nightly) may drive a DriveLink or
 aux output pin without asking when all of these hold:
 
-1. The pin is in the inventory as wired to the declared harness revision
-   (`harness.roles`) or as unconnected (`harness.unconnected`). Tests take
-   pins from the inventory by role, never as literals. The runner refuses a
-   test whose `drives` roles the inventory lacks.
-2. The inventory declares `driver_supply = false` and `motor = false`, and
-   no `motor`, `servo` or `imu` hardware is attached to a driven pin.
+1. During A3 the GPIO must be explicitly listed in `harness.unconnected`.
+   Tests resolve GPIO roles and eligible pool pins from inventory. Wired
+   `harness.roles` become eligible when Phase C qualifies the harness.
+2. The inventory declares `driver_supply = false` and `motor = false`
+   and declares no attached motor, servo or IMU.
 3. Preflight passed: the right board by `device_id`, disarmed, nothing
    pending, the lock held.
 4. Teardown restores the layout, the normal image and the disarmed state.

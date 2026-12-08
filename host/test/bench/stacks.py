@@ -21,3 +21,11 @@ def require_free(stacks, names, min_free=STACK_MIN):
     low = {name: stacks[name] for name in sorted(names & stacks.keys()) if stacks[name] <= min_free}
     if missing or low:
         raise AssertionError(('stack high-water gate', 'missing', missing, 'low', low))
+
+
+def require_baseline(stacks, baseline):
+    require_free(stacks, stacks.keys() | baseline.keys())
+    regressed = {name: {'free': stacks[name], 'baseline': expected}
+                 for name, expected in baseline.items() if expected - stacks[name] > 256}
+    if regressed:
+        raise AssertionError(('stack regression >256 bytes', regressed))

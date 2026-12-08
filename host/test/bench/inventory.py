@@ -14,6 +14,10 @@ KNOWN_TAGS = frozenset({'bare', 'console', 'aux-pair', 'fixture', 'imu', 'motor'
 DEFAULT_INVENTORY_PATH = Path('bench.local.toml')
 _DEVICE_ID_RE = re.compile(r'^[0-9a-fA-F]{12}$')
 _MAX_GPIO = 48
+# Mirrors firmware/components/core/include/core/gpio_policy.hpp: pins no module
+# may claim (nonexistent 22-25, USB 19-20, flash/PSRAM 26-37, UART0 43-44).
+# A unit test keeps the two in step.
+RESERVED_GPIOS = frozenset({19, 20, *range(22, 38), 43, 44})
 
 
 @dataclass(frozen=True)
@@ -93,6 +97,22 @@ class Inventory:
             raise KeyError(f'harness role {role!r} is not declared in {self.path}')
         return self.harness.roles[role]
 
+    def pool_pins(self, eligible):
+        return tuple(pin for pin in eligible if pin in self.harness.unconnected)
+
+    def unattended_pin_reasons(self, roles):
+        reasons = []
+        missing = self.missing_drive_roles(roles)
+        if missing:
+            reasons.append('missing-harness-role: ' + ', '.join(missing))
+        wired = [role for role in roles if role not in missing
+                 and self.pin_for(role) not in self.harness.unconnected]
+        if wired:
+            reasons.append('gpio-not-declared-unconnected: ' + ', '.join(wired))
+        if self.is_powered() or {'motor', 'servo', 'imu'}.intersection(self.equipment.tags):
+            reasons.append('inventory must declare an unpowered, unloaded bench')
+        return reasons
+
     def is_powered(self) -> bool:
         return self.equipment.driver_supply or self.equipment.motor
 
@@ -119,6 +139,8 @@ def _require_bool(value: object, ctx: str) -> bool:
 def _require_gpio(value: object, ctx: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= _MAX_GPIO:
         raise ValueError(f'{ctx}: expected GPIO integer 0..{_MAX_GPIO}')
+    if value in RESERVED_GPIOS:
+        raise ValueError(f'{ctx}: GPIO {value} is reserved by the firmware GPIO policy (core/gpio_policy.hpp)')
     return value
 
 

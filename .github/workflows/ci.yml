@@ -1244,6 +1244,20 @@ jobs:
         with:
           artifact_name: ${{ needs.apt-publish.outputs.artifact_name }}
 
+  hil-unit:
+    name: HIL offline unit tests
+    needs: [changes]
+    if: fromJSON(needs.changes.outputs.run).jobs['hil-unit']
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest==9.0.2
+      - run: python tools/validate.py --only hil-unit
+
   native-tests:
     name: Native unit tests
     needs: [changes, images]

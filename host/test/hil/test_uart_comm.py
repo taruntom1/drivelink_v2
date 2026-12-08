@@ -18,30 +18,10 @@ import pytest_uart_comm as _uart_comm  # noqa: E402
 
 @pytest.fixture(scope='module')
 def proto(bench) -> Generator[UartCommProto, None, None]:
-    import serial
+    from bench.uart_hil import open_ready
 
     assert bench.protocol_port is not None
-    ser = serial.Serial(bench.protocol_port, 921600, timeout=3.0)
-    time.sleep(0.1)
-    p = UartCommProto(ser)
-    p.reset_input()
-
-    try:
-        # First open after flash/reset on CH343 can drop the first frame while booting.
-        for attempt in range(7):
-            p.send_command(0x01, b'\x55')
-            try:
-                msg_type, payload = p.read_frame(timeout=0.7)
-                if msg_type == 0x41 and payload == b'\x55':
-                    break
-            except TimeoutError:
-                if attempt == 6:
-                    raise
-        else:
-            raise AssertionError('Pre-test ping failed')
-    except Exception as exc:
-        ser.close()
-        pytest.fail(f'Cannot communicate with uart_comm hil-app firmware: {exc}')
+    ser, p = open_ready(bench.protocol_port)
 
     try:
         yield p
@@ -58,7 +38,7 @@ def flush_between_tests(proto: UartCommProto) -> Generator[None, None, None]:
 
 
 def _wrap_uart_comm_test(target_fn):
-    @pytest.mark.hil(needs=('bare',), image='hil-app', targets=('bench',))
+    @pytest.mark.hil(needs=('bare',), image='hil-app', targets=('bench',), checklist=('HIL-UART-APP',))
     def _wrapped(proto: UartCommProto) -> None:
         target_fn(proto)
 

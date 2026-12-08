@@ -1,10 +1,11 @@
 """Tests for bench.inventory."""
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest import mock
 
-from bench.inventory import PortSpec, load_inventory
+from bench.inventory import RESERVED_GPIOS, PortSpec, load_inventory
 
 ROOT = Path(__file__).resolve().parents[4]
 EXAMPLE_TOML = ROOT / 'docs' / 'bench.example.toml'
@@ -54,12 +55,24 @@ class InventoryTest(unittest.TestCase):
             ('duplicate role pin', base.replace('servo = 41', 'servo = 39')),
             ('missing protocol source', base.replace('{ usb_serial = "5A7B000001", role = "main" }', '{ role = "main" }')),
             ('invalid gpio', base.replace('pwm = 39', 'pwm = 99')),
+            ('reserved role gpio', base.replace('pwm = 39', 'pwm = 43')),
+            ('reserved unconnected gpio', base.replace('unconnected = [1, 2,', 'unconnected = [19, 2,')),
         )
         for label, text in cases:
             with self.subTest(label):
                 path = self.write_toml(text)
                 with self.assertRaises(ValueError):
                     load_inventory(path)
+
+    def test_reserved_gpios_match_the_firmware_policy(self):
+        header = (ROOT / 'firmware/components/core/include/core/gpio_policy.hpp').read_text(encoding='utf-8')
+        pins = set()
+        for name in ('kEsp32s3Nonexistent', 'kEsp32s3Reserved', 'kEsp32s3Uart0'):
+            body = re.search(rf'{name} =([^;]*);', header).group(1)
+            pins.update(int(pin) for pin in re.findall(r'gpioBit\((\d+)\)', body))
+            for first, last in re.findall(r'gpioRange\((\d+), (\d+)\)', body):
+                pins.update(range(int(first), int(last) + 1))
+        self.assertEqual(RESERVED_GPIOS, pins)
 
 
 if __name__ == '__main__':

@@ -34,6 +34,60 @@ settings after each run and log the script's PASS output.
 | `aux_bus_bench --confirm-bare-board` and `aux_hil_bench --case bare --confirm-bare-board --out <new-directory>` | User approval and GPIO 4–5 and 10–15 disconnected. Both buses detect and clear overload, LinkDown alone blocks ARM, and COM4 captures the required stacks. Use the [aux bare-board procedure](../docs/bench.md#auxiliary-controller-phase-7). |
 | `ota_smoke --baseline <baseline> --candidate <candidate>` | User approval, matching baseline and distinct candidate images, and the F9 partition table. Confirmation, rollback, NVS preservation and original firmware restoration pass. Use the [OTA procedure](../host/README.md#ota-f9). |
 
+## Phase A3 automated criteria
+
+| ID | Criterion | Automated by |
+|---|---|---|
+| HIL-AFFINITY | Unloaded loop placement, persistence and restoration | `test_loop_affinity.py::test_loop_affinity` |
+| HIL-STACK-NORMAL | COM4 stack marks on normal firmware during loop placement | `test_loop_affinity.py::test_loop_affinity_console` |
+| HIL-STACK-BENCH | COM4 stack marks and effective affinity on bench firmware | `test_loop_affinity.py::test_loop_affinity_bench` |
+| HIL-MOTOR-FUNCTION | Unloaded PWM and encoder firmware behavior | `test_motor.py::test_motor_real_no_motor` |
+| HIL-MOTOR-POOL | Unloaded actuator and encoder pool exhaustion | `test_motor.py::test_motor_pool` |
+| S5-1-FUNCTION | Unloaded servo firmware behavior | `test_servo.py::test_servo_real_no_servo` |
+| S5-1-POOL | Unloaded servo channel and timer pool exhaustion | `test_servo.py::test_servo_pool` |
+| HIL-AUX-BARE | Bare aux bus overload and ARM interlock | `test_aux.py::test_aux_bus_bench` |
+| HIL-CORE-SMOKE | Device discovery, benign diagnostics and normal-image bench refusal | `test_core.py::test_hardware_smoke` |
+| HIL-PROTOCOL | Production UART framing and protocol reply contracts | `test_core.py::test_smoke_protocol_firmware` |
+| HIL-CORE-LAYOUT | Mock layout, reboot persistence and cleanup | `test_core.py::test_smoke_core_firmware` |
+| HIL-SAFE-MODE | Bench safe-mode entry and persisted layout recovery | `test_core.py::test_smoke_core_safe_mode` |
+| HIL-SAFETY | Mock arm, mailbox, watchdog and disarm behaviors | `test_core.py::test_smoke_safety_firmware` |
+| HIL-SAFETY-BENCH | Bench crash behavior and recovery with mock outputs | `test_core.py::test_smoke_safety_bench` |
+| HIL-WATCHDOG | Bench watchdog panic and reboot recovery | `test_core.py::test_smoke_safety_wdt` |
+| HIL-SOURCES | Source references and binding validation with mock modules | `test_core.py::test_smoke_sources_firmware` |
+| HIL-CAPTURE-MOCK | Mock capture trigger and readback | `test_capture.py::test_capture_mock` |
+| HIL-TESTGEN-MOCK | Mock test generator command and signal behavior | `test_testgen.py::test_testgen_mock` |
+| HIL-CLOCK | Device clock fit and held-out timing residual | `test_time.py::test_time_sync` |
+| HIL-IDENTITY | Device identity and saved name restore | `test_identity.py::test_identity` |
+| HIL-LINK-RATE | UART baud trial and restoration on the existing pins | `test_link.py::test_link_rate_trial` |
+| HIL-MOTOR-MOCK | Mock motor control, watchdog and layout round trip | `test_motor.py::test_motor_mock` |
+| HIL-MOTOR-STALL | Bench mock-motor stall and watchdog recovery | `test_motor.py::test_motor_mock_stall` |
+| HIL-IMU-MOCK | Mock IMU signals and settings | `test_imu.py::test_imu_mock` |
+| HIL-OTA | Explicit production OTA baseline, rollback and restoration | `test_ota.py::test_ota_bench` |
+| HIL-IMU-MISSING | Missing-sensor behavior on unloaded I2C | `test_imu.py::test_imu_missing_sensor` |
+| HIL-UART-APP | All 22 standalone UART HIL app cases | `test_uart_comm.py` |
+
+**A3 gate pending.** Connect COM4, populate and verify the unloaded bench
+inventory, and obtain the pin approval for the validation campaign. Run
+`bare-bench` twice without a rerun, seed comparable normal and bench stack
+references, and exercise the UART HIL app separately. Verify normal firmware
+and the saved disarmed layout after each run. Record results in the
+[hardware log](hardware-log.md).
+
+The physical gate also settles these review questions (2026-12-08), each only
+checkable on the board:
+
+- The guarded flash's esptool session: reusing the verified stub loader, the
+  460800 baud change, the hard reset after the write and the port close.
+- An interrupted app write followed by a reset: whether the bootloader falls
+  back to the other slot, and that `hil.py recover` then refuses and the manual
+  procedure in [bench.md](../docs/bench.md#hil-runner-and-recovery) restores the board.
+- Opening COM3 for the UART HIL app with pyserial's default DTR/RTS neither
+  resets the board nor holds it in the ROM bootloader.
+- `smoke_safety_firmware.py --bench --wdt` finishes inside the harness's 120 s
+  script timeout.
+- An interrupt during a layout-changing test: whether the 20 s grace before the
+  hard kill lets the layout restore finish, or the runner's layout repair does.
+
 ## Motor, encoder and scope
 
 Use one wiring setup for the base motor tests, sweep, capture and GUI checks. The CLI smoke scripts restore their temporary layouts. For the GUI checks, stage the equivalent real actuator, encoder and controller layout once and select the mode each check requires.

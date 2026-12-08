@@ -14,7 +14,8 @@ def test_ota_simulated(bench):
         ota_smoke.simulated(bench.cli_path, proc.endpoint)
 
 
-@pytest.mark.hil(needs=('bare',), image='normal', targets=('bench',))
+@pytest.mark.hil(needs=('bare',), image='normal', targets=('bench',),
+                 checklist=('HIL-OTA',))
 def test_ota_bench(bench, evidence):
     if not bench.ota_baseline or not bench.ota_candidate:
         evidence.defer('missing --ota-baseline/--ota-candidate')

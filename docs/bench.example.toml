@@ -20,12 +20,12 @@ images = ["aux-spi", "aux-i2c"]
 [harness]
 # Harness pinout revision (design §12.5), or "none" for a bare board.
 revision = "v1"
-# GPIOs declared bare/unloaded and safe to drive without attached actuators.
+# GPIOs confirmed physically unconnected. A3 only drives pins from this list.
 unconnected = [1, 2, 39, 40, 41, 42, 47]
 
 [harness.roles]
-# Role -> DriveLink GPIO mapping. Pin-driving HIL tests resolve pins by role
-# and defer when a required role is absent.
+# Role -> DriveLink GPIO mapping. A3 defers a test when a required role
+# is absent or its GPIO is outside unconnected. Only record actual loose pins.
 pwm = 39
 dir = 40
 servo = 41

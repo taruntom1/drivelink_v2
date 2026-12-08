@@ -103,7 +103,7 @@ Expected to split into four sub-phases.
 - Gate: `host-win`, `host-linux`, `gen`, `native`, and the harness's bare
   suite run by hand at the bench with `pytest --target bench`, logged.
 
-**A3 — Runner, evidence and the rule change.**
+**A3 — Runner, evidence and the rule change.** Detailed plan: [phase-a3.md](phase-a3.md).
 - `tools/hil.py` with `run`, `status`, `lock`, `review` and `log` (§7):
   - suites,
   - preflight,

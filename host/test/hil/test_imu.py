@@ -8,7 +8,8 @@ from hil._helpers import endpoint_for
 import imu_smoke
 
 
-@pytest.mark.hil(needs=('bare',), image='normal', targets=('vdev', 'bench'))
+@pytest.mark.hil(needs=('bare',), image='normal', targets=('vdev', 'bench'),
+                 checklist=('HIL-IMU-MOCK',))
 def test_imu_mock(request, bench):
     endpoint = endpoint_for(request, bench)
     imu_smoke.run(bench.cli_path, endpoint, modules='mock')
@@ -18,6 +19,7 @@ def test_imu_mock(request, bench):
     needs=('bare',),
     image='normal',
     drives=('imu_sda', 'imu_scl'),
+    checklist=('HIL-IMU-MISSING',),
     targets=('bench',),
 )
 def test_imu_missing_sensor(bench):
