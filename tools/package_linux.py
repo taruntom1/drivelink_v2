@@ -266,11 +266,13 @@ def stage(package, build_dir, pkg_version):
     # The licence and notices live in /usr/share/<package>: minimised systems
     # (Ubuntu's container images) drop /usr/share/doc except `copyright`.
     licence = lf((ROOT / 'LICENSE').read_text(encoding='utf-8'))
+    notice = lf((ROOT / 'NOTICE').read_text(encoding='utf-8'))
     data = root / f'usr/share/{package.name}'
     write(data / 'LICENSE.txt', licence, 0o644)
+    write(data / 'NOTICE.txt', notice, 0o644)
     write(data / 'THIRD_PARTY_NOTICES.txt', lf(package.notices.read_text(encoding='utf-8')), 0o644)
     write(root / f'usr/share/doc/{package.name}/copyright',
-          f'DriveLink\n\n{licence.rstrip()}\n\nThird-party software: see '
+          f'{notice.rstrip()}\n\n{licence.rstrip()}\n\nThird-party software: see '
           f'/usr/share/{package.name}/THIRD_PARTY_NOTICES.txt. Qt and the C++ runtime are '
           'not bundled; they come from the Ubuntu packages this package depends on.\n', 0o644)
     for target, (source, mode) in package.files.items():

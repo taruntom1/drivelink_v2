@@ -6,7 +6,7 @@
                                 [--out DIR] [--jobs N] [--iscc PATH]
 
 Steps: release build (Qt MinGW kit), stage (exes, windeployqt, runtime DLLs,
-license and notices), notices coverage (every staged DLL is in
+LICENSE, NOTICE and third-party notices), notices coverage (every staged DLL is in
 host/gui/notices/notices.json), a self-contained smoke with Qt and MinGW off
 PATH, then ISCC on host/gui/installer/drivelink.iss. Exit 0 ok, 1 failure,
 2 missing prerequisite. Standard library only.
@@ -176,6 +176,7 @@ def stage(out, build_dir=BUILD):
                 raise Failure(f'MinGW runtime {name} not found in {TOOL_DIRS[0]}')
             shutil.copy2(source, target / name)
     shutil.copy2(ROOT / 'LICENSE', target / 'LICENSE.txt')
+    shutil.copy2(ROOT / 'NOTICE', target / 'NOTICE.txt')
     notices = NOTICES_DIR / 'THIRD_PARTY_NOTICES.txt'
     shutil.copy2(notices, target / notices.name)
     say(f'stage: {sum(1 for p in target.rglob("*") if p.is_file())} files, '

@@ -143,7 +143,8 @@ class ControlTest(unittest.TestCase):
         owned = {}
         for package in package_linux.PACKAGES:
             paths = [f'usr/bin/{p}' for p in package.programs] + list(package.files) + [
-                f'usr/share/{package.name}/LICENSE.txt', f'usr/share/doc/{package.name}/copyright']
+                f'usr/share/{package.name}/LICENSE.txt', f'usr/share/{package.name}/NOTICE.txt',
+                f'usr/share/doc/{package.name}/copyright']
             for path in paths:
                 self.assertNotIn(path, owned, f'{package.name} and {owned.get(path)}')
                 owned[path] = package.name
