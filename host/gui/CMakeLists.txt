@@ -27,7 +27,8 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/drivelink_version.hp
 target_include_directories(drivelink_gui_backend PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 qt_add_resources(drivelink_gui_backend drivelink_about PREFIX /drivelink/about
   BASE ${CMAKE_CURRENT_SOURCE_DIR}/../.. FILES
-  ${CMAKE_CURRENT_SOURCE_DIR}/../../LICENSE)
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../LICENSE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../NOTICE)
 qt_add_resources(drivelink_gui_backend drivelink_notices PREFIX /drivelink/about
   BASE ${CMAKE_CURRENT_SOURCE_DIR}/notices FILES
   ${CMAKE_CURRENT_SOURCE_DIR}/notices/THIRD_PARTY_NOTICES.txt)

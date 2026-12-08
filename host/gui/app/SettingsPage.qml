@@ -4,8 +4,8 @@ import QtQuick.Templates as T
 import DriveLink.Style
 
 // H2g Settings: Appearance (Dark / Light / Follow system), Connection (find
-// agents on the network, H3b-2) and About (version, Qt, compiler, licence,
-// third-party notices with Copy). Inline, no popups.
+// agents on the network, H3b-2) and About (version, Qt, compiler, licence
+// notice, third-party notices with Copy). Inline, no popups.
 Flickable {
     id: page
     objectName: "settingsPage"
@@ -151,13 +151,13 @@ Flickable {
                     }
                     InfoRow { label: qsTr("Qt"); value: page.settings.qtVersion; mono: true }
                     InfoRow { label: qsTr("Compiler"); value: page.settings.compiler; mono: true }
-                    InfoRow { label: qsTr("Licence"); value: qsTr("Proprietary, all rights reserved") }
+                    InfoRow { label: qsTr("Licence"); value: qsTr("Apache License 2.0") }
                 }
                 Text {
                     id: licenceBlock
                     objectName: "licenceText"
                     width: parent.width; wrapMode: Text.Wrap
-                    text: page.settings.licence.trim()
+                    text: page.settings.notice.trim()
                     textFormat: Text.PlainText
                     font: Theme.fontCaption; color: Theme.textSecondary
                 }

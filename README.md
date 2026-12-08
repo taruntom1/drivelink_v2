@@ -28,3 +28,7 @@ python tools/validate.py --only gen native fw fw-nolog
 ```
 
 CI runs every check, and all its jobs must pass before a merge. `python tools/validate.py full` runs the same checks locally. See [which checks to run](docs/development.md#checks-before-a-pr), the [validation matrix and prerequisites](docs/development.md#validation-toolsvalidatepy) and [repository rules](CLAUDE.md).
+
+## Licence
+
+DriveLink is licensed under the Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Contributions are accepted under the same licence.

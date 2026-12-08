@@ -77,6 +77,7 @@ QString AppSettings::compiler() const {
 
 // Both files are compiled into the backend's resources (backend CMake).
 QString AppSettings::licence() const {return resourceText(QStringLiteral(":/drivelink/about/LICENSE"));}
+QString AppSettings::notice() const {return resourceText(QStringLiteral(":/drivelink/about/NOTICE"));}
 QString AppSettings::notices() const {return resourceText(QStringLiteral(":/drivelink/about/THIRD_PARTY_NOTICES.txt"));}
 
 void AppSettings::copyText(const QString &text) const {

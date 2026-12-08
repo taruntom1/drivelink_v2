@@ -7,8 +7,8 @@ in the appendix; every component names the texts that apply to it. A standard
 license text with a "<year> <copyright holders>" placeholder applies with the
 copyright line of the component that names it.
 
-DriveLink's own code is proprietary (see LICENSE.txt). Third-party components
-keep their own licenses.
+DriveLink's own code is licensed under the Apache License 2.0 (see LICENSE.txt
+and NOTICE.txt). Third-party components keep their own licenses.
 
 Summary
 -------
