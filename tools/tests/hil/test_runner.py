@@ -6,10 +6,10 @@ import io
 import json
 import os
 from pathlib import Path
+import socket
 import struct
 import subprocess
 import sys
-import socket
 import tempfile
 import unittest
 from unittest.mock import Mock, patch

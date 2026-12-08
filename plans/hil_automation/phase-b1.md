@@ -1,6 +1,6 @@
 # Phase B1 — Dispatched and nightly HIL
 
-Branch `codex/hil-automation-phase-b1` targets `hil_automation`. A3 is merged.
+Branch `codex/hil-automation-phase-b1` targets `hil_automation` in [draft PR #209](https://github.com/drivelinkorg/drivelink_v2/pull/209). A3 is merged.
 
 **Next:** Provision the bench service and complete the physical gate when COM4 and the verified unloaded inventory are available.
 
@@ -18,3 +18,9 @@ Branch `codex/hil-automation-phase-b1` targets `hil_automation`. A3 is merged.
 - `hil.py review RUN` must validate the evidence and match the verdict. Confirm normal firmware, saved layout, disarm and bench-command refusal. The two pool checks may defer if eligible pins are short. Local and scheduled `nightly` may defer the OTA case that needs explicit image binaries.
 - Each scheduled night must execute the intended cases, including all 22 UART HIL cases, with COM4 stack evidence, verified restore and a private artifact. A reported firmware failure can count if the runner fulfilled those criteria. A busy, missed, incomplete or harness-error night restarts the streak.
 - Add the actual run IDs and workflow run IDs to the hardware log. `hil.py log RUN` drafts each row. Record any remaining hardware deferrals with their pass criteria.
+
+## Commissioning evidence to date
+
+- The private [dispatch rejection check](https://github.com/drivelinkorg/drivelink-hil-ops/actions/runs/48084576595) rejected a SHA that differed from the branch tip. GitHub skipped both the bench and the publisher.
+- An offline Windows control-job check fetched the published SHA and reported `Skipped: bench busy` for a real live lock in a temporary directory. It created no host build or report and required no inventory or serial port.
+- COM3 was present and COM4 unavailable at the start of B1. The nightly switch is unset pending the physical gate, runner provisioning, and dispatch evidence.
