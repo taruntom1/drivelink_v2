@@ -1,48 +1,48 @@
 {
-  "version": "0.3.1",
+  "version": "0.3.2",
   "releaseMode": false,
-  "projectUrl": "https://github.com/taruntom1/drivelink_v2",
-  "releaseUrl": "https://github.com/taruntom1/drivelink_v2/releases/tag/v0.3.1",
+  "projectUrl": "https://github.com/drivelinkorg/drivelink_v2",
+  "releaseUrl": "https://github.com/drivelinkorg/drivelink_v2/releases/tag/v0.3.2",
   "basePath": "/drivelink_v2",
-  "aptUrl": "https://taruntom1.github.io/drivelink_v2",
+  "aptUrl": "https://drivelinkorg.github.io/drivelink_v2",
   "fingerprint": "0B7A BAC1 B5A9 95FB 3512 E068 6964 AFD8 333B B3D6",
   "fingerprintIsOfficial": true,
-  "fingerprintUrl": "https://github.com/taruntom1/drivelink_v2/blob/v0.3.1/packaging/apt/FINGERPRINT",
+  "fingerprintUrl": "https://github.com/drivelinkorg/drivelink_v2/blob/v0.3.2/packaging/apt/FINGERPRINT",
   "assets": {
     "windows": {
-      "filename": "DriveLink-0.3.1-setup.exe",
+      "filename": "DriveLink-0.3.2-setup.exe",
       "label": "Download the Windows installer",
-      "url": "https://github.com/taruntom1/drivelink_v2/releases/download/v0.3.1/DriveLink-0.3.1-setup.exe"
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/DriveLink-0.3.2-setup.exe"
     },
     "gui_amd64": {
-      "filename": "drivelink_0.3.1~ubuntu26.04_amd64.deb",
+      "filename": "drivelink_0.3.2~ubuntu26.04_amd64.deb",
       "label": "Download the amd64 package",
-      "url": "https://github.com/taruntom1/drivelink_v2/releases/download/v0.3.1/drivelink_0.3.1.ubuntu26.04_amd64.deb"
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/drivelink_0.3.2.ubuntu26.04_amd64.deb"
     },
     "gui_arm64": {
-      "filename": "drivelink_0.3.1~ubuntu26.04_arm64.deb",
+      "filename": "drivelink_0.3.2~ubuntu26.04_arm64.deb",
       "label": "Download the arm64 package",
-      "url": "https://github.com/taruntom1/drivelink_v2/releases/download/v0.3.1/drivelink_0.3.1.ubuntu26.04_arm64.deb"
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/drivelink_0.3.2.ubuntu26.04_arm64.deb"
     },
     "cli_amd64": {
-      "filename": "drivelink-cli_0.3.1~ubuntu26.04_amd64.deb",
+      "filename": "drivelink-cli_0.3.2~ubuntu26.04_amd64.deb",
       "label": "Download the amd64 dependency",
-      "url": "https://github.com/taruntom1/drivelink_v2/releases/download/v0.3.1/drivelink-cli_0.3.1.ubuntu26.04_amd64.deb"
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/drivelink-cli_0.3.2.ubuntu26.04_amd64.deb"
     },
     "cli_arm64": {
-      "filename": "drivelink-cli_0.3.1~ubuntu26.04_arm64.deb",
+      "filename": "drivelink-cli_0.3.2~ubuntu26.04_arm64.deb",
       "label": "Download the arm64 dependency",
-      "url": "https://github.com/taruntom1/drivelink_v2/releases/download/v0.3.1/drivelink-cli_0.3.1.ubuntu26.04_arm64.deb"
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/drivelink-cli_0.3.2.ubuntu26.04_arm64.deb"
     },
     "firmware": {
-      "filename": "drivelink-firmware-0.3.1.zip",
+      "filename": "drivelink-firmware-0.3.2.zip",
       "label": "Download the firmware zip",
-      "url": "https://github.com/taruntom1/drivelink_v2/releases/download/v0.3.1/drivelink-firmware-0.3.1.zip"
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/drivelink-firmware-0.3.2.zip"
     },
     "checksums": {
       "filename": "SHA256SUMS",
       "label": "Download SHA256SUMS",
-      "url": "https://github.com/taruntom1/drivelink_v2/releases/download/v0.3.1/SHA256SUMS"
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/SHA256SUMS"
     }
   },
   "esptool": {

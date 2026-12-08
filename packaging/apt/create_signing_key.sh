@@ -19,7 +19,7 @@
 set -eu
 
 backup=${1:?usage: sh packaging/apt/create_signing_key.sh <backup file outside the repository>}
-repo=${DRIVELINK_REPO:-taruntom1/drivelink_v2}
+repo=${DRIVELINK_REPO:-drivelinkorg/drivelink_v2}
 here=packaging/apt
 [ -f "$here/create_signing_key.sh" ] || { echo "run from the repository root" >&2; exit 2; }
 [ ! -e "$backup" ] || { echo "$backup exists; choose a new file" >&2; exit 2; }

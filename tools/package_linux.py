@@ -48,7 +48,7 @@ SUPERBUILD = ROOT / 'host/superbuild'
 DEPLOY = ROOT / 'host/agent/deploy'
 GUI_FLOOR = (26, 4)  # the first Ubuntu release whose Qt (6.10) meets the GUI's API floor
 MAINTAINER = 'DriveLink maintainers <taruntom1@users.noreply.github.com>'  # package.xml's
-HOMEPAGE = 'https://github.com/taruntom1/drivelink_v2'
+HOMEPAGE = 'https://github.com/drivelinkorg/drivelink_v2'
 TOOLS_NEEDED = ['cmake', 'ninja', 'g++', 'strip', 'dpkg-deb', 'dpkg-shlibdeps', 'dpkg']
 # Runtime QML modules the GUI imports; dpkg-shlibdeps cannot see them.
 QML_PACKAGES = ['qml6-module-qtqml', 'qml6-module-qtqml-models', 'qml6-module-qtqml-workerscript',
