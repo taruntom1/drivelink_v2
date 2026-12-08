@@ -118,6 +118,12 @@ layout restored, reviewed via `hil.py review`, and logged in
 reuses the verified stub loader instead of failing on double upload (settling
 that A3 physical-gate review question in the
 [hardware checklist](../hardware-checklist.md#phase-a3-automated-criteria)).
+The [#208 review](https://github.com/drivelinkorg/drivelink_v2/pull/208#issuecomment-7514565666)
+then made the run account for every type (`EXPECTED_UNREGISTERED`,
+`check_accounting()`), classify every 0-arg action (`ACTION_POLICY`), plan its
+recovery record before any change, tighten `--affected`, and guard the flash's
+esptool 4.x dependency ([plan step 7](phase-a4.md#steps)). Bench conformance
+passed again from a clean tree: run `20261208-112614-04187c9` (`dirty: false`).
 
 ## Notes for later phases
 

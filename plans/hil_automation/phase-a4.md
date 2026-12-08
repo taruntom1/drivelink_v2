@@ -54,7 +54,7 @@ Provide descriptor-driven module conformance coverage across all hostable module
   - Isolate the unit tests from the real lock and `build/`. Add tests for the recovery record, crash recovery, cleanup, accounting, the action policy and aux-pin scope.
   - Rework `--affected` rules, add `--no-renames`, make a git error exit 3, and make an empty selection exit 0 without a run folder.
   - Refuse the guarded flash, before the port opens, unless esptool 4.x provides `ESPLoader.sync_stub_detected`, and make its unit assertion able to fail.
-  - Re-run bench conformance from a clean commit.
+  - Re-run bench conformance from a clean commit: run `20261208-112614-04187c9` (`04187c9`, `dirty: false`) passed both cases, with accounting held and every action as `ACTION_POLICY` lists; reviewed and logged.
 
 ## Tests
 
@@ -64,7 +64,7 @@ Provide descriptor-driven module conformance coverage across all hostable module
 ## Gate
 
 - `gen`, `native`, `hil-unit`, `host-win` (with zero compiler warnings and `host-hil-vdev` passing all 12 vdev module types).
-- Bench conformance (`python tools/hil.py run --suite bare --only test_conformance`) passed on COM3 (run `20261208-100353-c2fb205`: `test_conformance_pinless` 5/5 + `test_conformance_gpio` 5/5) and logged in `plans/hardware-log.md`.
+- Bench conformance (`python tools/hil.py run --suite bare --only test_conformance`) passed on COM3 from a clean tree (run `20261208-112614-04187c9`: `test_conformance_pinless` 5/5 + `test_conformance_gpio` 5/5, `check_accounting()` held) and logged in `plans/hardware-log.md`. The earlier run `20261208-100353-c2fb205` ran a dirty tree.
 
 ## Bench runs
 

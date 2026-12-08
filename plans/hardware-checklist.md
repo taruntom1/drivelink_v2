@@ -75,18 +75,25 @@ references, and exercise the UART HIL app separately. Verify normal firmware
 and the saved disarmed layout after each run. Record results in the
 [hardware log](hardware-log.md).
 
-**A4 gate passed.** On 2026-12-08, `python tools/hil.py run --suite bare --only test_conformance`
-passed on COM3 (`1cdbd446ff38`, `normal` image `1adc555af1a0cded`, run
-`20261208-100353-c2fb205`, verified by `hil.py review 20261208-100353-c2fb205`)
-with zero reruns against an unloaded board (`unconnected = [39, 40, 41, 42, 47]`):
-`HIL-CONFORMANCE` verified all 5 non-excluded pinless types (`controller.cascade_pid`,
-`actuator.mock`, `feedback.mock`, `imu.mock`, `fusion.mock`; 6 peer/sensor types
-in `BENCH_EXCLUSIONS`; `bus.sim` unregistered on hardware), `HIL-CONFORMANCE-GPIO`
-verified all 5 local GPIO types (`actuator.pwm_dir`, `feedback.quadrature`,
-`actuator.servo_pwm`, `bus.spi`, `bus.i2c`; 0 skipped), and `hil.py` verified
-normal image, saved 1000/100 Hz loops-only layout, disarmed state, and
-`bench-crash` refusal after cleanup. Logged in the
-[hardware log](hardware-log.md).
+**A4 gate passed.** On 2026-12-08, after the #208 review fixes,
+`python tools/hil.py run --suite bare --only test_conformance` passed on COM3
+from a clean tree (`1cdbd446ff38`, `normal` image `0.3.2+g04187c9`, run
+`20261208-112614-04187c9`, `dirty: false`, verified by `hil.py review`) with
+zero reruns against an unloaded board (`unconnected = [39, 40, 41, 42, 47]`):
+- `HIL-CONFORMANCE` verified all 5 non-excluded pinless types:
+  `controller.cascade_pid`, `actuator.mock`, `feedback.mock`, `imu.mock` and
+  `fusion.mock`.
+- `HIL-CONFORMANCE-GPIO` verified all 5 local GPIO types:
+  `actuator.pwm_dir`, `feedback.quadrature`, `actuator.servo_pwm`, `bus.spi`
+  and `bus.i2c`. None was short of pins.
+- `check_accounting()` held: 6 peer/sensor types in `BENCH_EXCLUSIONS`, and
+  `bus.sim` the only unregistered type, as `EXPECTED_UNREGISTERED` lists.
+- Every action outcome matched `ACTION_POLICY`.
+- `hil.py` verified the normal image, the saved 1000/100 Hz loops-only
+  layout, the disarmed state and the `bench-crash` refusal after cleanup.
+
+The earlier run `20261208-100353-c2fb205` passed the same cases but ran a
+dirty tree. Both are in the [hardware log](hardware-log.md).
 
 The physical gate also settles these review questions (2026-12-08), each only
 checkable on the board:
