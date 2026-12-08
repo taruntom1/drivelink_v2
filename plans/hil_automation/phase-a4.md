@@ -16,9 +16,9 @@ Provide descriptor-driven module conformance coverage across all hostable module
 | # | Decision | Why |
 |---|---|---|
 | D1 | **Pinless / GPIO split + bench exclusions.** `test_conformance_pinless` covers all 12 registered types on `vdev` (auto-wiring `ref` companions via `*.mock` and `bus.sim`) and non-excluded pinless types on `bench`. `test_conformance_gpio` runs on `bench` under a pin-gated `pool` using `harness.unconnected`. `imu.bno055`, `link.aux`, and `*.aux_*` are listed in `BENCH_EXCLUSIONS` with reasons. | Keeps pinless conformance runnable even without pin approval or loose GPIOs, respects A3's pin safety model, and satisfies design §8.2. |
-| D2 | **Purely descriptor-driven CLI verification.** Verify defaults, `min`/`max`, numeric clamping (`core::checkValue`), wire refusals (`GpioNotAllowed`, `BadRef`, `ReadOnly`), CLI invalid-enum rejection, persistence of valid non-default values across `save` + `reboot`, live `set` sweeps, and 0-arg no-blob actions (accepting `Ok` or `NotArmed/WrongState` / `InvalidArgument/BadValue`). | Requires no per-module allowlists when a new module is added and avoids unsafe or payload-dependent actions. |
-| D3 | **`tools/hil.py` `--affected` CLI & suite escalation.** Add `--affected BASE` (mutually exclusive with `--suite`/`--only`) to `hil.py run` plus a lock-free `hil.py affected BASE [--json]` subcommand, mapping paths to `bare` / `bare-bench` / `nightly` and `-k` expressions. | Ensures safety/stall and UART HIL regressions run when `core`/`mod_motor`/`uart_comm` change, while non-HIL changes exit cleanly without board I/O. |
-| D4 | **Diff scope.** Default to `BASE...HEAD` via `validate.git` (matching `tools/validate.py --affected` without modifying `validate.py`), with an optional `--worktree` flag to include uncommitted staged, unstaged, and untracked changes. | Keeps CI/PR behavior identical to `validate.py --affected` while supporting local pre-commit bench runs. |
+| D2 | **Descriptor-driven CLI verification with explicit tables.** Verify defaults, `min`/`max`, numeric clamping (`core::checkValue`), wire refusals (`GpioNotAllowed`, `BadRef`, `ReadOnly`), CLI invalid-enum rejection, persistence of valid non-default values across `save` + `reboot`, and live `set` sweeps. Every 0-arg no-blob action is classified in `ACTION_POLICY`: `Run` with its exact allowed refusals, or `Skip` with a reason. An unclassified action fails before any change. `EXPECTED_UNREGISTERED` per target and `check_accounting()` make every hostable type count. | A new module needs no test code, only an explicit decision per action and per registration. A dropped module or a new action can't pass silently (review of #208). |
+| D3 | **`tools/hil.py` `--affected` CLI & suite escalation.** Add `--affected BASE` (mutually exclusive with `--suite`/`--only`) to `hil.py run` plus a lock-free `hil.py affected BASE [--json]` subcommand, mapping paths to `bare` / `bare-bench` / `nightly` and `-k` expressions. Smoke scripts map to the tests that import them; `protocol/`, the harness and the runner run all of `bare-bench`; `uart_comm` runs all of `nightly`. An empty selection exits 0 with no run folder; a git error exits 3. | Ensures safety/stall and UART HIL regressions run when `core`/`mod_motor`/`uart_comm` change, while non-HIL changes exit cleanly without board I/O. |
+| D4 | **Diff scope.** Default to `BASE...HEAD` via `validate.git` (matching `tools/validate.py --affected` without modifying `validate.py`) and `--no-renames`, so both sides of a move count, with an optional `--worktree` flag to include uncommitted staged, unstaged, and untracked changes. | Keeps CI/PR behavior identical to `validate.py --affected` while supporting local pre-commit bench runs. |
 
 ## Files
 
@@ -46,6 +46,15 @@ Provide descriptor-driven module conformance coverage across all hostable module
   - Fix `SlotFlash.program` in `tools/bench_fw.py` (`loader.sync_stub_detected = True` with unit assertion in `tools/tests/hil/test_runner.py`) after the first guarded flash hit `esptool v4.11` double-stub upload rejection, then recover run `20261208-095728-c2fb205`.
   - Run `python tools/hil.py run --suite bare --only test_conformance` on COM3 (`1cdbd446ff38`, unloaded, `unconnected = [39, 40, 41, 42, 47]`): run `20261208-100353-c2fb205` passed (5 pinless + 5 local GPIO module types, 6 excluded, `bus.sim` unregistered, normal image + disarmed layout restored), verified by `hil.py review 20261208-100353-c2fb205` and logged via `hil.py log --write`.
   - Update `plans/hardware-checklist.md` and `plans/hil_automation/status.md` with the A4 handoff and physical bench result.
+
+- [x] **7. Review fixes ([review](https://github.com/drivelinkorg/drivelink_v2/pull/208#issuecomment-7514565666)).**
+  - Plan every companion before `preserve_layout`, so the recovery record names every instance a killed run left; companion labels are unique per run.
+  - Add `EXPECTED_UNREGISTERED`, `hostable`/`not_selected` in the summary, and `check_accounting()`. The GPIO test defers when any type is short of pins.
+  - Replace the global refusal allowlist with `ACTION_POLICY`. Guess aux pins only on types with a `link` ref.
+  - Isolate the unit tests from the real lock and `build/`. Add tests for the recovery record, crash recovery, cleanup, accounting, the action policy and aux-pin scope.
+  - Rework `--affected` rules, add `--no-renames`, make a git error exit 3, and make an empty selection exit 0 without a run folder.
+  - Refuse the guarded flash, before the port opens, unless esptool 4.x provides `ESPLoader.sync_stub_detected`, and make its unit assertion able to fail.
+  - Re-run bench conformance from a clean commit.
 
 ## Tests
 

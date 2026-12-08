@@ -322,7 +322,9 @@ campaign alone, or `--suite bare --only test_conformance` for descriptor-driven
 module conformance. `hil.py affected BASE [--worktree] [--json]` inspects and
 `hil.py run --affected BASE [--worktree]` runs the suite and `-k` filter
 selected from `BASE...HEAD` (plus uncommitted working-tree changes with
-`--worktree`). Use `--cli PATH` for a host binary outside the default build.
+`--worktree`). When no HIL path changed, `run --affected` prints the reason
+and exits 0 without a run folder or log row; a git error exits 3, so pass
+`--suite` instead. Use `--cli PATH` for a host binary outside the default build.
 Writes to the hardware log require an explicit `log RUN --write`. Run folders
 are created beside the shared lock, in the primary checkout's `build/hil/`, from
 any worktree; `--lock-path` moves both. The guarded app-slot flash runs in the

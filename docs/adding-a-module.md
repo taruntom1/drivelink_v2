@@ -92,11 +92,19 @@ never renumber or reuse it.
 - [ ] Verify descriptor-driven conformance (`host/test/hil/test_conformance.py`)
       covers the new module on `vdev` (`host-hil-vdev` in `host-win`/`host-linux`)
       and on the bench (`python tools/hil.py run --suite bare --only test_conformance`).
-      If hardware or peer equipment unavailable on a bare bench is required, add the
-      type with its reason to `BENCH_EXCLUSIONS` in `host/test/hil/_conformance.py`.
-      Add a dedicated HIL test under `host/test/hil/` when behavior needs more than
-      descriptor conformance, and map any new firmware component directory in
-      `AFFECTED_RULES` inside `tools/hil.py`.
+      In `host/test/hil/_conformance.py`:
+      - Register the type in the vdev, or list it in `EXPECTED_UNREGISTERED` for
+        that target with a reason. An unlisted unregistered type fails the run.
+      - Classify every 0-arg action without a blob in `ACTION_POLICY`: `Run`
+        with the refusals a disarmed bare board may return, or `Skip` with a
+        reason. An unclassified action fails the run.
+      - If it needs hardware or a peer that a bare bench lacks, add the type
+        with its reason to `BENCH_EXCLUSIONS`.
+
+      Add a dedicated HIL test under `host/test/hil/` when behavior needs more
+      than descriptor conformance. Map any new firmware component directory,
+      and any new smoke script under `host/test/`, in `AFFECTED_RULES` inside
+      `tools/hil.py`.
 - [ ] On a bare board, an instance can be added, configured, saved and
       reloaded, and a missing device fails cleanly (`InitFailed`, ARM refused).
 - [ ] Checks that need the real hardware get a script with a mock mode and a

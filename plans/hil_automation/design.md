@@ -256,11 +256,20 @@ A run goes through these steps:
 | `fixture` | Tests that need the fixture; deferred in A3 |
 | `nightly` | A3 main-board cases, including the UART HIL app |
 
-**Affected selection.** A table in `hil.py` maps path prefixes to marker
-expressions: `firmware/components/mod_servo` runs the servo tests plus the
-core smoke, and `firmware/components/core` runs `bare`. `--affected BASE`
-uses `validate.py`'s git diff helper. A change under `firmware/` that the
-table doesn't cover selects `bare`.
+**Affected selection.** A table in `hil.py` maps path prefixes to a suite
+and `-k` terms, and the first match wins. For example,
+`firmware/components/mod_servo` runs the servo tests plus the core smoke.
+The core components, `protocol/`, the harness, the runner and `bench_fw.py`
+run all of `bare-bench`, and `uart_comm` runs all of `nightly`. A smoke script
+under `host/test/` runs the tests that import it. Docs (`*.md`), native tests
+and harness unit tests select nothing. A change under `firmware/` or
+`host/test/` that the table doesn't cover selects all of `bare`.
+
+`--affected BASE` uses `validate.py`'s git diff helper with `--no-renames`.
+When nothing is selected, `run --affected` prints the reason and exits 0
+without a run folder, so nothing is logged. A git error exits 3: pass
+`--suite` instead. Aux paths add a note that their aux cases wait for the
+aux-pair suite.
 
 ### 7.1 Report — `build/hil/<run-id>/report.json`
 
@@ -344,15 +353,32 @@ host:
    A refused value must come back with the documented result.
 3. Save and reboot.
 4. Read everything back.
-5. Run its no-effect actions.
+5. Run its 0-arg actions as `ACTION_POLICY` classifies them.
 6. Remove it and verify the restore.
 
-On vdev it covers every type. On the bench, types with pins take them from
-the inventory's `unconnected` list (§9), and types that need a peer, such
-as `link.aux` without its bus, are listed with a reason. A new module gets
-this coverage with no test code. `docs/adding-a-module.md` gains a step:
-check that the conformance run covers it, and add a dedicated HIL test when
-behaviour needs more than this.
+On vdev it covers every registered type. On the bench, types with pins take
+them from the inventory's `unconnected` list (§9), and types that need a
+peer, such as `link.aux` without its bus, are listed with a reason.
+
+The run makes every type count:
+- **Registration.** `types` lists the whole `kTypeTable`, and registration
+  only shows at `add`. `EXPECTED_UNREGISTERED` lists the types each target
+  doesn't register. Any other `UnknownType`, or a listed type that now
+  registers, fails the accounting check.
+- **Accounting.** Every hostable type must be tested, excluded,
+  unregistered, short of pins, or not selected by the mode, and only one of
+  these. The GPIO test defers when any type is short of pins, so a pass
+  means every local GPIO type ran.
+- **Actions.** Each 0-arg, no-blob action has an `ACTION_POLICY` entry:
+  run it, accepting Ok plus the refusals it lists, or skip it with a
+  reason. An unclassified action fails before any change. Actions with
+  arguments or a blob are never run.
+- **Recovery record.** All instances are planned before any change, so
+  the recovery record names every instance the run may add.
+
+A new module still needs no test code, only these table entries.
+`docs/adding-a-module.md` gains a step: check that the conformance run
+covers it, and add a dedicated HIL test when behaviour needs more than this.
 
 ### 8.3 Fixture tests (Phases C–E)
 
