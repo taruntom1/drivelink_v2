@@ -126,7 +126,7 @@ Expected to split into four sub-phases.
   - A deliberately low stack baseline trips the gate.
   - The drafted log row matches the run.
 
-**A4 — Conformance and affected selection.**
+**A4 — Conformance and affected selection.** Detailed plan: [phase-a4.md](phase-a4.md).
 - The descriptor-driven conformance test (§8.2) on vdev and the bench.
 - The exclusions list with reasons.
 - `--affected` selection.

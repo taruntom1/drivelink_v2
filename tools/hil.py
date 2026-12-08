@@ -7,6 +7,7 @@ from collections import Counter
 import datetime
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import signal
@@ -33,6 +34,52 @@ from bench.uart_hil import open_ready
 IMAGES = ('normal', 'bench', 'hil-app')
 SUITES = {'bare': IMAGES[:1], 'bare-bench': IMAGES[:2], 'nightly': IMAGES,
           'aux-pair': (), 'fixture': ()}
+SUITE_RANK = {None: 0, 'bare': 1, 'bare-bench': 2, 'nightly': 3}
+# Changed paths that never select a suite: docs, native and harness unit tests
+# (hil-unit and CI cover them), and unit tests of the bench scripts.
+AFFECTED_IGNORED = ('*.md', 'firmware/test/native/', 'host/test/hil/tests/', 'host/test/bench/tests/',
+                    'host/test/test_*.py')
+# (patterns, suite, pytest -k terms or None for the full suite); the first match wins.
+# A pattern ending in / is a prefix; * matches within one path segment.
+AFFECTED_RULES = (
+    (('host/test/hil/test_uart_comm.py', 'host/test/bench/uart_hil.py'), 'nightly', ('test_uart_comm',)),
+    (('firmware/components/uart_comm/', 'firmware/test/uart_comm/'), 'nightly', None),
+    (('firmware/components/core/', 'firmware/components/core_os/', 'firmware/components/diag/',
+      'firmware/components/rtos_util/', 'firmware/main/', 'firmware/CMakeLists.txt',
+      'firmware/partitions.csv', 'firmware/sdkconfig*', 'protocol/', 'host/test/hil/', 'host/test/bench/',
+      'tools/hil.py', 'tools/bench_fw.py', 'host/test/aux_bus_bench.py'), 'bare-bench', None),
+    # Smoke modules the HIL tests wrap; motor_smoke is also imported by four other smokes.
+    (('host/test/motor_smoke.py',), 'bare-bench',
+     ('test_motor', 'test_aux', 'test_capture', 'test_servo', 'test_testgen')),
+    (('host/test/loop_affinity_smoke.py',), 'bare-bench', ('test_loop_affinity',)),
+    (('host/test/servo_smoke.py',), 'bare', ('test_servo',)),
+    (('host/test/hardware_smoke.py',), 'bare', ('test_hardware_smoke',)),
+    (('host/test/imu_smoke.py',), 'bare', ('test_imu',)),
+    (('host/test/capture_smoke.py',), 'bare', ('test_capture',)),
+    (('host/test/testgen_smoke.py',), 'bare', ('test_testgen',)),
+    (('host/test/time_smoke.py',), 'bare', ('test_time',)),
+    (('host/test/identity_smoke.py',), 'bare', ('test_identity',)),
+    (('host/test/ota_smoke.py',), 'bare', ('test_ota',)),
+    (('host/test/aux_smoke.py', 'host/test/aux_hil_bench.py'), 'bare', ('test_aux',)),
+    (('host/test/*.py',), 'bare', None),
+    (('firmware/components/mod_motor/', 'firmware/components/motor_hal/',
+      'firmware/components/rotary_encoder_hal/', 'firmware/components/cascade/',
+      'firmware/components/pid/', 'firmware/components/velocity_estimator/'), 'bare-bench',
+     ('test_motor', 'test_hardware_smoke', 'test_conformance')),
+    (('firmware/components/mod_servo/', 'firmware/components/servo_hal/'), 'bare',
+     ('test_servo', 'test_hardware_smoke', 'test_conformance')),
+    (('firmware/components/mod_imu_bno055/',), 'bare',
+     ('test_imu', 'test_hardware_smoke', 'test_conformance')),
+    (('firmware/components/mod_bus/', 'firmware/components/mod_aux_link/', 'aux_controller/'), 'bare',
+     ('test_aux', 'test_hardware_smoke', 'test_conformance')),
+    (('firmware/components/mod_mock/',), 'bare',
+     ('test_core', 'test_capture', 'test_testgen', 'test_motor_mock', 'test_imu_mock', 'test_conformance')),
+    (('host/cli/', 'host/libdrivelink/', 'firmware/'), 'bare', None),
+)
+AFFECTED_NOTES = (
+    (('firmware/components/mod_bus/', 'firmware/components/mod_aux_link/', 'aux_controller/'),
+     'aux cases need the aux-pair suite (Phase E); deferred on a bare bench'),
+)
 EXIT = {'pass': 0, 'pass-after-rerun': 0, 'fail': 1, 'pending': 2, 'deferred': 2, 'error': 3}
 PYTEST = [sys.executable, '-m', 'pytest', '-c', str(HIL / 'pytest.ini'), '-p', 'no:cacheprovider']
 
@@ -43,6 +90,79 @@ def timestamp():
 
 def output(argv):
     return subprocess.check_output(argv, cwd=ROOT, encoding='utf-8', timeout=15).strip()
+
+
+def _decode_nul_paths(raw):
+    text = raw.decode('utf-8', 'replace') if isinstance(raw, (bytes, bytearray)) else raw
+    return [item for item in text.split('\0') if item]
+
+
+def changed_files(base, *, worktree=False):
+    """Return sorted POSIX repo-relative paths changed since `base...HEAD` (plus working tree when requested)."""
+    # --no-renames lists both sides of a rename, so a moved file counts where it was too.
+    paths = set(_decode_nul_paths(validate.git('diff', '--name-only', '--no-renames', '-z', f'{base}...HEAD')))
+    if worktree:
+        paths.update(_decode_nul_paths(validate.git('diff', '--name-only', '--no-renames', '-z', '--cached')))
+        paths.update(_decode_nul_paths(validate.git('diff', '--name-only', '--no-renames', '-z')))
+        paths.update(_decode_nul_paths(validate.git('ls-files', '-z', '--others', '--exclude-standard')))
+    return sorted(paths)
+
+
+def _match_pattern(path, pattern):
+    if pattern.endswith('/'):
+        return path.startswith(pattern)
+    if pattern.startswith('*.'):
+        return path.endswith(pattern[1:])
+    if '*' in pattern:
+        return re.fullmatch('[^/]*'.join(map(re.escape, pattern.split('*'))), path) is not None
+    return path == pattern
+
+
+def select_affected(base, *, worktree=False, files=None):
+    """Map changed repo paths to the minimum HIL suite and pytest `-k` expression.
+
+    A failing git diff raises RuntimeError: guessing a suite could hide a needed run.
+    """
+    try:
+        paths = sorted(set(files)) if files is not None else changed_files(base, worktree=worktree)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        detail = getattr(exc, 'stderr', b'') or b''
+        if isinstance(detail, (bytes, bytearray)):
+            detail = detail.decode('utf-8', 'replace')
+        detail = detail.strip() or str(exc)
+        raise RuntimeError(f'git diff failed: {detail}; pass --suite instead') from exc
+
+    suite = None
+    full_suite = False
+    terms = []
+    matched = []
+    notes = []
+    for path in paths:
+        if any(_match_pattern(path, pat) for pat in AFFECTED_IGNORED):
+            continue
+        rule_hit = next(((rule_suite, rule_terms) for patterns, rule_suite, rule_terms in AFFECTED_RULES
+                         if any(_match_pattern(path, pat) for pat in patterns)), None)
+        if rule_hit is None:
+            continue
+        matched.append(path)
+        rule_suite, rule_terms = rule_hit
+        if SUITE_RANK[rule_suite] > SUITE_RANK[suite]:
+            suite = rule_suite
+        if rule_terms is None:
+            full_suite = True
+        else:
+            terms.extend(rule_terms)
+        for patterns, note in AFFECTED_NOTES:
+            if note not in notes and any(_match_pattern(path, pat) for pat in patterns):
+                notes.append(note)
+
+    selection = {'base': base, 'worktree': bool(worktree), 'suite': suite, 'only': None,
+                 'files': paths, 'matched': matched, 'notes': notes}
+    if suite is None:
+        return {**selection, 'reason': 'no HIL-affected paths changed'}
+    only = None if full_suite else ' or '.join(dict.fromkeys(terms))
+    scope = f'{suite}' + (f' (-k {only!r})' if only else ' (full suite)')
+    return {**selection, 'only': only, 'reason': f'{len(matched)} affected file(s) since {base} -> {scope}'}
 
 
 def runs_root(lock_path=None):
@@ -549,7 +669,23 @@ def summary(report):
 
 
 def run(args):
+    affected_base = getattr(args, 'affected', None)
+    selection = None
+    if affected_base is not None:
+        selection = select_affected(affected_base, worktree=getattr(args, 'worktree', False))
+        for note in selection['notes']:
+            print(f'NOTE {note}', flush=True)
+        if selection['suite'] is None:
+            # Nothing to run: no run folder, no report, no hardware-log row.
+            print(f"nothing to run: {selection['reason']}", flush=True)
+            return 0
+        args.suite = selection['suite']
+        args.only = selection['only']
+    elif not getattr(args, 'suite', None):
+        args.suite = 'bare'
     directory, report = begin_report(args.suite, runs_root(args.lock_path))
+    if selection is not None:
+        report['run']['affected'] = selection
     runner = Run(args, directory, report)
     write_json(directory / 'report.json', report)
     try:
@@ -722,20 +858,40 @@ def status(args):
     return 0
 
 
+def affected_cmd(args):
+    selection = select_affected(args.base, worktree=args.worktree)
+    if args.json:
+        print(json.dumps(selection, indent=2))
+    else:
+        print(f"suite: {selection['suite'] or 'none'}")
+        print(f"only: {selection['only'] or '(none)'}")
+        print(f"reason: {selection['reason']}")
+        for note in selection['notes']:
+            print(f'note: {note}')
+        for path in selection['matched']:
+            print(f'  {path}')
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name in ('run', 'status', 'lock', 'unlock', 'recover', 'review', 'log'):
+    for name in ('run', 'status', 'lock', 'unlock', 'recover', 'review', 'log', 'affected'):
         command = sub.add_parser(name)
         if name in ('run', 'status'):
             command.add_argument('--inventory', type=Path, default=ROOT / 'bench.local.toml')
             command.add_argument('--cli', type=Path)
-        command.add_argument('--lock-path', type=Path, help='absolute shared lock; run folders sit beside it')
+        if name != 'affected':
+            command.add_argument('--lock-path', type=Path, help='absolute shared lock; run folders sit beside it')
         if name in ('recover', 'review', 'log'):
             command.add_argument('run')
         if name == 'run':
-            command.add_argument('--suite', choices=SUITES, default='bare')
+            command.add_argument('--suite', choices=SUITES, default=None)
             command.add_argument('--only', help='pytest -k selection expression')
+            command.add_argument('--affected', metavar='BASE',
+                                 help='select suite and cases from git changes against BASE')
+            command.add_argument('--worktree', action='store_true',
+                                 help='with --affected, include uncommitted working-tree changes')
             command.add_argument('--probe-async', type=Path)
             command.add_argument('--probe-link', type=Path)
             command.add_argument('--stack-baseline', type=Path, default=HIL / 'stack_baseline.json')
@@ -744,9 +900,21 @@ def main(argv=None):
         if name == 'log':
             command.add_argument('--write', action='store_true')
             command.add_argument('--note', default='')
+        if name == 'affected':
+            command.add_argument('base', help='git base revision (compared via BASE...HEAD)')
+            command.add_argument('--worktree', action='store_true',
+                                 help='include uncommitted working-tree changes')
+            command.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
-    if args.command == 'run' and bool(args.ota_baseline) != bool(args.ota_candidate):
-        parser.error('--ota-baseline and --ota-candidate must be supplied together')
+    if args.command == 'run':
+        if bool(args.ota_baseline) != bool(args.ota_candidate):
+            parser.error('--ota-baseline and --ota-candidate must be supplied together')
+        if args.affected and (args.suite is not None or args.only is not None):
+            parser.error('--affected cannot be combined with --suite or --only')
+        if args.worktree and not args.affected:
+            parser.error('--worktree requires --affected')
+        if args.suite is None and not args.affected:
+            args.suite = 'bare'
     try:
         if args.command in ('lock', 'unlock'):
             path = bench_lock_path(args.lock_path)
@@ -754,7 +922,8 @@ def main(argv=None):
             print(json.dumps(dict(path=str(path), owner=owner.to_dict() if owner else None,
                                   recovery_pending=recovery_path(path).exists()), indent=2))
             return 0
-        return {'run': run, 'status': status, 'review': review, 'log': log, 'recover': recover}[args.command](args)
+        return {'run': run, 'status': status, 'review': review, 'log': log,
+                'recover': recover, 'affected': affected_cmd}[args.command](args)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, AssertionError, subprocess.SubprocessError) as exc:
         print(f'ERROR {exc}', file=sys.stderr)
         return 3

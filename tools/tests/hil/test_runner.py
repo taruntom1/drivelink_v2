@@ -1,6 +1,9 @@
 """Hardware-free tests for A3 selection, flash safety, retry and evidence."""
 from argparse import Namespace
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+import io
+import json
 import os
 from pathlib import Path
 import struct
@@ -113,7 +116,9 @@ class HilTest(unittest.TestCase):
             flash.program(esp, 0, image, writer)
         writer.assert_not_called()
         loader.read_flash.side_effect = [b'table', ota_bytes(2)]
+        loader.sync_stub_detected = False  # a Mock attribute is truthy unless set
         flash.program(esp, 1, image, writer)
+        self.assertIs(loader.sync_stub_detected, True)
         writer.assert_called_once_with(
             ['--baud', '460800', 'write_flash', '0x420000', str(app)], esp=loader)
         writer.reset_mock()
@@ -272,6 +277,22 @@ class HilTest(unittest.TestCase):
         self.assertIn('REFUSED before opening the port', log)
         self.assertNotIn('requires the live bench lock', log)  # delegation itself passed
 
+    def test_stub_reuse_needs_esptool_4_internals(self):
+        class Loader4:
+            sync_stub_detected = False
+
+        bench_fw.require_stub_reuse('4.11.dev2', Loader4)
+        with self.assertRaisesRegex(RuntimeError, 'esptool 4.x .* found 5.0.0'):
+            bench_fw.require_stub_reuse('5.0.0', Loader4)
+        with self.assertRaisesRegex(RuntimeError, 'found 4.9'):
+            bench_fw.require_stub_reuse('4.9', object)
+
+        # A refusal there is reported as NOT_STARTED, before detect_chip opens the port.
+        with patch.object(bench_fw, 'prepare_slot_flash',
+                          side_effect=RuntimeError('esptool 4.x ... found 5.0.0')),                 redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(bench_fw.slot_flash(['COM99']), bench_fw.NOT_STARTED)
+        self.assertIn('REFUSED before opening the port', out.getvalue())
+
     def guarded(self, mutated=False):
         guard = self.run / 'bench-recovery.json'
         record = dict(command='recover demo', mutated=mutated, original_sha='b' * 64)
@@ -398,6 +419,161 @@ class HilTest(unittest.TestCase):
                     self.assertEqual(wsl_serial.main(['run', 'fake-command']), wsl_serial.REFUSED)
                 mocked.assert_called_once()
         self.assertFalse(self.args.lock_path.exists())
+
+    def test_affected_component_mappings_escalation_and_fallback(self):
+        servo = hil.select_affected('origin/main', files=['firmware/components/mod_servo/src/servo_pwm.cpp'])
+        self.assertEqual(servo['suite'], 'bare')
+        self.assertEqual(servo['only'], 'test_servo or test_hardware_smoke or test_conformance')
+
+        motor = hil.select_affected('origin/main', files=['firmware/components/mod_motor/src/pwm_dir.cpp'])
+        self.assertEqual(motor['suite'], 'bare-bench')
+        self.assertEqual(motor['only'], 'test_motor or test_hardware_smoke or test_conformance')
+
+        imu = hil.select_affected('origin/main', files=['firmware/components/mod_imu_bno055/src/module.cpp'])
+        self.assertEqual(imu['suite'], 'bare')
+        self.assertEqual(imu['only'], 'test_imu or test_hardware_smoke or test_conformance')
+
+        aux = hil.select_affected('origin/main', files=['firmware/components/mod_aux_link/src/engine.cpp'])
+        self.assertEqual(aux['suite'], 'bare')
+        self.assertEqual(aux['only'], 'test_aux or test_hardware_smoke or test_conformance')
+        self.assertEqual(aux['notes'], ['aux cases need the aux-pair suite (Phase E); deferred on a bare bench'])
+
+        # uart_comm is under every case: the full nightly suite; its own test alone narrows.
+        uart = hil.select_affected('origin/main', files=['firmware/test/uart_comm/pytest_uart_comm.py'])
+        self.assertEqual(uart['suite'], 'nightly')
+        self.assertIsNone(uart['only'])
+        uart_test = hil.select_affected('origin/main', files=['host/test/hil/test_uart_comm.py'])
+        self.assertEqual((uart_test['suite'], uart_test['only']), ('nightly', 'test_uart_comm'))
+
+        mock = hil.select_affected('origin/main', files=['firmware/components/mod_mock/src/modules.cpp'])
+        self.assertEqual(mock['suite'], 'bare')
+        self.assertIn('test_conformance', mock['only'])
+
+        # Escalates suite and merges unique -k terms.
+        merged = hil.select_affected(
+            'origin/main',
+            files=[
+                'firmware/components/mod_servo/src/servo_pwm.cpp',
+                'firmware/components/mod_motor/src/pwm_dir.cpp',
+            ],
+        )
+        self.assertEqual(merged['suite'], 'bare-bench')
+        self.assertEqual(merged['only'], 'test_motor or test_hardware_smoke or test_conformance or test_servo')
+
+        # Core clears narrow -k filter and runs full bare-bench suite.
+        core = hil.select_affected(
+            'origin/main',
+            files=[
+                'firmware/components/mod_servo/src/servo_pwm.cpp',
+                'firmware/components/core/src/core.cpp',
+            ],
+        )
+        self.assertEqual(core['suite'], 'bare-bench')
+        self.assertIsNone(core['only'])
+
+        # Uncovered firmware path falls back to full bare.
+        fw_other = hil.select_affected('origin/main', files=['firmware/components/new_widget/src/widget.cpp'])
+        self.assertEqual(fw_other['suite'], 'bare')
+        self.assertIsNone(fw_other['only'])
+
+        # The wire library, harness and runner run under every case: full bare-bench.
+        for path in ('protocol/defs/actuator.servo_pwm.yaml', 'host/test/hil/_conformance.py',
+                     'host/test/bench/layout.py', 'tools/hil.py', 'tools/bench_fw.py', 'host/test/aux_bus_bench.py'):
+            selection = hil.select_affected('origin/main', files=[path])
+            self.assertEqual((selection['suite'], selection['only']), ('bare-bench', None), path)
+
+        # Smoke scripts map to the tests that import them.
+        servo_smoke = hil.select_affected('origin/main', files=['host/test/servo_smoke.py'])
+        self.assertEqual((servo_smoke['suite'], servo_smoke['only']), ('bare', 'test_servo'))
+        motor_smoke = hil.select_affected('origin/main', files=['host/test/motor_smoke.py'])
+        self.assertEqual(motor_smoke['suite'], 'bare-bench')
+        self.assertEqual(motor_smoke['only'], 'test_motor or test_aux or test_capture or test_servo or test_testgen')
+        other = hil.select_affected('origin/main', files=['host/test/new_helper.py'])
+        self.assertEqual((other['suite'], other['only']), ('bare', None))
+
+    def test_affected_ignores_non_hil_paths_and_skips_board_io(self):
+        none = hil.select_affected('origin/main', files=[
+            'docs/bench.md', 'plans/hil_automation/roadmap.md', 'host/gui/Main.qml', 'firmware/README.md',
+            'firmware/components/core/README.md', 'firmware/test/native/test_core.cpp',
+            'host/test/hil/tests/test_conformance_unit.py', 'host/test/bench/tests/test_lock.py',
+            'host/test/test_aux_bus_bench.py'])
+        self.assertIsNone(none['suite'])
+        self.assertIsNone(none['only'])
+        self.assertEqual(none['matched'], [])
+
+        with patch.object(hil, 'select_affected', return_value=none), \
+                patch.object(hil, 'load_inventory') as inv, \
+                patch.object(hil, 'collect') as collect, \
+                patch.object(hil, 'Device') as device, \
+                patch.object(hil, 'runs_root', return_value=self.run):
+            code = hil.run(Namespace(
+                affected='origin/main', worktree=False, lock_path=self.args.lock_path,
+                inventory=self.inventory.path, cli=None, suite=None, only=None,
+                probe_async=None, probe_link=None, stack_baseline=self.args.stack_baseline,
+                ota_baseline=None, ota_candidate=None,
+            ))
+        self.assertEqual(code, 0)
+        inv.assert_not_called()
+        collect.assert_not_called()
+        device.assert_not_called()
+        self.assertEqual(list(self.run.glob('*/report.json')), [])  # no run folder, nothing to log
+
+    def test_affected_git_error_exits_3_and_worktree_unions_paths(self):
+        error = subprocess.CalledProcessError(128, ['git'], stderr=b'bad rev')
+        with patch.object(hil.validate, 'git', side_effect=error):
+            with self.assertRaisesRegex(RuntimeError, 'git diff failed: bad rev; pass --suite instead'):
+                hil.select_affected('bad-ref')
+            stderr = io.StringIO()
+            with redirect_stderr(stderr), patch.object(hil, 'runs_root', return_value=self.run):
+                self.assertEqual(hil.main(['run', '--affected', 'bad-ref',
+                                           '--lock-path', str(self.args.lock_path)]), hil.EXIT['error'])
+                self.assertEqual(hil.main(['affected', 'bad-ref']), hil.EXIT['error'])
+        self.assertIn('git diff failed', stderr.getvalue())
+        self.assertEqual(list(self.run.glob('*/report.json')), [])
+
+        renamed = []
+        with patch.object(hil.validate, 'git', side_effect=lambda *args: renamed.append(args) or b''):
+            hil.changed_files('origin/main', worktree=True)
+        self.assertTrue(all('--no-renames' in args for args in renamed if args[0] == 'diff'))
+
+        responses = [
+            b'docs/notes.md\x00',
+            b'firmware/components/mod_servo/a.cpp\x00',
+            b'firmware/components/mod_imu_bno055/b.cpp\x00',
+            b'host/test/hil/test_conformance.py\x00',
+        ]
+        with patch.object(hil.validate, 'git', side_effect=responses) as git_mock:
+            paths = hil.changed_files('origin/main', worktree=True)
+        self.assertEqual(git_mock.call_count, 4)
+        self.assertEqual(paths, [
+            'docs/notes.md',
+            'firmware/components/mod_imu_bno055/b.cpp',
+            'firmware/components/mod_servo/a.cpp',
+            'host/test/hil/test_conformance.py',
+        ])
+
+    def test_affected_cli_flags_and_subcommand(self):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                hil.main(['run', '--affected', 'origin/main', '--suite', 'bare'])
+            with self.assertRaises(SystemExit):
+                hil.main(['run', '--affected', 'origin/main', '--only', 'test_core'])
+            with self.assertRaises(SystemExit):
+                hil.main(['run', '--worktree'])
+
+        stdout = io.StringIO()
+        sample = {
+            'base': 'origin/main', 'worktree': True, 'suite': 'bare', 'only': 'test_servo or test_conformance',
+            'files': ['firmware/components/mod_servo/x.cpp'],
+            'matched': ['firmware/components/mod_servo/x.cpp'],
+            'reason': '1 affected file(s)',
+        }
+        with patch.object(hil, 'select_affected', return_value=sample), redirect_stdout(stdout):
+            code = hil.main(['affected', 'origin/main', '--worktree', '--json'])
+        self.assertEqual(code, 0)
+        parsed = json.loads(stdout.getvalue())
+        self.assertEqual(parsed['suite'], 'bare')
+        self.assertEqual(parsed['only'], 'test_servo or test_conformance')
 
 
 if __name__ == '__main__':

@@ -151,6 +151,9 @@ class SlotFlash:
         if esp.CHIP_NAME != 'ESP32-S3' or bytes(esp.read_mac()).hex() != self.device_id:
             raise RuntimeError(f'ROM bootloader did not identify board {self.device_id}')
         loader = esp.run_stub()
+        # esptool.main() invokes esp.run_stub() unless sync_stub_detected is set;
+        # mark the stub resident so it reuses this session instead of re-uploading.
+        loader.sync_stub_detected = True
         expected = self.table.read_bytes()
         if not expected or not loader.read_flash(0x8000, 0x1000).startswith(expected):
             raise RuntimeError('production partition table could not be verified')
@@ -201,6 +204,17 @@ def slot_flash(argv):
     return 0
 
 
+def require_stub_reuse(version, loader_class):
+    """SlotFlash.program() reuses its stub through esptool 4.x internals.
+
+    esptool 4.x main(esp=...) calls esp.run_stub(), which returns without a
+    re-upload only when ESPLoader.sync_stub_detected is set. Another major
+    version may change that, so refuse before the port opens.
+    """
+    if str(version).split('.', 1)[0] != '4' or not hasattr(loader_class, 'sync_stub_detected'):
+        raise RuntimeError(f'esptool 4.x with ESPLoader.sync_stub_detected required for stub reuse; found {version}')
+
+
 def prepare_slot_flash(argv):
     sys.path.insert(0, str(validate.ROOT / 'host' / 'test'))
     from bench import read_json
@@ -209,8 +223,12 @@ def prepare_slot_flash(argv):
     port, device_id, slot, table, app, lock = argv
     path = Path(lock)
     delegated_owner(path)
+    import esptool
     from esptool import main as write_flash
     from esptool.cmds import detect_chip
+    from esptool.loader import ESPLoader
+
+    require_stub_reuse(esptool.__version__, ESPLoader)
 
     recovery = read_json(recovery_path(path))
     table, app = Path(table).resolve(), Path(app).resolve()

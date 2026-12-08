@@ -13,7 +13,7 @@ sub-phases gets one row per sub-phase.
 | A1 | Bench library ([plan](phase-a1.md)) | merged | [#201](https://github.com/taruntom1/drivelink_v2/pull/201) |
 | A2 | pytest harness, inventory and lock ([plan](phase-a2.md)) | merged | [#202](https://github.com/taruntom1/drivelink_v2/pull/202) |
 | A3 | Runner, evidence, stack gate, safety rule text ([plan](phase-a3.md)) | merged | [#204](https://github.com/taruntom1/drivelink_v2/pull/204) |
-| A4 | Conformance suite, affected selection | planned | |
+| A4 | Conformance suite, affected selection ([plan](phase-a4.md)) | in review | [#208](https://github.com/drivelinkorg/drivelink_v2/pull/208) |
 | B | Nightly and dispatched runs (self-hosted runner) | planned | |
 | C1 | Fixture firmware skeleton, protocol, reset lines, harness v1 | planned | |
 | C2 | Capture, GPIO, quadrature, fixture tests | planned | |
@@ -94,6 +94,36 @@ aux recovery tests isolate the bench lock, the GUI OTA lost-reboot test waits
 for a refreshed status, and GUI cleanup checks wait for vdev to release its
 client slot (`Fixture::groupsAfterDisconnect`). The physical A3 gate is still
 pending in the [hardware checklist](../hardware-checklist.md#phase-a3-automated-criteria).
+
+**A4.** Descriptor-driven module conformance ([test_conformance.py](../../host/test/hil/test_conformance.py),
+[_conformance.py](../../host/test/hil/_conformance.py)) exercises all hostable
+module types via `drivelink-cli types` (auto-wiring `ref` companions, checking
+defaults, bounds/clamping, wire refusals, `save`+`reboot` persistence, live
+sweeps, 0-arg no-blob actions, and clean layout removal). On `vdev`
+(`test_conformance_pinless` in `host-hil-vdev`), all 12 registered types pass
+while the 5 hardware-only entries in `kTypeTable` are recorded in
+`unregistered`; on `bench`, `test_conformance_pinless` and pin-gated
+`test_conformance_gpio` split pinless and `harness.unconnected` GPIO types, and
+peer/sensor types (`imu.bno055`, `link.aux`, `*.aux_*`) are documented in
+`BENCH_EXCLUSIONS`. `tools/hil.py` adds `affected BASE [--worktree] [--json]`
+and `run --affected BASE [--worktree]` for path-based suite and `-k`
+selection, and [adding-a-module.md](../../docs/adding-a-module.md#3-checks)
+documents the conformance and `AFFECTED_RULES` steps. On 2026-12-08, physical
+bench conformance passed on COM3 (`1cdbd446ff38`, unloaded with
+`unconnected = [39, 40, 41, 42, 47]`, run `20261208-100353-c2fb205`: 5 pinless +
+5 local GPIO module types verified with 0 reruns, normal firmware and disarmed
+layout restored, reviewed via `hil.py review`, and logged in
+[hardware-log.md](../hardware-log.md)), after fixing `SlotFlash.program` in
+`tools/bench_fw.py` to set `loader.sync_stub_detected = True` so `esptool v4.11`
+reuses the verified stub loader instead of failing on double upload (settling
+that A3 physical-gate review question in the
+[hardware checklist](../hardware-checklist.md#phase-a3-automated-criteria)).
+The [#208 review](https://github.com/drivelinkorg/drivelink_v2/pull/208#issuecomment-7514565666)
+then made the run account for every type (`EXPECTED_UNREGISTERED`,
+`check_accounting()`), classify every 0-arg action (`ACTION_POLICY`), plan its
+recovery record before any change, tighten `--affected`, and guard the flash's
+esptool 4.x dependency ([plan step 7](phase-a4.md#steps)). Bench conformance
+passed again from a clean tree: run `20261208-112614-04187c9` (`dirty: false`).
 
 ## Notes for later phases
 

@@ -309,14 +309,22 @@ wiring before starting. For A3, COM4 provides stack evidence and the runner
 uses the main board only.
 
     python tools/hil.py status
+    python tools/hil.py affected origin/main --json
     python tools/hil.py run --suite bare-bench
+    python tools/hil.py run --affected origin/main
     python tools/hil.py review RUN
     python tools/hil.py log RUN
 
 `--suite bare` selects normal firmware. `bare-bench` adds the crash, watchdog,
 stall and bench stack cases. `nightly` is a local selector that also includes
 the UART HIL app. Use `--suite nightly --only test_uart_comm` for the UART
-campaign alone. Use `--cli PATH` for a host binary outside the default build.
+campaign alone, or `--suite bare --only test_conformance` for descriptor-driven
+module conformance. `hil.py affected BASE [--worktree] [--json]` inspects and
+`hil.py run --affected BASE [--worktree]` runs the suite and `-k` filter
+selected from `BASE...HEAD` (plus uncommitted working-tree changes with
+`--worktree`). When no HIL path changed, `run --affected` prints the reason
+and exits 0 without a run folder or log row; a git error exits 3, so pass
+`--suite` instead. Use `--cli PATH` for a host binary outside the default build.
 Writes to the hardware log require an explicit `log RUN --write`. Run folders
 are created beside the shared lock, in the primary checkout's `build/hil/`, from
 any worktree; `--lock-path` moves both. The guarded app-slot flash runs in the
