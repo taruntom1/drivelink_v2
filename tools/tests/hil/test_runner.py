@@ -116,8 +116,9 @@ class HilTest(unittest.TestCase):
             flash.program(esp, 0, image, writer)
         writer.assert_not_called()
         loader.read_flash.side_effect = [b'table', ota_bytes(2)]
+        loader.sync_stub_detected = False  # a Mock attribute is truthy unless set
         flash.program(esp, 1, image, writer)
-        self.assertTrue(loader.sync_stub_detected)
+        self.assertIs(loader.sync_stub_detected, True)
         writer.assert_called_once_with(
             ['--baud', '460800', 'write_flash', '0x420000', str(app)], esp=loader)
         writer.reset_mock()
@@ -275,6 +276,22 @@ class HilTest(unittest.TestCase):
         log = (self.run / 'flash.log').read_text(encoding='utf-8')
         self.assertIn('REFUSED before opening the port', log)
         self.assertNotIn('requires the live bench lock', log)  # delegation itself passed
+
+    def test_stub_reuse_needs_esptool_4_internals(self):
+        class Loader4:
+            sync_stub_detected = False
+
+        bench_fw.require_stub_reuse('4.11.dev2', Loader4)
+        with self.assertRaisesRegex(RuntimeError, 'esptool 4.x .* found 5.0.0'):
+            bench_fw.require_stub_reuse('5.0.0', Loader4)
+        with self.assertRaisesRegex(RuntimeError, 'found 4.9'):
+            bench_fw.require_stub_reuse('4.9', object)
+
+        # A refusal there is reported as NOT_STARTED, before detect_chip opens the port.
+        with patch.object(bench_fw, 'prepare_slot_flash',
+                          side_effect=RuntimeError('esptool 4.x ... found 5.0.0')),                 redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(bench_fw.slot_flash(['COM99']), bench_fw.NOT_STARTED)
+        self.assertIn('REFUSED before opening the port', out.getvalue())
 
     def guarded(self, mutated=False):
         guard = self.run / 'bench-recovery.json'

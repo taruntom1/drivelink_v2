@@ -204,6 +204,17 @@ def slot_flash(argv):
     return 0
 
 
+def require_stub_reuse(version, loader_class):
+    """SlotFlash.program() reuses its stub through esptool 4.x internals.
+
+    esptool 4.x main(esp=...) calls esp.run_stub(), which returns without a
+    re-upload only when ESPLoader.sync_stub_detected is set. Another major
+    version may change that, so refuse before the port opens.
+    """
+    if str(version).split('.', 1)[0] != '4' or not hasattr(loader_class, 'sync_stub_detected'):
+        raise RuntimeError(f'esptool 4.x with ESPLoader.sync_stub_detected required for stub reuse; found {version}')
+
+
 def prepare_slot_flash(argv):
     sys.path.insert(0, str(validate.ROOT / 'host' / 'test'))
     from bench import read_json
@@ -212,8 +223,12 @@ def prepare_slot_flash(argv):
     port, device_id, slot, table, app, lock = argv
     path = Path(lock)
     delegated_owner(path)
+    import esptool
     from esptool import main as write_flash
     from esptool.cmds import detect_chip
+    from esptool.loader import ESPLoader
+
+    require_stub_reuse(esptool.__version__, ESPLoader)
 
     recovery = read_json(recovery_path(path))
     table, app = Path(table).resolve(), Path(app).resolve()
