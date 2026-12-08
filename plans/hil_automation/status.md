@@ -92,8 +92,9 @@ Later phases can rely on `bench.lock.require_bench_access` for any new bench
 entry point. PR #204 merged on 2026-12-08 after three CI fixes: the offline
 aux recovery tests isolate the bench lock, the GUI OTA lost-reboot test waits
 for a refreshed status, and GUI cleanup checks wait for vdev to release its
-client slot (`Fixture::groupsAfterDisconnect`). The physical A3 gate is still
-pending in the [hardware checklist](../hardware-checklist.md#phase-a3-automated-criteria).
+client slot (`Fixture::groupsAfterDisconnect`). B1 completed the physical A3
+gate and seeded the per-image stack baselines. See the
+[hardware checklist](../hardware-checklist.md#phase-a3-automated-criteria).
 
 **A4.** Descriptor-driven module conformance ([test_conformance.py](../../host/test/hil/test_conformance.py),
 [_conformance.py](../../host/test/hil/_conformance.py)) exercises all hostable
