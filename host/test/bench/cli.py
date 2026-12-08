@@ -106,6 +106,19 @@ class Device:
         return [frame.get('data', frame) for frame in
                 run_json(self.cli_path, self.endpoint, command, count, timeout=DEFAULT_TIMEOUT + count)]
 
+    def outcome(self, *command, timeout=None):
+        """Run a command that may be refused; return (exit code, envelope) for exit 0 or 5.
+
+        Only rejections that guarantee no effect are retried (see retryable_rejection).
+        """
+        for attempt in range(10):
+            result = self._run(command, timeout)
+            envelope = self._envelope(command, result, result.stdout, (0, 5))
+            if result.returncode == 5 and retryable_rejection(command, envelope) and attempt < 9:
+                time.sleep(.02)
+                continue
+            return result.returncode, envelope
+
     def refused(self, *command):
         """Return whether the CLI explicitly refused the command (exit 5)."""
         result = self._run(command, None)

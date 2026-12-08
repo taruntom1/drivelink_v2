@@ -6,7 +6,7 @@ Python. CTest runs the offline library tests as `host-bench-lib`, or run
 
 | Module | Contract |
 |---|---|
-| `cli` | `Device` runs the shipped CLI in UTF-8 and defaults to a 30 s timeout. `frames` unwraps NDJSON and `run_json` returns the envelopes. `CliError` retains the command, exit code, envelope and stderr tail. `connect` retries only exit codes 3 and 4 and the device-reboot error on exit 6. `reboot` optionally saves, issues REBOOT once and polls INFO by default. OTA selects `ota-status`. |
+| `cli` | `Device` runs the shipped CLI in UTF-8 and defaults to a 30 s timeout. `frames` unwraps NDJSON and `run_json` returns the envelopes. `CliError` retains the command, exit code, envelope and stderr tail. `connect` retries only exit codes 3 and 4 and the device-reboot error on exit 6. `reboot` optionally saves, issues REBOOT once and polls INFO by default. `outcome` returns the exit code and envelope of a command that may be refused (exit 0 or 5), retrying only rejections that guarantee no effect. OTA selects `ota-status`. |
 | `endpoints` | `as_endpoint` prefixes a bare port with `serial://`. `is_vdev` reads the firmware marker, which also identifies a serial PTY. `find_port` looks up a USB serial number via pyserial, returns the unique port or `None` and raises on ambiguity. |
 | `wait` | `wait_until` returns the first truthy value from a predicate. An expired poll raises with the supplied label. |
 | `vdev` | `Vdev` starts an isolated process and returns its TCP or PTY endpoint after READY. `restart` uses the same state directory with the supplied launch flags. Leaving the context stops the child and releases any state directory it created. |

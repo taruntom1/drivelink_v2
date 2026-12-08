@@ -3,11 +3,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import struct
-import time
 from typing import Iterable
 
 from bench import preflight, preserve_layout
-from bench.cli import retryable_rejection
 from bench.inventory import RESERVED_GPIOS
 from bench.layout import layout_keys
 
@@ -48,11 +46,49 @@ DETAIL_BAD_REF = 25
 DETAIL_BAD_VALUE = 10
 DETAIL_WRONG_STATE = 46
 
-ALLOWED_ACTION_REFUSALS = frozenset({
-    (RESULT_BUSY, DETAIL_WRONG_STATE),
-    (RESULT_NOT_ARMED, DETAIL_WRONG_STATE),
-    (RESULT_INVALID_ARGUMENT, DETAIL_BAD_VALUE),
-})
+
+
+@dataclass(frozen=True)
+class Run:
+    """Invoke the action: Ok passes, and so does exactly one of the listed (result, detail) refusals."""
+    accept: frozenset[tuple[int, int]] = frozenset()
+
+
+@dataclass(frozen=True)
+class Skip:
+    """Never invoke the action on any target; the reason is recorded in the result."""
+    reason: str
+
+
+DISARMED_REFUSAL = frozenset({(RESULT_NOT_ARMED, DETAIL_WRONG_STATE)})
+
+# Every 0-arg, no-blob action in protocol/defs, keyed by (type name, action name).
+# Actions with args or a blob are never invoked. An unclassified 0-arg action fails
+# the suite before any change, so a new action needs an explicit decision here.
+ACTION_POLICY: dict[tuple[str, str], Run | Skip] = {
+    ('actuator.servo_pwm', 'release'): Run(DISARMED_REFUSAL),
+    ('actuator.servo_pwm', 'park'): Run(DISARMED_REFUSAL),
+    ('actuator.aux_servo_pwm', 'release'): Run(DISARMED_REFUSAL),
+    ('actuator.aux_servo_pwm', 'park'): Run(DISARMED_REFUSAL),
+    ('controller.cascade_pid', 'reset_integrators'): Run(),
+    # Busy/WrongState until the link is cyclic in closed loop (no aux peer on vdev or a bare bench).
+    ('controller.aux_cascade_pid', 'reset_integrators'): Run(frozenset({(RESULT_BUSY, DETAIL_WRONG_STATE)})),
+    ('controller.aux_cascade_pid', 'params_ready'): Run(),
+    ('feedback.mock', 'sample'): Run(),
+    ('imu.mock', 'sample'): Run(),
+    ('imu.mock', 'reset'): Run(),
+    ('imu.mock', 'calibration_apply'): Run(),
+    ('imu.bno055', 'calibration_apply'): Skip('writes calibration to the sensor; full IMU checks are Phase D2'),
+}
+
+# Types in kTypeTable that each target does not register, so `add` refuses them with
+# UnknownType. vdev registers its list in host/vdev/src/main.cpp; the bench firmware
+# registers every hardware type but not the simulated bus. check_accounting() fails when
+# a type outside this list is unregistered or a listed type starts registering.
+EXPECTED_UNREGISTERED: dict[str, frozenset[str]] = {
+    'vdev': frozenset({'actuator.pwm_dir', 'feedback.quadrature', 'bus.spi', 'bus.i2c', 'imu.bno055'}),
+    'bench': frozenset({'bus.sim'}),
+}
 
 CONFORMANCE_ELIGIBLE_GPIOS = tuple(pin for pin in range(49) if pin not in RESERVED_GPIOS)
 VDEV_SYNTHETIC_GPIOS = (1, 2, 4, 5, 6, 7, 8, 9)
@@ -97,6 +133,30 @@ class CreatedInstance:
 
 
 @dataclass
+class PlannedInstance:
+    """A companion instance the run will add, in creation order (deepest dependency first)."""
+    type_id: int
+    label: str
+    refs: dict[int, int] = field(default_factory=dict)  # item id -> index of a planned companion
+    aux_pins: dict[int, int] = field(default_factory=dict)  # item id -> aux pin number
+
+
+@dataclass
+class TypePlan:
+    """Everything a type's conformance run will create, decided before any change."""
+    target_type: dict
+    loop_id: int
+    loop_realtime: bool
+    label: str
+    companions: list[PlannedInstance]
+    root_refs: dict[int, int]  # target item id -> index of a planned companion
+
+    def temporary(self) -> list[tuple[int, str]]:
+        """Return (type, label) for every instance, in creation order (target last)."""
+        return [*((c.type_id, c.label) for c in self.companions), (self.target_type['type'], self.label)]
+
+
+@dataclass
 class TypeConformanceResult:
     type_id: int
     name: str
@@ -105,7 +165,9 @@ class TypeConformanceResult:
     live_params_checked: int
     actions_executed: list[str] = field(default_factory=list)
     actions_skipped: list[str] = field(default_factory=list)
+    actions_policy_skipped: dict[str, str] = field(default_factory=dict)
     companions: list[str] = field(default_factory=list)
+    params_default_only: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -116,7 +178,9 @@ class TypeConformanceResult:
             'live_params_checked': self.live_params_checked,
             'actions_executed': self.actions_executed,
             'actions_skipped': self.actions_skipped,
+            'actions_policy_skipped': self.actions_policy_skipped,
             'companions': self.companions,
+            'params_default_only': self.params_default_only,
         }
 
 
@@ -192,6 +256,24 @@ def out_of_bounds_cli_values(item: dict) -> tuple[str | None, str | None]:
 
 def gpio_params(items: Iterable[dict]) -> list[dict]:
     return [it for it in items if it['kind'] == KIND_PARAM and (it['flags'] & FLAG_GPIO)]
+
+
+def is_aux_pin_param(item: dict) -> bool:
+    """An unbounded u8 defaulting to 255 (unset): an aux-side pin number on link types."""
+    return (
+        item['kind'] == KIND_PARAM
+        and item['value_type'] == TYPE_U8
+        and not item.get('has_min')
+        and not item.get('has_max')
+        and (item['default_bits'] & 0xFFFFFFFF) == 255
+        and not (item['flags'] & (FLAG_GPIO | FLAG_SOURCE))
+        and not item.get('ref')
+    )
+
+
+def has_link_ref(items: Iterable[dict]) -> bool:
+    """True for types driven through a link.aux node, whose 255-default u8 params are aux pins."""
+    return any(it['kind'] == KIND_PARAM and it.get('ref') == 'link' for it in items)
 
 
 def required_gpio_count(type_name: str, items: Iterable[dict]) -> int:
@@ -273,7 +355,11 @@ def choose_persisted_bits(
     aux_pin_iter,
     companion_ref: int | None,
 ) -> int:
-    """Choose a valid, preferably non-default raw 32-bit value for persistence testing."""
+    """Choose a valid, preferably non-default raw 32-bit value for persistence testing.
+
+    Aux pin params get the next aux pin only when `aux_pin_iter` is given (link types);
+    otherwise they keep their default, so an undeclared pin is never driven.
+    """
     flags = item['flags']
     vtype = item['value_type']
     default_bits = item['default_bits'] & 0xFFFFFFFF
@@ -291,8 +377,8 @@ def choose_persisted_bits(
             if entry['value'] != default_bits:
                 return entry['value']
         return default_bits
-    if vtype == TYPE_U8 and not item.get('has_min') and not item.get('has_max') and default_bits == 255:
-        return next(aux_pin_iter)
+    if is_aux_pin_param(item):
+        return next(aux_pin_iter) if aux_pin_iter is not None else default_bits
     if item.get('has_min') and item.get('has_max'):
         if vtype == TYPE_F32:
             return _pick_f32_persisted(item)
@@ -330,23 +416,32 @@ def chunked_get(cli, refs: list[str], *, pending: bool = False) -> list[int]:
     return values
 
 
-def _run_action_checked(cli, ref: str, expected_results: int) -> tuple[str, int | None]:
-    """Invoke a 0-arg, no-blob action and accept Ok or documented safe refusals."""
-    command = ('action', ref)
-    for attempt in range(10):
-        raw = cli._run(command, None)
-        envelope = cli._envelope(command, raw, raw.stdout, (0, 5))
-        if raw.returncode == 0:
-            data = envelope.get('data', envelope)
-            assert len(data.get('typed_values', [])) == expected_results, (ref, data)
-            return 'ok', None
-        if retryable_rejection(command, envelope) and attempt < 9:
-            time.sleep(0.02)
-            continue
-        pair = (envelope.get('result'), envelope.get('detail'))
-        assert pair in ALLOWED_ACTION_REFUSALS, f'{ref}: unexpected action refusal {envelope!r}'
-        return f'refused:{pair[0]}/{pair[1]}', pair[0]
-    raise AssertionError(f'{ref}: exhausted retries')
+def _run_action_checked(cli, ref: str, expected_results: int, policy: Run) -> str:
+    """Invoke a 0-arg, no-blob action and accept Ok or a refusal its policy lists."""
+    code, envelope = cli.outcome('action', ref)
+    if code == 0:
+        data = envelope.get('data', envelope)
+        assert len(data.get('typed_values', [])) == expected_results, (ref, data)
+        return 'ok'
+    pair = (envelope.get('result'), envelope.get('detail'))
+    assert pair in policy.accept, f'{ref}: action refusal {pair} not in ACTION_POLICY {envelope!r}'
+    return f'refused:{pair[0]}/{pair[1]}'
+
+
+def unclassified_actions(
+    selected: Iterable[dict],
+    items_by_type: dict[int, list[dict]],
+    action_policy: dict[tuple[str, str], Run | Skip],
+) -> list[str]:
+    """Return `type.action` for each 0-arg, no-blob action missing from the policy."""
+    missing = []
+    for t in selected:
+        for act in items_by_type[t['type']]:
+            if act['kind'] != KIND_ACTION or act.get('args') or act.get('blob_direction', BLOB_NONE) != BLOB_NONE:
+                continue
+            if (t['name'], act['name']) not in action_policy:
+                missing.append(f"{t['name']}.{act['name']}")
+    return missing
 
 
 def _pick_companion_type(
@@ -392,76 +487,94 @@ def _pick_companion_type(
     return candidates[0]
 
 
-def provision_companions(
-    cli,
+def _plan_refs(
     target_type: dict,
-    loop_id: int,
     loop_realtime: bool,
     types_by_id: dict[int, dict],
     items_by_type: dict[int, list[dict]],
     *,
     target: str,
-    created: list[CreatedInstance],
+    plan: list[PlannedInstance],
     counter: list[int],
-    is_root: bool = True,
+    is_root: bool,
 ) -> dict[int, int]:
-    """Recursively add and minimally configure companion instances for `ref` params.
+    """Append the companions `target_type`'s ref params need to `plan`, dependencies first.
 
-    Returns a map of item_id -> packed wiring ref ((comp_type << 8) | comp_inst).
+    Returns item id -> index in `plan` of the companion the ref points at.
     """
+    # feedback.mock's actuator ref is optional (ref_order: after); as a companion it
+    # needs no actuator of its own, which keeps cascade_pid's companion set small.
     if not is_root and target_type['name'] == 'feedback.mock':
         return {}
 
     refs: dict[int, int] = {}
-    items = items_by_type[target_type['type']]
-    for item in items:
+    for item in items_by_type[target_type['type']]:
         if item['kind'] != KIND_PARAM or not item.get('ref'):
             continue
         comp_type = _pick_companion_type(
-            item['ref'],
-            target_type['type'],
-            loop_realtime,
-            types_by_id,
-            items_by_type,
-            target=target,
+            item['ref'], target_type['type'], loop_realtime, types_by_id, items_by_type, target=target,
         )
-        comp_refs = provision_companions(
-            cli,
-            comp_type,
-            loop_id,
-            loop_realtime,
-            types_by_id,
-            items_by_type,
-            target=target,
-            created=created,
-            counter=counter,
-            is_root=False,
+        comp_items = items_by_type[comp_type['type']]
+        comp_refs = _plan_refs(
+            comp_type, loop_realtime, types_by_id, items_by_type,
+            target=target, plan=plan, counter=counter, is_root=False,
         )
+        aux_pins: dict[int, int] = {}
+        if has_link_ref(comp_items):
+            pins = iter(range(1, 18))
+            for citem in comp_items:
+                if citem['id'] not in comp_refs and is_aux_pin_param(citem):
+                    aux_pins[citem['id']] = next(pins)
         counter[0] += 1
-        label = f'conf_dep_{counter[0]}'
-        inst = cli('add', comp_type['type'], label, loop_id)['instance']
-        created.append(CreatedInstance(comp_type['type'], inst, label, loop_id))
+        plan.append(PlannedInstance(comp_type['type'], f'conf_dep_{counter[0]}', comp_refs, aux_pins))
+        refs[item['id']] = len(plan) - 1
+    return refs
 
-        assignments: list[tuple[str, str]] = []
-        aux_pins = iter(range(1, 18))
-        for citem in items_by_type[comp_type['type']]:
-            if citem['kind'] != KIND_PARAM:
-                continue
-            cref = f"{comp_type['type']}:{inst}:{citem['id']}"
-            if citem['id'] in comp_refs:
-                assignments.append((cref, str(comp_refs[citem['id']])))
-            elif (
-                citem['value_type'] == TYPE_U8
-                and not citem.get('has_min')
-                and not citem.get('has_max')
-                and (citem['default_bits'] & 0xFFFFFFFF) == 255
-                and not (citem['flags'] & FLAG_GPIO)
-            ):
-                assignments.append((cref, str(next(aux_pins))))
+
+def plan_type(
+    target_type: dict,
+    *,
+    loops: list[dict],
+    types_by_id: dict[int, dict],
+    items_by_type: dict[int, list[dict]],
+    target: str,
+    counter: list[int],
+) -> TypePlan:
+    """Decide, without any CLI call, every instance `target_type`'s run will add.
+
+    `counter` is shared across the suite so every companion label is unique, which
+    lets one recovery record name all of them.
+    """
+    loop = select_loop(loops, target_type['loop_mask'])
+    realtime = bool(loop.get('realtime'))
+    companions: list[PlannedInstance] = []
+    root_refs = _plan_refs(
+        target_type, realtime, types_by_id, items_by_type,
+        target=target, plan=companions, counter=counter, is_root=True,
+    )
+    return TypePlan(target_type, loop['id'], realtime, f"conf_{target_type['type']}", companions, root_refs)
+
+
+def _wiring_ref(created: CreatedInstance) -> int:
+    return (created.type_id << 8) | created.instance
+
+
+def provision_companions(cli, plan: TypePlan, created: list[CreatedInstance]) -> dict[int, int]:
+    """Add and minimally configure the planned companions.
+
+    Returns target item id -> packed wiring ref ((comp_type << 8) | comp_inst).
+    """
+    for planned in plan.companions:
+        inst = cli('add', planned.type_id, planned.label, plan.loop_id)['instance']
+        created.append(CreatedInstance(planned.type_id, inst, planned.label, plan.loop_id))
+        assignments = [
+            (f'{planned.type_id}:{inst}:{item_id}', str(_wiring_ref(created[index])))
+            for item_id, index in planned.refs.items()
+        ]
+        assignments += [(f'{planned.type_id}:{inst}:{item_id}', str(pin)) for item_id, pin in planned.aux_pins.items()]
         if assignments:
             chunked_set(cli, assignments)
-        refs[item['id']] = (comp_type['type'] << 8) | inst
-    return refs
+    return {item_id: _wiring_ref(created[index]) for item_id, index in plan.root_refs.items()}
 
 
 def _assert_sweep(cli, type_id: int, inst: int, params: list[dict], enums_map: dict[int, list[dict]]) -> None:
@@ -534,58 +647,36 @@ def _assert_sweep(cli, type_id: int, inst: int, params: list[dict], enums_map: d
 
 def run_type_conformance(
     cli,
-    target_type: dict,
+    plan: TypePlan,
     *,
-    loops: list[dict],
-    types_by_id: dict[int, dict],
     items_by_type: dict[int, list[dict]],
     enums_by_type: dict[int, dict[int, list[dict]]],
     baseline_keys: set[tuple[int, int, int, str]],
-    temporary: list[tuple[int, str]],
-    target: str,
     pins: tuple[int, ...],
+    action_policy: dict[tuple[str, str], Run | Skip],
 ) -> TypeConformanceResult:
-    """Run the 6-step descriptor conformance flow for one module type."""
+    """Run the 6-step descriptor conformance flow for one planned module type."""
+    target_type = plan.target_type
     type_id = target_type['type']
     items = items_by_type[type_id]
     enums_map = enums_by_type[type_id]
     params = [it for it in items if it['kind'] == KIND_PARAM]
     actions = [it for it in items if it['kind'] == KIND_ACTION]
-
-    loop = select_loop(loops, target_type['loop_mask'])
-    loop_id = loop['id']
-    loop_realtime = bool(loop.get('realtime'))
+    loop_id = plan.loop_id
 
     created: list[CreatedInstance] = []
-    companion_refs = provision_companions(
-        cli,
-        target_type,
-        loop_id,
-        loop_realtime,
-        types_by_id,
-        items_by_type,
-        target=target,
-        created=created,
-        counter=[0],
-        is_root=True,
-    )
-    target_label = f'conf_{type_id}'
-    raw_add = cli._run(('add', type_id, target_label, loop_id), None)
-    add_env = cli._envelope(('add', type_id, target_label, loop_id), raw_add, raw_add.stdout, (0, 5))
-    if raw_add.returncode == 5:
+    companion_refs = provision_companions(cli, plan, created)
+    code, add_env = cli.outcome('add', type_id, plan.label, loop_id)
+    if code == 5:
         if add_env.get('detail') == DETAIL_UNKNOWN_TYPE:
             for item_created in reversed(created):
                 cli('remove', item_created.type_id, item_created.instance)
             if created:
                 cli('discard')
-            temporary.clear()
             raise UnregisteredTypeError(target_type['name'])
         raise AssertionError(f"unexpected add refusal for {target_type['name']}: {add_env!r}")
     inst = add_env.get('data', add_env)['instance']
-    created.append(CreatedInstance(type_id, inst, target_label, loop_id))
-
-    temporary.clear()
-    temporary.extend((c.type_id, c.label) for c in created)
+    created.append(CreatedInstance(type_id, inst, plan.label, loop_id))
 
     # 1. Verify initial pending defaults.
     all_param_refs = [f"{type_id}:{inst}:{p['id']}" for p in params]
@@ -623,7 +714,8 @@ def run_type_conformance(
 
     # Stage final persisted non-default configuration.
     pin_iter = iter(pins)
-    aux_pin_iter = iter(range(1, 18))
+    aux_pin_iter = iter(range(1, 18)) if has_link_ref(items) else None
+    default_only = [] if aux_pin_iter is not None else [p['name'] for p in writable if is_aux_pin_param(p)]
     expected_bits: dict[int, int] = {}
     stage_pairs: list[tuple[str, str]] = []
     for p in writable:
@@ -670,11 +762,18 @@ def run_type_conformance(
     # 5. Execute 0-arg, no-blob actions.
     executed: list[str] = []
     skipped: list[str] = []
+    policy_skipped: dict[str, str] = {}
     for act in actions:
         if act.get('args') or act.get('blob_direction', BLOB_NONE) != BLOB_NONE:
             skipped.append(act['name'])
             continue
-        outcome, _ = _run_action_checked(cli, f"{type_id}:{inst}:{act['id']}", len(act.get('results', [])))
+        policy = action_policy.get((target_type['name'], act['name']))
+        if policy is None:
+            raise AssertionError(f"{target_type['name']}.{act['name']}: classify it in ACTION_POLICY")
+        if isinstance(policy, Skip):
+            policy_skipped[act['name']] = policy.reason
+            continue
+        outcome = _run_action_checked(cli, f"{type_id}:{inst}:{act['id']}", len(act.get('results', [])), policy)
         executed.append(f"{act['name']}({outcome})")
 
     # 6. Remove target and companions in reverse order, save/reboot, verify baseline layout.
@@ -682,7 +781,6 @@ def run_type_conformance(
         cli('remove', item_created.type_id, item_created.instance)
     cli.reboot(save=True)
     assert layout_keys(cli('instances')) == baseline_keys, (target_type['name'], 'layout not restored')
-    temporary.clear()
 
     return TypeConformanceResult(
         type_id=type_id,
@@ -692,7 +790,9 @@ def run_type_conformance(
         live_params_checked=len(live_params),
         actions_executed=executed,
         actions_skipped=skipped,
+        actions_policy_skipped=policy_skipped,
         companions=[c.label for c in created[:-1]],
+        params_default_only=default_only,
     )
 
 
@@ -702,76 +802,124 @@ def run_conformance_suite(
     target: str,
     mode: str = 'all',
     pins: Iterable[int] = (),
+    action_policy: dict[tuple[str, str], Run | Skip] | None = None,
 ) -> dict[str, object]:
     """Discover registered module types and run descriptor conformance on `target`."""
     if mode not in ('all', 'pinless', 'gpio'):
         raise ValueError(f'invalid conformance mode: {mode!r}')
+    policy = ACTION_POLICY if action_policy is None else action_policy
 
     info, snapshot = preflight(cli)
     baseline_keys = layout_keys(snapshot.instances)
     pin_tuple = tuple(pins) if target == 'bench' else VDEV_SYNTHETIC_GPIOS
 
-    tested: list[dict[str, object]] = []
     excluded: dict[str, str] = {}
     unregistered: dict[str, str] = {}
     skipped_pins: dict[str, dict[str, int]] = {}
+    not_selected: dict[str, str] = {}
 
+    # Read-only discovery and planning happen before preserve_layout writes the
+    # recovery record, so the record names every instance the run may create.
+    types_raw = cli('types')
+    hostable = [t for t in types_raw if t['type'] not in BUILTIN_TYPES and t['loop_mask'] != 0]
+    types_by_id = {t['type']: t for t in hostable}
+    items_by_type = {t['type']: cli('items', t['type']) for t in hostable}
+    enums_by_type: dict[int, dict[int, list[dict]]] = {}
+    for t in hostable:
+        tid = t['type']
+        enums_by_type[tid] = {
+            it['id']: cli('enums', tid, it['id'])
+            for it in items_by_type[tid]
+            if it['kind'] == KIND_PARAM and it['value_type'] == TYPE_ENUM
+        }
+
+    selected: list[dict] = []
+    for t in sorted(hostable, key=lambda entry: entry['type']):
+        name = t['name']
+        if target == 'bench' and name in BENCH_EXCLUSIONS:
+            excluded[name] = BENCH_EXCLUSIONS[name]
+            continue
+        gpios = gpio_params(items_by_type[t['type']])
+        if mode == 'pinless' and gpios:
+            not_selected[name] = 'has GPIO params (gpio mode)'
+            continue
+        if mode == 'gpio':
+            if not gpios:
+                not_selected[name] = 'no GPIO params (pinless mode)'
+                continue
+            needed = required_gpio_count(name, items_by_type[t['type']])
+            if needed > len(pin_tuple):
+                skipped_pins[name] = {'required': needed, 'available': len(pin_tuple)}
+                continue
+        selected.append(t)
+
+    missing = unclassified_actions(selected, items_by_type, policy)
+    if missing:
+        raise AssertionError('; '.join(f'{name}: classify it in ACTION_POLICY' for name in missing))
+
+    counter = [0]
+    plans = [
+        plan_type(t, loops=info['loops'], types_by_id=types_by_id, items_by_type=items_by_type,
+                  target=target, counter=counter)
+        for t in selected
+    ]
+    snapshot.temporary = [entry for plan in plans for entry in plan.temporary()]
+
+    tested: list[dict[str, object]] = []
     with preserve_layout(cli, info, snapshot, message=''):
-        types_raw = cli('types')
-        hostable = [t for t in types_raw if t['type'] not in BUILTIN_TYPES and t['loop_mask'] != 0]
-        types_by_id = {t['type']: t for t in hostable}
-        items_by_type = {t['type']: cli('items', t['type']) for t in hostable}
-        enums_by_type: dict[int, dict[int, list[dict]]] = {}
-        for t in hostable:
-            tid = t['type']
-            enums_by_type[tid] = {
-                it['id']: cli('enums', tid, it['id'])
-                for it in items_by_type[tid]
-                if it['kind'] == KIND_PARAM and it['value_type'] == TYPE_ENUM
-            }
-
-        selected: list[dict] = []
-        for t in sorted(hostable, key=lambda entry: entry['type']):
-            name = t['name']
-            if target == 'bench' and name in BENCH_EXCLUSIONS:
-                excluded[name] = BENCH_EXCLUSIONS[name]
-                continue
-            gpios = gpio_params(items_by_type[t['type']])
-            if mode == 'pinless' and gpios:
-                continue
-            if mode == 'gpio':
-                if not gpios:
-                    continue
-                needed = required_gpio_count(name, items_by_type[t['type']])
-                if needed > len(pin_tuple):
-                    skipped_pins[name] = {'required': needed, 'available': len(pin_tuple)}
-                    continue
-            selected.append(t)
-
-        for t in selected:
+        for plan in plans:
             try:
                 result = run_type_conformance(
                     cli,
-                    t,
-                    loops=info['loops'],
-                    types_by_id=types_by_id,
+                    plan,
                     items_by_type=items_by_type,
                     enums_by_type=enums_by_type,
                     baseline_keys=baseline_keys,
-                    temporary=snapshot.temporary,
-                    target=target,
                     pins=pin_tuple,
+                    action_policy=policy,
                 )
             except UnregisteredTypeError:
-                unregistered[t['name']] = 'not registered in target firmware (UnknownType)'
+                unregistered[plan.target_type['name']] = 'not registered in target firmware (UnknownType)'
                 continue
             tested.append(result.to_dict())
 
     return {
         'target': target,
         'mode': mode,
+        'hostable': sorted(t['name'] for t in hostable),
         'tested': tested,
         'excluded': excluded,
         'unregistered': unregistered,
         'skipped_insufficient_pins': skipped_pins,
+        'not_selected': not_selected,
     }
+
+
+def check_accounting(
+    summary: dict[str, object],
+    expected_unregistered: dict[str, frozenset[str]] | None = None,
+) -> None:
+    """Assert every hostable type is accounted for once and only expected types are unregistered."""
+    expected_map = EXPECTED_UNREGISTERED if expected_unregistered is None else expected_unregistered
+    buckets = {
+        'tested': {row['name'] for row in summary['tested']},
+        'excluded': set(summary['excluded']),
+        'unregistered': set(summary['unregistered']),
+        'skipped_insufficient_pins': set(summary['skipped_insufficient_pins']),
+        'not_selected': set(summary['not_selected']),
+    }
+    seen: set[str] = set()
+    for bucket, names in buckets.items():
+        overlap = seen & names
+        assert not overlap, f'types counted twice ({bucket}): {sorted(overlap)}'
+        seen |= names
+    hostable = set(summary['hostable'])
+    assert seen == hostable, (
+        f'unaccounted types: {sorted(hostable - seen)}; unknown types: {sorted(seen - hostable)}'
+    )
+    attempted = buckets['tested'] | buckets['unregistered']
+    expected = expected_map[summary['target']] & attempted
+    unexpected = buckets['unregistered'] - expected
+    assert not unexpected, f'unexpectedly unregistered (register it, or list it in EXPECTED_UNREGISTERED): {sorted(unexpected)}'
+    now_registered = expected - buckets['unregistered']
+    assert not now_registered, f'registered now; drop from EXPECTED_UNREGISTERED: {sorted(now_registered)}'

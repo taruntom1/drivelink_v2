@@ -5,18 +5,33 @@ against physical hardware on the bench (`--target vdev|bench`).
 
 ## Descriptor conformance
 
-`test_conformance.py` discovers every registered non-builtin module type via
-`drivelink-cli types`, auto-provisions any required `ref` companions, verifies
-defaults, parameter bounds/clamping, wire refusals (`ReadOnly`, `GpioNotAllowed`,
-`BadRef`), persistence across `save` + `reboot`, live parameter sweeps, 0-arg
-no-blob actions, and layout removal:
+`test_conformance.py` works through every non-builtin module type that
+`drivelink-cli types` lists. `types` lists the whole `kTypeTable`;
+registration only shows at `add`, which refuses an unregistered type with
+`UnknownType`. For each type the suite:
+- adds any `ref` companions it needs;
+- checks defaults, parameter bounds and clamping, wire refusals (`ReadOnly`,
+  `GpioNotAllowed`, `BadRef`), persistence across `save` + `reboot`, and
+  live parameter sweeps;
+- runs its 0-arg actions;
+- removes the layout again.
 
-- `test_conformance_pinless` covers all 12 registered types on `vdev` and all
+- `test_conformance_pinless` covers every registered type on `vdev` and all
   non-excluded pinless types on `bench`.
 - `test_conformance_gpio` covers local GPIO types on `bench`, drawing pins from
-  `harness.unconnected` under the `pool` guard.
-- `BENCH_EXCLUSIONS` in `_conformance.py` records types skipped on a bare bench
-  (`imu.bno055`, `link.aux`, and `*.aux_*`) along with their reasons.
+  `harness.unconnected` under the `pool` guard. It defers when any GPIO type
+  is short of pins.
+
+The tables in `_conformance.py`:
+
+| Table | Holds |
+|---|---|
+| `BENCH_EXCLUSIONS` | Types skipped on a bare bench (`imu.bno055`, `link.aux` and `*.aux_*`), with reasons |
+| `EXPECTED_UNREGISTERED` | Types each target doesn't register. `check_accounting()` fails on any other `UnknownType`, and on any hostable type the summary doesn't account for exactly once |
+| `ACTION_POLICY` | Every 0-arg action without a blob: `Run` (Ok plus the listed refusals) or `Skip` with a reason. An unclassified action fails before any change |
+
+Every instance a run may add is planned before the recovery record is
+written, so a killed run can be restored from that record.
 
 ## Options
 
