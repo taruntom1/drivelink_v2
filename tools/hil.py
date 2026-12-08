@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from contextlib import ExitStack
 import datetime
 import json
 import os
@@ -397,84 +398,97 @@ class Run:
         self.report['errors'].append(str(exc))
         self.note(f'ERROR {exc}')
 
-    def execute(self):
+    def execute(self, lock):
+        self.lock = lock
+        require_recovered(lock.path)
         args = self.args
         inventory = load_inventory(args.inventory)
         self.report['bench'] = dict(name=inventory.name, inventory_sha=inventory.sha256,
                                     harness=inventory.harness.revision, tags=inventory.equipment.tags)
+        owner = lock.info.to_dict()
+        owner.pop('token')
+        stale = lock.stale_takeover
+        if stale is not None:
+            previous = stale['previous'].copy()
+            previous.pop('token')
+            stale = dict(stale, previous=previous)
+        self.report['bench'].update(lock=owner, stale_takeover=stale)
         reasons = inventory.unattended_pin_reasons(())
         if reasons:
             raise RuntimeError('; '.join(reasons))
+        if getattr(args, 'build_host', False):
+            self.note('Validating Windows host tools')
+            result = invoke([sys.executable, str(ROOT / 'tools' / 'validate.py'),
+                             '--only', 'host-win', '--force'],
+                            self.directory / 'host-validation.log', timeout=5400)
+            if result:
+                raise RuntimeError(f'host-win validation failed (exit {result}); see host-validation.log')
         cases = [case for case in collect(self.directory, args.only) if selected(case, args.suite)]
-        with BenchLock(bench_lock_path(args.lock_path)) as lock:
-            self.lock = lock
-            self.report['bench'].update(lock=lock.info.to_dict(), stale_takeover=lock.stale_takeover)
-            require_recovered(lock.path)
-            ports = available_ports(inventory)
-            self.report['boards']['main'] = dict(device_id=inventory.main.device_id, port=ports['main'],
-                                                console=ports['console'], images=[])
-            rows = self.report['tests']
-            for case in cases:
-                missing = case_deferrals(case, inventory, ports, args)
-                rows.append(dict(id=case['nodeid'], image=case['image'], checklist=case['checklist'],
-                                 verdict='deferred' if missing else 'pending', reasons=missing,
-                                 attempts=[], metrics={}, evidence=[], duration_s=0, rerun=False))
-            if not rows:
-                self.report['run']['note'] = (f'{args.suite}: automation deferred until qualified cases exist'
-                                              if not SUITES[args.suite] else f'no collected cases for suite {args.suite}')
-            if not any(row['verdict'] == 'pending' for row in rows):
-                return
-            self.cli, self.probes = cli_defaults(args)
-            self.inventory = inventory
-            self.device = Device(self.cli, as_endpoint(ports['main']),
-                                 transcript=self.directory / 'runner-cli.jsonl', env=host_env())
-            info, instances, ota = checked_board(self.device, inventory.main.device_id)
-            self.active, self.slot = ota['elf_sha256'], ota['running_slot']
-            self.snapshot = snapshot_board(self.device, info, instances)
-            stack_reference(args.stack_baseline)
-            self.stack_file = self.directory / 'stack_baseline.json'
-            shutil.copyfile(args.stack_baseline, self.stack_file)
+        ports = available_ports(inventory)
+        self.report['boards']['main'] = dict(device_id=inventory.main.device_id, port=ports['main'],
+                                            console=ports['console'], images=[])
+        rows = self.report['tests']
+        for case in cases:
+            missing = case_deferrals(case, inventory, ports, args)
+            rows.append(dict(id=case['nodeid'], image=case['image'], checklist=case['checklist'],
+                             verdict='deferred' if missing else 'pending', reasons=missing,
+                             attempts=[], metrics={}, evidence=[], duration_s=0, rerun=False))
+        if not rows:
+            self.report['run']['note'] = (f'{args.suite}: automation deferred until qualified cases exist'
+                                          if not SUITES[args.suite] else f'no collected cases for suite {args.suite}')
+        if not any(row['verdict'] == 'pending' for row in rows):
+            return
+        self.cli, self.probes = cli_defaults(args)
+        self.inventory = inventory
+        self.device = Device(self.cli, as_endpoint(ports['main']),
+                             transcript=self.directory / 'runner-cli.jsonl', env=host_env())
+        info, instances, ota = checked_board(self.device, inventory.main.device_id)
+        self.active, self.slot = ota['elf_sha256'], ota['running_slot']
+        self.snapshot = snapshot_board(self.device, info, instances)
+        stack_reference(args.stack_baseline)
+        self.stack_file = self.directory / 'stack_baseline.json'
+        shutil.copyfile(args.stack_baseline, self.stack_file)
 
+        for mode in IMAGES:
+            if mode == 'normal' or any(row['image'] == mode and row['verdict'] == 'pending' for row in rows):
+                self.note(f'Building {mode}')
+                built = bench_fw.build_app(mode, self.directory / f'build-{mode}.log')
+                copy = self.directory / f'{mode}.bin'
+                shutil.copyfile(built.path, copy)
+                self.images[mode] = bench_fw.app_image(copy)
+        if args.ota_baseline:
+            self.check_ota_images()
+        table = self.directory / 'partition-table.bin'
+        shutil.copyfile(bench_fw.FIRMWARE / 'build' / 'partition_table' / 'partition-table.bin', table)
+        snapshot_file = self.directory / 'snapshot.json'
+        save_recovery(snapshot_file, self.snapshot)
+        flash = bench_fw.SlotFlash(ports['main'], inventory.main.device_id, table,
+                                   self.directory / 'flash.log', lock=lock)
+        _, _, current = checked_board(self.device, inventory.main.device_id)
+        if (current['running_slot'], current['elf_sha256']) != (self.slot, self.active):
+            raise RuntimeError('board firmware or active slot changed during the builds')
+        verify_snapshot(self.device, self.snapshot)
+        self.guard = recovery_path(lock.path)
+        self.recovery = dict(run=str(self.directory.resolve()), inventory=str(inventory.path),
+                             inventory_sha=inventory.sha256, device_id=inventory.main.device_id,
+                             cli=str(self.cli), slot=self.slot, normal_sha=self.images['normal'].elf_sha,
+                             original_sha=self.active, mutated=False, partition_sha=file_sha(table),
+                             command=subprocess.list2cmdline([sys.executable, str(Path(__file__).resolve()),
+                                       'recover', self.directory.name, '--lock-path', str(lock.path)]))
+        write_json(self.guard, self.recovery)
+        self.flash = GuardedFlash(flash, self.guard, self.recovery)
+        try:
             for mode in IMAGES:
-                if mode == 'normal' or any(row['image'] == mode and row['verdict'] == 'pending' for row in rows):
-                    self.note(f'Building {mode}')
-                    built = bench_fw.build_app(mode, self.directory / f'build-{mode}.log')
-                    copy = self.directory / f'{mode}.bin'
-                    shutil.copyfile(built.path, copy)
-                    self.images[mode] = bench_fw.app_image(copy)
-            if args.ota_baseline:
-                self.check_ota_images()
-            table = self.directory / 'partition-table.bin'
-            shutil.copyfile(bench_fw.FIRMWARE / 'build' / 'partition_table' / 'partition-table.bin', table)
-            snapshot_file = self.directory / 'snapshot.json'
-            save_recovery(snapshot_file, self.snapshot)
-            flash = bench_fw.SlotFlash(ports['main'], inventory.main.device_id, table,
-                                       self.directory / 'flash.log', lock=lock)
-            _, _, current = checked_board(self.device, inventory.main.device_id)
-            if (current['running_slot'], current['elf_sha256']) != (self.slot, self.active):
-                raise RuntimeError('board firmware or active slot changed during the builds')
-            verify_snapshot(self.device, self.snapshot)
-            self.guard = recovery_path(lock.path)
-            self.recovery = dict(run=str(self.directory.resolve()), inventory=str(inventory.path),
-                                 inventory_sha=inventory.sha256, device_id=inventory.main.device_id,
-                                 cli=str(self.cli), slot=self.slot, normal_sha=self.images['normal'].elf_sha,
-                                 original_sha=self.active, mutated=False, partition_sha=file_sha(table),
-                                 command=subprocess.list2cmdline([sys.executable, str(Path(__file__).resolve()),
-                                           'recover', self.directory.name, '--lock-path', str(lock.path)]))
-            write_json(self.guard, self.recovery)
-            self.flash = GuardedFlash(flash, self.guard, self.recovery)
-            try:
-                for mode in IMAGES:
-                    group = [row for row in rows if row['image'] == mode and row['verdict'] == 'pending']
-                    if group:
-                        self.switch(mode)
-                        self.run_group(mode, group, f'{mode}-initial')
-                        for index, row in enumerate(group, 1):
-                            if row['verdict'] == 'fail':
-                                self.verify(mode)
-                                self.run_group(mode, [row], f'{mode}-rerun-{index}')
-            finally:
-                self.restore()
+                group = [row for row in rows if row['image'] == mode and row['verdict'] == 'pending']
+                if group:
+                    self.switch(mode)
+                    self.run_group(mode, group, f'{mode}-initial')
+                    for index, row in enumerate(group, 1):
+                        if row['verdict'] == 'fail':
+                            self.verify(mode)
+                            self.run_group(mode, [row], f'{mode}-rerun-{index}')
+        finally:
+            self.restore()
 
     def check_ota_images(self):
         a, b = (bench_fw.app_image(path) for path in (self.args.ota_baseline, self.args.ota_candidate))
@@ -671,6 +685,7 @@ def summary(report):
 def run(args):
     affected_base = getattr(args, 'affected', None)
     selection = None
+    ci_result = getattr(args, 'ci_result', None)
     if affected_base is not None:
         selection = select_affected(affected_base, worktree=getattr(args, 'worktree', False))
         for note in selection['notes']:
@@ -678,18 +693,36 @@ def run(args):
         if selection['suite'] is None:
             # Nothing to run: no run folder, no report, no hardware-log row.
             print(f"nothing to run: {selection['reason']}", flush=True)
+            if ci_result:
+                write_json(ci_result, {'status': 'empty'})
             return 0
         args.suite = selection['suite']
         args.only = selection['only']
     elif not getattr(args, 'suite', None):
         args.suite = 'bare'
-    directory, report = begin_report(args.suite, runs_root(args.lock_path))
+    lock = BenchLock(bench_lock_path(args.lock_path))
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(lock)
+        except (BenchLockError, OSError) as exc:
+            if ci_result and isinstance(exc, BenchLockError) and exc.owner is not None:
+                write_json(ci_result, {'status': 'busy'})
+                print('Skipped: bench busy', flush=True)
+                return 0
+            return run_with_report(args, selection, lock, lock_error=exc)
+        return run_with_report(args, selection, lock)
+
+
+def run_with_report(args, selection, lock, *, lock_error=None):
+    directory, report = begin_report(args.suite, lock.path.parent)
     if selection is not None:
         report['run']['affected'] = selection
     runner = Run(args, directory, report)
     write_json(directory / 'report.json', report)
     try:
-        runner.execute()
+        if lock_error is not None:
+            raise lock_error
+        runner.execute(lock)
     except (Exception, KeyboardInterrupt) as exc:
         runner.error('interrupted' if isinstance(exc, KeyboardInterrupt) else exc)
     finally:
@@ -700,6 +733,9 @@ def run(args):
                                      and path.name != 'report.json')
         write_json(directory / 'report.json', report)
         print(f"{report['verdict']} ({summary(report)}): {directory / 'report.json'}")
+    if ci_result := getattr(args, 'ci_result', None):
+        write_json(ci_result, {'status': 'reported', 'report_dir': str(directory),
+                               'verdict': report['verdict']})
     return EXIT[report['verdict']]
 
 
@@ -897,6 +933,10 @@ def main(argv=None):
             command.add_argument('--stack-baseline', type=Path, default=HIL / 'stack_baseline.json')
             command.add_argument('--ota-baseline', type=Path)
             command.add_argument('--ota-candidate', type=Path)
+            command.add_argument('--build-host', action='store_true',
+                                 help='validate and build Windows host tools while holding the bench lock')
+            command.add_argument('--ci-result', type=Path,
+                                 help='write the bench outcome and exact report directory as JSON')
         if name == 'log':
             command.add_argument('--write', action='store_true')
             command.add_argument('--note', default='')

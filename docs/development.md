@@ -330,6 +330,14 @@ are created beside the shared lock, in the primary checkout's `build/hil/`, from
 any worktree; `--lock-path` moves both. The guarded app-slot flash runs in the
 exported ESP-IDF Python, not the host Python.
 
+The private workflow runs `hil.py run --suite nightly --build-host --ci-result FILE`.
+`--build-host` runs `validate.py --only host-win --force` after taking the
+bench lock. `--ci-result` writes JSON with `status: busy` for a live lock owner,
+`status: empty` when affected selection finds no work, or `status: reported`
+with the exact `report_dir` and `verdict`. A busy receipt has exit 0. Check
+the receipt status before interpreting the exit code or uploading evidence.
+See [scheduled bench setup](bench.md#scheduled-windows-bench).
+
 The `hil-unit` validation check and hosted CI job are hardware-free. The
 physical gate and the recovery procedure are in [bench.md](bench.md#hil-runner-and-recovery).
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import socket
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -62,10 +63,66 @@ class HilTest(unittest.TestCase):
                 patch.object(hil, 'available_ports', return_value={'main': 'COM99', 'console': None}):
             self.args.suite = 'aux-pair'
             report = {'bench': {}, 'boards': {}, 'tests': [], 'run': {}, 'errors': []}
-            hil.Run(self.args, self.run, report).execute()
+            with BenchLock(self.args.lock_path) as lock:
+                hil.Run(self.args, self.run, report).execute(lock)
         connect.assert_not_called()
         self.assertEqual(hil.overall(report), 'deferred')
         self.assertIn('aux-pair', report['run']['note'])
+
+    def run_for_ci(self):
+        self.args.ci_result = self.run / 'ci-result.json'
+        self.args.build_host = True
+        result = hil.run(self.args)
+        return result, json.loads(self.args.ci_result.read_text(encoding='utf-8'))
+
+    def test_ci_busy_does_not_build_or_discover_ports(self):
+        with BenchLock(self.args.lock_path), patch.object(hil, 'invoke') as invoke, \
+                patch.object(hil, 'available_ports') as ports:
+            self.assertEqual(self.run_for_ci(), (0, {'status': 'busy'}))
+        invoke.assert_not_called()
+        ports.assert_not_called()
+        self.assertEqual(list(self.run.glob('*/report.json')), [])
+
+    def test_ci_corrupt_lock_and_pending_recovery_are_errors(self):
+        for corrupt in (True, False):
+            with self.subTest(corrupt=corrupt), patch.object(hil, 'invoke') as invoke, \
+                    patch.object(hil, 'available_ports') as ports:
+                if corrupt:
+                    write_json(self.args.lock_path, {'token': 'private-owner-token'})
+                else:
+                    write_json(recovery_path(self.args.lock_path), {})
+                code, result = self.run_for_ci()
+                self.args.lock_path.unlink(missing_ok=True)
+                self.assertEqual((code, result['status'], result['verdict']), (3, 'reported', 'error'))
+                report = hil.read_report(Path(result['report_dir']))
+                self.assertIn('malformed bench lock' if corrupt else 'unresolved bench recovery',
+                              report['errors'][0])
+                self.assertNotIn('private-owner-token', str(report))
+                invoke.assert_not_called()
+                ports.assert_not_called()
+
+    def test_ci_build_holds_reclaimed_lock_and_reports_failure(self):
+        write_json(self.args.lock_path, dict(pid=123, host=socket.gethostname(), command='old run',
+                                            started='2026-12-08', token='stale-token', platform=sys.platform))
+
+        def broken_build(argv, logfile, *, timeout):
+            with self.assertRaises(BenchLockError):
+                BenchLock(self.args.lock_path).acquire()
+            self.assertEqual(argv[2:], ['--only', 'host-win', '--force'])
+            logfile.write_text('build failed', encoding='utf-8')
+            return 1
+
+        with patch('bench.lock._pid_alive', side_effect=lambda pid: pid == os.getpid()), \
+                patch.object(hil, 'invoke', side_effect=broken_build), patch.object(hil, 'available_ports') as ports:
+            code, result = self.run_for_ci()
+        self.assertEqual((code, result['status'], result['verdict']), (3, 'reported', 'error'))
+        report = hil.read_report(Path(result['report_dir']))
+        self.assertIn('host-validation.log', report['artifacts'])
+        self.assertEqual(report['bench']['stale_takeover']['reason'], 'stale_pid')
+        self.assertNotIn('token', report['bench']['lock'])
+        self.assertNotIn('token', report['bench']['stale_takeover']['previous'])
+        self.assertFalse(self.args.lock_path.exists())
+        ports.assert_not_called()
 
     def test_board_identity_verified_before_other_io(self):
         device = Mock()

@@ -75,6 +75,14 @@ references, and exercise the UART HIL app separately. Verify normal firmware
 and the saved disarmed layout after each run. Record results in the
 [hardware log](hardware-log.md).
 
+**B1 commissioning pending.** Complete the A3 campaign, dispatch the reviewed
+branch and verify the private artifact and public PR comment, then dispatch
+once with the shared lock held to verify the busy skip. Before closing B1,
+log three consecutive qualifying 04:17 IST scheduled runs. Each needs the
+required tests, including all 22 UART HIL cases, valid evidence, COM4 stack
+captures and verified normal restoration. Named GPIO pool and explicit OTA
+image deferrals are allowed. See the [B1 gate](hil_automation/phase-b1.md#gate).
+
 **A4 gate passed.** On 2026-12-08, after the #208 review fixes,
 `python tools/hil.py run --suite bare --only test_conformance` passed on COM3
 from a clean tree (`1cdbd446ff38`, `normal` image `0.3.2+g04187c9`, run

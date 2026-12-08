@@ -13,8 +13,8 @@ sub-phases gets one row per sub-phase.
 | A1 | Bench library ([plan](phase-a1.md)) | merged | [#201](https://github.com/taruntom1/drivelink_v2/pull/201) |
 | A2 | pytest harness, inventory and lock ([plan](phase-a2.md)) | merged | [#202](https://github.com/taruntom1/drivelink_v2/pull/202) |
 | A3 | Runner, evidence, stack gate, safety rule text ([plan](phase-a3.md)) | merged | [#204](https://github.com/taruntom1/drivelink_v2/pull/204) |
-| A4 | Conformance suite, affected selection ([plan](phase-a4.md)) | in review | [#208](https://github.com/drivelinkorg/drivelink_v2/pull/208) |
-| B | Nightly and dispatched runs (self-hosted runner) | planned | |
+| A4 | Conformance suite, affected selection ([plan](phase-a4.md)) | merged | [#208](https://github.com/drivelinkorg/drivelink_v2/pull/208) |
+| B1 | Nightly and dispatched runs ([plan](phase-b1.md)) | in progress | |
 | C1 | Fixture firmware skeleton, protocol, reset lines, harness v1 | planned | |
 | C2 | Capture, GPIO, quadrature, fixture tests | planned | |
 | D | Plant, BNO055 and UART emulators | planned | |

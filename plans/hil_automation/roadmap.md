@@ -136,22 +136,26 @@ Expected to split into four sub-phases.
 **Depends on:** nothing. **Exit:** one command runs the bare-board suite
 unattended and drafts the log row.
 
-## Phase B — Nightly and dispatched runs
+## Phase B1 — Nightly and dispatched runs
 
-- `.github/workflows/hil.yml` on a self-hosted Windows runner (design §13):
-  - `schedule` and `workflow_dispatch`, with a `ref` input,
+Detailed plan: [phase-b1.md](phase-b1.md).
+
+- `.github/workflows/hil.yml` in the private control repository, on its self-hosted Windows runner (design §13):
+  - `schedule` at 04:17 IST after qualification and `workflow_dispatch` with `ref` and `sha` inputs,
   - the `bench` concurrency group,
   - "bench busy" skips,
   - the artifact upload,
   - the PR comment.
 - Runner setup documented in `docs/bench.md`: service account, labels,
   repository Actions settings.
-- A `tools/tests` check that only `hil.yml` names the `drivelink-bench`
-  label.
+- A `tools/tests` check that public workflows cannot name `drivelink-bench`.
+  The private workflow tests enforce its trigger and runner label rules.
 - Gate:
   - A dispatched run on a branch produces the artifact and the comment.
   - A run while the lock is held skips.
-  - Three nights in a row without a harness error. Log them.
+  - Three consecutive scheduled runs with complete coverage, reviewed evidence,
+    and verified normal restoration. A genuine firmware failure counts toward
+    runner reliability. Log them.
 
 **Depends on:** A3. A4 is not required.
 
@@ -235,7 +239,7 @@ Expected to split into C1 (firmware skeleton) and C2 (capabilities).
 Merge `hil_automation` into `aux_controller`, or into `main` if
 `aux_controller` has been promoted by then. Before the merge:
 
-- Move the nightly schedule to the promoted branch.
+- Update the private workflow to resolve and test the protected promoted branch.
 - Remove anything temporary named in status.
 - Update `docs/development.md` and `docs/bench.md`.
 - Run the full gate.
