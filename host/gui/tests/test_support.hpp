@@ -149,6 +149,24 @@ struct Fixture {
         if(!file.open(QIODevice::ReadOnly)) {throw std::runtime_error("acknowledged stats file missing");}
         return file.readAll().replace("\r\n","\n");
     }
+    GroupList groupsAfterDisconnect() const {
+        // The GUI has closed its socket, but vdev may still be releasing
+        // its single client slot. Retry only the new connection's reads.
+        SessionOptions options;
+        options.timeout=std::chrono::milliseconds(500);
+        options.read_retries=0;
+        options.periodic_time=false;
+        QElapsedTimer handoff;handoff.start();
+        for(;;) {
+            try {
+                Session observer(endpoint.toStdString(),options);
+                return Client(observer).groups();
+            } catch(const Error &e) {
+                if((e.kind!=ErrorKind::Connection && e.kind!=ErrorKind::Timeout) || handoff.elapsed()>=3000) {throw;}
+            }
+            QTest::qWait(25);
+        }
+    }
     void multiLoop() {
         {Session s(endpoint.toStdString());Client c(s);c.info();const auto extra=c.add(5,"extra").instance;
          const std::array<Ref,2> refs{{{5,extra,1},{5,extra,2}}};const std::array<uint32_t,2> values{{10,1}};

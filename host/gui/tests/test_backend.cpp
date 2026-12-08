@@ -130,6 +130,30 @@ private slots:
         fixture.process.kill();QVERIFY(fixture.process.waitForFinished(10000));
         QVERIFY_EXCEPTION_THROWN(fixture.stats(),std::runtime_error);
     }
+    void groupProbeWaitsForVdevHandoff() {
+        Fixture fixture;
+        Session owner(fixture.endpoint.toStdString());
+        const std::vector<Ref> refs{{5,0,defs::loop::kTicks}};
+        Client(owner).subConfigure(0,0,5,refs);
+        auto probeOnce=[&] {
+            Session observer(fixture.endpoint.toStdString());
+            return Client(observer).groups();
+        };
+        QVERIFY_EXCEPTION_THROWN(probeOnce(),Error);
+
+        // Close the owner only once the observer yields to the event loop.
+        QTimer release;
+        release.setSingleShot(true);
+        connect(&release,&QTimer::timeout,&release,[&]{owner.close();});
+        release.start(0);
+        GroupList groups;
+        try {groups=fixture.groupsAfterDisconnect();}
+        catch(const Error &e) {QFAIL(e.what());}
+        QVERIFY(!release.isActive());
+        QVERIFY(!groups.groups.empty());
+        QVERIFY(groups.groups.front().configured);
+        QCOMPARE(groups.groups.front().refs,refs);
+    }
     void planning() {
         auto s=sample();auto groups=available();
         auto plan=planCommands(s,groups);QCOMPARE(plan.size(),size_t(4));
@@ -617,9 +641,11 @@ private slots:
             disconnect(hook);QVERIFY(seen);QVERIFY(withoutGroup);
         }
         // Close clears every group this GUI configured.
-        c.disconnectDevice();QVERIFY(waitFor([&]{return !c.closing();}));
-        Session after(fixture.endpoint.toStdString());Client check(after);check.info();
-        for(const auto &g:check.groups().groups) {QVERIFY2(!(g.kind==GroupKind::Subscription && g.configured),qPrintable(QString::number(g.id)));}
+        c.disconnectDevice();QVERIFY(waitFor([&]{return !c.closing() && !c.linked();}));
+        GroupList after;
+        try {after=fixture.groupsAfterDisconnect();}
+        catch(const Error &e) {QFAIL(e.what());}
+        for(const auto &g:after.groups) {QVERIFY2(!(g.kind==GroupKind::Subscription && g.configured),qPrintable(QString::number(g.id)));}
     }
     void layoutOperations() {
         Fixture fixture;LocalConnection c;QTemporaryDir dir;c.setSettingsPath(dir.filePath("gui.ini"));

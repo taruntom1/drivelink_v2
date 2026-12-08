@@ -417,8 +417,9 @@ private slots:
         QVERIFY(waitFor([&]{return c.live()["note"].toString().contains("No free subscription slot");}));
         // Close clears exactly what this GUI owns; foreign groups stay.
         c.disconnectDevice();QVERIFY(waitFor([&]{return !c.closing() && !c.linked();}));
-        Session s(fixture.endpoint.toStdString());Client client(s);
-        const auto list=client.groups();
+        GroupList list;
+        try {list=fixture.groupsAfterDisconnect();}
+        catch(const Error &e) {QFAIL(e.what());}
         for(const auto &f:list.groups) {
             if(f.kind!=GroupKind::Subscription) {continue;}
             const bool theirs=std::find(foreign.begin(),foreign.end(),f.id)!=foreign.end();
