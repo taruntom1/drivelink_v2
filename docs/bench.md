@@ -171,9 +171,11 @@ allows a decrease of up to 256 bytes.
 
 If restoration fails, keep the board unloaded and follow the printed
 `hil.py recover RUN` command. It revalidates the saved board and image before
-restoring normal firmware and checking the layout. If a test left edits or
-temporary instances, reconcile them using its recorded layout recovery
-instructions before retrying recovery. Do not clear the shared recovery
+restoring normal firmware and checking the layout. If one test left its
+layout recovery record, the runner uses that record to remove only the
+test’s known temporary instances and restore its settings. Reconcile any
+remaining edits using the printed test recovery instructions before
+retrying recovery. Do not clear the shared recovery
 record until firmware, saved layout, disarm and the bench-crash refusal
 have all been verified.
 

@@ -49,6 +49,10 @@ def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=
     snapshot.refs.extend(core_refs)
     snapshot.values.extend(original_cores)
     snapshot.pending_refs = core_refs
+    stack_ref = '0:0:34'
+    if console_log is not None:
+        snapshot.refs.append(stack_ref)
+        snapshot.values.extend(cli('get', stack_ref)['typed_values'])
     placement = ((True, 'aff_rt', 112, 'aff_motor'), (False, 'aff_bg', 114, 'aff_imu'))
     snapshot.temporary = [entry for _, loop, module, label in placement for entry in ((5, loop), (module, label))]
     evidence = {'original_cores': original_cores}
@@ -100,6 +104,8 @@ def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=
             expected = {f"core_loop_{loop['id']}": (-1 if value == 2 else value)
                         for loop, value in zip(info['loops'], original_cores)}
             expected.update({f'core_loop_{loop}': -1 for loop in loops})
+            if console_log is not None:
+                cli('set', f'{stack_ref}=5')
             # The console closes before preserve_layout reconnects for cleanup.
             evidence.update(observe_console(console, stack_seconds, expected, bench, path=console_log))
         print('PASS loop placement enum discovery, new default, choices, invalid values, pending edits, ticking and persistence', flush=True)

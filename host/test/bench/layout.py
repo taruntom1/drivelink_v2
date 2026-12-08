@@ -179,7 +179,8 @@ def preserve_layout(cli, info, snapshot, *, recovery_file=None, message=RESTORED
     """
     path = recovery_file
     if path is None and is_serial(cli.endpoint) and not is_vdev(info):
-        path = Path('build') / f'bench-recovery-{snapshot.device_id}.json'
+        managed = os.environ.get('DRIVELINK_HIL_LAYOUT_RECOVERY')
+        path = Path(managed) if managed else Path('build') / f'bench-recovery-{snapshot.device_id}.json'
     if path is not None:
         try:
             save_recovery(path, snapshot)

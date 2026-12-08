@@ -171,6 +171,22 @@ class HilTest(unittest.TestCase):
             hil.restore_board(device, flash, 0, Mock(), Snapshot('expected', [], [], []), {})
         flash.write.assert_not_called()
 
+    def test_repairs_only_a_known_test_layout_and_retains_the_record(self):
+        batch = self.run / 'normal-initial'
+        batch.mkdir()
+        path = batch / 'layout-recovery.json'
+        snapshot = Snapshot('0123456789ab', [], [], [], [(112, 'temporary')])
+        write_json(path, snapshot.to_json())
+        device = Mock()
+        with patch.object(hil, 'restore') as repair:
+            with self.assertRaisesRegex(RuntimeError, 'wrong device ID'):
+                hil.repair_test_layout(device, self.run, '998877665544')
+            repair.assert_not_called()
+            self.assertTrue(hil.repair_test_layout(device, self.run, snapshot.device_id))
+            repair.assert_called_once_with(device, snapshot, allow_safe_mode=True, abort_capture=True)
+        self.assertFalse(path.exists())
+        self.assertTrue(path.with_suffix('.restored.json').exists())
+
     def test_batch_rerun_keeps_both_junit_files_and_verdicts(self):
         node = 'test_example.py::test_case'
         run = hil.Run(self.args, self.run, {'stacks': {}})

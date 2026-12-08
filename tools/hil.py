@@ -24,7 +24,7 @@ RUNS = ROOT / 'build' / 'hil'
 HARDWARE_LOG = ROOT / 'plans' / 'hardware-log.md'
 sys.path.insert(0, str(HOST_TEST))
 
-from bench import Device, Snapshot, as_endpoint, load_inventory, read_json, save_recovery, write_json
+from bench import Device, Snapshot, as_endpoint, load_inventory, read_json, restore, save_recovery, write_json
 from bench.lock import (OWNER_ENV, BenchLock, BenchLockError, bench_lock_path, read_lock,
                         recovery_path, require_recovered)
 from bench.safety import checked_board, snapshot_board, verify_snapshot
@@ -360,6 +360,7 @@ class Run:
         self.note(f'{name}: {len(rows)} selected')
         env = {**host_env(), OWNER_ENV: self.lock.info.token,
                'DRIVELINK_HIL_CLI_LOG': str(batch / 'cli.jsonl'),
+               'DRIVELINK_HIL_LAYOUT_RECOVERY': str(batch / 'layout-recovery.json'),
                'DRIVELINK_HIL_STACK_BASELINE': str(self.stack_file)}
         code = invoke(argv, batch / 'pytest.log', timeout=1800, env=env)
         if not (batch / 'session.json').is_file() or not (batch / 'junit.xml').is_file():
@@ -393,7 +394,8 @@ class Run:
         restore.update(attempted=True, image='normal', image_verified=False, layout_verified=False,
                        disarmed=False, bench_refused=False)
         try:
-            restore_board(self.device, self.flash, self.slot, self.images['normal'], self.snapshot, restore)
+            restore_board(self.device, self.flash, self.slot, self.images['normal'], self.snapshot, restore,
+                          recovery_root=self.directory)
             self.guard.unlink()
         except Exception as exc:
             self.error(exc)
@@ -401,7 +403,24 @@ class Run:
             self.note(f"Recovery record retained at {self.guard}. Run {restore['recovery']}")
 
 
-def restore_board(device, flash, slot, normal, snapshot, restore):
+def repair_test_layout(device, recovery_root, device_id):
+    if recovery_root is None:
+        return False
+    records = sorted([*recovery_root.glob('*/layout-recovery.json'),
+                      *recovery_root.glob('*/*/aux_recovery.json')])
+    if not records:
+        return False
+    if len(records) != 1:
+        raise RuntimeError('multiple test layout recovery records remain; reconcile them before recovery')
+    saved = Snapshot.from_json(read_json(records[0]))
+    if saved.device_id != device_id:
+        raise RuntimeError(f'test recovery record has the wrong device ID: {records[0]}')
+    restore(device, saved, allow_safe_mode=True, abort_capture=True)
+    records[0].rename(records[0].with_suffix('.restored.json'))
+    return True
+
+
+def restore_board(device, flash, slot, normal, snapshot, result, *, recovery_root=None):
     try:
         info = device.connect(timeout=6)
     except AssertionError:
@@ -414,18 +433,26 @@ def restore_board(device, flash, slot, normal, snapshot, restore):
         raise RuntimeError('OTA state or active slot changed; inspect it before recovery')
     if not ota or ota['elf_sha256'] != normal.elf_sha:
         if info and device('status')['arm_state'] != 0:
-            raise RuntimeError('device is not disarmed; use the test recovery record first')
+            if (not repair_test_layout(device, recovery_root, snapshot.device_id)
+                    or device('status')['arm_state'] != 0):
+                raise RuntimeError('device is not disarmed; resolve its state before flashing')
         flash.write(slot, normal)
-    _, _, ota = checked_board(device, snapshot.device_id)
-    if ota['elf_sha256'] != normal.elf_sha or ota['running_slot'] != slot:
+    info = device.connect()
+    ota = device('ota-status')
+    if (info['device_id'].lower() != snapshot.device_id or ota['elf_sha256'] != normal.elf_sha
+            or ota['running_slot'] != slot or ota['boot_slot'] != slot or ota['pending_confirm']
+            or ota['state'] != 0):
         raise RuntimeError('normal app identity could not be verified')
-    restore.update(image_verified=True, disarmed=True)
+    result['image_verified'] = True
+    repair_test_layout(device, recovery_root, snapshot.device_id)
+    checked_board(device, snapshot.device_id)
+    result['disarmed'] = True
     verify_snapshot(device, snapshot)
-    restore['layout_verified'] = True
+    result['layout_verified'] = True
     refusal = device('bench-crash', code=5)
     if (refusal.get('result'), refusal.get('detail')) != (1, 9):
         raise RuntimeError(f'normal firmware did not explicitly refuse bench-crash: {refusal}')
-    restore['bench_refused'] = True
+    result['bench_refused'] = True
 
 
 def overall(report):
@@ -491,7 +518,7 @@ def recover(args):
             raise ValueError('recovery artifacts do not match the saved board or firmware')
         flash = bench_fw.SlotFlash(port, inventory.main.device_id, table, directory / 'recovery-flash.log', lock=lock)
         restore = {}
-        restore_board(cli, flash, record['slot'], normal, snapshot, restore)
+        restore_board(cli, flash, record['slot'], normal, snapshot, restore, recovery_root=directory)
         write_json(directory / 'recovery-result.json', restore)
         guard.unlink()
     print('Verified normal image, saved layout, disarm, and bench command refusal.')
