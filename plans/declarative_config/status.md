@@ -15,7 +15,7 @@ States: `planned`, `in progress`, `waiting on hardware`, `in review`, `merged`.
 | DC1a | Config model, export, validate, plan (pure, `libdrivelink`) | merged | [#215](https://github.com/drivelinkorg/drivelink_v2/pull/215) | Local and selected CI passed. |
 | DC1b | Apply, guards, rollback, verify, vdev tests | merged | [#216](https://github.com/drivelinkorg/drivelink_v2/pull/216) | Local and selected CI passed. |
 | DC2 | `rapidyaml`, `host/config_yaml`, JSON Schema, notices | merged | [#217](https://github.com/drivelinkorg/drivelink_v2/pull/217) | Local and selected CI passed. |
-| DC3 | `drivelink-cli config …`, integration tests, docs, bare-board check | in review | | Local `gen`, `native`, `host-win`, `host-linux`, `agent`, `ros`, `deb`, `installer`, `guide` and COM3 mock smoke passed. CI pending. |
+| DC3 | `drivelink-cli config …`, integration tests, docs, bare-board check | in review | [#218](https://github.com/drivelinkorg/drivelink_v2/pull/218) | Local `gen`, `native`, `host-win`, `host-linux`, `agent`, `ros`, `deb`, `installer`, `guide` and COM3 mock smoke passed. CI pending. |
 
 **Handoff:** After [DC3](dc3.md) merges and CI passes, open the promotion PR
 from `declarative_config` to `main`. Use the [COM3 smoke result](../hardware-log.md)
