@@ -1,0 +1,65 @@
+---
+title: Configure from a file
+description: Export a DriveLink device to YAML, review changes, and apply the configuration with the CLI.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Use a YAML file to keep a copy of your device's layout and settings. You need [the CLI](/drivelink_v2/reference/cli/) and a connected, disarmed device. Replace `serial://COM3` with your own endpoint on Windows or Linux. For an agent connection, add `--device` and `--token` before `config`.
+
+## Export, edit, and apply
+
+<Steps>
+
+1. Export your running configuration. Include the device ID if this file belongs to one board.
+
+   ```sh
+   drivelink-cli --endpoint serial://COM3 config export drive.yaml --include-device-id
+   ```
+
+   Open `drive.yaml`. It shows the device, loops, and module instances. Use `--pending` to export the layout and settings for the next boot, or `--all-params` to include writable parameters at their defaults.
+
+2. Edit a setting in the file. For example, add `status.rate_hz: 5` under `system` to publish five status updates per second. Create the `system` mapping if the file omits it. Check and preview the edit.
+
+   ```sh
+   drivelink-cli --endpoint serial://COM3 config validate drive.yaml
+   drivelink-cli --endpoint serial://COM3 config diff drive.yaml
+   ```
+
+   Validation reports bad values by their path in the file. Diff lists changes, apply guards, and whether the changes need a reboot.
+
+3. Apply the edit. The CLI reports how many operations ran, whether it saved, and the verification result.
+
+   <Aside type="caution" title="Review removals before applying">
+     A full file removes unlisted loops and instances. Renaming a label removes and recreates the entry. Use `--patch` to keep unlisted entries. `--discard-pending` drops unsaved changes already on the board and restores saved live values before applying the file.
+   </Aside>
+
+   ```sh
+   drivelink-cli --endpoint serial://COM3 config apply drive.yaml
+   drivelink-cli --endpoint serial://COM3 config diff drive.yaml
+   ```
+
+   The second diff should show no changes. When applying a layout edit that needs a reboot, you can add `--reboot --wait`. It verifies the same device after it comes back and checks that configured instances are running. Use `--no-save` to stage changes without saving. Save them before rebooting to keep them.
+
+</Steps>
+
+## Generate an editor schema
+
+Generate a schema for the connected device, then link it from the first line of the exported file. An editor with YAML language server support can suggest module types and parameter names.
+
+```sh
+drivelink-cli --endpoint serial://COM3 config schema drive.schema.json
+drivelink-cli --endpoint serial://COM3 config export drive.yaml --schema ./drive.schema.json
+```
+
+The schema covers the flat keys that export writes, such as `vel.kp`. The CLI accepts nested mappings too. Regenerate the schema after a firmware update. Use `config schema --patch` for files that change only a few settings.
+
+## Reuse a config on another board
+
+Review pin assignments and sensor calibration against the destination board. Set its wiring explicitly and omit calibration values that belong to the original sensor. Omitted parameters keep their current values on existing entries. `--reset-defaults` resets omitted writable parameters in the supplied system section and declared entries.
+
+<Aside type="danger" title="Safety">
+  Check the destination wiring before using a copied layout. For a motor test, lift the wheels clear of the ground, use a current-limited supply and a low duty cap, and keep a hand on the power switch.
+</Aside>
+
+Serial link settings (`link.baud`, `link.tx_pin`, and `link.rx_pin`) use the [link trial and confirm workflow](/drivelink_v2/pc/settings/). Complete a pending link change before using `config apply --reboot`. If a write times out, run `config diff` before trying again.

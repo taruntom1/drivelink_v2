@@ -368,8 +368,10 @@ ConfigApplyResult applyConfig(Client &caller, const DeviceSnapshot &snapshot, co
             stage = ConfigApplyStage::Preflight;
         }
 
-        const auto plan = planConfig(baseline, config, options);
+        auto plan = planConfig(baseline, config, options);
         if (!plan) { result.issues = plan.error(); result.failed_stage = stage; return result; }
+        result.diff = std::move(plan->diff);
+        result.reboot_required = plan->reboot_required;
         const auto entries = std::ranges::any_of(plan->operations, [](const auto &op) {
             return std::holds_alternative<ConfigWrite>(op);
         }) ? maxSetEntries(client.session().maxPayload()) : size_t{0};

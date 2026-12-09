@@ -1,3 +1,4 @@
+#include "config_command.hpp"
 #include "format.hpp"
 #include "drivelink/link.hpp"
 #include "drivelink/ota.hpp"
@@ -48,6 +49,12 @@ constexpr const char *kHelp = R"(drivelink-cli --endpoint tcp://127.0.0.1:8765|s
   label TYPE INSTANCE LABEL | discard
   name [TEXT]                  Read or rename device (empty TEXT clears)
   get REF... | get-pending REF... | set REF=VALUE...
+  config export [FILE] [--pending] [--all-params] [--include-device-id] [--schema URI]
+  config schema [FILE] [--patch]
+  config validate FILE [--patch]
+  config diff FILE [--patch] [--reset-defaults] [--force-device]
+  config apply FILE [--patch] [--reset-defaults] [--force-device] [--discard-pending]
+                    [--allow-safe-mode] [--no-save | --reboot [--wait [--wait-timeout-ms N]]]
   action REF [ARG...] [--blob HEX]
   save | revert | factory-reset | reboot | exit-safe-mode | link-confirm
   arm | disarm | ack-fault
@@ -132,6 +139,39 @@ void emit(const Json &j, bool json)
     {
         readable(j);
     }
+}
+int exitCode(const Error &error)
+{
+    switch (error.kind)
+    {
+    case ErrorKind::Usage: return 2;
+    case ErrorKind::Connection: return 3;
+    case ErrorKind::Timeout: return 4;
+    case ErrorKind::Rejected: return 5;
+    case ErrorKind::Protocol:
+    case ErrorKind::Cancelled: return 6;
+    }
+    return 6;
+}
+
+int emitConfig(const cli::ConfigCommandResult &result, bool json)
+{
+    if (!result.error)
+    {
+        if (json) { emit(result.data, true); }
+        else { std::cout << result.text; }
+        return 0;
+    }
+    const auto &error = *result.error;
+    const int code = exitCode(error);
+    if (json)
+    {
+        std::cout << Json{{"ok", false}, {"error", error.what()}, {"exit_code", code},
+                          {"result", error.result}, {"detail", error.detail}, {"outcome_unknown", error.outcome_unknown},
+                          {"data", result.data}}.dump() << '\n';
+    }
+    else { std::cerr << "error: " << error.what() << '\n' << result.text; }
+    return code;
 }
 struct CliContext
 {
@@ -990,6 +1030,10 @@ int main(int argc, char **argv)
             if (lease) { usage("--lease does not apply to ota-upload"); }
             emit(upload(args,endpoint,options),json);return 0;
         }
+        if (args[0] == "config")
+        {
+            return emitConfig(cli::runConfig(args, endpoint, options, lease, json), json);
+        }
         Session session(endpoint, options);
         Client client(session);
         client.info();
@@ -1019,11 +1063,7 @@ int main(int argc, char **argv)
     }
     catch (const Error &e)
     {
-        const int code = e.kind == ErrorKind::Usage        ? 2
-                         : e.kind == ErrorKind::Connection ? 3
-                         : e.kind == ErrorKind::Timeout    ? 4
-                         : e.kind == ErrorKind::Rejected   ? 5
-                                                           : 6;
+        const int code = exitCode(e);
         if (json)
         {
             std::cout << Json{{"ok", false},

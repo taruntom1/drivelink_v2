@@ -1,6 +1,7 @@
 #pragma once
 #include "drivelink/agent.hpp"
 #include "drivelink/client.hpp"
+#include "drivelink/config.hpp"
 #include "drivelink/discovery.hpp"
 #include <nlohmann/json.hpp>
 namespace cli
@@ -48,6 +49,14 @@ Json toJson(const BootEvent &v);
 Json toJson(const SubscriptionSample &v);
 Json toJson(const Frame &v);
 Json toJson(const Event &v);
+Json toJson(const ConfigValidationIssue &v);
+Json toJson(const ConfigDiff &v);
+Json toJson(const ConfigPlan &v);
+Json toJson(const ConfigVerifyResult &v);
+Json toJson(const ConfigApplyResult &v);
+std::string configDiffText(const ConfigDiff &v);
+std::string configIssuesText(const ConfigIssues &issues);
+std::string configVerifyText(const ConfigVerifyResult &v);
 template <class T> Json toJson(const std::vector<T> &values)
 {
     Json out = Json::array();

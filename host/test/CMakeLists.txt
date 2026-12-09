@@ -24,6 +24,9 @@ target_link_libraries(config_apply_probe PRIVATE drivelink)
 add_test(NAME host-config-apply COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/config_apply_integration.py
   --probe $<TARGET_FILE:config_apply_probe> --cli $<TARGET_FILE:drivelink-cli> --vdev $<TARGET_FILE:drivelink-vdev>)
 set_tests_properties(host-config-apply PROPERTIES TIMEOUT 120)
+add_test(NAME host-config-cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/config_cli_integration.py
+  --cli $<TARGET_FILE:drivelink-cli> --vdev $<TARGET_FILE:drivelink-vdev>)
+set_tests_properties(host-config-cli PROPERTIES TIMEOUT 120)
 add_executable(link_probe link_probe.cpp)
 target_link_libraries(link_probe PRIVATE drivelink)
 add_test(NAME host-link COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/link_integration.py --probe $<TARGET_FILE:link_probe> --cli $<TARGET_FILE:drivelink-cli> --vdev $<TARGET_FILE:drivelink-vdev>)

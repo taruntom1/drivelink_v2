@@ -176,6 +176,8 @@ struct ConfigApplyResult
     ConfigRollbackState rollback = ConfigRollbackState::NotNeeded;
     std::optional<Error> rollback_error;
     std::vector<std::string> warnings;
+    std::optional<ConfigDiff> diff; // From the plan after any requested discard.
+    bool reboot_required = false;
 
     bool ok() const { return !failed_stage; }
 };

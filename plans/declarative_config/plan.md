@@ -55,6 +55,11 @@ The review after the v12 / servo / guide merges from `main` settled:
 | `config schema` | New subcommand: generate a JSON Schema (draft 2020-12) from the connected device's descriptors for editor autocompletion (VS Code YAML / `yaml-language-server`). |
 | Not chosen | `diff --exit-code`, `export --exclude GLOB` (possible follow-ups). |
 
+## Decisions (2026-12-10, DC3 reboot review, user)
+
+- Reject `config apply --no-save --reboot` as a usage error (exit 2) before connecting. Rebooting would discard unsaved configuration.
+- Refuse `config apply --reboot` before config writes if the connected device has a pending serial link change or active link trial (exit 5). Use the existing `set`, `save`, `reboot`, and `link-confirm` workflow for serial link changes.
+
 ## File format (`version: 1`)
 
 ```yaml
@@ -223,7 +228,7 @@ drivelink-cli [GLOBAL_OPTS] config validate FILE [--patch]
 drivelink-cli [GLOBAL_OPTS] config diff FILE [--patch] [--reset-defaults] [--force-device]
 drivelink-cli [GLOBAL_OPTS] config apply FILE [--patch] [--reset-defaults] [--discard-pending]
                                               [--force-device] [--allow-safe-mode]
-                                              [--no-save] [--reboot [--wait] [--wait-timeout-ms N]]
+                                              [--no-save | --reboot [--wait [--wait-timeout-ms N]]]
 ```
 
 - `config export [FILE]`: writes canonical YAML to `FILE` (or stdout if omitted; with `--json`, emits `{"ok":true,"data":{"yaml":...,"config":...}}`). `--schema URI` adds a first-line `# yaml-language-server: $schema=URI` comment so editors pick up a schema from `config schema`.
