@@ -251,17 +251,28 @@ Run one step per agent session, in order (`DC1a` → `DC1b` → `DC2` → `DC3`)
    if it is `in review`, check its PR, then mark it `merged` or finish it first.
 2. Start from a clean checkout of the latest `origin/declarative_config` and
    create the step branch from it.
-3. Implement only that step's scope and run its required checks
+3. **Plan the step before coding.** Survey the code the step touches and write
+   a step plan at `plans/declarative_config/<step>.md` (for example `dc1a.md`):
+   files and types to add or change, test cases, checks to run, and risks.
+   - Where the step needs a critical decision, or this plan is unclear, out of
+     date or conflicts with the code, first ask the user: each question with
+     2–4 options and a recommended one with its reason. Write the plan only
+     after the answers, and record them in the step plan (and in this plan if
+     the design changed).
+   - Get the user's approval of the step plan before implementing it.
+4. Implement only that step's scope, following the step plan, and run its
+   required checks
    ([docs/development.md](../../docs/development.md#checks-before-a-pr)) with zero
-   warnings.
-4. In the same PR, update `status.md`:
+   warnings. Update the step plan if the implementation departs from it.
+5. In the same PR, update `status.md`:
    - Set the step's state, PR link, and one line on checks run locally vs left to CI.
    - Replace the previous handoff notes with short notes for the **next** step:
      exact headers, types, CMake targets and files it builds on, and traps found.
      Drop notes no later step needs.
    - Add a decision-log row only for an implementation decision a later step needs.
    - If the design changed, update this plan, not `status.md`.
-5. Open the PR targeting `declarative_config` and merge once all CI jobs pass.
+6. Commit the step plan with the step, open the PR targeting `declarative_config`,
+   and merge once all CI jobs pass.
 
 **Keep `status.md` short:** progress, the handoff for the next step, and the
 decisions later steps need. No design text, no session narratives, no check
@@ -274,12 +285,15 @@ Use this prompt to start every step's session:
 ```text
 Resume the declarative config implementation (issue 100). Read
 plans/declarative_config/plan.md and plans/declarative_config/status.md, then
-follow the plan's "Session protocol": take the next step that is not merged,
-branch from the latest origin/declarative_config, implement only that step,
-run its checks with zero warnings, update status.md (keep it short), and open a
-PR targeting declarative_config. Ask me before any wire, safety or design
-change that the plan does not already settle, and before driving output pins
-on the board.
+follow the plan's "Session protocol": take the next step that is not merged and
+branch from the latest origin/declarative_config. Before coding, write a plan
+for that step (plans/declarative_config/<step>.md); if it needs a critical
+decision or clarification, first ask me questions, each with options and your
+recommendation, and get my approval of the step plan. Then implement only that
+step, run its checks with zero warnings, update status.md (keep it short), and
+open a PR targeting declarative_config. Ask me before any wire, safety or design
+change the plan does not already settle, and before driving output pins on the
+board.
 ```
 
 ### Baseline constraints (all steps)
