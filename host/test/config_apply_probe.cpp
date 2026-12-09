@@ -4,6 +4,7 @@
 #include "test_options.hpp"
 #include <algorithm>
 #include <iostream>
+#include <thread>
 
 using namespace drivelink;
 namespace defs = protocol::defs;
@@ -56,6 +57,25 @@ void set(Client &client, Ref ref, uint32_t value)
 }
 
 void save(Client &client) { client.system(static_cast<uint8_t>(defs::SystemOp::Save)); }
+
+template<class Operation>
+void prepareGuardFixture(Operation operation, bool arming = false)
+{
+    for (unsigned attempt = 0; ; ++attempt)
+    {
+        try { operation(); return; }
+        catch (const DeviceError &error)
+        {
+            // Native scheduling can delay a loop past the group handoff. The
+            // fixture retries only explicit refusals before application.
+            const auto detail = static_cast<defs::Detail>(error.detail);
+            const bool retryable = arming ? detail == defs::Detail::DisarmRaced
+                : detail == defs::Detail::StagingBusy || detail == defs::Detail::Withdrawn;
+            if (attempt == 9 || error.result != static_cast<uint8_t>(defs::Result::Busy) || !retryable) { throw; }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+}
 
 Instance entry(const ModelLayout &layout, const std::string &label)
 {
@@ -141,19 +161,23 @@ void changeLayout(Client &client)
           get(client, {servo_b.type, servo_b.instance, 1}, true) == 4, "swapped pins");
 }
 
-void guards(Client &client)
+void armedGuard(Client &client)
 {
     set(client, watchdog, 1000);
     save(client);
     auto config = overlay({{"watchdog_ms", {uint64_t{500}, {}}}});
-    client.cmdConfigure(0, 0, {});
+    prepareGuardFixture([&] { client.cmdConfigure(0, 0, {}); });
     const auto before_arm = snapshot(client);
-    client.arm();
+    prepareGuardFixture([&] { client.arm(); }, true);
     checkRefused(applyConfig(client, before_arm, config, patch), ConfigApplyStage::Preflight, "disarmed");
     client.disarm();
-    client.groupClear(0, true);
     check(get(client, watchdog) == 1000, "armed refusal sent no SET");
+}
 
+void dirtyGuard(Client &client)
+{
+    save(client);
+    auto config = overlay({{"watchdog_ms", {uint64_t{500}, {}}}});
     client.remove(5, 0);
     set(client, watchdog, 777);
     checkRefused(applyConfig(client, snapshot(client), config, patch), ConfigApplyStage::Preflight, "unsaved edits");
@@ -260,7 +284,8 @@ int main(int argc, char **argv)
         const std::string_view scenario = argv[2];
         if (scenario == "stage-layout") { stageLayout(client); }
         else if (scenario == "change-layout") { changeLayout(client); }
-        else if (scenario == "guards") { guards(client); }
+        else if (scenario == "armed-guard") { armedGuard(client); }
+        else if (scenario == "dirty-guard") { dirtyGuard(client); }
         else if (scenario == "no-saved-discard") { discardWithoutSaved(client); }
         else if (scenario == "safe-mode") { safeMode(client); }
         else if (scenario == "link-trial")

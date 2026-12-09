@@ -71,8 +71,10 @@ def main():
             probe(endpoint, 'stage-layout')
             reboot(endpoint)
             probe(endpoint, 'change-layout')
-        with vdev(args, root / 'guards') as endpoint:
-            probe(endpoint, 'guards')
+        with vdev(args, root / 'armed-guard') as endpoint:
+            probe(endpoint, 'armed-guard')
+        with vdev(args, root / 'dirty-guard') as endpoint:
+            probe(endpoint, 'dirty-guard')
         with vdev(args, root / 'no-saved-discard') as endpoint:
             probe(endpoint, 'no-saved-discard')
         with vdev(args, root / 'safe-mode', '--safe-mode', '--test-setting') as endpoint:
