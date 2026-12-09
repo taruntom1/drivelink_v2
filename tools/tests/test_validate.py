@@ -1754,9 +1754,9 @@ class WorkflowTimeoutsTest(unittest.TestCase):
                     jobs[current_job] = int(value)
         return push_branches, jobs
 
-    def test_every_ci_job_has_timeout_and_main_push_trigger(self):
+    def test_every_ci_job_has_timeout_and_expected_push_triggers(self):
         push_branches, jobs = self.parse_ci_workflow()
-        self.assertEqual(push_branches, ['main'])
+        self.assertCountEqual(push_branches, ['main', 'hil_automation'])
         self.assertGreaterEqual(len(jobs), 17)
         for job, timeout in jobs.items():
             with self.subTest(job=job):
