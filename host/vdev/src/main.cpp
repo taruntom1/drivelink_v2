@@ -240,7 +240,7 @@ struct Server
     int64_t next_status = 0;
     p::DeviceId device_id{0x02, 0x44, 0x4C, 0, 0, 1};
     bool crash_enabled = false, stopping = false;
-    bool test_setting = false;
+    bool test_setting = false, test_fast_status = false;
     // Opt-in, local test controls. No device wire operation is added.
     std::filesystem::path scenario_file;
     uint64_t scenario_sequence=0;
@@ -551,7 +551,7 @@ struct Server
                 const core::Ref ref{0, 0, 3};
                 uint32_t hz = 10;
                 core->params().get({&ref, 1}, {&hz, 1});
-                next_status = now + 1000000 / hz;
+                next_status = now + (test_fast_status ? 500000 : 1000000) / hz;
                 p::wire::Writer w(reply.data(), reply.size());
                 w.appendU8(p::core_wire::kVersion);
                 w.appendU8(0);
@@ -1091,7 +1091,7 @@ int main(int argc, char **argv)
         unsigned port = 8765;
         p::DeviceId device_id{0x02, 0x44, 0x4C, 0, 0, 1};
         bool pty = false, bench = false;
-        bool safe_mode=false, test_setting = false;
+        bool safe_mode=false, test_setting = false, test_fast_status = false;
         uint32_t link_trial_ms = 0;
         std::filesystem::path scenario_file;
         int64_t fail_after = -1;
@@ -1131,6 +1131,7 @@ int main(int argc, char **argv)
             else if(arg=="--scenario-file") {scenario_file=value();}
             else if(arg=="--safe-mode") {safe_mode=true;}
             else if(arg=="--test-setting") {test_setting=true;}
+            else if(arg=="--test-fast-status") {test_fast_status=true;}
             else if(arg=="--link-trial-ms") {link_trial_ms=drivelink::parseUnsigned(value(),120000);}
             else if (arg == "--fail-writes-after")
             {
@@ -1140,7 +1141,7 @@ int main(int argc, char **argv)
             {
                 std::cout << "drivelink-vdev [--state DIR] [--port PORT | --pty] [--allow-crash] "
                              "[--device-id HEX12] [--fail-writes-after N] [--scenario-file PATH] [--safe-mode] [--test-setting] "
-                             "[--link-trial-ms N]\n";
+                             "[--test-fast-status] [--link-trial-ms N]\n";
                 return 0;
             }
             else
@@ -1161,6 +1162,7 @@ int main(int argc, char **argv)
         Server s(bench);
         s.scenario_file=scenario_file;
         s.test_setting=test_setting;
+        s.test_fast_status=test_fast_status;
         s.link_trial_ms=link_trial_ms;
         s.device_id = device_id;
         if (core_os::native::openFileStore(s.store, state / "kv") != 0 ||

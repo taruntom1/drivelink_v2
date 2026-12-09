@@ -1,4 +1,5 @@
 #include "drivelink/config.hpp"
+#include "config_internal.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
 #include <algorithm>
@@ -267,6 +268,88 @@ std::expected<uint32_t, std::string> encodeScalar(const ModelItem &item, const C
     return static_cast<uint32_t>(*numeric);
 }
 
+void checkInputHeader(const DeviceSnapshot &snapshot, const DeviceConfig &config,
+                      const ConfigOptions &options, ConfigIssues &issues)
+{
+    if (config.version != 1) { issues.push_back({"version", "expected version 1"}); }
+    if (config.name && !protocol::validDeviceName(*config.name))
+    {
+        issues.push_back({"device.name", "expected at most 16 UTF-8 bytes without control characters"});
+    }
+    if (config.id)
+    {
+        if (config.id->size() != 12 || config.id->find_first_not_of("0123456789abcdef") != std::string::npos)
+        {
+            issues.push_back({"device.id", "expected 12 lowercase hexadecimal digits"});
+        }
+        else if (!options.force_device && *config.id != hex(snapshot.info.device_id))
+        {
+            issues.push_back({"device.id", "device ID mismatch. Use --force-device to override"});
+        }
+    }
+    if (!options.patch && !config.loops) { issues.push_back({"loops", "required in full mode"}); }
+    if (!options.patch && !config.instances) { issues.push_back({"instances", "required in full mode"}); }
+}
+
+const ModelType *moduleType(const DeviceSnapshot &snapshot, const std::string &name)
+{
+    const auto *type = findType(snapshot, name);
+    if (!type || type->descriptor.type == defs::system::kTypeId || type->descriptor.type == defs::loop::kTypeId)
+    {
+        return nullptr;
+    }
+    return type;
+}
+
+const ModelItem *checkDeclaredParam(const ModelType &type, const std::string &name,
+                                    const std::string &path, ConfigIssues &issues)
+{
+    if (type.descriptor.type == defs::system::kTypeId && name.starts_with("link."))
+    {
+        issues.push_back({path, "use set, save, reboot and link-confirm for serial link settings"});
+        return nullptr;
+    }
+    const auto *item = findItem(type, name);
+    if (!item || !writable(item->descriptor))
+    {
+        issues.push_back({path, "expected a writable parameter name"});
+        return nullptr;
+    }
+    return item;
+}
+
+void checkInputParams(const ModelType &type, const ConfigParams &params,
+                      const std::string &prefix, ConfigIssues &issues)
+{
+    for (const auto &[name, value] : params)
+    {
+        const auto path = value.path.empty() ? prefix + name : value.path;
+        const auto *item = checkDeclaredParam(type, name, path, issues);
+        if (!item) { continue; }
+        if (!linked(item->descriptor))
+        {
+            const auto encoded = encodeScalar(*item, value.value);
+            if (!encoded) { issues.push_back({path, encoded.error()}); }
+        }
+        else if (!std::holds_alternative<std::monostate>(value.value))
+        {
+            const auto *text = std::get_if<std::string>(&value.value);
+            if (item->descriptor.isSource())
+            {
+                const auto dot = text ? text->find('.', 1) : std::string::npos;
+                if (dot == std::string::npos || dot + 1 == text->size())
+                {
+                    issues.push_back({path, "expected a source name or null"});
+                }
+            }
+            else if (!text || !validLabel(*text))
+            {
+                issues.push_back({path, "expected an instance label or null"});
+            }
+        }
+    }
+}
+
 struct Param
 {
     uint32_t bits = 0;
@@ -365,24 +448,7 @@ void Planner::addNode(const std::string &label, const ModelType &type, const Con
 
 void Planner::buildLayout()
 {
-    if (config.version != 1) { issues.push_back({"version", "expected version 1"}); }
-    if (config.name && !protocol::validDeviceName(*config.name))
-    {
-        issues.push_back({"device.name", "expected at most 16 UTF-8 bytes without control characters"});
-    }
-    if (config.id)
-    {
-        if (config.id->size() != 12 || config.id->find_first_not_of("0123456789abcdef") != std::string::npos)
-        {
-            issues.push_back({"device.id", "expected 12 lowercase hexadecimal digits"});
-        }
-        else if (!options.force_device && *config.id != hex(snapshot.info.device_id))
-        {
-            issues.push_back({"device.id", "device ID mismatch. Use --force-device to override"});
-        }
-    }
-    if (!options.patch && !config.loops) { issues.push_back({"loops", "required in full mode"}); }
-    if (!options.patch && !config.instances) { issues.push_back({"instances", "required in full mode"}); }
+    checkInputHeader(snapshot, config, options, issues);
     if (config.loops)
     {
         const auto *loop_type = findType(snapshot, defs::loop::kTypeId);
@@ -396,8 +462,8 @@ void Planner::buildLayout()
     {
         for (const auto &[label, instance] : *config.instances)
         {
-            const auto *type = findType(snapshot, instance.type);
-            if (!type || type->descriptor.type == defs::system::kTypeId || type->descriptor.type == defs::loop::kTypeId)
+            const auto *type = moduleType(snapshot, instance.type);
+            if (!type)
             {
                 issues.push_back({entryPath(false, label) + ".type", "expected a discovered module type"});
                 continue;
@@ -432,16 +498,8 @@ void Planner::fillParams(const ModelType &type, const ConfigParams *declared, co
     {
         for (const auto &[name, value] : *declared)
         {
-            const auto *item = findItem(type, name);
             const auto path = value.path.empty() ? prefix + name : value.path;
-            if (!node && name.starts_with("link."))
-            {
-                issues.push_back({path, "use set, save, reboot and link-confirm for serial link settings"});
-            }
-            else if (!item || !writable(item->descriptor))
-            {
-                issues.push_back({path, "expected a writable parameter name"});
-            }
+            checkDeclaredParam(type, name, path, issues);
         }
     }
     for (const auto &[id, item] : type.items)
@@ -952,6 +1010,56 @@ void Planner::makeOperations()
     }
 }
 } // namespace
+
+ConfigIssues detail::validateConfigInput(const DeviceSnapshot &snapshot, const DeviceConfig &config,
+                                         const ConfigOptions &options)
+{
+    ConfigIssues issues;
+    checkInputHeader(snapshot, config, options, issues);
+    if (config.system && !config.system->empty())
+    {
+        if (const auto *type = findType(snapshot, defs::system::kTypeId))
+        {
+            checkInputParams(*type, *config.system, "system.", issues);
+        }
+        else { issues.push_back({"system", "device has no system descriptor"}); }
+    }
+    if (config.loops)
+    {
+        const auto *type = findType(snapshot, defs::loop::kTypeId);
+        for (const auto &[label, loop] : *config.loops)
+        {
+            const auto path = entryPath(true, label);
+            if (!validLabel(label)) { issues.push_back({path, "expected 1–16 valid non-NUL UTF-8 bytes"}); }
+            if (type) { checkInputParams(*type, loop.params, path + ".", issues); }
+            else { issues.push_back({path, "device has no loop descriptor"}); }
+        }
+    }
+    if (config.instances)
+    {
+        for (const auto &[label, instance] : *config.instances)
+        {
+            const auto path = entryPath(false, label);
+            if (!validLabel(label)) { issues.push_back({path, "expected 1–16 valid non-NUL UTF-8 bytes"}); }
+            if (config.loops && config.loops->contains(label))
+            {
+                issues.push_back({path, "label is already declared for a loop"});
+            }
+            if (!validLabel(instance.loop))
+            {
+                issues.push_back({path + ".loop", "expected a loop label"});
+            }
+            else if (!options.patch && config.loops && !config.loops->contains(instance.loop))
+            {
+                issues.push_back({path + ".loop", "expected a loop declared in loops"});
+            }
+            const auto *type = moduleType(snapshot, instance.type);
+            if (type) { checkInputParams(*type, instance.params, path + ".params.", issues); }
+            else { issues.push_back({path + ".type", "expected a discovered module type"}); }
+        }
+    }
+    return issues;
+}
 
 std::expected<DeviceConfig, ConfigIssues> exportConfig(const DeviceSnapshot &snapshot,
                                                        const ConfigExportOptions &options)

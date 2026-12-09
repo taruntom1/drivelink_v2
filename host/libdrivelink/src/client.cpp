@@ -81,9 +81,13 @@ void Client::contextualize(Error &error,uint8_t family,uint8_t op,bool mutation)
     // not a valid answer about the effect of the submitted mutation.
     if(error.kind==ErrorKind::Protocol && mutation) { error.outcome_unknown=true; }
 }
+StatusFrame Client::waitForFreshStatus(std::chrono::milliseconds timeout)
+{
+    return std::get<StatusFrame>(decodeEvent(m_session.waitForStatusFrame(timeout)));
+}
 Reply Client::accepted(uint8_t family, uint8_t op, std::span<const uint8_t> body)
 {
-    auto reply = m_session.request(family, op, body);
+    auto reply = m_session.requestInGeneration(family, op, body, m_generation);
     if (reply.result != 0 && reply.result != 8)
     {
         throw DeviceError(

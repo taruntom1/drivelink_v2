@@ -226,6 +226,8 @@ struct Session::Impl
     std::deque<std::shared_ptr<detail::DeliverySlot>> deliveries;
     std::vector<std::weak_ptr<detail::Cancellation>> service_states;
     std::deque<Frame> events;
+    Frame status_frame{};
+    uint64_t status_sequence=0;
     std::deque<Frame> agent_events;
     uint64_t agent_dropped=0;
     uint64_t dropped=0;
@@ -240,6 +242,7 @@ struct Session::Impl
     std::shared_ptr<Mailbox> mailbox=std::make_shared<Mailbox>();
     struct Pending {
         uint8_t kind=0,family=0,op=0,seq=0;
+        uint64_t generation=0;
         bool read_only=false,mutation=false,sent=false,completed=false;
         unsigned attempts=0;
         Bytes body;
@@ -560,6 +563,12 @@ struct Session::Impl
     void begin(const std::shared_ptr<Pending> &r) {
         if(closed) { complete(r,std::unexpected(error(r,ErrorKind::Connection,failure)));return; }
         if(r->cancellation->cancelled) { complete(r,std::unexpected(error(r,ErrorKind::Cancelled,"request cancelled")));return; }
+        if(r->generation && r->generation!=boot_generation) {
+            auto failure=error(r,ErrorKind::Protocol,"device rebooted before the request could be submitted");
+            failure.boot_changed=true;
+            complete(r,std::unexpected(std::move(failure)));
+            return;
+        }
         unsigned tried=0;
         while(tried<256 && (retiredSeq(static_cast<uint8_t>(sequence%256)) || pending.contains(static_cast<uint8_t>(sequence%256)))) { ++sequence;++tried; }
         if(tried==256 && r->kind==msg::kDisarm) {
@@ -609,8 +618,9 @@ struct Session::Impl
     }
     uint16_t maxPayload() const { std::lock_guard lock(mutex);return max_payload; }
     RequestHandle submit(uint8_t kind,uint8_t family,uint8_t op,Bytes body,Completion<Bytes> finish,
-                         std::shared_ptr<detail::Cancellation> owner={}) {
+                         std::shared_ptr<detail::Cancellation> owner={},uint64_t generation=0) {
         auto r=std::make_shared<Pending>(io);r->kind=kind;r->family=family;r->op=op;r->body=std::move(body);
+        r->generation=generation;
         r->read_only=kind==msg::kDiagQuery?(op==1 || op==2):retryable(family,op);
         r->mutation=!r->read_only && !(family==7 && op==3);r->finish=std::move(finish);
         r->owner=std::move(owner);
@@ -641,7 +651,7 @@ struct Session::Impl
         return RequestHandle(r->cancellation);
     }
     Bytes exchange(uint8_t kind,uint8_t family,uint8_t op,std::span<const uint8_t> body,
-                   ClockModel *reply_clock=nullptr,uint64_t *reply_generation=nullptr) {
+                   ClockModel *reply_clock=nullptr,uint64_t *reply_generation=nullptr,uint64_t generation=0) {
         std::unique_lock calls(sync_mutex,std::defer_lock);if(kind!=msg::kDisarm) {calls.lock();}
         if(thread.get_id()==std::this_thread::get_id()) { throw Error(ErrorKind::Usage,"sync request on I/O thread"); }
         if(service_context && service_context->cancelled) { throw Error(ErrorKind::Cancelled,"operation cancelled"); }
@@ -659,7 +669,7 @@ struct Session::Impl
                 if(reply_generation) {*reply_generation=boot_generation;}
             }
             promise->set_value(std::move(result));
-        },service_context);
+        },service_context,generation);
         bool cancel_after_binding=false;
         if(service_context) {
             std::lock_guard lock(service_context->mutex);
@@ -719,6 +729,7 @@ struct Session::Impl
     void notify(Frame frame) {
         bool schedule=false;
         if(frame.type) {std::lock_guard lock(mutex);
+          if(frame.type==msg::kStatusStream) {status_frame=frame;++status_sequence;}
           if(events.size()==options.event_capacity) {events.pop_front();++dropped;}events.push_back(frame);
           if(frame.type==msg::kAgentEvent) {
               if(agent_events.size()==Session::kAgentEventCapacity) {agent_events.pop_front();++agent_dropped;}
@@ -944,8 +955,11 @@ void Session::close() {
 }
 unsigned Session::baud() const {return m_impl->baud;}
 Reply Session::request(uint8_t family,uint8_t op,std::span<const uint8_t> body) {
+    return requestInGeneration(family,op,body,0);
+}
+Reply Session::requestInGeneration(uint8_t family,uint8_t op,std::span<const uint8_t> body,uint64_t generation) {
     ClockModel clock;uint64_t reply_generation=0;
-    auto data=m_impl->exchange(family==1 && op==3?msg::kDisarm:msg::kCoreCommand,family,op,body,&clock,&reply_generation);
+    auto data=m_impl->exchange(family==1 && op==3?msg::kDisarm:msg::kCoreCommand,family,op,body,&clock,&reply_generation,generation);
     return {data[4],data[5],Bytes(data.begin()+6,data.end()),clock,reply_generation};
 }
 RequestHandle Session::asyncRequest(uint8_t family,uint8_t op,Bytes body,Completion<Reply> completion) {
@@ -1066,6 +1080,26 @@ bool Session::sendCommandGroup(uint8_t group,std::span<const uint8_t> payload) {
 bool Session::nextEvent(Frame &frame,std::chrono::milliseconds timeout) {
     auto &d=*m_impl;std::unique_lock lock(d.mutex);d.cv.wait_for(lock,timeout,[&]{return d.closed || !d.events.empty();});
     if(d.events.empty()) {return false;}frame=std::move(d.events.front());d.events.pop_front();return true;
+}
+Frame Session::waitForStatusFrame(std::chrono::milliseconds timeout) {
+    auto &d=*m_impl;
+    if(d.io.get_executor().running_in_this_thread()) {
+        throw Error(ErrorKind::Usage,"cannot wait for status on the I/O thread");
+    }
+    std::unique_lock lock(d.mutex);
+    const auto sequence=d.status_sequence;
+    const auto generation=d.boot_generation;
+    const bool received=d.cv.wait_for(lock,timeout,[&] {
+        return d.closed || d.boot_generation!=generation || d.status_sequence!=sequence;
+    });
+    if(d.boot_generation!=generation) {
+        Error error(ErrorKind::Protocol,"device rebooted while waiting for status");
+        error.boot_changed=true;
+        throw error;
+    }
+    if(d.closed) {throw Error(ErrorKind::Connection,d.failure);}
+    if(!received) {throw Error(ErrorKind::Timeout,"no fresh status frame received");}
+    return d.status_frame;
 }
 uint64_t Session::droppedEvents() const {std::lock_guard lock(m_impl->mutex);return m_impl->dropped;}
 bool Session::nextAgentEvent(Frame &frame) {

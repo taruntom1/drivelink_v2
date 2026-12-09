@@ -141,4 +141,54 @@ ConfigIssues validateConfig(const DeviceSnapshot &snapshot, const DeviceConfig &
                             const ConfigOptions &options = {});
 std::expected<ConfigPlan, ConfigIssues> planConfig(const DeviceSnapshot &snapshot, const DeviceConfig &config,
                                                   const ConfigOptions &options = {});
+
+struct ConfigApplyOptions
+{
+    bool allow_safe_mode = false;
+    bool discard_pending = false;
+    bool no_save = false;
+    bool skip_state_guards_for_tests = false;
+};
+
+struct ConfigVerifyResult
+{
+    ConfigIssues issues;
+    std::optional<ConfigPlan> residual;
+    std::vector<Instance> non_running;
+    std::vector<DiagEntry> new_diagnostics;
+
+    bool ok() const { return issues.empty() && !residual && non_running.empty(); }
+};
+
+enum class ConfigApplyStage { Preflight, Discard, Operations, Save, Verify };
+enum class ConfigRollbackState { NotNeeded, Restored, Failed, SkippedUncertain };
+
+struct ConfigApplyResult
+{
+    size_t completed_operations = 0; // Accepted prefix of ConfigPlan::operations.
+    bool discarded_pending = false;
+    bool saved = false;
+    std::optional<bool> pending_reboot; // Absent when current state is unknown.
+    ConfigIssues issues;
+    std::optional<ConfigVerifyResult> verification;
+    std::optional<ConfigApplyStage> failed_stage;
+    std::optional<Error> error;
+    ConfigRollbackState rollback = ConfigRollbackState::NotNeeded;
+    std::optional<Error> rollback_error;
+    std::vector<std::string> warnings;
+
+    bool ok() const { return !failed_stage; }
+};
+
+// Re-plan an already refreshed snapshot. Set require_running after reboot or
+// when checking a live-only change on the same boot.
+ConfigVerifyResult verifyConfig(const DeviceSnapshot &snapshot, const DeviceConfig &config,
+                                const ConfigOptions &options = {}, bool require_running = false,
+                                std::span<const DiagEntry> previous_diagnostics = {});
+
+// Synchronous, single-caller operation. Supply a current, complete snapshot
+// from this client and coordinate other configuration writers and arming.
+// On an agent connection, the caller must handle the lease before calling.
+ConfigApplyResult applyConfig(Client &client, const DeviceSnapshot &snapshot, const DeviceConfig &config,
+                              const ConfigOptions &options = {}, const ConfigApplyOptions &apply_options = {});
 } // namespace drivelink
