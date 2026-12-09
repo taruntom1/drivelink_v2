@@ -364,6 +364,7 @@ board.
 - Add `host/cmake/Yaml.cmake` fetching a version- and SHA256-pinned `rapidyaml` release (MIT), included as `SYSTEM` headers so third-party warnings never fail `-Wall -Wextra -Werror` on MinGW 13.1 (`-O0` and `-O3` release) or Linux GCC 15/13.
 - Add `host/config_yaml/` (static library `drivelink_config_yaml`, with `COLCON_IGNORE` and `README.md`) converting between YAML/JSON text and `drivelink::DeviceConfig`:
   - Parse YAML 1.2 (including JSON) with clear line/column error messages and key-path context.
+  - Accept anchors, bounded acyclic aliases, and explicit YAML 1.2 core tags in configuration files. Report unsupported tags and YAML 1.1 merge keys as input errors.
   - Flatten nested param maps (`vel: { kp: 0.4 }` → `vel.kp`) and reject duplicate flattened keys.
   - Emit clean, deterministic, human-readable YAML in canonical section/key order, with an optional `yaml-language-server` schema comment.
   - Generate the device JSON Schema from a `DeviceSnapshot` (pure; emitted as JSON through `rapidyaml`).

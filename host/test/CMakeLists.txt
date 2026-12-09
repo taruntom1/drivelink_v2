@@ -1,8 +1,9 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_executable(host_tests test_host.cpp test_time.cpp test_tuning.cpp test_ota.cpp test_model.cpp test_ports.cpp test_link.cpp test_agent_wire.cpp test_discovery.cpp)
-target_sources(host_tests PRIVATE test_config.cpp)
+target_sources(host_tests PRIVATE test_config.cpp test_config_yaml.cpp)
 target_include_directories(host_tests SYSTEM PRIVATE ../../firmware/test/native/third_party/doctest)
-target_link_libraries(host_tests PRIVATE drivelink drivelink_asio drivelink_native_core)
+target_link_libraries(host_tests PRIVATE drivelink drivelink_asio drivelink_native_core
+  drivelink_config_yaml nlohmann_json::nlohmann_json)
 add_test(NAME host-unit COMMAND host_tests)
 set_tests_properties(host-unit PROPERTIES TIMEOUT 30)
 add_test(NAME host-integration COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py --cli $<TARGET_FILE:drivelink-cli> --vdev $<TARGET_FILE:drivelink-vdev>)

@@ -13,10 +13,14 @@ and NOTICE.txt). Third-party components keep their own licenses.
 Summary
 -------
 
-Component      Version  License
-Asio           1.30.2   BSL-1.0
-nlohmann JSON  3.11.3   MIT
-mjansson/mdns  1.4.3    Unlicense
+Component      Version                        License
+Asio           1.30.2                         BSL-1.0
+nlohmann JSON  3.11.3                         MIT
+rapidyaml      0.16.0                         MIT
+c4core         0.6.0                          MIT
+fast_float     8.2.10                         MIT
+debugbreak     bundled with rapidyaml 0.16.0  BSD-2-Clause
+mjansson/mdns  1.4.3                          Unlicense
 
 
 Components
@@ -40,7 +44,39 @@ Components
    Header-only; compiled into drivelink-cli and drivelink-agent (its config
    file).
 
-3. mjansson/mdns 1.4.3
+3. rapidyaml 0.16.0
+   License: MIT
+   Copyright: Copyright (c) 2018, Joao Paulo Magalhaes <dev@jpmag.me>
+   Source: https://github.com/biojppm/rapidyaml/releases/tag/v0.16.0
+   License text: [rapidyaml-c4core-MIT] in the appendix
+
+   Statically built for declarative configuration in the host superbuild.
+
+4. c4core 0.6.0
+   License: MIT
+   Copyright: Copyright (c) 2018, Joao Paulo Magalhaes <dev@jpmag.me>
+   Source: https://github.com/biojppm/c4core/tree/v0.6.0
+   License text: [rapidyaml-c4core-MIT] in the appendix
+
+   Included in the pinned rapidyaml single-header release.
+
+5. fast_float 8.2.10
+   License: MIT
+   Copyright: Copyright (c) 2021 The fast_float authors
+   Source: https://github.com/fastfloat/fast_float/tree/v8.2.10
+   License text: [fast_float-MIT] in the appendix
+
+   Included in the pinned rapidyaml single-header release.
+
+6. debugbreak bundled with rapidyaml 0.16.0
+   License: BSD-2-Clause
+   Copyright: Copyright (c) 2011-2021, Scott Tsai
+   Source: https://github.com/biojppm/rapidyaml/blob/v0.16.0/ext/c4core.src/c4/ext/debugbreak/debugbreak.h
+   License text: [debugbreak-BSD-2-Clause] in the appendix
+
+   Included in the pinned rapidyaml single-header release.
+
+7. mjansson/mdns 1.4.3
    License: Unlicense
    Copyright: Mattias Jansson (public domain)
    Source: https://codeload.github.com/mjansson/mdns/tar.gz/refs/tags/1.4.3
@@ -106,6 +142,91 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+[rapidyaml-c4core-MIT]
+======================
+
+Copyright (c) 2018, Joao Paulo Magalhaes <dev@jpmag.me>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+[fast_float-MIT]
+================
+
+MIT License
+
+Copyright (c) 2021 The fast_float authors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+[debugbreak-BSD-2-Clause]
+=========================
+
+Copyright (c) 2011-2021, Scott Tsai
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
 
 
 [Unlicense-mdns]
