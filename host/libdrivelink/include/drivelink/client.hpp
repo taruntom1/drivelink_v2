@@ -4,6 +4,7 @@
 #include <functional>
 
 namespace drivelink {
+namespace detail { struct ConfigClientAccess; }
 // Synchronous typed services, without a cached device model. Descriptors come
 // from the connected device. The caller owns the Session and serializes Client.
 class Client
@@ -23,6 +24,9 @@ class Client
     Session &session() const { return m_session; }
     SystemResult setName(std::string_view name);
     DeviceInfo info(); // validates the core protocol version, learns payload cap
+    // Wait for a status frame received after this call starts, on the current
+    // boot. Independent of the event queue and application dispatcher.
+    StatusFrame waitForFreshStatus(std::chrono::milliseconds timeout);
     std::vector<TypeDescriptor> types();
     std::vector<ItemDescriptor> items(uint8_t type);
     std::vector<EnumEntry> enums(uint8_t type, uint16_t item);
@@ -85,12 +89,14 @@ class Client
                    const std::function<bool(const OtaProgress &)> &progress={});
 
   private:
+    friend struct detail::ConfigClientAccess;
     static void contextualize(Error &error, uint8_t family, uint8_t op, bool mutation);
     Reply accepted(uint8_t family, uint8_t op, std::span<const uint8_t> body = {});
     template<class T> std::vector<T> pages(uint8_t family, uint8_t op, const Bytes &prefix = {});
     GroupMutation groupMutation(uint8_t op, const Bytes &body);
     OperationResult captureOp(uint8_t op);
     Session &m_session;
+    uint64_t m_generation = 0; // Optional I/O-side boot fence for config apply.
 };
 // Descriptor types use the existing ValueType wire encoding. These functions
 // reject truncation, trailing junk, overflow, invalid bool/enum, NaN and Inf.

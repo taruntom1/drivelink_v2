@@ -1,4 +1,5 @@
 #include "drivelink/model.hpp"
+#include "config_internal.hpp"
 #include "drivelink/protocol/gen/registry.hpp"
 #include <algorithm>
 #include <set>
@@ -116,6 +117,40 @@ DeviceSnapshot load(Client &client)
     return snapshot;
 }
 } // namespace
+
+void detail::requireConfigGeneration(Client &client, uint64_t generation)
+{
+    if (client.session().generation() != generation)
+    {
+        Error error(ErrorKind::Protocol, "device boot changed during configuration");
+        error.boot_changed = true;
+        throw error;
+    }
+}
+
+DeviceInfo detail::currentConfigInfo(Client &client, const DeviceSnapshot &snapshot)
+{
+    requireConfigGeneration(client, snapshot.generation);
+    auto info = client.info();
+    requireConfigGeneration(client, snapshot.generation);
+    if (info.device_id != snapshot.info.device_id || info.descriptor_hash != snapshot.info.descriptor_hash)
+    {
+        invalid("device identity or descriptors changed. Reload before applying configuration");
+    }
+    if (info.max_payload < 11) { invalid("payload cap cannot fit one parameter"); }
+    return info;
+}
+
+DeviceSnapshot detail::refreshConfigSnapshot(Client &client, const DeviceSnapshot &snapshot)
+{
+    auto next = snapshot;
+    next.info = currentConfigInfo(client, snapshot);
+    loadConfig(client, next);
+    next.diagnostics = client.diagEntries();
+    requireConfigGeneration(client, snapshot.generation);
+    return next;
+}
+
 namespace {
 void retainRuntime(DeviceSnapshot &next,const DeviceSnapshot &previous) {
     next.status=previous.status;next.capture=previous.capture;next.testgen=previous.testgen;

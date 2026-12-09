@@ -12,23 +12,21 @@ States: `planned`, `in progress`, `waiting on hardware`, `in review`, `merged`.
 
 | Step | Scope | State | PR | Checks (local / CI) |
 |---|---|---|---|---|
-| DC1a | Config model, export, validate, plan (pure, `libdrivelink`) | in review | [#215](https://github.com/drivelinkorg/drivelink_v2/pull/215) | Local: `gen`, `native`, `host-win`, `host-linux`, `agent`, `ros` passed. Selected jobs left to CI. |
-| DC1b | Apply, guards, rollback, verify, vdev tests | planned | | |
+| DC1a | Config model, export, validate, plan (pure, `libdrivelink`) | merged | [#215](https://github.com/drivelinkorg/drivelink_v2/pull/215) | Local and selected CI passed. |
+| DC1b | Apply, guards, rollback, verify, vdev tests | in progress | | |
 | DC2 | `rapidyaml`, `host/config_yaml`, JSON Schema, notices | planned | | |
 | DC3 | `drivelink-cli config …`, integration tests, docs, bare-board check | planned | | |
 
-**Next step after DC1a merges:** `DC1b`.
+**Next step after DC1b merges:** `DC2`.
 
 ## Handoff to the next step
 
-- `drivelink/config.hpp` on `drivelink::drivelink` exposes `planConfig`,
-  `ConfigPlan::operations`, and the separate `ConfigDiff`. See `dc1a.md` for
-  core v12 address reuse and the planner tests.
-- Resolve symbolic `ConfigAddress` values from ADD replies, including loop
-  IDs and `ConfigBinding` targets. Honor write phase, domain, actual loop,
-  and negotiated payload limits when batching.
-- Use vdev `--fail-writes-after N` for rollback and `--test-setting` for an
-  extra `reboot_required` system parameter.
+- DC2 serializes `DeviceConfig` from `drivelink/config.hpp` on
+  `drivelink::drivelink`. Keep `ConfigParams` flat and record the input path
+  in each `ConfigValue`. Export and schema generation read `DeviceSnapshot`.
+- DC3 uses `applyConfig` and `verifyConfig` from the same header. Apply
+  returns typed validation, rollback and verification results. The CLI owns
+  agent lease preflight and reboot or reconnect.
 
 ## Decision log
 

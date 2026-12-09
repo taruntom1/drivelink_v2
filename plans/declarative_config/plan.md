@@ -158,7 +158,10 @@ instances:
   reboot, then apply the live values.
 
 ### Preflight validation (before any wire write)
-All checks run against the loaded `DeviceSnapshot` before sending a single mutation:
+All checks run against the loaded `DeviceSnapshot` before writing the requested
+configuration. With `--discard-pending`, check the file structure and explicit
+descriptor values before the discard. Check inherited values and the effective
+layout against the refreshed snapshot after the discard.
 1. Schema, types, enum names, UTF-8 label/name lengths, and descriptor `[min, max]` bounds.
 2. Module `loop_mask` compatibility (`realtime: required | forbidden | any`) against the target loop's effective `realtime` setting.
 3. Wiring `ref` category and same-loop checks, plus cycle detection on both dependency (`ref`) and tick-order (`ItemFlag::RefTicksAfter`) graphs, plus same-loop `source` cycle detection.
@@ -175,7 +178,7 @@ All checks run against the loaded `DeviceSnapshot` before sending a single mutat
 ### Deterministic execution order
 The planner produces a typed, inspectable `ConfigPlan` (used by both `diff` and `apply`) split into ordered steps so firmware constraints hold at every intermediate op:
 
-1. **Optional discard:** if `--discard-pending` and `nvs_dirty` is set, send `DISCARD_PENDING` then `REVERT` (`NoSavedConfig` from `REVERT` is accepted), reload the snapshot, and re-plan.
+1. **Optional discard:** if `--discard-pending` and `nvs_dirty` is set, send `DISCARD_PENDING` then `REVERT`, reload the snapshot, and re-plan. If `REVERT` returns `NoSavedConfig`, stop before applying or saving the file and report that live edits may remain.
 2. **Raise `limits.*` (reboot-required system params that increase):** staged first so subsequent `ADD_INSTANCE` calls see the higher pending limits in the same session.
 3. **Clear pins / break references & remove instances:**
    - Unwire refs/sources on kept instances that point to removed/replaced instances (so `REMOVE_INSTANCE` is never blocked by `Referenced`).
@@ -199,7 +202,7 @@ The planner produces a typed, inspectable `ConfigPlan` (used by both `diff` and 
 ### Failure & rollback behavior
 - All staged layout and `reboot_required` operations (steps 2–7) run **before** live parameter writes (step 8), so the most likely refusals (`NotEnoughMemory`, `GpioNotAllowed`, capacity) happen before anything visible changes.
 - **All-or-nothing up to `SAVE`:** if any operation in steps 2–9 is refused before `SAVE` completes, `apply` sends `DISCARD_PENDING` then `REVERT` and reports the original error, `result`, `detail`, and rollback status. Because `nvs_dirty` was clear at the start, this returns the device to its saved state.
-  - `REVERT` answering `NoSavedConfig` (a device that was never saved): restore the recorded pre-apply live values of the params step 8 wrote, then report.
+  - `REVERT` answering `NoSavedConfig` (a device that was never saved): restore the recorded pre-apply live values and name that step 8 wrote, then report. Restore any accepted live writes that `REVERT` does not cover even when there is a saved configuration.
   - **Saved-not-rebooted device:** `DISCARD_PENDING` resets the pending view to the values loaded at boot while NVS keeps the earlier saved changes. The report warns that the next boot still runs those saved changes, that `config diff` compares with boot values until then, and that the user should reboot before editing again.
   - With `--no-save`, a failure still rolls back; a success leaves the changes unsaved (`nvs_dirty` set).
 - A write timeout (`outcome_unknown`) is reported faithfully without blind retry or rollback, matching [host/CLAUDE.md](../../host/CLAUDE.md); the report names the step and says to re-run `config diff`.

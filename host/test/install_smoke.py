@@ -33,6 +33,7 @@ int main() {
     if (value.value() != 42) { return 4; }
     const auto config = drivelink::exportConfig({});
     if (!config || !drivelink::planConfig({}, *config)) { return 6; }
+    if (!drivelink::verifyConfig({}, *config).ok()) { return 7; }
     const auto descriptor=drivelink::ValueType::U8;
     if(drivelink::parseValue(descriptor,"42")!=42) { return 1; }
     try {
@@ -40,6 +41,7 @@ int main() {
         drivelink::Client client(session);
         drivelink::DeviceModel model(client);
         model.reload();
+        if (!drivelink::applyConfig(client, model.snapshot(), *config).ok()) { return 8; }
         if(model.snapshot().types.empty()) { return 5; }
         return 2;
     } catch(const drivelink::Error &error) {
