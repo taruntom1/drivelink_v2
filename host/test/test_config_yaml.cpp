@@ -126,6 +126,11 @@ TEST_CASE("config YAML reads JSON and distinguishes absent sections from empty m
     CHECK(instance.loop == "3");
     CHECK(std::holds_alternative<std::monostate>(instance.params.at("pin").value));
 
+    const auto unicode = parseConfigYaml(R"({"version":1,"device":{"name":"\uD83D\uDE42"},"loops":{"\uD83D\uDE42":{}}})");
+    REQUIRE(unicode);
+    CHECK(unicode->name == "\xf0\x9f\x99\x82");
+    CHECK(unicode->loops->contains("\xf0\x9f\x99\x82"));
+
     const auto patch = parseConfigYaml("---\nversion: 1\n...\n");
     REQUIRE(patch);
     CHECK_FALSE(patch->system);
@@ -190,6 +195,7 @@ TEST_CASE("config YAML rejects invalid documents with a path and location")
     check("version: 1\ninstances: {a: {type: t}}\n", "instances.a.loop", "required key");
     check("version: 1\nsystem: {x: 18446744073709551616}\n", "system.x", "out of range");
     check("version: 1\nsystem: {x: .Inf}\n", "system.x", "finite number");
+    check(R"({"version":1,"device":{"name":"\uD83D"}})", "device.name", "unpaired Unicode surrogate");
     check("version: 1\nsystem: {x: !!set {a: null}}\n", "system.x", "unsupported YAML tag");
     check("version: 1\nsystem: {x: &x {a: 1}, <<: *x}\n", "system.<<", "merge keys");
     check("version: 1\nsystem: {x: *absent}\n", "$", "unresolved alias");

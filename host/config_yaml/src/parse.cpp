@@ -153,6 +153,15 @@ std::optional<double> floating(std::string_view text)
     return value;
 }
 
+uint32_t surrogate(std::string_view text, size_t offset)
+{
+    if (text.size() - offset < 3 || static_cast<unsigned char>(text[offset]) != 0xED) { return 0; }
+    const auto second = static_cast<unsigned char>(text[offset + 1]);
+    const auto third = static_cast<unsigned char>(text[offset + 2]);
+    if (second < 0xA0 || second > 0xBF || (third & 0xC0) != 0x80) { return 0; }
+    return 0xD000u | (uint32_t{second & 0x3Fu} << 6) | (third & 0x3Fu);
+}
+
 struct Slot
 {
     Node node;
@@ -312,7 +321,7 @@ private:
         const Tag type = explicit_tag == Tag::Implicit ? (slot.isQuoted() ? Tag::String : implied) : explicit_tag;
         switch (type)
         {
-        case Tag::String: return std::string(text);
+        case Tag::String: return decodeString(text, use.node, path);
         case Tag::Null:
             if (implied == Tag::Null) { return std::monostate{}; }
             break;
@@ -328,6 +337,35 @@ private:
         default: break;
         }
         error(use.node, path, "scalar does not match its YAML tag");
+    }
+
+    std::string decodeString(std::string_view text, Node use, const std::string &path) const
+    {
+        // The parser decodes each \u escape independently. Combine a JSON
+        // surrogate pair into one UTF-8 scalar before comparing keys or labels.
+        if (text.find('\xED') == std::string_view::npos) { return std::string(text); }
+        std::string decoded;
+        decoded.reserve(text.size());
+        for (size_t i = 0; i < text.size();)
+        {
+            const auto high = surrogate(text, i);
+            if (!high)
+            {
+                decoded += text[i++];
+                continue;
+            }
+            const auto low = surrogate(text, i + 3);
+            if (high > 0xDBFF || low < 0xDC00)
+            {
+                error(use, path, "unpaired Unicode surrogate");
+            }
+            const auto codepoint = 0x10000u + ((high - 0xD800u) << 10) + (low - 0xDC00u);
+            uint8_t utf8[4];
+            const auto bytes = c4::decode_code_point(utf8, sizeof(utf8), codepoint);
+            decoded.append(reinterpret_cast<const char *>(utf8), bytes);
+            i += 6;
+        }
+        return decoded;
     }
 
     std::string string(Slot slot, const std::string &path) const
