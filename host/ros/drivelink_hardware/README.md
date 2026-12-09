@@ -71,7 +71,7 @@ A position claim or release needs a readable measured position for its initial h
 | Inactive read | Returns `OK`. A fault observed while inactive can prevent the next activation. |
 | Deactivate | Check confirmation of DISARM, group clears and lease release. An uncertain cleanup disconnects and returns `ERROR`. |
 
-After an active error, correct the logged cause and explicitly restore the hardware and controllers. [Recovery procedure](https://taruntom1.github.io/drivelink_v2/ros/recover/) · [Real-time and error-path rules](CLAUDE.md)
+After an active error, correct the logged cause and explicitly restore the hardware and controllers. [Recovery procedure](https://drivelinkorg.github.io/drivelink_v2/ros/recover/) · [Real-time and error-path rules](CLAUDE.md)
 
 ## Verification
 

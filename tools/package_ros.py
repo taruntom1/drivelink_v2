@@ -142,7 +142,9 @@ def configure_debian(package, logical, distro, pkg_version, dependencies, deps, 
         # The two archives contain no dynamic links for dh_shlibdeps to inspect.
         control_text = control_text.replace('${shlibs:Depends}, ', '')
     control.write_text(control_text, encoding='utf-8')
-    shutil.copy2(ROOT / 'LICENSE', debian / 'copyright')
+    notice = (ROOT / 'NOTICE').read_text(encoding='utf-8').replace('\r\n', '\n')
+    licence = (ROOT / 'LICENSE').read_text(encoding='utf-8').replace('\r\n', '\n')
+    (debian / 'copyright').write_text(f'{notice}\n{licence}', encoding='utf-8', newline='\n')
 
     if logical != 'drivelink_protocol':
         # Asio code is linked into all three of these packages.

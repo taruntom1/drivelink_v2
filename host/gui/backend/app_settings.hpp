@@ -20,6 +20,7 @@ class AppSettings : public QObject {
     Q_PROPERTY(QString qtVersion READ qtVersion CONSTANT)
     Q_PROPERTY(QString compiler READ compiler CONSTANT)
     Q_PROPERTY(QString licence READ licence CONSTANT)
+    Q_PROPERTY(QString notice READ notice CONSTANT)
     Q_PROPERTY(QString notices READ notices CONSTANT)
 public:
     // An empty path is the GUI's default INI file (RecentDevices' location).
@@ -35,6 +36,7 @@ public:
     QString qtVersion() const;
     QString compiler() const;
     QString licence() const;
+    QString notice() const;
     QString notices() const;
     QString path() const {return m_path;}
     // Screenshot mode switches themes without saving them.

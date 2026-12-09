@@ -1,6 +1,6 @@
 # DriveLink apt repository
 
-GitHub Pages serves the signed apt repository alongside the user guide. [Client installation](https://taruntom1.github.io/drivelink_v2/apt/)
+GitHub Pages serves the signed apt repository alongside the user guide. [Client installation](https://drivelinkorg.github.io/drivelink_v2/apt/)
 
 ## Layout
 
@@ -23,7 +23,7 @@ The latest verified release tree is mirrored to `gh-pages`. Older packages remai
 
 ## ROS 2 packages
 
-`noble` carries Jazzy and `resolute` carries Lyrical. Each distribution ships four DriveLink packages with names beginning `ros-<distro>-drivelink`. The bringup package pins the matching DriveLink version of the hardware plugin, host library and protocol library. [ROS installation](https://taruntom1.github.io/drivelink_v2/ros/install/)
+`noble` carries Jazzy and `resolute` carries Lyrical. Each distribution ships four DriveLink packages with names beginning `ros-<distro>-drivelink`. The bringup package pins the matching DriveLink version of the hardware plugin, host library and protocol library. [ROS installation](https://drivelinkorg.github.io/drivelink_v2/ros/install/)
 
 ## How it is built and published
 
@@ -45,6 +45,6 @@ To create or rotate the release key, run the following from the repository root 
 sh packaging/apt/create_signing_key.sh /path/to/encrypted-backup
 ```
 
-Commit the public key and fingerprint together. After rotation, existing clients must fetch the updated public key. Before the five-year expiration, extend the key from the offline backup with `gpg --quick-set-expire <fingerprint> 5y`, export the updated public key, and replace the signing secret. [Client key setup](https://taruntom1.github.io/drivelink_v2/apt/#add-the-repository)
+Commit the public key and fingerprint together. After rotation, existing clients must fetch the updated public key. Before the five-year expiration, extend the key from the offline backup with `gpg --quick-set-expire <fingerprint> 5y`, export the updated public key, and replace the signing secret. [Client key setup](https://drivelinkorg.github.io/drivelink_v2/apt/#add-the-repository)
 
 For initial deployment, set **Settings → Pages → Source** to **GitHub Actions** and allow both `main` (for `docs.yml`) and `v*` tags (for `ci.yml`'s `guide-deploy`) in the `github-pages` environment's deployment rules.

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, hil_automation]
     # A v<VERSION> tag also publishes a GitHub Release (job release).
     tags: ['v*']
   pull_request:
@@ -24,8 +24,8 @@ concurrency:
 jobs:
   # On every pull request, each job runs only when the PR's commits touch one
   # of its checks' inputs or a running job needs it (tools/validate.py
-  # --affected); PRs run amd64 matrix cells unless labelled `ci:full`. Pushes,
-  # tags, and workflow_dispatch run every job on every architecture.
+  # --affected); PRs run amd64 matrix cells unless labelled `ci:full`. Pushes to
+  # main, tags, and workflow_dispatch run every job on every architecture.
   changes:
     name: Select the jobs to run
     if: github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'ci:full'
@@ -61,7 +61,10 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME:$GITHUB_REF" = push:refs/heads/hil_automation ]; then
+            # PRs run HIL validation. A protected-branch push warms the images for future PRs.
+            run='{"jobs":{}}'
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             if [ "$CI_FULL" = true ]; then
               run=$(python3 tools/validate.py --affected "$BASE_SHA" --all-arches)
             else
@@ -72,16 +75,18 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "deps_key=$(python3 tools/validate.py --deps-key)" >> "$GITHUB_OUTPUT"
-          case "$GITHUB_REF" in
-            refs/tags/v*)
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/heads/hil_automation)
+              images=$(python3 tools/validate.py --ci-images --owner "$REPO_OWNER" --check-ghcr --allow-push)
+              ;;
+            *:refs/tags/v*)
               images=$(python3 tools/validate.py --ci-images --owner "$REPO_OWNER" --stock)
               ;;
+            pull_request:*)
+              images=$(python3 tools/validate.py --ci-images --owner "$REPO_OWNER" --jobs-json "$run" --check-ghcr)
+              ;;
             *)
-              if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-                images=$(python3 tools/validate.py --ci-images --owner "$REPO_OWNER" --jobs-json "$run" --check-ghcr)
-              else
-                images=$(python3 tools/validate.py --ci-images --owner "$REPO_OWNER" --jobs-json "$run" --check-ghcr --allow-push)
-              fi
+              images=$(python3 tools/validate.py --ci-images --owner "$REPO_OWNER" --jobs-json "$run" --check-ghcr --allow-push)
               ;;
           esac
           IMAGE_JSON="$images" python3 - <<'PY' >> "$GITHUB_OUTPUT"

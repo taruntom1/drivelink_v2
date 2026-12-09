@@ -13,7 +13,8 @@ is the firmware's, then writes build/firmware/drivelink-firmware-<version>/:
                           the parts, at the offsets in flash_args.json
   drivelink-app.bin       also the OTA image (drivelink-cli ota-upload / the GUI)
   drivelink.elf           the app's symbols, for decoding a crash backtrace
-  flash_args.json, README.txt, LICENSE.txt, THIRD_PARTY_NOTICES.txt, SHA256SUMS
+  flash_args.json, README.txt, LICENSE.txt, NOTICE.txt,
+  THIRD_PARTY_NOTICES.txt, SHA256SUMS
 
 Exit 0 ok, 1 failure, 2 missing prerequisite. Standard library and esptool
 (part of the ESP-IDF environment).
@@ -158,6 +159,8 @@ def main(argv=None):
         (out / 'README.txt').write_text(readme(full, idf, chip, settings, layout), encoding='utf-8')
         (out / 'LICENSE.txt').write_text((ROOT / 'LICENSE').read_text(encoding='utf-8')
                                          .replace('\r\n', '\n'), encoding='utf-8')
+        (out / 'NOTICE.txt').write_text((ROOT / 'NOTICE').read_text(encoding='utf-8')
+                                        .replace('\r\n', '\n'), encoding='utf-8')
         (out / 'THIRD_PARTY_NOTICES.txt').write_text(NOTICES.read_text(encoding='utf-8')
                                                      .replace('\r\n', '\n'), encoding='utf-8')
         sums = ''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n'
