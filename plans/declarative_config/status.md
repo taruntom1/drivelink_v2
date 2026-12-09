@@ -12,23 +12,23 @@ States: `planned`, `in progress`, `waiting on hardware`, `in review`, `merged`.
 
 | Step | Scope | State | PR | Checks (local / CI) |
 |---|---|---|---|---|
-| DC1a | Config model, export, validate, plan (pure, `libdrivelink`) | planned | | |
+| DC1a | Config model, export, validate, plan (pure, `libdrivelink`) | in review | [#215](https://github.com/drivelinkorg/drivelink_v2/pull/215) | Local: `gen`, `native`, `host-win`, `host-linux`, `agent`, `ros` passed. Selected jobs left to CI. |
 | DC1b | Apply, guards, rollback, verify, vdev tests | planned | | |
 | DC2 | `rapidyaml`, `host/config_yaml`, JSON Schema, notices | planned | | |
 | DC3 | `drivelink-cli config …`, integration tests, docs, bare-board check | planned | | |
 
-**Next step:** `DC1a`.
+**Next step after DC1a merges:** `DC1b`.
 
 ## Handoff to the next step
 
-- Branch from `origin/declarative_config` after `git fetch`; the local
-  `declarative_config` branch was 138 commits behind on 2026-12-09.
-- Reuse `parseValue`/`decodeValue`/`valueBits` (`drivelink/types.hpp`) and the
-  `defs.hpp` helpers (`wiringRef`, `sourceRef`, `inCategory`, `kNoGpio`,
-  `ItemFlag::RefTicksAfter`). Loops are type `0x05` instances whose instance id
-  is the loop id.
-- vdev has `--fail-writes-after N` (rollback tests, DC1b) and `--test-setting`
-  (an extra `reboot_required` system param).
+- `drivelink/config.hpp` on `drivelink::drivelink` exposes `planConfig`,
+  `ConfigPlan::operations`, and the separate `ConfigDiff`. See `dc1a.md` for
+  core v12 address reuse and the planner tests.
+- Resolve symbolic `ConfigAddress` values from ADD replies, including loop
+  IDs and `ConfigBinding` targets. Honor write phase, domain, actual loop,
+  and negotiated payload limits when batching.
+- Use vdev `--fail-writes-after N` for rollback and `--test-setting` for an
+  extra `reboot_required` system parameter.
 
 ## Decision log
 
