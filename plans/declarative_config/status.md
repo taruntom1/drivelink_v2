@@ -13,20 +13,19 @@ States: `planned`, `in progress`, `waiting on hardware`, `in review`, `merged`.
 | Step | Scope | State | PR | Checks (local / CI) |
 |---|---|---|---|---|
 | DC1a | Config model, export, validate, plan (pure, `libdrivelink`) | merged | [#215](https://github.com/drivelinkorg/drivelink_v2/pull/215) | Local and selected CI passed. |
-| DC1b | Apply, guards, rollback, verify, vdev tests | in review | [#216](https://github.com/drivelinkorg/drivelink_v2/pull/216) | Local step checks passed. After the vdev timing fix, apply integration passed on Linux and in 10 consecutive Windows runs. Final checks on PR CI. |
-| DC2 | `rapidyaml`, `host/config_yaml`, JSON Schema, notices | planned | | |
+| DC1b | Apply, guards, rollback, verify, vdev tests | merged | [#216](https://github.com/drivelinkorg/drivelink_v2/pull/216) | Local and selected CI passed. |
+| DC2 | `rapidyaml`, `host/config_yaml`, JSON Schema, notices | in progress | | |
 | DC3 | `drivelink-cli config …`, integration tests, docs, bare-board check | planned | | |
 
-**Next step after DC1b merges:** `DC2`.
+**Next step after DC2 merges:** `DC3`.
 
 ## Handoff to the next step
 
-- DC2 serializes `DeviceConfig` from `drivelink/config.hpp` on
-  `drivelink::drivelink`. Keep `ConfigParams` flat and record the input path
-  in each `ConfigValue`. Export and schema generation read `DeviceSnapshot`.
-- DC3 uses `applyConfig` and `verifyConfig` from the same header. Apply
-  returns typed validation, rollback and verification results. The CLI owns
-  agent lease preflight and reboot or reconnect.
+- Link `drivelink_config_yaml` into the CLI. `drivelink/config_yaml.hpp` exposes
+  `parseConfigYaml`, `emitConfigYaml`, `emitConfigJson`, and `emitConfigSchema`.
+  Use the JSON result as the structured `config` field in the export envelope.
+- Use `drivelink/config.hpp` for export, reconciliation, apply, and verify.
+  The CLI owns agent lease preflight and reboot or reconnect.
 
 ## Decision log
 

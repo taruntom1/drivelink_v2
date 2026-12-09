@@ -25,6 +25,54 @@
       "dll_patterns": []
     },
     {
+      "name": "rapidyaml",
+      "version": "0.16.0",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018, Joao Paulo Magalhaes <dev@jpmag.me>",
+      "url": "https://github.com/biojppm/rapidyaml/releases/tag/v0.16.0",
+      "license_files": [
+        "../gui/notices/licenses/rapidyaml-c4core-MIT.txt"
+      ],
+      "note": "Statically built for declarative configuration in the host superbuild.",
+      "dll_patterns": []
+    },
+    {
+      "name": "c4core",
+      "version": "0.6.0",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018, Joao Paulo Magalhaes <dev@jpmag.me>",
+      "url": "https://github.com/biojppm/c4core/tree/v0.6.0",
+      "license_files": [
+        "../gui/notices/licenses/rapidyaml-c4core-MIT.txt"
+      ],
+      "note": "Included in the pinned rapidyaml single-header release.",
+      "dll_patterns": []
+    },
+    {
+      "name": "fast_float",
+      "version": "8.2.10",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 The fast_float authors",
+      "url": "https://github.com/fastfloat/fast_float/tree/v8.2.10",
+      "license_files": [
+        "../gui/notices/licenses/fast_float-MIT.txt"
+      ],
+      "note": "Included in the pinned rapidyaml single-header release.",
+      "dll_patterns": []
+    },
+    {
+      "name": "debugbreak",
+      "version": "bundled with rapidyaml 0.16.0",
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2011-2021, Scott Tsai",
+      "url": "https://github.com/biojppm/rapidyaml/blob/v0.16.0/ext/c4core.src/c4/ext/debugbreak/debugbreak.h",
+      "license_files": [
+        "../gui/notices/licenses/debugbreak-BSD-2-Clause.txt"
+      ],
+      "note": "Included in the pinned rapidyaml single-header release.",
+      "dll_patterns": []
+    },
+    {
       "name": "mjansson/mdns",
       "version": "1.4.3",
       "license": "Unlicense",
