@@ -1,0 +1,55 @@
+---
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import generated from '../data/generated.json';
+
+export interface Props {
+  title: string;
+  filename: string;
+  description: string;
+  alt?: string;
+}
+
+const { title, filename, description, alt } = Astro.props;
+
+const cleanFilename = filename.replace(/^\/+/, '');
+const publicRelativePath = `guide/public/images/${cleanFilename}`;
+const hasPhoto = [
+  path.resolve(process.cwd(), 'public/images', cleanFilename),
+  path.resolve(process.cwd(), 'guide/public/images', cleanFilename),
+  new URL(`../../public/images/${cleanFilename}`, import.meta.url),
+].some((candidate) => existsSync(candidate));
+
+const imageSrc = `${generated.basePath}/images/${cleanFilename}`;
+const imageAlt = alt ?? description;
+---
+
+{
+  hasPhoto ? (
+    <figure class="dl-photo-slot dl-photo-slot--filled not-content">
+      <img
+        class="dl-photo-slot__image"
+        src={imageSrc}
+        alt={imageAlt}
+        loading="lazy"
+        decoding="async"
+      />
+      <figcaption class="dl-photo-slot__caption">
+        <strong>{title}.</strong> {description}
+      </figcaption>
+    </figure>
+  ) : (
+    <figure
+      class="dl-photo-slot not-content"
+      role="group"
+      aria-label={`Hardware photo placeholder: ${title}`}
+    >
+      <div class="dl-photo-slot__header">
+        <span class="dl-photo-slot__badge">Photo pending</span>
+        <p class="dl-photo-slot__title">{title}</p>
+      </div>
+      <p class="dl-photo-slot__desc">{description}</p>
+      <code class="dl-photo-slot__path">{publicRelativePath}</code>
+    </figure>
+  )
+}

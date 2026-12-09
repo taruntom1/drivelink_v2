@@ -1,0 +1,156 @@
+---
+---
+
+<figure class="dl-diagram not-content">
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 780 350"
+    fill="none"
+    role="img"
+    aria-label="drivelink-agent TCP port 47620 arbitration and control lease: authenticates clients with /etc/drivelink/token and advertises _drivelink._tcp.local. via mDNS; grants exclusive ARM, CMD_CONFIG, and 0xA0-0xBF command groups to one lease holder (ROS 2 or GUI) while streaming telemetry and permitting universal fast DISARM 0x03 to multiple observers (GUI Monitor, drivelink_diagnostics, drivelink-cli); preemption runs LeaseTake, fast DISARM, CMD_CLEAR, and lease transfer"
+  >
+    <defs>
+      <pattern id="lease-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1" fill="var(--dg-grid)" />
+      </pattern>
+      <marker id="lease-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-emerald-stroke)" />
+      </marker>
+      <marker id="lease-arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-cyan-stroke)" />
+      </marker>
+      <marker id="lease-arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-rose-stroke)" />
+      </marker>
+      <marker id="lease-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-amber-stroke)" />
+      </marker>
+      <marker id="lease-arr-wire" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-wire)" />
+      </marker>
+    </defs>
+
+    <!-- Dot-grid canvas -->
+    <rect x="0" y="0" width="780" height="350" rx="10" fill="var(--dg-canvas)" />
+    <rect x="0" y="0" width="780" height="350" rx="10" fill="url(#lease-dots)" />
+
+    <!-- Top header -->
+    <text x="20" y="23" fill="var(--dg-muted)" font-size="10.5" font-weight="700" letter-spacing="0.08em">AGENT ARBITRATION &amp; CONTROL LEASE</text>
+    <text x="760" y="23" text-anchor="end" class="dg-mono" fill="var(--dg-muted)" font-size="9.5">AGENT PROTOCOL v3 · MAX 16 CLIENTS / DEVICE</text>
+
+    <!-- ================================================================ -->
+    <!-- Left Column: Lease Holder & Observers                            -->
+    <!-- ================================================================ -->
+    <!-- Lease Holder -->
+    <rect x="16" y="36" width="224" height="90" rx="10" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.5" />
+    <rect x="28" y="45" width="132" height="18" rx="9" fill="var(--dg-pill-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1" />
+    <text x="94" y="57.5" text-anchor="middle" fill="var(--dg-emerald-text)" font-size="8.6" font-weight="700" letter-spacing="0.05em">LEASE HOLDER (1 MAX)</text>
+    <text x="28" y="80" fill="var(--dg-text)" font-size="11.5" font-weight="700">ROS 2 or Desktop GUI</text>
+    <text x="28" y="97" class="dg-mono" fill="var(--dg-emerald-text)" font-size="8.8">ARM · CMD_CONFIG · SAVE / OTA</text>
+    <text x="28" y="114" class="dg-mono" fill="var(--dg-muted)" font-size="8.6">Exclusive 0xA0–0xBF cmd frames</text>
+
+    <!-- Observers -->
+    <rect x="16" y="138" width="224" height="98" rx="10" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.4" />
+    <rect x="28" y="147" width="144" height="18" rx="9" fill="var(--dg-pill-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1" />
+    <text x="100" y="159.5" text-anchor="middle" fill="var(--dg-cyan-text)" font-size="8.6" font-weight="700" letter-spacing="0.05em">OBSERVERS (MULTIPLE)</text>
+    <text x="28" y="182" fill="var(--dg-text)" font-size="10.8" font-weight="700">GUI Monitor · diagnostics · CLI</text>
+    <text x="28" y="199" fill="var(--dg-cyan-text)" font-size="9.2">Live telemetry, status &amp; history</text>
+    <text x="28" y="215" class="dg-mono" fill="var(--dg-rose-text)" font-size="8.8" font-weight="600">Allowed: universal DISARM (0x03)</text>
+    <text x="28" y="229" fill="var(--dg-muted)" font-size="8.5">Refused: ARM &amp; command mutations</text>
+
+    <!-- ================================================================ -->
+    <!-- Connectors: Clients <-> Agent                                    -->
+    <!-- ================================================================ -->
+    <!-- Lease Holder <-> Agent -->
+    <path d="M 243 81 L 315 81" stroke="var(--dg-emerald-stroke)" stroke-width="1.8" marker-start="url(#lease-arr-emerald)" marker-end="url(#lease-arr-emerald)" />
+    <rect x="249" y="55" width="60" height="17" rx="4" fill="var(--dg-pill-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="0.9" />
+    <text x="279" y="66.5" text-anchor="middle" class="dg-mono" fill="var(--dg-emerald-text)" font-size="8.2" font-weight="600">RW + Cmd</text>
+
+    <!-- Agent -> Observers (Telemetry fan-out) -->
+    <path d="M 318 172 L 244 172" stroke="var(--dg-cyan-stroke)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#lease-arr-cyan)" />
+    <rect x="248" y="148" width="62" height="17" rx="4" fill="var(--dg-pill-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="0.9" />
+    <text x="279" y="159.5" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.2">Telemetry</text>
+
+    <!-- Observers -> Agent (Universal DISARM) -->
+    <path d="M 240 206 L 314 206" stroke="var(--dg-rose-stroke)" stroke-width="1.7" marker-end="url(#lease-arr-rose)" />
+    <rect x="247" y="213" width="64" height="17" rx="4" fill="var(--dg-rose-bg)" stroke="var(--dg-rose-stroke)" stroke-width="0.9" />
+    <text x="279" y="224.5" text-anchor="middle" class="dg-mono" fill="var(--dg-rose-text)" font-size="8.2" font-weight="600">0x03 Stop</text>
+
+    <!-- ================================================================ -->
+    <!-- Center Column: drivelink-agent                                   -->
+    <!-- ================================================================ -->
+    <rect x="318" y="36" width="214" height="200" rx="11" fill="var(--dg-violet-bg)" fill-opacity="0.55" stroke="var(--dg-violet-stroke)" stroke-width="1.6" />
+    <text x="425" y="60" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="12.5" font-weight="700">drivelink-agent</text>
+    <text x="425" y="76" text-anchor="middle" fill="var(--dg-violet-text)" font-size="9.5">Linux / Raspberry Pi 5 service</text>
+
+    <rect x="332" y="88" width="186" height="24" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1" />
+    <text x="425" y="103.5" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="9" font-weight="600">TCP :47620 (Hello + token)</text>
+
+    <rect x="332" y="118" width="186" height="24" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1" />
+    <text x="425" y="133.5" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.8">mDNS _drivelink._tcp.local.</text>
+
+    <rect x="332" y="148" width="186" height="24" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1" />
+    <text x="425" y="163.5" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="9">/etc/drivelink/token</text>
+
+    <rect x="332" y="180" width="186" height="44" rx="6" fill="var(--dg-slate-bg)" stroke="var(--dg-border)" stroke-width="1" />
+    <text x="425" y="197" text-anchor="middle" fill="var(--dg-text)" font-size="9">Sub fan-out · ClockModel · History</text>
+    <text x="425" y="213" text-anchor="middle" fill="var(--dg-rose-text)" font-size="8.8">Disarms device on lease end / stop</text>
+
+    <!-- Connector: Agent <-> ESP32-S3 -->
+    <path d="M 535 136 L 601 136" stroke="var(--dg-amber-stroke)" stroke-width="1.8" marker-start="url(#lease-arr-amber)" marker-end="url(#lease-arr-amber)" />
+    <rect x="541" y="112" width="54" height="17" rx="4" fill="var(--dg-pill-bg)" stroke="var(--dg-amber-stroke)" stroke-width="0.9" />
+    <text x="568" y="123.5" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="8.3" font-weight="600">UART0</text>
+
+    <!-- ================================================================ -->
+    <!-- Right Column: ESP32-S3                                           -->
+    <!-- ================================================================ -->
+    <rect x="604" y="68" width="160" height="136" rx="11" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1.5" />
+    <text x="684" y="98" text-anchor="middle" fill="var(--dg-text)" font-size="12.5" font-weight="700">ESP32-S3</text>
+    <text x="684" y="116" text-anchor="middle" fill="var(--dg-amber-text)" font-size="9.5">Single serial owner</text>
+    <text x="684" y="136" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9">921,600 baud 8N1</text>
+    <text x="684" y="156" text-anchor="middle" fill="var(--dg-muted)" font-size="9">Control + Sensor loops</text>
+    <text x="684" y="176" text-anchor="middle" class="dg-mono" fill="var(--dg-rose-text)" font-size="8.5">Never armed by handoff</text>
+
+    <!-- ================================================================ -->
+    <!-- Bottom Strip: Preemption Sequence                                -->
+    <!-- ================================================================ -->
+    <rect x="16" y="250" width="748" height="86" rx="10" fill="var(--dg-slate-bg)" fill-opacity="0.55" stroke="var(--dg-border)" stroke-width="1.2" />
+    <text x="30" y="270" fill="var(--dg-muted)" font-size="10" font-weight="700" letter-spacing="0.08em">SAFE LEASE PREEMPTION SEQUENCE (HANDOFF ALWAYS DISARMS FIRST)</text>
+
+    <!-- Step 1 -->
+    <rect x="28" y="280" width="160" height="44" rx="8" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.2" />
+    <text x="108" y="298" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.5" font-weight="700">1. LeaseTake</text>
+    <text x="108" y="314" text-anchor="middle" fill="var(--dg-violet-text)" font-size="8.8">New client requests lease</text>
+
+    <path d="M 188 302 L 210 302" stroke="var(--dg-wire)" stroke-width="1.6" marker-end="url(#lease-arr-wire)" />
+
+    <!-- Step 2 -->
+    <rect x="214" y="280" width="162" height="44" rx="8" fill="var(--dg-rose-bg)" stroke="var(--dg-rose-stroke)" stroke-width="1.2" />
+    <text x="295" y="298" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.5" font-weight="700">2. Fast DISARM</text>
+    <text x="295" y="314" text-anchor="middle" fill="var(--dg-rose-text)" font-size="8.8">Revoke old + stop outputs</text>
+
+    <path d="M 376 302 L 398 302" stroke="var(--dg-wire)" stroke-width="1.6" marker-end="url(#lease-arr-wire)" />
+
+    <!-- Step 3 -->
+    <rect x="402" y="280" width="162" height="44" rx="8" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1.2" />
+    <text x="483" y="298" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.5" font-weight="700">3. CMD_CLEAR</text>
+    <text x="483" y="314" text-anchor="middle" fill="var(--dg-amber-text)" font-size="8.8">Clear old command groups</text>
+
+    <path d="M 564 302 L 586 302" stroke="var(--dg-wire)" stroke-width="1.6" marker-end="url(#lease-arr-wire)" />
+
+    <!-- Step 4 -->
+    <rect x="590" y="280" width="162" height="44" rx="8" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.2" />
+    <text x="671" y="298" text-anchor="middle" fill="var(--dg-text)" font-size="9.8" font-weight="700">4. Transfer Lease</text>
+    <text x="671" y="314" text-anchor="middle" fill="var(--dg-emerald-text)" font-size="8.8">Broadcast Lease event</text>
+  </svg>
+  <figcaption class="dl-diagram__caption">
+    <span><strong>Only one client can arm or drive the robot at a time, but any client can stop it.</strong> Taking a lease always forces <code class="dg-mono">DISARM</code> and clears prior command groups before handing control to the new client.</span>
+    <div class="dl-diagram__legend" aria-hidden="true">
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--emerald"></span>Exclusive lease holder</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--cyan"></span>Read-only observers</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--violet"></span>drivelink-agent broker</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--rose"></span>Universal fast DISARM (0x03)</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--amber"></span>Serial link &amp; ESP32-S3</span>
+    </div>
+  </figcaption>
+</figure>

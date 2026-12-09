@@ -51,6 +51,7 @@ set(CORE_SOURCES
     ${COMPONENTS_DIR}/mod_motor/src/velocity_estimator.cpp
     ${COMPONENTS_DIR}/mod_motor/src/pwm_dir.cpp
     ${COMPONENTS_DIR}/mod_motor/src/quadrature.cpp
+    ${COMPONENTS_DIR}/mod_servo/src/servo_pwm.cpp
     ${COMPONENTS_DIR}/mod_imu_bno055/src/state.cpp
     ${COMPONENTS_DIR}/mod_imu_bno055/src/driver.cpp
     ${COMPONENTS_DIR}/mod_imu_bno055/src/module.cpp
@@ -65,6 +66,8 @@ set(CORE_SOURCES
     ${COMPONENTS_DIR}/core/src/param_service.cpp
     ${COMPONENTS_DIR}/core/src/pending_layout.cpp
     ${COMPONENTS_DIR}/core/src/boot.cpp
+    ${COMPONENTS_DIR}/core/src/link_service.cpp
+    ${COMPONENTS_DIR}/core/src/link_settings.cpp
     ${COMPONENTS_DIR}/core/src/persistence.cpp
     ${COMPONENTS_DIR}/core/src/ram_estimate.cpp
     ${COMPONENTS_DIR}/core/src/registry.cpp
@@ -116,8 +119,10 @@ set(TEST_SOURCES
     ${PROTOCOL_DIR}/test/test_time_codec.cpp
     ${PROTOCOL_DIR}/test/test_sha256.cpp
     ${PROTOCOL_DIR}/test/test_defs.cpp
+    ${PROTOCOL_DIR}/test/test_link.cpp
     tests/test_core_commands.cpp
     tests/test_core_ota.cpp
+    tests/test_core_link.cpp
     tests/test_core_groups.cpp
     tests/test_core_capture.cpp
     tests/test_core_testgen.cpp
@@ -140,9 +145,11 @@ set(TEST_SOURCES
     tests/test_pid.cpp
     tests/test_motor_modules.cpp
     tests/test_motor_hardware.cpp
+    tests/test_servo_module.cpp
     tests/test_imu_modules.cpp
     tests/fake_imu_bus.cpp
     tests/fake_motor_hw.cpp
+    tests/fake_servo_hw.cpp
     tests/test_velocity_estimator.cpp
     tests/test_diag_protocol.cpp
     tests/test_diag_table.cpp
@@ -159,6 +166,7 @@ target_include_directories(native_tests PRIVATE
     ${COMPONENTS_DIR}/mod_imu_bno055/include
     ${COMPONENTS_DIR}/mod_mock/include
     ${COMPONENTS_DIR}/mod_motor/include
+    ${COMPONENTS_DIR}/mod_servo/include
     ${COMPONENTS_DIR}/pid/include
     ${COMPONENTS_DIR}/diag/include
     ${COMPONENTS_DIR}/diag/priv_include

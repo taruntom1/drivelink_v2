@@ -1,6 +1,6 @@
 set(COMPONENTS ${CMAKE_CURRENT_LIST_DIR}/../../firmware/components)
 set(CORE_SOURCES
-  boot ota_service
+  boot link_service link_settings ota_service
   testgen_service capture_service config_blob command_service group_service source_service core safety crc32 instance layout_validation loop loop_instance
   param_service pending_layout persistence ram_estimate registry value wiring_order)
 set(SOURCES)
@@ -32,7 +32,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   # Match firmware/test/native's warning policy for the shared firmware code.
   target_compile_options(drivelink_native_core PUBLIC -Wno-unused-parameter -Wno-sign-compare)
 endif()
-add_executable(drivelink-vdev src/main.cpp)
+add_executable(drivelink-vdev
+  src/main.cpp
+  src/servo_hw_sim.cpp
+  ${COMPONENTS}/mod_servo/src/servo_pwm.cpp)
+target_include_directories(drivelink-vdev PRIVATE src ${COMPONENTS}/mod_servo/include)
 target_link_options(drivelink_native_core INTERFACE -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc)
 target_link_libraries(drivelink-vdev PRIVATE drivelink_native_core drivelink_asio drivelink)
 if(WIN32)
@@ -49,5 +53,9 @@ if(NOT BUILD_ID MATCHES "^[0-9a-fA-F]+$" OR NOT BUILD_ID_LENGTH EQUAL 16)
   # usable Git metadata. Keep the wire identity defined in either case.
   set(BUILD_ID "0000000000000000")
 endif()
+set(DRIVELINK_VDEV_RESOLVED_BUILD_ID "${BUILD_ID}" PARENT_SCOPE)
 # vdev reports <VERSION>-vdev: deterministic, and the -vdev marker makes physical preflights refuse it.
-target_compile_definitions(drivelink-vdev PRIVATE DRIVELINK_BUILD_ID="${BUILD_ID}" DRIVELINK_VDEV_VERSION="${DRIVELINK_VERSION}-vdev")
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/vdev_build_info.cpp
+  CONTENT "#include \"build_info.hpp\"\nnamespace drivelink::vdev {\nconst char *buildId() noexcept { return \"@BUILD_ID@\"; }\nconst char *version() noexcept { return \"@DRIVELINK_VERSION@-vdev\"; }\n}\n"
+  @ONLY)
+target_sources(drivelink-vdev PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated/vdev_build_info.cpp)

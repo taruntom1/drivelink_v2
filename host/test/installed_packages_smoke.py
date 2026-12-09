@@ -213,7 +213,8 @@ def agent_flow(cli_new, agent_new, work):
     conffiles = sh('dpkg-query', '-W', '-f=${Conffiles}', 'drivelink-agent').stdout
     expect('/etc/drivelink/agent.json' in conffiles, 'agent.json is a conffile', conffiles=conffiles)
     for path in ('/usr/lib/systemd/system/drivelink-agent.service', '/usr/lib/udev/rules.d/70-drivelink.rules',
-                 '/usr/share/drivelink-agent/THIRD_PARTY_NOTICES.txt', '/usr/share/doc/drivelink-agent/copyright',
+                 '/usr/share/drivelink-agent/THIRD_PARTY_NOTICES.txt', '/usr/share/drivelink-agent/NOTICE.txt',
+                 '/usr/share/doc/drivelink-agent/copyright',
                  '/usr/share/drivelink-cli/THIRD_PARTY_NOTICES.txt', '/usr/bin/drivelink-vdev'):
         expect(Path(path).is_file(), f'{path} installed')
     print('PASS first install: service enabled and started, user, token (0640 root:drivelink), config', flush=True)

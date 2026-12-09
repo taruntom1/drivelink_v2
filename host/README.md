@@ -23,7 +23,7 @@ ctest --preset linux
 
 For headless Linux, configure with `cmake --preset linux-no-gui` in the superbuild and build with `cmake --build build/linux-no-gui --parallel`.
 
-Preset binaries are under `host/superbuild/build/<preset>/` in component directories such as `cli/`, `vdev/` and `gui/`. For a manual WSL build, choose a persistent Linux-filesystem build directory to avoid dependency extraction locks on mounted Windows volumes. See the [development guide](../docs/development.md#commands) for toolchain setup, the [validation matrix](../docs/development.md#validation-toolsvalidatepy) for host and installation checks, and the [released package guide](https://taruntom1.github.io/drivelink_v2/reference/packages/) for installation.
+Preset binaries are under `host/superbuild/build/<preset>/` in component directories such as `cli/`, `vdev/` and `gui/`. For a manual WSL build, choose a persistent Linux-filesystem build directory to avoid dependency extraction locks on mounted Windows volumes. See the [development guide](../docs/development.md#commands) for toolchain setup, the [validation matrix](../docs/development.md#validation-toolsvalidatepy) for host and installation checks, and the [released package guide](https://drivelinkorg.github.io/drivelink_v2/reference/packages/) for installation.
 
 ## Verification
 
@@ -69,7 +69,13 @@ Linux integration restarts the vdev on a serial PTY (with `--allow-crash`) for t
 
 ## IMU smoke (F6)
 
-`python host/test/imu_smoke.py --cli <cli> --endpoint <endpoint>` exercises `imu.mock` discovery, typed signal groups, paused calibration actions, rejection, SAVE/reboot restore and modes; integration runs it on vdev. It requires and restores a clean loops-only layout with idle groups. `--modules real --missing-sensor --sda 8 --scl 9` checks the bare board's failed start. With a BNO055 attached, use `--modules real --sda 8 --scl 9 --calibration-wait 300`; move the sensor as prompted until all four levels reach 3. Exact profile comparisons run in CONFIG to avoid automatic recalibration. See the [IMU contract](../docs/protocol/imu.md) for profile encoding and timing.
+`python host/test/imu_smoke.py --cli <cli> --endpoint <endpoint>` exercises `imu.mock` discovery, typed signal groups, paused calibration actions, rejection, SAVE/reboot restore and modes; integration runs it on vdev. It requires and restores a clean loops-only layout with idle groups. `--modules real --missing-sensor --sda 8 --scl 9` checks the bare board's failed start. With a BNO055 attached, use `--modules real --sda 41 --scl 42 --calibration-wait 300`; move the sensor as prompted until all four levels reach 3 (the script prints them every 5 s). `--skip-calibration` skips that wait and runs the profile, reboot and mode checks on the uncalibrated offsets. Exact profile comparisons run in CONFIG to avoid automatic recalibration. See the [IMU contract](../docs/protocol/imu.md) for profile encoding and timing.
+
+## Servo smoke
+
+`python host/test/servo_smoke.py --cli <cli> --vdev <vdev> --pool-check` exercises `actuator.servo_pwm` end-to-end on vdev (`host-servo` in CTest): discovery, unset-pin `InitFailed`, `stop_pwm` and `waiting_for_command`, calibration and soft limits, live `trim` clamping, `max_speed` slew-rate limiting, `release`/`park` actions (armed and disarmed `NotArmed`), `testgen` step handoff, watchdog expiry in both `stop_pwm` and `hold_park`, `ConfigInvalid` interlock, and 8-channel / 4-timer LEDC pool exhaustion. It requires and restores a clean loops-only layout with idle groups.
+
+On a physical ESP32-S3 over serial, pass `--modules real --endpoint serial://COM3 --pwm-pin P` with `--no-servo` (and optional `--pool-check`) on a bare bench board, or `--confirm-first-run` (with `--min-us`/`--max-us` and `--pwm-freq`) when a servo is attached.
 
 ## Capture smoke (F7a)
 
@@ -79,7 +85,7 @@ Linux integration restarts the vdev on a serial PTY (with `--allow-crash`) for t
 
 `python host/test/testgen_smoke.py --cli <cli> --endpoint <endpoint> --loop-rate 1000 [--flash-write] [--report result.json]` captures a generated step and linear chirp through the cascade controller and mock motor, checks STOP/hold/fresh-command handoff and watchdog cancellation, and restores the original loops-only layout/settings. Device loop counters prove timing; Windows/Linux vdev integration uses 50 Hz for desktop scheduling. Native tests cover exact waveform/arming/concurrency boundaries. A local frame proxy drops successful ARM replies and requires cleanup DISARM from both CLI run workflows. `--flash-write` measures disarmed SAVE during capture for XiP comparison; `--stack-wait` supports longer log-chirp/stack observation.
 
-With a motor/encoder attached, use `--modules real --confirm-first-run --pwm-pin P --dir-pin D --enc-a A --enc-b B --cpr C [--gear G] [--duty-cap 0.2 --probe-duty 0.1 --min-response R]`. First-run procedure: wheels raised, a current-limited supply, a low duty cap and a hand on the power switch. A positive step response is required before the chirp. See [hardware status](../plans/host-status.md#deferred-hardware-checks) for outstanding checks and the [XiP measurements](../plans/archive/f7b-implementation.md) for the bench campaign.
+With a motor/encoder attached, use `--modules real --confirm-first-run --pwm-pin P --dir-pin D --enc-a A --enc-b B --cpr C [--gear G] [--duty-cap 0.2 --probe-duty 0.1 --min-response R]`. First-run procedure: wheels raised, a current-limited supply, a low duty cap and a hand on the power switch. A positive step response is required before the chirp. See the [hardware checklist](../plans/hardware-checklist.md) for outstanding checks and the [XiP measurements](../plans/archive/f7b-implementation.md) for the bench campaign.
 
 ## OTA (F9)
 

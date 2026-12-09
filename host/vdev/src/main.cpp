@@ -1,3 +1,4 @@
+#include "build_info.hpp"
 #include "core/command_service.hpp"
 #include "core_os/boot_info.hpp"
 #include "core_os/clock.hpp"
@@ -15,6 +16,7 @@
 #include "drivelink/protocol/scanner.hpp"
 #include "mod_mock/modules.hpp"
 #include "mod_motor/modules.hpp"
+#include "mod_servo/modules.hpp"
 #include <array>
 #include <asio.hpp>
 #include <deque>
@@ -217,6 +219,7 @@ struct Peer : std::enable_shared_from_this<Peer>
     void finishDrain();
     void armDeadline();
     void recoverPty();
+    bool linkPasses() const;
 };
 struct Server
 {
@@ -225,6 +228,8 @@ struct Server
     asio::steady_timer timer{io};
     asio::signal_set signals{io, SIGINT, SIGTERM};
     std::shared_ptr<Peer> peer;
+    std::shared_ptr<Peer> pending_peer;
+    asio::steady_timer pending_timer{io};
     core_os::KvStore store;
     std::unique_ptr<Diagnostics> diag;
     std::unique_ptr<core::Core> core;
@@ -243,7 +248,12 @@ struct Server
     unsigned slow_ms=0;
     unsigned drop_config_reply=0;
     unsigned drop_disarm=0,drop_arm_reply=0,drop_reboot=0,drop_action_reply=0;
-    uint64_t disarm_requests=0,reboot_requests=0,action_requests=0;
+    unsigned drop_confirm=0,drop_confirm_reply=0;
+    uint64_t disarm_requests=0,reboot_requests=0,action_requests=0,confirm_requests=0;
+    // --link-trial-ms: one length for every trial.
+    uint32_t link_trial_ms=0;
+    // The pins the simulated wires are on (the scenario "wires" moves them).
+    unsigned wire_tx=core::factoryLink().tx_pin,wire_rx=core::factoryLink().rx_pin;
     bool link_stalled=false;
     uint64_t prefix_commands=0,value_commands=0;
     std::array<char,17> ota_build_id{};
@@ -274,10 +284,11 @@ struct Server
                 (void)ctx; (void)code; (void)n; (void)inst;
             });
         core::CoreConfig config;
-        config.gpio_allowed_mask &= ~((1ULL << 43) | (1ULL << 44));
+        if (link_trial_ms) { config.link_trial = {link_trial_ms, link_trial_ms}; }
         if (test_setting) { config.system_type = &testSystemType(); }
-        static const std::array<const core::ModuleType *, 5> types{
-            mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2], mod_mock::kTypes[3], mod_motor::kTypes[0]};
+        static const std::array<const core::ModuleType *, 6> types{
+            mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2], mod_mock::kTypes[3],
+            mod_motor::kTypes[0], &mod_servo::kServoPwmType};
         core = core::bringUp(store, config, types).core;
         if (!core || !core->start().ok())
         {
@@ -292,6 +303,7 @@ struct Server
             *core, core::DeviceInfo{ota_version.c_str(), ota_build_id.data(), 1024, crash_enabled, p::kOtaWindow, device_id});
         counter = 0;
         next_status = 0;
+        scenario_poll = 0; // the boot clock restarted
         if (peer && !peer->closed)
         {
             dp::BootEvent event{0, static_cast<uint8_t>(core_os::resetWasCrash() ? 1 : 0),
@@ -354,7 +366,17 @@ struct Server
             const bool run=frame.len>=4 && frame.payload[2]==static_cast<uint8_t>(p::defs::Family::Action) &&
                 frame.payload[3]==static_cast<uint8_t>(p::defs::ActionOp::Run);
             if(run && !scenario_file.empty()) {++action_requests;}
+            const bool confirm=!scenario_file.empty() && frame.len>=4 &&
+                frame.payload[2]==static_cast<uint8_t>(p::defs::Family::System) &&
+                frame.payload[3]==static_cast<uint8_t>(p::defs::SystemOp::LinkConfirm);
+            if(confirm) {
+                ++confirm_requests;
+                // A lost LINK_CONFIRM: neither applied nor answered.
+                if(drop_confirm) {--drop_confirm;return;}
+            }
             const auto n = commands->handle({frame.payload, frame.len}, reply);
+            // A trial that was confirmed, with its reply lost.
+            if(confirm && drop_confirm_reply && --drop_confirm_reply==0) {(void)commands->takeAfterReply();return;}
             // An action that ran, with its reply lost.
             if(run && drop_action_reply && --drop_action_reply==0) {(void)commands->takeAfterReply();return;}
             if(drop_arm_reply && frame.len>=4 && frame.payload[2]==static_cast<uint8_t>(p::defs::Family::System) &&
@@ -398,7 +420,7 @@ struct Server
                 info.safe_mode = core->safeMode();
                 info.records_dropped = diag->dropped;
                 info.events_tx_dropped = diag->tx_dropped;
-                info.version = DRIVELINK_VDEV_VERSION;
+                info.version = drivelink::vdev::version();
                 info.version_len = 10;
                 n = dp::encodeInfoBody(info, bytes.data(), bytes.size());
                 result = dp::ResultCode::Ok;
@@ -474,12 +496,16 @@ struct Server
         }
         else if(action=="drop-action-reply") {unsigned n=0;if(command>>n && n<=32) {drop_action_reply=n;}}
         else if(action=="drop-reboot") {unsigned n=0;if(command>>n && n<=32) {drop_reboot=n;}}
+        else if(action=="drop-confirm") {unsigned n=0;if(command>>n && n<=32) {drop_confirm=n;}}
+        else if(action=="drop-confirm-reply") {unsigned n=0;if(command>>n && n<=32) {drop_confirm_reply=n;}}
+        else if(action=="wires") {unsigned tx=0,rx=0;if(command>>tx>>rx && tx<64 && rx<64) {wire_tx=tx;wire_rx=rx;}}
         else if(action=="stats") {
             std::ofstream output(scenario_file.string()+".stats",std::ios::trunc);
             output<<"prefix "<<prefix_commands<<"\nvalues "<<value_commands<<'\n';
             output<<"disarms "<<disarm_requests<<'\n';
             output<<"reboots "<<reboot_requests<<'\n';
             output<<"actions "<<action_requests<<'\n';
+            output<<"confirms "<<confirm_requests<<'\n';
             for(size_t i=0;i<core->groups().capacity(core::GroupKind::Command);++i) {
                 const auto &g=*core->groups().info(core::GroupKind::Command,uint8_t(i));
                 if(g.configured) {output<<"group "<<i<<' '<<unsigned(g.loop)<<' '<<unsigned(g.count)<<'\n';}
@@ -487,7 +513,7 @@ struct Server
         }
         else if(action=="reboot") {
             if(peer) {peer->recoverPty();}
-            boot();scenario_poll=0;
+            boot();
         }
         std::cout<<"SCENARIO "<<sequence<<' '<<action<<std::endl;
     }
@@ -498,6 +524,12 @@ struct Server
             return;
         }
         scenario();
+        // The end of a trial nobody confirmed (firmware: core_link.cpp).
+        if (core->serviceLink(core_os::nowUs()))
+        {
+            if (peer) { peer->recoverPty(); }
+            boot();
+        }
         if (!core_os::native::bootFileHealthy())
         {
             throw std::runtime_error("crash state persistence failed");
@@ -622,6 +654,16 @@ struct Server
                 }
             });
     }
+    void promotePending()
+    {
+        if (stopping || !pending_peer || (peer && !peer->closed))
+        {
+            return;
+        }
+        pending_timer.cancel();
+        peer = std::move(pending_peer);
+        peer->read();
+    }
     void accept()
     {
         auto next = std::make_shared<Peer>(*this, io);
@@ -634,8 +676,31 @@ struct Server
                                   }
                                   if (!peer || peer->closed)
                                   {
+                                      pending_timer.cancel();
+                                      if (pending_peer)
+                                      {
+                                          pending_peer->close();
+                                          pending_peer.reset();
+                                      }
                                       peer = next;
                                       peer->read();
+                                  }
+                                  else if (!pending_peer)
+                                  {
+                                      // A sequential client may connect before the OS delivers the
+                                      // previous client's EOF; hold it briefly and adopt it once
+                                      // the old peer closes, or reject it if the old peer stays active.
+                                      pending_peer = next;
+                                      pending_timer.expires_after(std::chrono::milliseconds(250));
+                                      pending_timer.async_wait(
+                                          [this, next](auto timer_ec)
+                                          {
+                                              if (!timer_ec && pending_peer == next)
+                                              {
+                                                  pending_peer.reset();
+                                                  next->close();
+                                              }
+                                          });
                                   }
                                   else
                                   {
@@ -647,6 +712,12 @@ struct Server
     void stop()
     {
         stopping = true;
+        pending_timer.cancel();
+        if (pending_peer)
+        {
+            pending_peer->close();
+            pending_peer.reset();
+        }
         if (peer)
         {
             peer->close();
@@ -685,6 +756,10 @@ void Peer::close()
         pty->close(ec);
     }
 #endif
+    if (server.peer.get() == this && server.pending_peer)
+    {
+        asio::post(server.io, [s = &server] { s->promotePending(); });
+    }
 }
 // A device that reboots after its reply leaves that reply readable. Closing a
 // TCP socket with unread input (a frame pipelined behind REBOOT) makes the OS
@@ -701,6 +776,10 @@ void Peer::closeAfterReply()
     draining = true;
     stale.cancel();
     write_deadline.cancel();
+    if (server.peer.get() == this && server.pending_peer)
+    {
+        asio::post(server.io, [s = &server] { s->promotePending(); });
+    }
     asio::error_code ec;
     socket.shutdown(asio::ip::tcp::socket::shutdown_send, ec);
     if (ec)
@@ -802,6 +881,34 @@ void Peer::recoverPty()
 #endif
     close();
 }
+// A PTY passes bytes whatever the rate and has no pins. Pass them only while
+// the host's rate is the running one and the simulated wires are on the running
+// pins; TCP always passes.
+bool Peer::linkPasses() const
+{
+#ifndef _WIN32
+    if (pty)
+    {
+        static constexpr std::pair<speed_t, uint32_t> kRates[] = {
+            {B115200, 115200},   {B230400, 230400},   {B460800, 460800},   {B921600, 921600},
+            {B1000000, 1000000}, {B1500000, 1500000}, {B2000000, 2000000}, {B3000000, 3000000}};
+        const auto &link = server.core->link().running();
+        if (link.tx_pin != server.wire_tx || link.rx_pin != server.wire_rx)
+        {
+            return false;
+        }
+        termios mode{};
+        if (tcgetattr(slave, &mode) != 0)
+        {
+            return false;
+        }
+        const auto speed = cfgetospeed(&mode);
+        return std::any_of(std::begin(kRates), std::end(kRates), [&](const auto &rate)
+                           { return rate.first == speed && rate.second == link.rate(); });
+    }
+#endif
+    return true;
+}
 void Peer::armDeadline()
 {
     write_deadline.cancel();
@@ -896,6 +1003,12 @@ void Peer::write()
 #ifndef _WIN32
     if (pty)
     {
+        if (!linkPasses())
+        {
+            // Sent, but nobody can read it.
+            asio::post(server.io, [handler, n = item.bytes->size()]() mutable { handler(asio::error_code{}, n); });
+            return;
+        }
         asio::async_write(*pty, asio::buffer(*item.bytes), progress, handler);
         return;
     }
@@ -917,7 +1030,7 @@ void Peer::read()
             self->close();
             return;
         }
-        size_t offset = 0;
+        size_t offset = self->linkPasses() ? 0 : n;
         while (offset < n && !self->closed)
         {
             size_t space = 0;
@@ -979,6 +1092,7 @@ int main(int argc, char **argv)
         p::DeviceId device_id{0x02, 0x44, 0x4C, 0, 0, 1};
         bool pty = false, bench = false;
         bool safe_mode=false, test_setting = false;
+        uint32_t link_trial_ms = 0;
         std::filesystem::path scenario_file;
         int64_t fail_after = -1;
         for (int i = 1; i < argc; ++i)
@@ -1017,6 +1131,7 @@ int main(int argc, char **argv)
             else if(arg=="--scenario-file") {scenario_file=value();}
             else if(arg=="--safe-mode") {safe_mode=true;}
             else if(arg=="--test-setting") {test_setting=true;}
+            else if(arg=="--link-trial-ms") {link_trial_ms=drivelink::parseUnsigned(value(),120000);}
             else if (arg == "--fail-writes-after")
             {
                 fail_after = drivelink::parseUnsigned(value());
@@ -1024,7 +1139,8 @@ int main(int argc, char **argv)
             else if (arg == "--help")
             {
                 std::cout << "drivelink-vdev [--state DIR] [--port PORT | --pty] [--allow-crash] "
-                             "[--device-id HEX12] [--fail-writes-after N] [--scenario-file PATH] [--safe-mode] [--test-setting]\n";
+                             "[--device-id HEX12] [--fail-writes-after N] [--scenario-file PATH] [--safe-mode] [--test-setting] "
+                             "[--link-trial-ms N]\n";
                 return 0;
             }
             else
@@ -1035,9 +1151,9 @@ int main(int argc, char **argv)
         std::filesystem::create_directories(state);
         DirectoryLock lock(state / "process.lock");
         p::Sha256Digest baseline_elf{};
-        const auto source_id=drivelink::parseHex(DRIVELINK_BUILD_ID);
+        const auto source_id=drivelink::parseHex(drivelink::vdev::buildId());
         std::copy_n(source_id.begin(),std::min(source_id.size(),baseline_elf.size()),baseline_elf.begin());
-        core_os::native::setOtaBaseline(baseline_elf,DRIVELINK_VDEV_VERSION);
+        core_os::native::setOtaBaseline(baseline_elf,drivelink::vdev::version());
         core_os::native::setOtaDirectory(state);
 #ifdef _WIN32
         TimerResolution timer_resolution;
@@ -1045,6 +1161,7 @@ int main(int argc, char **argv)
         Server s(bench);
         s.scenario_file=scenario_file;
         s.test_setting=test_setting;
+        s.link_trial_ms=link_trial_ms;
         s.device_id = device_id;
         if (core_os::native::openFileStore(s.store, state / "kv") != 0 ||
             core_os::native::openBootFile(state / "boot.state") != 0)

@@ -40,4 +40,4 @@ A duty below one step writes zero. The step count is rounded to a whole number, 
 ## Rules
 
 - It returns `esp_err_t` or `bool` and never reports through `diag`; the calling module reports.
-- It has not run on a real motor yet; see [Deferred hardware checks](../../../plans/host-status.md#deferred-hardware-checks).
+- It has not run on a real motor yet; see [Deferred hardware checks](../../../plans/hardware-checklist.md).

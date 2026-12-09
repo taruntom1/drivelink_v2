@@ -530,6 +530,12 @@ TEST_F(Integration, ConfigureActivateAndReadFiniteValues)
     bringUp(r);
     EXPECT_EQ(r.keys().size(), 14u);
     r.claimAll();
+    for (const auto &key : r.keys())
+    {
+        const auto v = r.value(key);
+        ASSERT_TRUE(v.has_value()) << key << " has no value after activate";
+        EXPECT_TRUE(std::isfinite(*v)) << key << " = " << *v << " after activate";
+    }
     for (int i = 0; i < 60; ++i) { ASSERT_TRUE(r.cycle()) << "read failed in cycle " << i; }
     for (const auto &key : r.keys())
     {

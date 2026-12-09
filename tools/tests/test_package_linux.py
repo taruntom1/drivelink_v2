@@ -1,9 +1,13 @@
 """Hardware-free checks of the .deb packaging helpers (no builds, no dpkg)."""
+import io
 from pathlib import Path
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import package_linux
@@ -139,7 +143,8 @@ class ControlTest(unittest.TestCase):
         owned = {}
         for package in package_linux.PACKAGES:
             paths = [f'usr/bin/{p}' for p in package.programs] + list(package.files) + [
-                f'usr/share/{package.name}/LICENSE.txt', f'usr/share/doc/{package.name}/copyright']
+                f'usr/share/{package.name}/LICENSE.txt', f'usr/share/{package.name}/NOTICE.txt',
+                f'usr/share/doc/{package.name}/copyright']
             for path in paths:
                 self.assertNotIn(path, owned, f'{package.name} and {owned.get(path)}')
                 owned[path] = package.name
@@ -199,6 +204,80 @@ class BundledTest(unittest.TestCase):
 
     def test_lf(self):
         self.assertEqual(package_linux.lf('a\r\nb\n'), 'a\nb\n')
+
+
+class SplitModeCliTest(unittest.TestCase):
+    def test_stage_only_smoke_only_and_pack_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            build_dir = root / 'build'
+            out = root / 'debs'
+            pkgs = [CLI, AGENT]
+
+            def fake_run(argv, **kwargs):
+                return subprocess.CompletedProcess(argv, 0, stdout='amd64\n', stderr='')
+
+            with mock.patch.object(package_linux.sys, 'platform', 'linux'), \
+                    mock.patch.object(package_linux, 'os_release', return_value=('ubuntu', '24.04')), \
+                    mock.patch.object(package_linux, 'check_tools'), \
+                    mock.patch.object(package_linux, 'run', side_effect=fake_run), \
+                    mock.patch.object(package_linux.version, 'full', return_value='0.3.2'):
+                # Missing stage directories fail cleanly in --smoke-only and --pack-only.
+                self.assertEqual(
+                    package_linux.main(['--build-dir', str(build_dir), '--out', str(out), '--smoke-only']), 1)
+                self.assertEqual(
+                    package_linux.main(['--build-dir', str(build_dir), '--out', str(out), '--pack-only']), 1)
+
+                with mock.patch.object(package_linux, 'build') as build_m, \
+                        mock.patch.object(package_linux, 'stage', side_effect=lambda p, bd, v: bd / 'deb' / p.name) as stage_m, \
+                        mock.patch.object(package_linux, 'check_bundled') as bundled_m, \
+                        mock.patch.object(package_linux, 'smoke') as smoke_m, \
+                        mock.patch.object(package_linux, 'smoke_agent') as smoke_agent_m, \
+                        mock.patch.object(package_linux, 'make_deb') as deb_m:
+                    code = package_linux.main([
+                        '--build-dir', str(build_dir), '--out', str(out), '--stage-only',
+                    ])
+                self.assertEqual(code, 0)
+                build_m.assert_called_once()
+                self.assertEqual(stage_m.call_count, len(pkgs))
+                bundled_m.assert_called_once()
+                smoke_m.assert_not_called()
+                smoke_agent_m.assert_not_called()
+                deb_m.assert_not_called()
+
+                for p in pkgs:
+                    (build_dir / 'deb' / p.name / 'usr/bin').mkdir(parents=True)
+                    for prog in p.programs:
+                        (build_dir / 'deb' / p.name / 'usr/bin' / prog).write_bytes(b'')
+                with mock.patch.object(package_linux, 'smoke') as smoke_m, \
+                        mock.patch.object(package_linux, 'smoke_agent') as smoke_agent_m, \
+                        mock.patch.object(package_linux, 'make_deb') as deb_m:
+                    code = package_linux.main([
+                        '--build-dir', str(build_dir), '--out', str(out), '--smoke-only',
+                    ])
+                self.assertEqual(code, 0)
+                smoke_m.assert_called_once()
+                smoke_agent_m.assert_called_once()
+                deb_m.assert_not_called()
+
+                out.mkdir(parents=True, exist_ok=True)
+                stale = out / 'stale.deb'
+                stale.write_bytes(b'old')
+                with mock.patch.object(package_linux, 'smoke') as smoke_m, \
+                        mock.patch.object(package_linux, 'make_deb') as deb_m:
+                    code = package_linux.main([
+                        '--build-dir', str(build_dir), '--out', str(out), '--pack-only',
+                    ])
+                self.assertEqual(code, 0)
+                self.assertFalse(stale.exists())
+                smoke_m.assert_not_called()
+                self.assertEqual(deb_m.call_count, len(pkgs))
+
+    def test_mutually_exclusive_split_flags_rejected(self):
+        for bad in (['--stage-only', '--smoke-only'], ['--smoke-only', '--pack-only']):
+            with self.subTest(bad=bad), mock.patch('sys.stderr', new=io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    package_linux.main(bad)
 
 
 if __name__ == '__main__':

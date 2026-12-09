@@ -13,6 +13,8 @@
 | [rtos_util](components/rtos_util/README.md) | FreeRTOS task, timer and delay helpers. |
 | [mod_motor](components/mod_motor/README.md) | Motor actuator, encoder feedback and cascade controller module types. |
 | [motor_hal](components/motor_hal/README.md) | MCPWM peripheral allocation and motor output. |
+| [mod_servo](components/mod_servo/README.md) | Positional RC PWM servo actuator module type (`actuator.servo_pwm`). |
+| [servo_hal](components/servo_hal/README.md) | LEDC peripheral pool and 14-bit servo PWM output. |
 | [rotary_encoder_hal](components/rotary_encoder_hal/README.md) | PCNT peripheral allocation and quadrature counting. |
 | [pid](components/pid/README.md) | Header-only PID kernel used by the controller. |
 | [mod_imu_bno055](components/mod_imu_bno055/README.md) | BNO055 sensor integration and calibration. |
@@ -22,9 +24,9 @@
 
 | Change | Source of truth |
 |---|---|
-| Build-time pins, queue depths or task stacks | The owning component's Kconfig, for example [uart_comm/Kconfig](components/uart_comm/Kconfig). |
+| UART port, queue depths or task stacks | The owning component's Kconfig, for example [uart_comm/Kconfig](components/uart_comm/Kconfig). |
 | Wire message or stream channel ID | [Protocol registry](../protocol/defs/registry.yaml). |
-| Capacity limits, diagnostic timing, device loop rates, persistent module parameters or layout | Device configuration, edited over UART and saved to NVS. See the [core configuration contract](../docs/protocol/core.md). |
+| Serial link rate and pins, capacity limits, diagnostic timing, device loop rates, persistent module parameters or layout | Device configuration, edited over UART and saved to NVS. See the [core configuration contract](../docs/protocol/core.md). |
 
 ## Build, test and release
 

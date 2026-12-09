@@ -1,0 +1,149 @@
+---
+---
+
+<figure class="dl-diagram not-content">
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 780 370"
+    fill="none"
+    role="img"
+    aria-label="ROS 2 control and diagnostics integration with DriveLink: Teleop or Nav2 publishes TwistStamped /cmd_vel with 0.25 s timeout to diff_drive_controller (/odom), alongside joint_state_broadcaster (/joint_states) and imu_sensor_broadcaster (/imu) inside controller_manager at 100 Hz; drivelink_hardware/DriveLinkSystem holds the agent control lease (client_kind=Ros) over local TCP port 47620, while drivelink_diagnostics runs in parallel as an observer publishing /diagnostics at 5 Hz and serving ~/ack_fault and ~/recover; drivelink-agent bridges UART0 to the ESP32-S3 running 1000 Hz control and 100 Hz sensor loops"
+  >
+    <defs>
+      <pattern id="ros-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1" fill="var(--dg-grid)" />
+      </pattern>
+      <marker id="ros-arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-cyan-stroke)" />
+      </marker>
+      <marker id="ros-arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-violet-stroke)" />
+      </marker>
+      <marker id="ros-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-emerald-stroke)" />
+      </marker>
+      <marker id="ros-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-amber-stroke)" />
+      </marker>
+    </defs>
+
+    <!-- Dot-grid canvas -->
+    <rect x="0" y="0" width="780" height="370" rx="10" fill="var(--dg-canvas)" />
+    <rect x="0" y="0" width="780" height="370" rx="10" fill="url(#ros-dots)" />
+
+    <!-- Top header -->
+    <text x="20" y="23" fill="var(--dg-muted)" font-size="10.5" font-weight="700" letter-spacing="0.08em">ROS 2 CONTROL &amp; DIAGNOSTICS STACK</text>
+    <text x="760" y="23" text-anchor="end" class="dg-mono" fill="var(--dg-muted)" font-size="9.5">ROS 2 LYRICAL / JAZZY · PI 5 + ESP32-S3</text>
+
+    <!-- ================================================================ -->
+    <!-- Tier 1: Teleop/Nav2 & ros2_control Controllers                   -->
+    <!-- ================================================================ -->
+    <!-- Teleop / Nav2 -->
+    <rect x="16" y="36" width="166" height="66" rx="9" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.4" />
+    <text x="99" y="56" text-anchor="middle" fill="var(--dg-text)" font-size="11" font-weight="700">Teleop / Nav2</text>
+    <text x="99" y="73" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="9">/cmd_vel (TwistStamped)</text>
+    <text x="99" y="90" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.5">cmd_vel_timeout: 0.25 s</text>
+
+    <!-- Arrow Teleop -> diff_drive_controller -->
+    <path d="M 182 69 L 210 69" stroke="var(--dg-cyan-stroke)" stroke-width="1.7" marker-end="url(#ros-arr-cyan)" />
+
+    <!-- diff_drive_controller -->
+    <rect x="214" y="36" width="176" height="66" rx="9" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.4" />
+    <text x="302" y="56" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.6" font-weight="700">diff_drive_controller</text>
+    <text x="302" y="73" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.8">Publishes /odom &amp; TF</text>
+    <text x="302" y="90" text-anchor="middle" fill="var(--dg-muted)" font-size="8.6">Commands wheel velocity</text>
+
+    <!-- joint_state_broadcaster -->
+    <rect x="400" y="36" width="178" height="66" rx="9" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.4" />
+    <text x="489" y="56" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.4" font-weight="700">joint_state_broadcaster</text>
+    <text x="489" y="73" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.8">Publishes /joint_states</text>
+    <text x="489" y="90" text-anchor="middle" fill="var(--dg-muted)" font-size="8.6">Joint position &amp; velocity</text>
+
+    <!-- imu_sensor_broadcaster -->
+    <rect x="588" y="36" width="176" height="66" rx="9" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.4" />
+    <text x="676" y="56" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="9.4" font-weight="700">imu_sensor_broadcaster</text>
+    <text x="676" y="73" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.8">Publishes /imu</text>
+    <text x="676" y="90" text-anchor="middle" fill="var(--dg-muted)" font-size="8.6">Quat · gyro · linear accel</text>
+
+    <!-- Connectors Tier 1 <-> controller_manager -->
+    <path d="M 302 105 L 302 126" stroke="var(--dg-violet-stroke)" stroke-width="1.6" marker-start="url(#ros-arr-violet)" marker-end="url(#ros-arr-violet)" />
+    <path d="M 454 105 L 454 126" stroke="var(--dg-violet-stroke)" stroke-width="1.6" marker-start="url(#ros-arr-violet)" marker-end="url(#ros-arr-violet)" />
+    <path d="M 676 102 L 676 111 Q 676 115 670 115 L 490 115 Q 484 115 484 121 L 484 126" stroke="var(--dg-violet-stroke)" stroke-width="1.5" marker-end="url(#ros-arr-violet)" />
+
+    <!-- ================================================================ -->
+    <!-- Tier 2: controller_manager + DriveLinkSystem | Diagnostics       -->
+    <!-- ================================================================ -->
+    <!-- controller_manager outer box -->
+    <rect x="16" y="130" width="484" height="94" rx="10" fill="var(--dg-violet-bg)" fill-opacity="0.34" stroke="var(--dg-violet-stroke)" stroke-width="1.4" />
+    <text x="30" y="150" class="dg-mono" fill="var(--dg-violet-text)" font-size="10" font-weight="700">controller_manager</text>
+    <rect x="412" y="137" width="76" height="18" rx="9" fill="var(--dg-pill-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1" />
+    <text x="450" y="149.5" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.8" font-weight="600">100 Hz</text>
+
+    <!-- Inner DriveLinkSystem plugin -->
+    <rect x="28" y="160" width="460" height="54" rx="8" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.4" />
+    <text x="258" y="180" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.5" font-weight="700">drivelink_hardware/DriveLinkSystem</text>
+    <text x="258" y="198" text-anchor="middle" class="dg-mono" fill="var(--dg-emerald-text)" font-size="8.8">Lease holder (client_kind=Ros) · arms on cmd claim, disarms on release</text>
+
+    <!-- Recovery service connector: drivelink_diagnostics -> controller_manager -->
+    <path d="M 526 177 L 504 177" stroke="var(--dg-cyan-stroke)" stroke-width="1.5" stroke-dasharray="3 2" marker-end="url(#ros-arr-cyan)" />
+
+    <!-- drivelink_diagnostics observer node -->
+    <rect x="526" y="130" width="238" height="94" rx="10" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.4" />
+    <text x="645" y="150" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="10.5" font-weight="700">drivelink_diagnostics</text>
+    <text x="645" y="167" text-anchor="middle" fill="var(--dg-cyan-text)" font-size="9">Parallel observer node (no lease)</text>
+    <text x="645" y="185" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="8.8">/diagnostics (5 Hz)</text>
+    <text x="645" y="203" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.8">~/ack_fault · ~/recover</text>
+
+    <!-- ================================================================ -->
+    <!-- Connectors Tier 2 <-> Tier 3 (y=224..274)                        -->
+    <!-- ================================================================ -->
+    <!-- DriveLinkSystem <-> drivelink-agent -->
+    <path d="M 258 227 L 258 271" stroke="var(--dg-emerald-stroke)" stroke-width="1.8" marker-start="url(#ros-arr-emerald)" marker-end="url(#ros-arr-emerald)" />
+    <rect x="164" y="238" width="188" height="20" rx="5" fill="var(--dg-pill-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1" />
+    <text x="258" y="251.5" text-anchor="middle" class="dg-mono" fill="var(--dg-emerald-text)" font-size="8.6" font-weight="600">Local TCP :47620 (lease)</text>
+
+    <!-- drivelink_diagnostics <-> drivelink-agent -->
+    <path d="M 645 227 L 645 242 Q 645 248 639 248 L 386 248 Q 380 248 380 254 L 380 271" stroke="var(--dg-cyan-stroke)" stroke-width="1.6" stroke-dasharray="4 3" marker-start="url(#ros-arr-cyan)" marker-end="url(#ros-arr-cyan)" />
+    <rect x="418" y="238" width="194" height="20" rx="5" fill="var(--dg-pill-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1" />
+    <text x="515" y="251.5" text-anchor="middle" class="dg-mono" fill="var(--dg-cyan-text)" font-size="8.6">Local TCP :47620 (observer)</text>
+
+    <!-- ================================================================ -->
+    <!-- Tier 3: Safety Note, drivelink-agent & ESP32-S3                  -->
+    <!-- ================================================================ -->
+    <!-- Safety note box -->
+    <rect x="16" y="274" width="128" height="82" rx="9" fill="var(--dg-rose-bg)" fill-opacity="0.55" stroke="var(--dg-rose-stroke)" stroke-width="1.2" />
+    <text x="80" y="294" text-anchor="middle" fill="var(--dg-rose-text)" font-size="9" font-weight="700" letter-spacing="0.06em">SAFE STOP</text>
+    <text x="80" y="311" text-anchor="middle" fill="var(--dg-text)" font-size="8.8">Controller stop or</text>
+    <text x="80" y="325" text-anchor="middle" fill="var(--dg-text)" font-size="8.8">stale state disarms</text>
+    <text x="80" y="339" text-anchor="middle" fill="var(--dg-rose-text)" font-size="8.8">ESP32-S3 outputs.</text>
+
+    <!-- drivelink-agent -->
+    <rect x="158" y="274" width="262" height="82" rx="10" fill="var(--dg-emerald-bg)" stroke="var(--dg-emerald-stroke)" stroke-width="1.5" />
+    <text x="289" y="297" text-anchor="middle" class="dg-mono" fill="var(--dg-text)" font-size="11.5" font-weight="700">drivelink-agent</text>
+    <text x="289" y="315" text-anchor="middle" class="dg-mono" fill="var(--dg-emerald-text)" font-size="8.8">127.0.0.1:47620 · /etc/drivelink/token</text>
+    <text x="289" y="333" text-anchor="middle" fill="var(--dg-muted)" font-size="9">Routes ROS lease + diagnostics + GUI</text>
+    <text x="289" y="347" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.4">Serial port owner (/dev/ttyAMA0)</text>
+
+    <!-- Connector: Agent <-> ESP32-S3 -->
+    <path d="M 423 315 L 499 315" stroke="var(--dg-amber-stroke)" stroke-width="1.8" marker-start="url(#ros-arr-amber)" marker-end="url(#ros-arr-amber)" />
+    <rect x="431" y="287" width="60" height="22" rx="5" fill="var(--dg-pill-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1" />
+    <text x="461" y="301" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="8.3" font-weight="600">UART0</text>
+
+    <!-- ESP32-S3 -->
+    <rect x="502" y="274" width="262" height="82" rx="10" fill="var(--dg-amber-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1.5" />
+    <text x="633" y="297" text-anchor="middle" fill="var(--dg-text)" font-size="11.5" font-weight="700">ESP32-S3 Controller</text>
+    <text x="633" y="315" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="8.8">Core 1: control 1000 Hz (PID + PWM)</text>
+    <text x="633" y="333" text-anchor="middle" class="dg-mono" fill="var(--dg-muted)" font-size="8.8">Core 0: sensor 100 Hz (BNO055 IMU)</text>
+    <text x="633" y="347" text-anchor="middle" fill="var(--dg-muted)" font-size="8.5">Hard real-time closed loop stays on MCU</text>
+  </svg>
+  <figcaption class="dl-diagram__caption">
+    <span><strong>ROS 2 coordinates high-level motion at 100 Hz while the ESP32-S3 holds the 1000 Hz motor loop.</strong> <code class="dg-mono">DriveLinkSystem</code> owns the agent lease, and <code class="dg-mono">drivelink_diagnostics</code> observes faults and orchestrates <code class="dg-mono">~/ack_fault</code> and <code class="dg-mono">~/recover</code>.</span>
+    <div class="dl-diagram__legend" aria-hidden="true">
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--violet"></span>ros2_control &amp; controllers</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--emerald"></span>DriveLinkSystem &amp; agent lease</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--cyan"></span>Teleop / Nav2 &amp; diagnostics observer</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--amber"></span>UART0 &amp; ESP32-S3 RT loops</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--rose"></span>Automatic disarm safety rule</span>
+    </div>
+  </figcaption>
+</figure>

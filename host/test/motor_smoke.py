@@ -57,13 +57,17 @@ PWM_FREQS = [5000, 10000, 20000, 33000, 50000, 100000]
 def retryable_rejection(command, result):
     """Test harness only: these explicit rejections guarantee no effect.
 
-    A group publisher can lose its single atomic claim to the loop. Unknown
-    outcomes/timeouts and opaque module-action Busy responses are not retried.
+    A group publisher can lose its single atomic claim to the loop, and
+    `arm`/`ack-fault` can hit DisarmRaced from Core::monitor()'s disarmed
+    kStopping sweep or a settling disarm. Unknown outcomes/timeouts and opaque
+    module-action Busy responses are not retried.
     """
     if result.get('result') != 5:
         return False
     if result.get('detail') == 15:  # Withdrawn, before application
         return True
+    if result.get('detail') == 42 and command[0] in ('arm', 'ack-fault'):
+        return True  # DisarmRaced: kStopping sweep or settling disarm, before application
     return result.get('detail') == 14 and command[0] in (
         'sub-config', 'sub-enable', 'sub-clear', 'cmd-config', 'cmd-clear')
 

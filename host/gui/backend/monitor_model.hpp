@@ -68,8 +68,7 @@ QString hzText(double hz);
 // "200 Hz (divider 5)".
 QString rateLabel(uint32_t loopRateHz, uint16_t divider);
 
-// Link budget (host-architecture "Link budget"). A stream is one
-// subscription group at its rate.
+// See host/gui/README.md for the Monitor link budget.
 struct LinkStream {
     uint8_t loop=0;
     uint16_t divider=1;

@@ -1,0 +1,6241 @@
+{
+  "version": "0.3.2",
+  "releaseMode": false,
+  "projectUrl": "https://github.com/drivelinkorg/drivelink_v2",
+  "releaseUrl": "https://github.com/drivelinkorg/drivelink_v2/releases/tag/v0.3.2",
+  "basePath": "/drivelink_v2",
+  "aptUrl": "https://drivelinkorg.github.io/drivelink_v2",
+  "fingerprint": "0B7A BAC1 B5A9 95FB 3512 E068 6964 AFD8 333B B3D6",
+  "fingerprintIsOfficial": true,
+  "fingerprintUrl": "https://github.com/drivelinkorg/drivelink_v2/blob/v0.3.2/packaging/apt/FINGERPRINT",
+  "assets": {
+    "windows": {
+      "filename": "DriveLink-0.3.2-setup.exe",
+      "label": "Download the Windows installer",
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/DriveLink-0.3.2-setup.exe"
+    },
+    "gui_amd64": {
+      "filename": "drivelink_0.3.2~ubuntu26.04_amd64.deb",
+      "label": "Download the amd64 package",
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/drivelink_0.3.2.ubuntu26.04_amd64.deb"
+    },
+    "gui_arm64": {
+      "filename": "drivelink_0.3.2~ubuntu26.04_arm64.deb",
+      "label": "Download the arm64 package",
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/drivelink_0.3.2.ubuntu26.04_arm64.deb"
+    },
+    "cli_amd64": {
+      "filename": "drivelink-cli_0.3.2~ubuntu26.04_amd64.deb",
+      "label": "Download the amd64 dependency",
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/drivelink-cli_0.3.2.ubuntu26.04_amd64.deb"
+    },
+    "cli_arm64": {
+      "filename": "drivelink-cli_0.3.2~ubuntu26.04_arm64.deb",
+      "label": "Download the arm64 dependency",
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/drivelink-cli_0.3.2.ubuntu26.04_arm64.deb"
+    },
+    "firmware": {
+      "filename": "drivelink-firmware-0.3.2.zip",
+      "label": "Download the firmware zip",
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/drivelink-firmware-0.3.2.zip"
+    },
+    "checksums": {
+      "filename": "SHA256SUMS",
+      "label": "Download SHA256SUMS",
+      "url": "https://github.com/drivelinkorg/drivelink_v2/releases/download/v0.3.2/SHA256SUMS"
+    }
+  },
+  "esptool": {
+    "command": "-m esptool --chip esp32s3 -p PORT -b 921600 write_flash --flash_mode dio --flash_size 16MB --flash_freq 80m 0x0 drivelink-merged.bin",
+    "flashMode": "dio",
+    "flashSize": "16MB",
+    "flashFreq": "80m",
+    "mergedFile": "drivelink-merged.bin"
+  },
+  "flasher": {
+    "available": false,
+    "version": null,
+    "manifestUrl": "/drivelink_v2/flash/manifest.json",
+    "scriptUrl": "/drivelink_v2/esp-web-tools/install-button.js"
+  },
+  "screenshots": {
+    "connect": {
+      "alt": "The Connect page has separate Serial and Agent tabs.",
+      "caption": "Connect to your controller with the DriveLink desktop app.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/connect-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/connect-dark.png"
+    },
+    "device": {
+      "alt": "The Device page lists the controller status and firmware version.",
+      "caption": "See the controller’s status and firmware version in the app.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/device-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/device-dark.png"
+    },
+    "device-settings": {
+      "alt": "Device settings lists the limits with a pending limits.loops change, Current 4 to Pending 6, after reboot.",
+      "caption": "A staged capacity limit waits for Save and reboot. The Limits card still shows the running value.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/device-settings-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/device-settings-dark.png"
+    },
+    "layout-add-instance": {
+      "alt": "The Add instance dialog lists module types and their compatible loops.",
+      "caption": "Choose a module type and the loop it will run on.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/layout-add-instance-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/layout-add-instance-dark.png"
+    },
+    "layout-review": {
+      "alt": "The Layout review lists staged changes with their old and new values.",
+      "caption": "Review pending changes before saving and rebooting.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/layout-review-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/layout-review-dark.png"
+    },
+    "monitor-command-disarmed": {
+      "alt": "The Manual command card shows duty_sp and velocity_sp while disarmed.",
+      "caption": "Set up the duty input while disarmed. The example uses a simulated drive.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/monitor-command-disarmed-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/monitor-command-disarmed-dark.png"
+    },
+    "monitor": {
+      "alt": "The Monitor plots show live traces beside the signal list and Manual command card.",
+      "caption": "Monitor plots and manual commands on a simulated drive.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/monitor-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/monitor-dark.png"
+    },
+    "tune": {
+      "alt": "The Tune page shows step traces with the target and measured velocity.",
+      "caption": "Compare step runs on the same plot.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/tune-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/tune-dark.png"
+    },
+    "tune-identify": {
+      "alt": "Plant identification shows a fitted response and suggested PI gains.",
+      "caption": "A simulated response and its fit. Use the duty you verified on your own bench.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/tune-identify-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/tune-identify-dark.png"
+    },
+    "layout-calibration-applied": {
+      "alt": "The Calibration tab shows four levels at 3 and the sensor orientation.",
+      "caption": "A simulated IMU with four calibration levels at 3.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/layout-calibration-applied-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/layout-calibration-applied-dark.png"
+    },
+    "update-confirmed": {
+      "alt": "The firmware update dialog shows Confirmed after reconnecting.",
+      "caption": "The example virtual device has booted and confirmed its new image.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/update-confirmed-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/update-confirmed-dark.png"
+    },
+    "remote-agent-found": {
+      "alt": "The Agent tab lists an agent found on the local network.",
+      "caption": "Select a discovered agent to fill in its address.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/remote-agent-found-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/remote-agent-found-dark.png"
+    },
+    "remote-agent": {
+      "alt": "The Agent tab lists the available devices and their connection state.",
+      "caption": "Choose an online device from the agent’s list.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/remote-agent-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/remote-agent-dark.png"
+    },
+    "remote-monitor-observer": {
+      "alt": "Monitor shows live data while ROS holds the control lease.",
+      "caption": "You can watch the device while another client controls it.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/remote-monitor-observer-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/remote-monitor-observer-dark.png"
+    },
+    "remote-take-ros": {
+      "alt": "The Take lease confirmation identifies ROS as the current holder.",
+      "caption": "A takeover stops the current holder. Confirm only when it is safe to stop.",
+      "available": false,
+      "lightUrl": "/drivelink_v2/images/screenshots/remote-take-ros-light.png",
+      "darkUrl": "/drivelink_v2/images/screenshots/remote-take-ros-dark.png"
+    }
+  },
+  "protocol": {
+    "descriptorHash": "0x72008A95",
+    "systemTypeId": "0x00",
+    "loopTypeId": "0x05",
+    "msgTypes": [
+      {
+        "value": 1,
+        "valueHex": "0x01",
+        "name": "core_command",
+        "class": "command",
+        "direction": "host to ESP",
+        "description": "Core command (family, op). Not used until F3."
+      },
+      {
+        "value": 2,
+        "valueHex": "0x02",
+        "name": "time_request",
+        "class": "command",
+        "direction": "host to ESP",
+        "description": "Host time ping, answered directly in RX."
+      },
+      {
+        "value": 3,
+        "valueHex": "0x03",
+        "name": "disarm",
+        "class": "command",
+        "direction": "host to ESP",
+        "description": "DISARM fast path, handled in the RX callback and never queued."
+      },
+      {
+        "value": 35,
+        "valueHex": "0x23",
+        "name": "diag_query",
+        "class": "command",
+        "direction": "host to ESP",
+        "description": "diag query: GetInfo, GetEntries, Clear."
+      },
+      {
+        "value": 48,
+        "valueHex": "0x30",
+        "name": "agent_command",
+        "class": "command",
+        "direction": "host to agent",
+        "description": "Agent command (op): hello, device list, lease, client list, time ping. Answered by the agent, never forwarded."
+      },
+      {
+        "value": 65,
+        "valueHex": "0x41",
+        "name": "core_response",
+        "class": "response",
+        "direction": "ESP to host",
+        "description": "Answer to a core command."
+      },
+      {
+        "value": 66,
+        "valueHex": "0x42",
+        "name": "time_response",
+        "class": "response",
+        "direction": "ESP to host",
+        "description": "Time reply with monotonic RX and TX-submission timestamps."
+      },
+      {
+        "value": 99,
+        "valueHex": "0x63",
+        "name": "diag_query_response",
+        "class": "response",
+        "direction": "ESP to host",
+        "description": "Answer to a diag query."
+      },
+      {
+        "value": 112,
+        "valueHex": "0x70",
+        "name": "agent_response",
+        "class": "response",
+        "direction": "agent to host",
+        "description": "Answer to an agent command."
+      },
+      {
+        "value": 128,
+        "valueHex": "0x80",
+        "name": "status_stream",
+        "class": "stream",
+        "direction": "ESP to host",
+        "description": "System status stream, also the heartbeat."
+      },
+      {
+        "value": 192,
+        "valueHex": "0xC0",
+        "name": "diag_event",
+        "class": "event",
+        "direction": "ESP to host",
+        "description": "diag events: Record, CounterDelta, Cleared, Boot."
+      },
+      {
+        "value": 193,
+        "valueHex": "0xC1",
+        "name": "core_event",
+        "class": "event",
+        "direction": "ESP to host",
+        "description": "Core events: capture done, test signal done, layout applied, OTA state, arm state change."
+      },
+      {
+        "value": 240,
+        "valueHex": "0xF0",
+        "name": "agent_event",
+        "class": "event",
+        "direction": "agent to host",
+        "description": "Agent events: closing, lease change, clock model, history."
+      }
+    ],
+    "channelRanges": [
+      {
+        "name": "sub_groups",
+        "symbol": "SubGroup",
+        "first": 129,
+        "firstHex": "0x81",
+        "last": 159,
+        "lastHex": "0x9F",
+        "usableCount": 31,
+        "direction": "ESP to host",
+        "description": "Subscription groups 0-30."
+      },
+      {
+        "name": "cmd_groups",
+        "symbol": "CmdGroup",
+        "first": 160,
+        "firstHex": "0xA0",
+        "last": 191,
+        "lastHex": "0xBF",
+        "usableCount": 32,
+        "direction": "host to ESP",
+        "description": "Command groups 0-31."
+      }
+    ],
+    "results": [
+      {
+        "code": 0,
+        "name": "Ok"
+      },
+      {
+        "code": 1,
+        "name": "InvalidArgument"
+      },
+      {
+        "code": 2,
+        "name": "NotFound"
+      },
+      {
+        "code": 3,
+        "name": "Exists"
+      },
+      {
+        "code": 4,
+        "name": "NoMemory"
+      },
+      {
+        "code": 5,
+        "name": "Busy"
+      },
+      {
+        "code": 6,
+        "name": "Armed"
+      },
+      {
+        "code": 7,
+        "name": "NotArmed"
+      },
+      {
+        "code": 8,
+        "name": "PendingReboot"
+      },
+      {
+        "code": 9,
+        "name": "Fault"
+      }
+    ],
+    "details": [
+      {
+        "code": 0,
+        "name": "None"
+      },
+      {
+        "code": 1,
+        "name": "UnknownRef"
+      },
+      {
+        "code": 2,
+        "name": "UnknownType"
+      },
+      {
+        "code": 3,
+        "name": "WrongKind"
+      },
+      {
+        "code": 4,
+        "name": "WrongType"
+      },
+      {
+        "code": 5,
+        "name": "AlreadyBound"
+      },
+      {
+        "code": 6,
+        "name": "NullStorage"
+      },
+      {
+        "code": 7,
+        "name": "ReadOnly"
+      },
+      {
+        "code": 8,
+        "name": "LockedWhileArmed"
+      },
+      {
+        "code": 9,
+        "name": "Unsupported"
+      },
+      {
+        "code": 10,
+        "name": "BadValue"
+      },
+      {
+        "code": 11,
+        "name": "BadEnum"
+      },
+      {
+        "code": 12,
+        "name": "NonFiniteFloat"
+      },
+      {
+        "code": 13,
+        "name": "CrossLoopBatch"
+      },
+      {
+        "code": 14,
+        "name": "StagingBusy"
+      },
+      {
+        "code": 15,
+        "name": "Withdrawn"
+      },
+      {
+        "code": 16,
+        "name": "BatchTooLarge"
+      },
+      {
+        "code": 17,
+        "name": "DuplicateRef"
+      },
+      {
+        "code": 18,
+        "name": "BufferTooSmall"
+      },
+      {
+        "code": 19,
+        "name": "TimerFailed"
+      },
+      {
+        "code": 20,
+        "name": "LoopMismatch"
+      },
+      {
+        "code": 21,
+        "name": "LabelInUse"
+      },
+      {
+        "code": 22,
+        "name": "BadLabel"
+      },
+      {
+        "code": 23,
+        "name": "GpioConflict"
+      },
+      {
+        "code": 24,
+        "name": "GpioNotAllowed"
+      },
+      {
+        "code": 25,
+        "name": "BadRef"
+      },
+      {
+        "code": 26,
+        "name": "WiringCycle"
+      },
+      {
+        "code": 27,
+        "name": "Referenced"
+      },
+      {
+        "code": 28,
+        "name": "DependencyMissing"
+      },
+      {
+        "code": 29,
+        "name": "SafeMode"
+      },
+      {
+        "code": 30,
+        "name": "Capacity"
+      },
+      {
+        "code": 31,
+        "name": "NotAtBoot"
+      },
+      {
+        "code": 32,
+        "name": "StartFailed"
+      },
+      {
+        "code": 33,
+        "name": "NoSavedConfig"
+      },
+      {
+        "code": 34,
+        "name": "StorageFailed"
+      },
+      {
+        "code": 35,
+        "name": "ReservedType"
+      },
+      {
+        "code": 36,
+        "name": "DuplicateType"
+      },
+      {
+        "code": 37,
+        "name": "NoFactory"
+      },
+      {
+        "code": 38,
+        "name": "FaultLatched"
+      },
+      {
+        "code": 39,
+        "name": "BlocksArm"
+      },
+      {
+        "code": 40,
+        "name": "LayoutInvalid"
+      },
+      {
+        "code": 41,
+        "name": "NoCommandGroup"
+      },
+      {
+        "code": 42,
+        "name": "DisarmRaced"
+      },
+      {
+        "code": 43,
+        "name": "FaultActive"
+      },
+      {
+        "code": 44,
+        "name": "MonitorUnavailable"
+      },
+      {
+        "code": 45,
+        "name": "RebootPending"
+      },
+      {
+        "code": 46,
+        "name": "WrongState"
+      },
+      {
+        "code": 47,
+        "name": "OtaActive"
+      },
+      {
+        "code": 48,
+        "name": "OtaPendingConfirm"
+      },
+      {
+        "code": 49,
+        "name": "OtaOffset"
+      },
+      {
+        "code": 50,
+        "name": "OtaHash"
+      },
+      {
+        "code": 51,
+        "name": "OtaImage"
+      },
+      {
+        "code": 52,
+        "name": "OtaBackend"
+      },
+      {
+        "code": 53,
+        "name": "OtaCommitted"
+      },
+      {
+        "code": 54,
+        "name": "AgentVersion"
+      },
+      {
+        "code": 55,
+        "name": "BadToken"
+      },
+      {
+        "code": 56,
+        "name": "UnknownDevice"
+      },
+      {
+        "code": 57,
+        "name": "DeviceOffline"
+      },
+      {
+        "code": 58,
+        "name": "LeaseRequired"
+      },
+      {
+        "code": 59,
+        "name": "LinkTrialActive"
+      },
+      {
+        "code": 60,
+        "name": "NoLinkTrial"
+      },
+      {
+        "code": 61,
+        "name": "NotEnoughMemory"
+      }
+    ],
+    "diagnostics": [
+      {
+        "source": "system",
+        "sourceId": 1,
+        "sourceIdHex": "0x01",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "ManagerStartFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "manager id (1 motor_manager, retired in F5b; 2 time_sync, 3 imu retired in F6)",
+        "arg1": "unused",
+        "description": "A manager failed to start. It is left out, and the rest of the firmware keeps running."
+      },
+      {
+        "source": "system",
+        "sourceId": 1,
+        "sourceIdHex": "0x01",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "PeriodicSyncStartFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "unused",
+        "arg1": "unused",
+        "description": "time_sync started, but its periodic sync task did not. esp_err gives the reason."
+      },
+      {
+        "source": "uart_comm",
+        "sourceId": 2,
+        "sourceIdHex": "0x02",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "CrcError",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A frame candidate with a valid header was rejected for a CRC16 mismatch."
+      },
+      {
+        "source": "uart_comm",
+        "sourceId": 2,
+        "sourceIdHex": "0x02",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "PartialFrame",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A partial frame was dropped because the sender stopped mid-frame."
+      },
+      {
+        "source": "uart_comm",
+        "sourceId": 2,
+        "sourceIdHex": "0x02",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "FrameOrParityError",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The UART reported a framing or parity error."
+      },
+      {
+        "source": "uart_comm",
+        "sourceId": 2,
+        "sourceIdHex": "0x02",
+        "code": 4,
+        "codeHex": "0x0004",
+        "name": "RxOverflow",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The RX hardware FIFO overflowed or the ring buffer was full."
+      },
+      {
+        "source": "uart_comm",
+        "sourceId": 2,
+        "sourceIdHex": "0x02",
+        "code": 5,
+        "codeHex": "0x0005",
+        "name": "LengthError",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A frame candidate with a valid header CRC was rejected because LEN exceeded the maximum payload."
+      },
+      {
+        "source": "uart_comm",
+        "sourceId": 2,
+        "sourceIdHex": "0x02",
+        "code": 6,
+        "codeHex": "0x0006",
+        "name": "DiscardedBytes",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Received bytes that were not part of any valid frame (counts bytes, not events)."
+      },
+      {
+        "source": "uart_comm",
+        "sourceId": 2,
+        "sourceIdHex": "0x02",
+        "code": 7,
+        "codeHex": "0x0007",
+        "name": "HeaderCrcError",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A frame candidate was rejected for a header CRC (HCRC) mismatch, before its payload was awaited. Also counts false preambles found while resyncing after noise."
+      },
+      {
+        "source": "diag",
+        "sourceId": 3,
+        "sourceIdHex": "0x03",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "RecordDropped",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A record or Cleared event was dropped because the diag record queue was full (or diag was not initialized yet)."
+      },
+      {
+        "source": "diag",
+        "sourceId": 3,
+        "sourceIdHex": "0x03",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "EventTxDropped",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A diag query response could not be queued for UART transmission and was dropped."
+      },
+      {
+        "source": "diag",
+        "sourceId": 3,
+        "sourceIdHex": "0x03",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "QueryDropped",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A diag query was dropped because the reporter's query queue was full."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (1 registry, 2 loop task, 3 retired, 4 boot - Core::boot refused, which is a programming error in main)",
+        "arg1": "for stage 1, the index of the rejected module type; for stage 2, the loop id; else unused",
+        "description": "Core startup failed. Stage 2 leaves the named loop Failed and its modules DependencyMissing; other loops and the config link stay available. Other stages leave the core out; legacy managers keep running. esp_err gives the loop task error."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "InstanceStartFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "type id << 8 | instance id",
+        "arg1": "stage (the instance's own stage from fail() - controller.cascade_pid 1 missing or incompatible refs, 2 actuator already claimed - or a core stage - 0x100 create returned null, 0x101 start failed without a stage, 0x102 a bind was rejected, 0x103 a param, signal or input was left unbound)",
+        "description": "A module instance failed to start. It is left out, and the rest of the core keeps running. esp_err is the one passed to fail(), or 0."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "TimerRestartFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "loop instance id",
+        "arg1": "the period that failed, in us",
+        "description": "A loop's timer could not be restarted with a new rate. The rate change is rolled back and the param SET answers Fault. esp_err gives the reason."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 4,
+        "codeHex": "0x0004",
+        "name": "SafeModeEntered",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "the crash counter (consecutive boots after a panic or a watchdog reset)",
+        "arg1": "unused",
+        "description": "The device booted in safe mode after 3 or more crash resets in a row. Every configured instance is offline and no instance was created; no loop task starts. Params and the layout can still be read and edited. Any reset that is not a crash, or EXIT_SAFE_MODE, ends it."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 5,
+        "codeHex": "0x0005",
+        "name": "LayoutInvalid",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "type id << 8 | instance id",
+        "arg1": "the core Detail of the check that failed (UnknownType, LoopMismatch, BadLabel, LabelInUse, GpioNotAllowed, GpioConflict, BadRef, WiringCycle, Capacity, ...; numbered in registry.yaml from F3b)",
+        "description": "A layout entry loaded from NVS failed validation at boot and was left out. layout_invalid is set. Instances wired to it are left out too (core.DependencyMissing)."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 6,
+        "codeHex": "0x0006",
+        "name": "DependencyMissing",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "type id << 8 | instance id of the instance left out",
+        "arg1": "type id << 8 | instance id of the instance it is wired to, which is not running",
+        "description": "An instance was left out at boot because an instance it is wired to (a ref param) is invalid, failed to start or is itself missing a dependency. Its configuration is kept."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 7,
+        "codeHex": "0x0007",
+        "name": "ConfigLoadFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "the newest layout generation that passed its checks (0 when none did)",
+        "arg1": "cause (1 no layout blob passed its checks, 2 no generation had every instance blob)",
+        "description": "NVS holds a configuration but no complete generation of it could be loaded, so the device booted with the factory layout. config_loaded_from_nvs is false. Not reported on a blank NVS."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 8,
+        "codeHex": "0x0008",
+        "name": "NvsWriteFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "the namespace, type id << 8 | instance id (0xFFFF for the layout namespace `core`, 0xFFFE for the link namespace `link`)",
+        "arg1": "operation (1 write a blob, 2 erase a namespace)",
+        "description": "An NVS write or erase failed during SAVE, FACTORY_RESET or LINK_CONFIRM. A failed SAVE answers Fault and leaves the previous generation intact. esp_err gives the reason."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 10,
+        "codeHex": "0x000A",
+        "name": "LinkReverted",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "the link that was given up: baud rate / 100 << 16 | TX pin << 8 | RX pin",
+        "arg1": "why: 1 the trial ended unconfirmed (reported on the trial link, the device reboots); 2 the device reset before a trial was confirmed; 3 its UART failed to open; 4 the start of the trial could not be stored, so it did not run",
+        "description": "The device left a serial link for an older one. Causes 1 to 4 go back to the confirmed link; cause 3 on the confirmed link itself goes to the factory link. esp_err gives the reason for causes 3 and 4."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 9,
+        "codeHex": "0x0009",
+        "name": "NvsInitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "what happened (1 the partition was full or from a newer NVS version, so it was erased and re-initialised and the stored configuration is lost; 2 NVS could not be initialised and nothing will be saved)",
+        "arg1": "unused",
+        "description": "Reported by main at boot. esp_err is the error that nvs_flash_init returned (stage 1) or the final error (stage 2)."
+      },
+      {
+        "source": "motor_manager",
+        "sourceId": 16,
+        "sourceIdHex": "0x10",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "stage that failed: 1 mutex, 2 config queue, 3 invalid config (UartComm invalid or max_motors 0), 4 configure callback, 5 setpoint callback, 6 update task, 7 control timer, 8 config task, 9 telemetry stream slot",
+        "arg1": "unused",
+        "description": "MotorManager failed to start. esp_err gives the reason. system.ManagerStartFailed follows."
+      },
+      {
+        "source": "motor_manager",
+        "sourceId": 16,
+        "sourceIdHex": "0x10",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "MotorCreateFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "motor id",
+        "arg1": "hardware stage that failed: 1 motor driver (DIR GPIO or MCPWM), 2 encoder (PCNT)",
+        "description": "CreateMotor passed validation, but the hardware could not be set up. ESP_ERR_NOT_FOUND means the MCPWM or PCNT pool is empty and the response is CAPACITY_REACHED. Anything else is answered with INTERNAL_ERROR."
+      },
+      {
+        "source": "motor_manager",
+        "sourceId": 16,
+        "sourceIdHex": "0x10",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "TimerRestartFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "requested control period (us)",
+        "arg1": "unused",
+        "description": "SET_TIMING could not restart the control timer at the new period. The old period stays in effect."
+      },
+      {
+        "source": "motor_manager",
+        "sourceId": 16,
+        "sourceIdHex": "0x10",
+        "code": 4,
+        "codeHex": "0x0004",
+        "name": "ControlTimerStalled",
+        "severity": "warning",
+        "kind": "record",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "wait without a tick (ms)",
+        "arg1": "unused",
+        "description": "The control timer stopped waking the update task, so the control loop is not running. Detected by the config task. Cleared when the timer fires again or the manager stops."
+      },
+      {
+        "source": "motor_manager",
+        "sourceId": 16,
+        "sourceIdHex": "0x10",
+        "code": 5,
+        "codeHex": "0x0005",
+        "name": "ControlOverrun",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Control ticks that were skipped (the update task ran late, or a configure command held the manager mutex)."
+      },
+      {
+        "source": "motor_manager",
+        "sourceId": 16,
+        "sourceIdHex": "0x10",
+        "code": 6,
+        "codeHex": "0x0006",
+        "name": "SetpointBadFrame",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A setpoint stream frame was dropped because its header or length was invalid."
+      },
+      {
+        "source": "motor_manager",
+        "sourceId": 16,
+        "sourceIdHex": "0x10",
+        "code": 7,
+        "codeHex": "0x0007",
+        "name": "SetpointRejected",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A setpoint stream entry was dropped (unknown motor id, invalid kind, non-finite value, or a full mailbox)."
+      },
+      {
+        "source": "motor_manager",
+        "sourceId": 16,
+        "sourceIdHex": "0x10",
+        "code": 8,
+        "codeHex": "0x0008",
+        "name": "ConfigQueueFull",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A configure command was not applied because the config queue was full. It is answered with detail QueueFull."
+      },
+      {
+        "source": "motor_manager",
+        "sourceId": 16,
+        "sourceIdHex": "0x10",
+        "code": 9,
+        "codeHex": "0x0009",
+        "name": "ResponseTxDropped",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A configure response could not be queued for UART transmission and was dropped. The command itself was still applied."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 262,
+        "codeHex": "0x0106",
+        "name": "BadTimeRequest",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A time ping was dropped because its exact length or independent protocol version was invalid."
+      },
+      {
+        "source": "time_sync",
+        "sourceId": 17,
+        "sourceIdHex": "0x11",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "stage that failed: 1 UartComm invalid, 2 mutex, 3 response queue, 4 response callback",
+        "arg1": "unused",
+        "description": "TimeSync failed to start. esp_err gives the reason. system.ManagerStartFailed follows."
+      },
+      {
+        "source": "time_sync",
+        "sourceId": 17,
+        "sourceIdHex": "0x11",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "SyncFailed",
+        "severity": "warning",
+        "kind": "record",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "stage that failed: 1 request send, 2 no response before the timeout, 3 host returned an error status, 4 setting the clock",
+        "arg1": "host status byte (stage 3), else 0",
+        "description": "A periodic time sync failed. Reported once per run of failures, and cleared on the next successful sync or when periodic sync stops. A round skipped because a manual sync was in progress is not reported."
+      },
+      {
+        "source": "time_sync",
+        "sourceId": 17,
+        "sourceIdHex": "0x11",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "BadResponseFrame",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A time sync response was dropped because it could not be decoded (bad length or version)."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "stage that failed: 1 mutex, 2 invalid config (UartComm invalid, period bounds or operation mode), 3 BNO055 device, 4 default operation mode, 5 config queue, 6 configure callback, 7 config task, 8 stream task, 9 sampling timer, 10 stream slot",
+        "arg1": "unused",
+        "description": "The IMU manager failed to start. esp_err gives the reason. system.ManagerStartFailed follows."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "FallbackToMock",
+        "severity": "warning",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "I2C port",
+        "arg1": "BNO055 I2C address",
+        "description": "The BNO055 did not initialize, so the IMU streams synthesized mock data instead (fallback_to_mock_on_init_failure). esp_err gives the device error."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "ModeSwitchFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "requested operation mode",
+        "arg1": "unused",
+        "description": "SetOperationMode could not write the new mode to the BNO055. A busy device (BUSY response) is not reported here."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 4,
+        "codeHex": "0x0004",
+        "name": "StreamReenableFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "cause: 1 manager mutex busy, 2 sampling timer did not restart",
+        "arg1": "unused",
+        "description": "The stream stayed off after an operation-mode switch. Enable it again with SetStreamEnabled."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 5,
+        "codeHex": "0x0005",
+        "name": "CalibrationReadFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "unused",
+        "arg1": "unused",
+        "description": "ReadCalibration failed on the BNO055 bus. A busy device (BUSY response) is not reported here."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 6,
+        "codeHex": "0x0006",
+        "name": "CalibrationApplyFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "unused",
+        "arg1": "unused",
+        "description": "ApplyCalibration failed to write the offsets to the BNO055. A busy device (BUSY response) is not reported here."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 7,
+        "codeHex": "0x0007",
+        "name": "TimerRestartFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "requested sample period (us)",
+        "arg1": "unused",
+        "description": "SetStreamTiming could not restart the sampling timer at the new period. The old period stays in effect."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 8,
+        "codeHex": "0x0008",
+        "name": "SamplerStalled",
+        "severity": "warning",
+        "kind": "record",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "wait without a tick (ms)",
+        "arg1": "unused",
+        "description": "The stream is enabled, but the sampling timer stopped waking the stream task. A timeout across a timer restart (enable, SetStreamTiming) is not a stall. Cleared when it fires again, the stream is disabled, or the stream task stops."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 9,
+        "codeHex": "0x0009",
+        "name": "SampleLate",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Sample periods that were missed because the stream task ran late."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 10,
+        "codeHex": "0x000A",
+        "name": "DeviceBusy",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Samples skipped because a configure operation held the BNO055."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 11,
+        "codeHex": "0x000B",
+        "name": "ReadError",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Samples that failed to read from the BNO055."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 12,
+        "codeHex": "0x000C",
+        "name": "EncodeError",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Samples that could not be encoded into a stream packet."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 13,
+        "codeHex": "0x000D",
+        "name": "ConfigQueueFull",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A configure command was not applied because the config queue was full. It is answered with detail QueueFull."
+      },
+      {
+        "source": "imu",
+        "sourceId": 18,
+        "sourceIdHex": "0x12",
+        "code": 14,
+        "codeHex": "0x000E",
+        "name": "ResponseTxDropped",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": true,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A configure response could not be queued for UART transmission and was dropped."
+      },
+      {
+        "source": "actuator_mock",
+        "sourceId": 112,
+        "sourceIdHex": "0x70",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (instance-specific below 0x100, core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)",
+        "arg1": "unused",
+        "description": "The module instance failed to start."
+      },
+      {
+        "source": "feedback_mock",
+        "sourceId": 113,
+        "sourceIdHex": "0x71",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (instance-specific below 0x100, core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)",
+        "arg1": "unused",
+        "description": "The module instance failed to start."
+      },
+      {
+        "source": "actuator_pwm_dir",
+        "sourceId": 33,
+        "sourceIdHex": "0x21",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (1 a pin left unset, 2 driver setup failed - the DIR GPIO or MCPWM; esp_err ESP_ERR_NOT_FOUND when all six MCPWM operators are taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)",
+        "arg1": "unused",
+        "description": "The module instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1."
+      },
+      {
+        "source": "feedback_quadrature",
+        "sourceId": 34,
+        "sourceIdHex": "0x22",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (1 a pin left unset, 2 driver setup failed - PCNT or the pull-up GPIO; esp_err ESP_ERR_NOT_FOUND when all four PCNT units are taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)",
+        "arg1": "unused",
+        "description": "The module instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1."
+      },
+      {
+        "source": "imu_mock",
+        "sourceId": 114,
+        "sourceIdHex": "0x72",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (instance-specific below 0x100, core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)",
+        "arg1": "unused",
+        "description": "The module instance failed to start."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 256,
+        "codeHex": "0x0100",
+        "name": "CommandDropped",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The core command queue was full."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 257,
+        "codeHex": "0x0101",
+        "name": "ResponseDropped",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A core reply could not be queued for transmission."
+      },
+      {
+        "source": "uart_comm",
+        "sourceId": 2,
+        "sourceIdHex": "0x02",
+        "code": 8,
+        "codeHex": "0x0008",
+        "name": "StreamSkipped",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A stream write was skipped because its slot was busy."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 258,
+        "codeHex": "0x0102",
+        "name": "LoopOverBudget",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A loop tick took longer than its period; instance identifies the loop."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 259,
+        "codeHex": "0x0103",
+        "name": "CommandFrameRejected",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A command group frame was rejected (unconfigured group, version, epoch, length, invalid value or busy mailbox); no value was applied and it cannot feed the watchdog."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 260,
+        "codeHex": "0x0104",
+        "name": "LoopStalled",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": true,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A running loop heartbeat stopped for three periods plus 5 ms. Instance identifies the loop. Recovery clears active; ACK_FAULT is still required."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 261,
+        "codeHex": "0x0105",
+        "name": "WatchdogTimeout",
+        "severity": "warning",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": true,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "No valid post-ARM command arrived within watchdog_ms. Disarms without latching Fault; active clears immediately, so re-arming is possible."
+      },
+      {
+        "source": "actuator_mock",
+        "sourceId": 112,
+        "sourceIdHex": "0x70",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "FaultInjected",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": true,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A mock diagnostic action raised a disarming fault; clear the condition before ACK_FAULT."
+      },
+      {
+        "source": "actuator_mock",
+        "sourceId": 112,
+        "sourceIdHex": "0x70",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "ArmBlocked",
+        "severity": "warning",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A mock diagnostic action raised an arm-blocking condition."
+      },
+      {
+        "source": "actuator_pwm_dir",
+        "sourceId": 33,
+        "sourceIdHex": "0x21",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "DriverFault",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": true,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "An MCPWM or DIR GPIO write, force or release failed; the output is forced low. Active until a later write succeeds; ACK_FAULT is still required."
+      },
+      {
+        "source": "feedback_quadrature",
+        "sourceId": 34,
+        "sourceIdHex": "0x22",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "ReadFailed",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": true,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Reading the PCNT count failed; position and velocity are NaN until a read succeeds. Recovery clears active; ACK_FAULT is still required."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 263,
+        "codeHex": "0x0107",
+        "name": "OtaFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "OtaStage (1 info, 2 begin, 3 write, 4 read, 5 finish, 6 select, 7 abort, 8 confirm)",
+        "arg1": "expected upload offset",
+        "description": "OTA backend operation failed; esp_err carries the cause. ARM remains blocked until explicit recovery."
+      },
+      {
+        "source": "imu_bno055",
+        "sourceId": 48,
+        "sourceIdHex": "0x30",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage: 1 pins, 2 bus, 3 identity/config, 4 calibration restore; core stages 0x100 through 0x103 retain their meaning",
+        "arg1": "unused",
+        "description": "Instance failed to start; esp_err carries the underlying bus or driver error."
+      },
+      {
+        "source": "imu_bno055",
+        "sourceId": 48,
+        "sourceIdHex": "0x30",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "ReadFailed",
+        "severity": "warning",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The latest sensor read failed; numeric values are retained and valid is false. Clears after a complete successful sample."
+      },
+      {
+        "source": "imu_bno055",
+        "sourceId": 48,
+        "sourceIdHex": "0x30",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "ActionFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "action id",
+        "arg1": "actual mode (255 when mode restoration failed)",
+        "description": "A mode or calibration bus operation failed. esp_err carries the first bus error."
+      },
+      {
+        "source": "actuator_servo_pwm",
+        "sourceId": 35,
+        "sourceIdHex": "0x23",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (1 pwm_pin unset, 2 LEDC setup failed - esp_err ESP_ERR_NOT_FOUND when all 8 channels or 4 frequency timers are taken; core 0x100..0x103 retain their meaning)",
+        "arg1": "unused",
+        "description": "Instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1."
+      },
+      {
+        "source": "actuator_servo_pwm",
+        "sourceId": 35,
+        "sourceIdHex": "0x23",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "DriverFault",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": true,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "An LEDC write or stop call failed; output is forced low. Clears on the next tick whose write and last stop both succeeded; ACK_FAULT is still required."
+      },
+      {
+        "source": "actuator_servo_pwm",
+        "sourceId": 35,
+        "sourceIdHex": "0x23",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "ConfigInvalid",
+        "severity": "warning",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Cross-parameter calibration/limit check failed; output is forced low (even in hold_park) and ARM is blocked until parameters are corrected. Clears automatically when valid."
+      }
+    ],
+    "types": [
+      {
+        "type": "system",
+        "ns": "system",
+        "typeId": 0,
+        "typeIdHex": "0x00",
+        "loops": [],
+        "description": "Device-wide settings owned by the core.",
+        "params": [
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "status.rate_hz",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "Hz",
+            "range": "1 .. 100",
+            "default": "10",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "watchdog_ms",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "ms",
+            "range": "20 .. 1000",
+            "default": "200",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 16,
+            "idHex": "0x0010",
+            "name": "limits.loops",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "1 .. 8",
+            "default": "4",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Loop instances"
+          },
+          {
+            "id": 17,
+            "idHex": "0x0011",
+            "name": "limits.instances",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "1 .. 64",
+            "default": "16",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Module instances, across all loops"
+          },
+          {
+            "id": 18,
+            "idHex": "0x0012",
+            "name": "limits.sub_groups",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "1 .. 31",
+            "default": "8",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Subscription groups"
+          },
+          {
+            "id": 19,
+            "idHex": "0x0013",
+            "name": "limits.cmd_groups",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "1 .. 32",
+            "default": "8",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Command groups"
+          },
+          {
+            "id": 20,
+            "idHex": "0x0014",
+            "name": "limits.group_entries",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "1 .. 64",
+            "default": "64",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Entries per group; the frame size can cap it"
+          },
+          {
+            "id": 21,
+            "idHex": "0x0015",
+            "name": "limits.link_values",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "1 .. 64",
+            "default": "32",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Distinct source values per ordered loop pair"
+          },
+          {
+            "id": 22,
+            "idHex": "0x0016",
+            "name": "limits.capture_refs",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "1 .. 64",
+            "default": "16",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Values per capture; the frame size can cap it"
+          },
+          {
+            "id": 23,
+            "idHex": "0x0017",
+            "name": "limits.capture_kb",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "KB",
+            "range": "32 .. 16384",
+            "default": "4096",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Largest capture ring; the free PSRAM can cap it"
+          },
+          {
+            "id": 32,
+            "idHex": "0x0020",
+            "name": "diag.counter_period_ms",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "ms",
+            "range": "100 .. 60000",
+            "default": "1000",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "How often changed counters are sent"
+          },
+          {
+            "id": 33,
+            "idHex": "0x0021",
+            "name": "diag.poll_ms",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "ms",
+            "range": "10 .. 1000",
+            "default": "20",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "How long a record waits for the reporter, at most"
+          },
+          {
+            "id": 34,
+            "idHex": "0x0022",
+            "name": "diag.stack_log_s",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "s",
+            "range": "0 .. 3600",
+            "default": "30",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Console stack log period, 0 = off; needs a build with console text"
+          },
+          {
+            "id": 48,
+            "idHex": "0x0030",
+            "name": "link.baud",
+            "type": "enum",
+            "typeDisplay": "enum (baud_115200=0, baud_230400=1, baud_460800=2, baud_921600=3, baud_1000000=4, baud_1500000=5, baud_2000000=6, baud_3000000=7)",
+            "unit": "",
+            "range": "",
+            "default": "baud_921600",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [
+              {
+                "name": "baud_115200",
+                "value": 0
+              },
+              {
+                "name": "baud_230400",
+                "value": 1
+              },
+              {
+                "name": "baud_460800",
+                "value": 2
+              },
+              {
+                "name": "baud_921600",
+                "value": 3
+              },
+              {
+                "name": "baud_1000000",
+                "value": 4
+              },
+              {
+                "name": "baud_1500000",
+                "value": 5
+              },
+              {
+                "name": "baud_2000000",
+                "value": 6
+              },
+              {
+                "name": "baud_3000000",
+                "value": 7
+              }
+            ],
+            "description": "Serial link rate; a change reverts after 30 s unless a host confirms it"
+          },
+          {
+            "id": 49,
+            "idHex": "0x0031",
+            "name": "link.tx_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "43",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Serial link TX pin; a pin change reverts after 120 s unless a host confirms it"
+          },
+          {
+            "id": 50,
+            "idHex": "0x0032",
+            "name": "link.rx_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "44",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Serial link RX pin; a pin change reverts after 120 s unless a host confirms it"
+          }
+        ],
+        "signals": [],
+        "inputs": [],
+        "actions": [],
+        "retired": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "control.rate_hz"
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "sensor.rate_hz"
+          }
+        ]
+      },
+      {
+        "type": "loop",
+        "ns": "loop",
+        "typeId": 5,
+        "typeIdHex": "0x05",
+        "loops": [],
+        "description": "A built-in periodic loop, configured through the layout.",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "rate_hz",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "Hz",
+            "range": "1 .. 2000",
+            "default": "100",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "realtime",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "false",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "core",
+            "type": "enum",
+            "typeDisplay": "enum (core_0=0, core_1=1, any=2)",
+            "unit": "",
+            "range": "",
+            "default": "any",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [
+              {
+                "name": "core_0",
+                "value": 0
+              },
+              {
+                "name": "core_1",
+                "value": 1
+              },
+              {
+                "name": "any",
+                "value": 2
+              }
+            ],
+            "description": "Configured placement: Any core lets the scheduler choose initially; floating-point use can pin the task."
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "priority",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "1 .. 20",
+            "default": "10",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "stack_bytes",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "bytes",
+            "range": "3072 .. 16384",
+            "default": "4096",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "ticks",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "overruns",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "last_run_us",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "us",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 259,
+            "idHex": "0x0103",
+            "name": "max_run_us",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "us",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "inputs": [],
+        "actions": [],
+        "retired": []
+      },
+      {
+        "type": "controller.cascade_pid",
+        "ns": "controller_cascade_pid",
+        "typeId": 32,
+        "typeIdHex": "0x20",
+        "loops": [
+          "realtime"
+        ],
+        "description": "",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "actuator",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "ref_ticks_after",
+              "ref:actuator"
+            ],
+            "ref": "actuator",
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "feedback",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "ref:feedback"
+            ],
+            "ref": "feedback",
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 16,
+            "idHex": "0x0010",
+            "name": "mode",
+            "type": "enum",
+            "typeDisplay": "enum (open_loop=0, velocity=1, position=2)",
+            "unit": "",
+            "range": "",
+            "default": "open_loop",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [
+              {
+                "name": "open_loop",
+                "value": 0
+              },
+              {
+                "name": "velocity",
+                "value": 1
+              },
+              {
+                "name": "position",
+                "value": 2
+              }
+            ],
+            "description": ""
+          },
+          {
+            "id": 17,
+            "idHex": "0x0011",
+            "name": "duty_limit",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 18,
+            "idHex": "0x0012",
+            "name": "velocity_limit",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "0.00100000005 .. 1000",
+            "default": "100",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 32,
+            "idHex": "0x0020",
+            "name": "vel.kp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 33,
+            "idHex": "0x0021",
+            "name": "vel.ki",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 34,
+            "idHex": "0x0022",
+            "name": "vel.kd",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 35,
+            "idHex": "0x0023",
+            "name": "vel.d_cutoff",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 5000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 48,
+            "idHex": "0x0030",
+            "name": "pos.kp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 49,
+            "idHex": "0x0031",
+            "name": "pos.ki",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 50,
+            "idHex": "0x0032",
+            "name": "pos.kd",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 51,
+            "idHex": "0x0033",
+            "name": "pos.d_cutoff",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 5000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "velocity",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "duty",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 259,
+            "idHex": "0x0103",
+            "name": "velocity_target",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 260,
+            "idHex": "0x0104",
+            "name": "waiting_for_command",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 272,
+            "idHex": "0x0110",
+            "name": "vel.error",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 273,
+            "idHex": "0x0111",
+            "name": "vel.p_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 274,
+            "idHex": "0x0112",
+            "name": "vel.i_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 275,
+            "idHex": "0x0113",
+            "name": "vel.d_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 276,
+            "idHex": "0x0114",
+            "name": "vel.integrator",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 288,
+            "idHex": "0x0120",
+            "name": "pos.error",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 289,
+            "idHex": "0x0121",
+            "name": "pos.p_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 290,
+            "idHex": "0x0122",
+            "name": "pos.i_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 291,
+            "idHex": "0x0123",
+            "name": "pos.d_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 292,
+            "idHex": "0x0124",
+            "name": "pos.integrator",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "inputs": [
+          {
+            "id": 512,
+            "idHex": "0x0200",
+            "name": "velocity_sp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "-1000 .. 1000",
+            "default": "",
+            "flags": [
+              "testgen"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 513,
+            "idHex": "0x0201",
+            "name": "position_sp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [
+              "testgen"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 514,
+            "idHex": "0x0202",
+            "name": "duty_sp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "-1 .. 1",
+            "default": "",
+            "flags": [
+              "testgen"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "actions": [
+          {
+            "id": 768,
+            "idHex": "0x0300",
+            "name": "reset_integrators",
+            "runsIn": "loop",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": ""
+          }
+        ],
+        "retired": []
+      },
+      {
+        "type": "actuator.pwm_dir",
+        "ns": "actuator_pwm_dir",
+        "typeId": 33,
+        "typeIdHex": "0x21",
+        "loops": [
+          "realtime"
+        ],
+        "description": "",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "pwm_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "PWM output pin (speed). One MCPWM operator and timer per instance; at most 6."
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "dir_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Direction output pin; high for negative duty (before invert)."
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "invert",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "false",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Reverse the motor's direction."
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "duty_limit",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Hard cap on the duty magnitude, applied after the controller."
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "pwm_freq_hz",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "Hz",
+            "range": "5000 .. 100000",
+            "default": "25000",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "PWM frequency, rounded to a whole number of timer ticks. A higher one leaves fewer duty steps: 400 at 25 kHz, 100 at 100 kHz."
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "applied_duty",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Duty written to the driver after the force gate and the cap, before invert."
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "forced",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "The output is forced low (disarmed, monitor stop or driver fault)."
+          }
+        ],
+        "inputs": [],
+        "actions": [],
+        "retired": []
+      },
+      {
+        "type": "feedback.quadrature",
+        "ns": "feedback_quadrature",
+        "typeId": 34,
+        "typeIdHex": "0x22",
+        "loops": [
+          "realtime"
+        ],
+        "description": "",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "pin_a",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Encoder channel A. One PCNT unit per instance; at most 4."
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "pin_b",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Encoder channel B."
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "pullup",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "true",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Internal pull-ups on A and B."
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "counts_per_rev",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "1 .. 1000000",
+            "default": "1440",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Counts per motor revolution after 4x decoding."
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "gear_ratio",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.00100000005 .. 10000",
+            "default": "1",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Motor revolutions per output revolution."
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "velocity_cutoff",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "Hz",
+            "range": "0 .. 5000",
+            "default": "30",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 7,
+            "idHex": "0x0007",
+            "name": "invert",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "false",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Reverse the count direction. A change flips the count's sign."
+          },
+          {
+            "id": 8,
+            "idHex": "0x0008",
+            "name": "glitch_ns",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "ns",
+            "range": "0 .. 10000",
+            "default": "1000",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Glitch filter on A and B: shorter pulses are ignored. 0 turns it off."
+          }
+        ],
+        "signals": [
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "count",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "velocity",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "inputs": [],
+        "actions": [],
+        "retired": []
+      },
+      {
+        "type": "actuator.servo_pwm",
+        "ns": "actuator_servo_pwm",
+        "typeId": 35,
+        "typeIdHex": "0x23",
+        "loops": [
+          "realtime",
+          "non_realtime"
+        ],
+        "description": "Standard positional RC PWM servo driven via ESP32-S3 LEDC (14-bit, 50-333 Hz).",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "pwm_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Servo PWM output pin. Uses one of 8 LEDC channels sharing up to 4 frequency timers."
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "pwm_freq_hz",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "Hz",
+            "range": "50 .. 333",
+            "default": "50",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "LEDC PWM refresh frequency."
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "min_pulse_us",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "us",
+            "range": "300 .. 2700",
+            "default": "1000",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Calibrated minimum pulse width."
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "max_pulse_us",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "us",
+            "range": "300 .. 2700",
+            "default": "2000",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Calibrated maximum pulse width."
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "min_angle",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "-1.57079637",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Angle corresponding to min_pulse_us (before invert)."
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "max_angle",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "1.57079637",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Angle corresponding to max_pulse_us (before invert)."
+          },
+          {
+            "id": 7,
+            "idHex": "0x0007",
+            "name": "limit_min",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "-1.57079637",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Lower soft travel limit applied to commanded positions."
+          },
+          {
+            "id": 8,
+            "idHex": "0x0008",
+            "name": "limit_max",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "1.57079637",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Upper soft travel limit applied to commanded positions."
+          },
+          {
+            "id": 9,
+            "idHex": "0x0009",
+            "name": "invert",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "false",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Reverse servo direction across the calibrated range."
+          },
+          {
+            "id": 10,
+            "idHex": "0x000A",
+            "name": "disarm_mode",
+            "type": "enum",
+            "typeDisplay": "enum (stop_pwm=0, hold_park=1)",
+            "unit": "",
+            "range": "",
+            "default": "stop_pwm",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [
+              {
+                "name": "stop_pwm",
+                "value": 0
+              },
+              {
+                "name": "hold_park",
+                "value": 1
+              }
+            ],
+            "description": "Output behavior while disarmed and on emergencyStop."
+          },
+          {
+            "id": 11,
+            "idHex": "0x000B",
+            "name": "park_position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "0",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Safe/park angle used by hold_park and the park action."
+          },
+          {
+            "id": 12,
+            "idHex": "0x000C",
+            "name": "trim",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-0.5 .. 0.5",
+            "default": "0",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Mechanical horn offset applied before mapping; pulse stays within [min_pulse_us, max_pulse_us]."
+          },
+          {
+            "id": 13,
+            "idHex": "0x000D",
+            "name": "max_speed",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "0 .. 100",
+            "default": "0",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Optional slew-rate limit (0 = unlimited)."
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "target_position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Clamped target position after soft limits (0.0 when inactive/waiting)."
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "applied_position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Position currently being output after slew limiting (0.0 when stopped)."
+          },
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "applied_pulse_us",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "us",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Pulse width written to the LEDC driver (0.0 when stopped)."
+          },
+          {
+            "id": 259,
+            "idHex": "0x0103",
+            "name": "output_active",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "True when PWM pulses are actively driven; false when forced low."
+          },
+          {
+            "id": 260,
+            "idHex": "0x0104",
+            "name": "waiting_for_command",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "True while armed and waiting for a fresh position_sp command or park action."
+          }
+        ],
+        "inputs": [
+          {
+            "id": 512,
+            "idHex": "0x0200",
+            "name": "position_sp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "",
+            "flags": [
+              "testgen"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Target servo angle."
+          }
+        ],
+        "actions": [
+          {
+            "id": 768,
+            "idHex": "0x0300",
+            "name": "release",
+            "runsIn": "loop",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": "While armed, stop PWM pulses and wait for a fresh command (refused while disarmed)."
+          },
+          {
+            "id": 769,
+            "idHex": "0x0301",
+            "name": "park",
+            "runsIn": "loop",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": "While armed, move to park_position and clear waiting_for_command (refused while disarmed)."
+          }
+        ],
+        "retired": []
+      },
+      {
+        "type": "imu.bno055",
+        "ns": "imu_bno055",
+        "typeId": 48,
+        "typeIdHex": "0x30",
+        "loops": [
+          "non_realtime"
+        ],
+        "description": "",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "sda_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "scl_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "address",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "40 .. 41",
+            "default": "40",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "bus_hz",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "100000 .. 400000",
+            "default": "400000",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "timeout_ms",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "10 .. 20",
+            "default": "10",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "startup_mode",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "0 .. 12",
+            "default": "12",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 7,
+            "idHex": "0x0007",
+            "name": "port",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "0 .. 1",
+            "default": "0",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 64,
+            "idHex": "0x0040",
+            "name": "calibration.valid",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 65,
+            "idHex": "0x0041",
+            "name": "calibration.has_sic",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 66,
+            "idHex": "0x0042",
+            "name": "calibration.accel_x",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 67,
+            "idHex": "0x0043",
+            "name": "calibration.accel_y",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 68,
+            "idHex": "0x0044",
+            "name": "calibration.accel_z",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 69,
+            "idHex": "0x0045",
+            "name": "calibration.accel_radius",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "0 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 70,
+            "idHex": "0x0046",
+            "name": "calibration.gyro_x",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 71,
+            "idHex": "0x0047",
+            "name": "calibration.gyro_y",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 72,
+            "idHex": "0x0048",
+            "name": "calibration.gyro_z",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 73,
+            "idHex": "0x0049",
+            "name": "calibration.mag_x",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 74,
+            "idHex": "0x004A",
+            "name": "calibration.mag_y",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 75,
+            "idHex": "0x004B",
+            "name": "calibration.mag_z",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 76,
+            "idHex": "0x004C",
+            "name": "calibration.mag_radius",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "0 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 77,
+            "idHex": "0x004D",
+            "name": "calibration.sic_0",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 78,
+            "idHex": "0x004E",
+            "name": "calibration.sic_1",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 79,
+            "idHex": "0x004F",
+            "name": "calibration.sic_2",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 80,
+            "idHex": "0x0050",
+            "name": "calibration.sic_3",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 81,
+            "idHex": "0x0051",
+            "name": "calibration.sic_4",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 82,
+            "idHex": "0x0052",
+            "name": "calibration.sic_5",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 83,
+            "idHex": "0x0053",
+            "name": "calibration.sic_6",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 84,
+            "idHex": "0x0054",
+            "name": "calibration.sic_7",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 85,
+            "idHex": "0x0055",
+            "name": "calibration.sic_8",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 86,
+            "idHex": "0x0056",
+            "name": "calibration.gyro_scale_x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published gyro.x."
+          },
+          {
+            "id": 87,
+            "idHex": "0x0057",
+            "name": "calibration.gyro_scale_y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published gyro.y."
+          },
+          {
+            "id": 88,
+            "idHex": "0x0058",
+            "name": "calibration.gyro_scale_z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published gyro.z."
+          },
+          {
+            "id": 89,
+            "idHex": "0x0059",
+            "name": "calibration.accel_scale_x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published accel.x."
+          },
+          {
+            "id": 90,
+            "idHex": "0x005A",
+            "name": "calibration.accel_scale_y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published accel.y."
+          },
+          {
+            "id": 91,
+            "idHex": "0x005B",
+            "name": "calibration.accel_scale_z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published accel.z."
+          },
+          {
+            "id": 92,
+            "idHex": "0x005C",
+            "name": "calibration.linear_accel_scale_x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published linear_accel.x."
+          },
+          {
+            "id": 93,
+            "idHex": "0x005D",
+            "name": "calibration.linear_accel_scale_y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published linear_accel.y."
+          },
+          {
+            "id": 94,
+            "idHex": "0x005E",
+            "name": "calibration.linear_accel_scale_z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published linear_accel.z."
+          },
+          {
+            "id": 95,
+            "idHex": "0x005F",
+            "name": "calibration.gravity_scale_x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published gravity.x."
+          },
+          {
+            "id": 96,
+            "idHex": "0x0060",
+            "name": "calibration.gravity_scale_y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published gravity.y."
+          },
+          {
+            "id": 97,
+            "idHex": "0x0061",
+            "name": "calibration.gravity_scale_z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published gravity.z."
+          },
+          {
+            "id": 98,
+            "idHex": "0x0062",
+            "name": "calibration.mag_scale_x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published mag.x."
+          },
+          {
+            "id": 99,
+            "idHex": "0x0063",
+            "name": "calibration.mag_scale_y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published mag.y."
+          },
+          {
+            "id": 100,
+            "idHex": "0x0064",
+            "name": "calibration.mag_scale_z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published mag.z."
+          },
+          {
+            "id": 101,
+            "idHex": "0x0065",
+            "name": "calibration.temperature_scale",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.100000001 .. 10",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Divisor for published temperature."
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "yaw",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "roll",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "pitch",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 259,
+            "idHex": "0x0103",
+            "name": "quaternion.w",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 260,
+            "idHex": "0x0104",
+            "name": "quaternion.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 261,
+            "idHex": "0x0105",
+            "name": "quaternion.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 262,
+            "idHex": "0x0106",
+            "name": "quaternion.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 263,
+            "idHex": "0x0107",
+            "name": "linear_accel.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 264,
+            "idHex": "0x0108",
+            "name": "linear_accel.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 265,
+            "idHex": "0x0109",
+            "name": "linear_accel.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 266,
+            "idHex": "0x010A",
+            "name": "gravity.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 267,
+            "idHex": "0x010B",
+            "name": "gravity.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 268,
+            "idHex": "0x010C",
+            "name": "gravity.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 269,
+            "idHex": "0x010D",
+            "name": "accel.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 270,
+            "idHex": "0x010E",
+            "name": "accel.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 271,
+            "idHex": "0x010F",
+            "name": "accel.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 272,
+            "idHex": "0x0110",
+            "name": "gyro.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 273,
+            "idHex": "0x0111",
+            "name": "gyro.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 274,
+            "idHex": "0x0112",
+            "name": "gyro.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 275,
+            "idHex": "0x0113",
+            "name": "mag.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "uT",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 276,
+            "idHex": "0x0114",
+            "name": "mag.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "uT",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 277,
+            "idHex": "0x0115",
+            "name": "mag.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "uT",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 278,
+            "idHex": "0x0116",
+            "name": "temperature",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "degC",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 279,
+            "idHex": "0x0117",
+            "name": "calibration_status.sys",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 280,
+            "idHex": "0x0118",
+            "name": "calibration_status.gyro",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 281,
+            "idHex": "0x0119",
+            "name": "calibration_status.accel",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 282,
+            "idHex": "0x011A",
+            "name": "calibration_status.mag",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 283,
+            "idHex": "0x011B",
+            "name": "valid",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 284,
+            "idHex": "0x011C",
+            "name": "sample_age_us",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "us",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 285,
+            "idHex": "0x011D",
+            "name": "sample_count",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 286,
+            "idHex": "0x011E",
+            "name": "available",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 287,
+            "idHex": "0x011F",
+            "name": "actual_mode",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "inputs": [],
+        "actions": [
+          {
+            "id": 770,
+            "idHex": "0x0302",
+            "name": "calibration_read",
+            "runsIn": "paused",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "out",
+            "description": ""
+          },
+          {
+            "id": 771,
+            "idHex": "0x0303",
+            "name": "calibration_write",
+            "runsIn": "paused",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "in",
+            "description": ""
+          },
+          {
+            "id": 772,
+            "idHex": "0x0304",
+            "name": "calibration_apply",
+            "runsIn": "paused",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": ""
+          },
+          {
+            "id": 773,
+            "idHex": "0x0305",
+            "name": "set_mode",
+            "runsIn": "paused",
+            "args": [
+              {
+                "name": "mode",
+                "type": "u8",
+                "unit": ""
+              }
+            ],
+            "argsDisplay": "mode: u8",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": ""
+          }
+        ],
+        "retired": []
+      },
+      {
+        "type": "actuator.mock",
+        "ns": "actuator_mock",
+        "typeId": 112,
+        "typeIdHex": "0x70",
+        "loops": [
+          "realtime"
+        ],
+        "description": "",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "tau_s",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "s",
+            "range": "0.00100000005 .. 10",
+            "default": "0.100000001",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "gain",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "10",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "deadband",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1",
+            "default": "0.0199999996",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "duty_limit",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "one_tick_delay",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "true",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "signals": [
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "applied_duty",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "velocity",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "inputs": [
+          {
+            "id": 512,
+            "idHex": "0x0200",
+            "name": "duty",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "-1 .. 1",
+            "default": "",
+            "flags": [
+              "testgen"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "actions": [
+          {
+            "id": 768,
+            "idHex": "0x0300",
+            "name": "drive",
+            "runsIn": "loop",
+            "args": [
+              {
+                "name": "duty",
+                "type": "f32",
+                "unit": ""
+              }
+            ],
+            "argsDisplay": "duty: f32",
+            "results": [
+              {
+                "name": "velocity",
+                "type": "f32",
+                "unit": ""
+              },
+              {
+                "name": "position",
+                "type": "f32",
+                "unit": ""
+              }
+            ],
+            "resultsDisplay": "velocity: f32, position: f32",
+            "blob": "none",
+            "description": ""
+          },
+          {
+            "id": 769,
+            "idHex": "0x0301",
+            "name": "reset",
+            "runsIn": "paused",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "both",
+            "description": ""
+          },
+          {
+            "id": 770,
+            "idHex": "0x0302",
+            "name": "diagnostic",
+            "runsIn": "loop",
+            "args": [
+              {
+                "name": "disarms",
+                "type": "bool",
+                "unit": ""
+              },
+              {
+                "name": "active",
+                "type": "bool",
+                "unit": ""
+              }
+            ],
+            "argsDisplay": "disarms: bool, active: bool",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": "Raise or clear a mock arm blocker (false) or disarming fault (true)."
+          }
+        ],
+        "retired": []
+      },
+      {
+        "type": "feedback.mock",
+        "ns": "feedback_mock",
+        "typeId": 113,
+        "typeIdHex": "0x71",
+        "loops": [
+          "realtime"
+        ],
+        "description": "",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "actuator",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "ref_ticks_after",
+              "ref:actuator"
+            ],
+            "ref": "actuator",
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "counts_per_rev",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "1 .. 1000000",
+            "default": "1440",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "gear_ratio",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.00100000005 .. 10000",
+            "default": "1",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "velocity_cutoff",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "Hz",
+            "range": "0 .. 5000",
+            "default": "30",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "noise_counts",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 100",
+            "default": "0",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "noise_seed",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "1 .. 4294967295",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "signals": [
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "count",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "velocity",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "inputs": [],
+        "actions": [
+          {
+            "id": 768,
+            "idHex": "0x0300",
+            "name": "sample",
+            "runsIn": "loop",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [
+              {
+                "name": "velocity",
+                "type": "f32",
+                "unit": ""
+              },
+              {
+                "name": "position",
+                "type": "f32",
+                "unit": ""
+              }
+            ],
+            "resultsDisplay": "velocity: f32, position: f32",
+            "blob": "none",
+            "description": ""
+          }
+        ],
+        "retired": []
+      },
+      {
+        "type": "imu.mock",
+        "ns": "imu_mock",
+        "typeId": 114,
+        "typeIdHex": "0x72",
+        "loops": [
+          "non_realtime"
+        ],
+        "description": "",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "rate",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "-100 .. 100",
+            "default": "0.100000001",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "startup_mode",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "0 .. 12",
+            "default": "12",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 64,
+            "idHex": "0x0040",
+            "name": "calibration.valid",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 65,
+            "idHex": "0x0041",
+            "name": "calibration.has_sic",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 66,
+            "idHex": "0x0042",
+            "name": "calibration.accel_x",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 67,
+            "idHex": "0x0043",
+            "name": "calibration.accel_y",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 68,
+            "idHex": "0x0044",
+            "name": "calibration.accel_z",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 69,
+            "idHex": "0x0045",
+            "name": "calibration.accel_radius",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "0 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 70,
+            "idHex": "0x0046",
+            "name": "calibration.gyro_x",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 71,
+            "idHex": "0x0047",
+            "name": "calibration.gyro_y",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 72,
+            "idHex": "0x0048",
+            "name": "calibration.gyro_z",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 73,
+            "idHex": "0x0049",
+            "name": "calibration.mag_x",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 74,
+            "idHex": "0x004A",
+            "name": "calibration.mag_y",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 75,
+            "idHex": "0x004B",
+            "name": "calibration.mag_z",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 76,
+            "idHex": "0x004C",
+            "name": "calibration.mag_radius",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "0 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 77,
+            "idHex": "0x004D",
+            "name": "calibration.sic_0",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 78,
+            "idHex": "0x004E",
+            "name": "calibration.sic_1",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 79,
+            "idHex": "0x004F",
+            "name": "calibration.sic_2",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 80,
+            "idHex": "0x0050",
+            "name": "calibration.sic_3",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 81,
+            "idHex": "0x0051",
+            "name": "calibration.sic_4",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 82,
+            "idHex": "0x0052",
+            "name": "calibration.sic_5",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 83,
+            "idHex": "0x0053",
+            "name": "calibration.sic_6",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 84,
+            "idHex": "0x0054",
+            "name": "calibration.sic_7",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 85,
+            "idHex": "0x0055",
+            "name": "calibration.sic_8",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "-32768 .. 32767",
+            "default": "",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "yaw",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "roll",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "pitch",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 259,
+            "idHex": "0x0103",
+            "name": "quaternion.w",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 260,
+            "idHex": "0x0104",
+            "name": "quaternion.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 261,
+            "idHex": "0x0105",
+            "name": "quaternion.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 262,
+            "idHex": "0x0106",
+            "name": "quaternion.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 263,
+            "idHex": "0x0107",
+            "name": "linear_accel.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 264,
+            "idHex": "0x0108",
+            "name": "linear_accel.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 265,
+            "idHex": "0x0109",
+            "name": "linear_accel.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 266,
+            "idHex": "0x010A",
+            "name": "gravity.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 267,
+            "idHex": "0x010B",
+            "name": "gravity.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 268,
+            "idHex": "0x010C",
+            "name": "gravity.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 269,
+            "idHex": "0x010D",
+            "name": "accel.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 270,
+            "idHex": "0x010E",
+            "name": "accel.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 271,
+            "idHex": "0x010F",
+            "name": "accel.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "m/s2",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 272,
+            "idHex": "0x0110",
+            "name": "gyro.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 273,
+            "idHex": "0x0111",
+            "name": "gyro.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 274,
+            "idHex": "0x0112",
+            "name": "gyro.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 275,
+            "idHex": "0x0113",
+            "name": "mag.x",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "uT",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 276,
+            "idHex": "0x0114",
+            "name": "mag.y",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "uT",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 277,
+            "idHex": "0x0115",
+            "name": "mag.z",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "uT",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 278,
+            "idHex": "0x0116",
+            "name": "temperature",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "degC",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 279,
+            "idHex": "0x0117",
+            "name": "calibration_status.sys",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 280,
+            "idHex": "0x0118",
+            "name": "calibration_status.gyro",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 281,
+            "idHex": "0x0119",
+            "name": "calibration_status.accel",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 282,
+            "idHex": "0x011A",
+            "name": "calibration_status.mag",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 283,
+            "idHex": "0x011B",
+            "name": "valid",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 284,
+            "idHex": "0x011C",
+            "name": "sample_age_us",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "us",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 285,
+            "idHex": "0x011D",
+            "name": "sample_count",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 286,
+            "idHex": "0x011E",
+            "name": "available",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 287,
+            "idHex": "0x011F",
+            "name": "actual_mode",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "inputs": [],
+        "actions": [
+          {
+            "id": 768,
+            "idHex": "0x0300",
+            "name": "sample",
+            "runsIn": "loop",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [
+              {
+                "name": "yaw",
+                "type": "f32",
+                "unit": ""
+              }
+            ],
+            "resultsDisplay": "yaw: f32",
+            "blob": "none",
+            "description": ""
+          },
+          {
+            "id": 769,
+            "idHex": "0x0301",
+            "name": "reset",
+            "runsIn": "paused",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": ""
+          },
+          {
+            "id": 770,
+            "idHex": "0x0302",
+            "name": "calibration_read",
+            "runsIn": "paused",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "out",
+            "description": ""
+          },
+          {
+            "id": 771,
+            "idHex": "0x0303",
+            "name": "calibration_write",
+            "runsIn": "paused",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "in",
+            "description": ""
+          },
+          {
+            "id": 772,
+            "idHex": "0x0304",
+            "name": "calibration_apply",
+            "runsIn": "paused",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": ""
+          },
+          {
+            "id": 773,
+            "idHex": "0x0305",
+            "name": "set_mode",
+            "runsIn": "paused",
+            "args": [
+              {
+                "name": "mode",
+                "type": "u8",
+                "unit": ""
+              }
+            ],
+            "argsDisplay": "mode: u8",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": ""
+          }
+        ],
+        "retired": []
+      },
+      {
+        "type": "fusion.mock",
+        "ns": "fusion_mock",
+        "typeId": 115,
+        "typeIdHex": "0x73",
+        "loops": [
+          "realtime",
+          "non_realtime"
+        ],
+        "description": "Deterministic fusion of sampled feedback and IMU values; missing inputs contribute zero.",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "feedback",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "source"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "imu",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "source"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "feedback.value",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "feedback.age_us",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "us",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "imu.value",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 259,
+            "idHex": "0x0103",
+            "name": "imu.age_us",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "us",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 260,
+            "idHex": "0x0104",
+            "name": "combined",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "inputs": [],
+        "actions": [],
+        "retired": []
+      }
+    ]
+  }
+}

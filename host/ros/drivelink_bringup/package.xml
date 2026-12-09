@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>drivelink_bringup</name><version>0.1.1</version>
+  <name>drivelink_bringup</name><version>0.3.2</version>
   <description>DriveLink ROS 2 example robot, diagnostics and operator recovery.</description>
   <maintainer email="taruntom1@users.noreply.github.com">DriveLink maintainers</maintainer>
-  <license>Proprietary</license>
+  <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>controller_manager_msgs</depend>
   <depend>diagnostic_msgs</depend>
