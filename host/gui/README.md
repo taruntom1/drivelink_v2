@@ -1,6 +1,6 @@
 # DriveLink desktop GUI
 
-Use the host superbuild for builds and the published guide for operator workflows. The GUI rules own ARM and DISARM authorization, lease handling, callback lifetime, configuration writes and theme constraints. [Host build](../README.md#build) · [GUI rules](CLAUDE.md) · [Operator guide](https://taruntom1.github.io/drivelink_v2/)
+Use the host superbuild for builds and the published guide for operator workflows. The GUI rules own ARM and DISARM authorization, lease handling, callback lifetime, configuration writes and theme constraints. [Host build](../README.md#build) · [GUI rules](CLAUDE.md) · [Operator guide](https://drivelinkorg.github.io/drivelink_v2/)
 
 ## Source map
 
@@ -20,6 +20,12 @@ Use the host superbuild for builds and the published guide for operator workflow
 - Before changing motion controls, read the authorization, lease-loss and hold rules. The Tune workflows below describe when a device-side run releases its hold. [GUI rules](CLAUDE.md)
 - For device requests and delivery semantics, see the library's caller contract. For message details and recovery, use the corresponding protocol specifications. [Library API](../libdrivelink/README.md) · [Protocol specifications](../../docs/protocol/)
 
+- Use the Figma handoff for the accepted screen designs, theme references and node IDs. Check the current source map and workflow rules when implementing changes. [Design record](../../plans/archive/gui-design.md) · [Figma handoff](../../plans/archive/gui-design-status.md)
+
+## Monitor link budget
+
+Monitor estimates incoming serial load at the 921600 baud 8N1 baseline, or 92,160 bytes per second. A subscription with `k` values costs `9 + 12 + 4*k` bytes per frame. The estimate includes the status stream and active subscription groups at their stream rates. The firmware link task sends each group's latest sample at most once per millisecond. Monitor caps a group's rate at 1 kHz and refuses plot additions that would exceed the budget. Use on-device capture for higher-rate recording. [Budget model](backend/monitor_model.cpp) · [Streams and capture](../../docs/protocol/core.md)
+
 ## Disconnect
 
 - Disconnect (above Settings in the connected rail) returns to Connect after teardown. Closing the window uses the same warnings and quits after teardown. One Cancel/Disconnect or Cancel/Quit dialog lists every applicable warning.
@@ -34,7 +40,8 @@ Use the host superbuild for builds and the published guide for operator workflow
 - Layout counts use the pending limits (`pending_system_params`, the running ones when absent), because the device checks layout ops against those. A limit SET below what the pending layout uses is refused with Capacity ("The pending layout uses more than this").
 - Safe mode runs reboot rows at their defaults while GET_PENDING keeps the saved values, and that difference alone does not set the device's reboot flag. Such a row is not pending: it shows the saved value with the neutral note "Safe mode runs 4 · 6 after a normal boot", the "N pending" badge leaves it out, and `pendingChanges(snapshot, safeMode, pendingReboot)` lists system differences only once the device reports a pending reboot (the rows are then violet, and both keep the same label, because it cannot tell saved from staged per row).
 - SAVE then DISCARD leaves the device's reboot flag set with nothing different in GET_PENDING. The connection remembers that a SAVE was seen while a reboot was pending (reboot flag set, nothing unsaved), because a later staged and discarded edit leaves the unsaved flag set. `deviceSettings` carries both flags: `savedThenDiscarded` (card note and banner "Saved settings are waiting for a reboot." with Reboot; Save and reboot stays available and keeps the values shown) and `discardAfterSave` (extra Discard dialog text: the next boot still loads what was saved).
-- Tests: `deviceSettingsLogic`, `deviceSettingsOperations`, `deviceSettingsInSafeMode` and `deviceSettingsInShell` in `gui-backend`, `deviceSettingsThroughAgent` in `gui-remote` (Linux), the row notes in the QML layout tests, and the `device-settings` screenshot scenario.
+- Serial link settings (`link.baud`, `link.tx_pin`, `link.rx_pin`, issue 105 step 5b): Connect defaults to `Auto` baud (`kBaudAuto`, 0) alongside the 8 fixed firmware rates (`115200`–`3000000`), and Recent serial entries connect with `Auto` using the last known rate as the hint. Staging a `link.*` change shows an inline warning note in the Device settings card and opens a non-modal link-reboot dialog (DISARM stays live) before Save and reboot / Reboot, stating the 30 s (baud) or 120 s (pin, with wire-move prompt) trial window. After rebooting, the reconnect overlay shows a live countdown (and move-wires callout on pin change), auto-detects and settles via `settleLinkTrial`, and reports outcomes (`Confirmed`, `Reverted`, `Deferred`, `WrongDevice`, `OtherLink`, or the `Not reachable` recovery overlay with Reset + `esptool` NVS-erase hint and `Retry (Auto baud)`). Connecting to a device already in a trial shows the **Serial link on trial** banner with countdown and **Confirm link** (blocked with holder name for a remote observer without the lease) and pauses ARM, OTA and `link.*` edits.
+- Tests: `deviceSettingsLogic`, `deviceSettingsOperations`, `deviceSettingsInSafeMode`, `deviceSettingsInShell`, `linkTrialUiLocal` and `linkTrialPty` (Linux PTY) in `gui-backend`, `deviceSettingsThroughAgent` and `linkTrialThroughAgent` in `gui-remote` (Linux), the row notes in the QML layout tests, and the `device-settings` screenshot scenario.
 
 ## Tune (H2e-1)
 
@@ -67,9 +74,10 @@ The style gallery runs interactively or writes both themes with `drivelink-style
 |---|---|
 | `benchBoard` | `DRIVELINK_GUI_BENCH_ENDPOINT`. Normal firmware on the bare board, with no pending or unsaved edits. The case restores layout and name. |
 | `benchDeviceSettings` | `DRIVELINK_GUI_BENCH_ENDPOINT` (the board or a vdev). Types a new `limits.loops` in the Device settings card, saves, reboots and restores it the same way. |
+| `benchLinkTrial` | `DRIVELINK_GUI_BENCH_ENDPOINT` and `DRIVELINK_GUI_BENCH_LINK_TRIAL=1` (opt-in). Auto-detect connects, runs a baud trial + confirm and restores the original rate; with `DRIVELINK_GUI_BENCH_BAD_PINS=TX,RX` (ask before driving pins) also checks a 120 s bad-pin revert. |
 | `benchOta` | Endpoint plus `DRIVELINK_GUI_BENCH_OTA_IMAGE`, optionally `DRIVELINK_GUI_BENCH_OTA_RESTORE` to reinstall the original app. Start with clean saved configuration. |
 | `benchMonitor` | Endpoint. Compares delivered sample rate and losses at several loop rates and restores the board. |
-| `benchTune`, `benchIdentify`, calibration panel | Tune requires the endpoint and a mock fixture flag (`DRIVELINK_GUI_BENCH_STAGE_MOCK=1`) or a selected controller and target. Identify requires the endpoint and `DRIVELINK_GUI_BENCH_IDENTIFY`. Read the test functions for optional inputs and the hardware checklist for operator prerequisites. [Hardware checklist](../../plans/host-status.md#deferred-hardware-checks) |
+| `benchTune`, `benchIdentify`, calibration panel | Tune requires the endpoint and a mock fixture flag (`DRIVELINK_GUI_BENCH_STAGE_MOCK=1`) or a selected controller and target. Identify requires the endpoint and `DRIVELINK_GUI_BENCH_IDENTIFY`. Read the test functions for optional inputs and the hardware checklist for operator prerequisites. [Hardware checklist](../../plans/hardware-checklist.md) |
 
 Use the installer validation check for Windows staging and Inno Setup. Use the Debian and installed-package checks for Ubuntu packaging. Packaging commands and toolchain prerequisites are in the validation matrix. Distribution and licence rules live in the host rules. [Validation matrix](../../docs/development.md#validation-toolsvalidatepy) · [Host rules](../CLAUDE.md)
 

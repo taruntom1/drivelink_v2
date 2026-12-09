@@ -6,7 +6,7 @@
 #   sudo sh tools/setup_linux.sh [base|agent|host|ros|ros-deb|guide] (default: host)
 #   sh tools/setup_linux.sh --check [base|agent|host|ros|ros-deb|guide] report missing packages
 #
-#   base  compilers, CMake, Ninja, Python 3 and PyYAML: the generator and
+#   base  compilers, CMake, Ninja, ccache, Python 3 and PyYAML: the generator and
 #         firmware native tests (CI job native-tests)
 #   agent the same package list as base, named for what it builds: the host
 #         superbuild without the GUI, so drivelink-agent and its tests
@@ -20,10 +20,12 @@
 #         key is checked against the published fingerprint); the ros:lyrical
 #         and ros:jazzy images already have it.
 #   ros-deb  base plus Bloom and Debian tools, in a disposable ROS build container.
-#   guide Python and a virtual environment with the pinned static guide tools.
+#   guide Python 3 and PyYAML for tools/guide.py (install Node 22 separately,
+#         then run: npm --prefix guide ci).
 #
 # Packages already installed are skipped; nothing is removed or upgraded.
-# ci.yml holds no package list.
+# ci.yml holds no package list; tools/ci.Dockerfile and tools/ros.Dockerfile
+# hash this file to tag prebuilt GHCR CI images.
 set -eu
 
 check=0
@@ -33,7 +35,7 @@ if [ "${1:-}" = "--check" ]; then
 fi
 profile=${1:-host}
 
-base="build-essential cmake ninja-build python3 python3-yaml git ca-certificates gnupg"
+base="build-essential cmake ninja-build ccache python3 python3-yaml git ca-certificates gnupg"
 qt="qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
 qt6-svg-dev qt6-qpa-plugins libgl-dev \
 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates \
@@ -61,8 +63,13 @@ case "$profile" in
         wanted="$base curl ros-$distro-ros-base ros-$distro-ros2-control ros-$distro-ros2-controllers \
 ros-$distro-ament-cmake-gtest ros-$distro-xacro ros-$distro-robot-state-publisher ros-dev-tools"
         ;;
-    ros-deb) wanted="$base python3-bloom python3-rosdep debhelper fakeroot" ;;
-    guide) wanted="python3 python3-venv ca-certificates" ;;
+    ros-deb)
+        distro=$(ros_distro)
+        wanted="$base python3-bloom python3-rosdep debhelper fakeroot \
+ros-$distro-hardware-interface ros-$distro-controller-manager-msgs \
+ros-$distro-diagnostic-msgs ros-$distro-pluginlib ros-$distro-rclcpp-lifecycle"
+        ;;
+    guide) wanted="python3 python3-yaml ca-certificates" ;;
     *) echo "usage: $0 [base|agent|host|ros|ros-deb|guide]" >&2; exit 2 ;;
 esac
 
@@ -75,9 +82,10 @@ done
 
 if [ -z "$missing" ]; then
     echo "setup_linux.sh: every '$profile' package is installed"
-    if [ "$profile" != guide ] || [ "$check" -eq 1 ]; then
-        exit 0
+    if [ "$profile" = guide ] && { ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; }; then
+        echo "setup_linux.sh: note: guide builds also need Node.js 22 (node/npm) and 'npm --prefix guide ci'"
     fi
+    exit 0
 elif [ "$check" -eq 1 ] || [ "$(id -u)" -ne 0 ]; then
     echo "setup_linux.sh: missing:$missing" >&2
     echo "setup_linux.sh: run as root: sudo sh tools/setup_linux.sh $profile" >&2
@@ -122,14 +130,6 @@ if [ -n "$missing" ]; then
     echo "setup_linux.sh: installed:$missing"
 fi
 
-if [ "$profile" = guide ] && [ "$check" -eq 0 ]; then
-    root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-    # Install into the invoking developer's worktree, with their ownership.
-    if [ -n "${SUDO_USER:-}" ]; then
-        runuser -u "$SUDO_USER" -- python3 -m venv "$root/build/guide-venv"
-        runuser -u "$SUDO_USER" -- "$root/build/guide-venv/bin/python" -m pip install -r "$root/guide/requirements.txt"
-    else
-        python3 -m venv "$root/build/guide-venv"
-        "$root/build/guide-venv/bin/python" -m pip install -r "$root/guide/requirements.txt"
-    fi
+if [ "$profile" = guide ] && { ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; }; then
+    echo "setup_linux.sh: note: guide builds also need Node.js 22 (node/npm) and 'npm --prefix guide ci'"
 fi

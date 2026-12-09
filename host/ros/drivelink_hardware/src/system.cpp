@@ -1,7 +1,5 @@
-// drivelink_hardware/DriveLinkSystem (README.md; the design is
-// plans/host-architecture.md "drivelink_hardware (ROS 2)"). H4a: the state
-// path. H4b: the command path (command groups, the mode switch, ARM/DISARM,
-// write(), ERROR on a disarm while armed).
+// DriveLinkSystem handles ROS state, command groups and lifecycle transitions.
+// See host/ros/drivelink_hardware/README.md for the plugin contract.
 #include "drivelink_hardware/system.hpp"
 #include "drivelink_hardware/mapping.hpp"
 
@@ -125,7 +123,9 @@ std::string refusal(uint8_t result, uint8_t detail)
     case defs::Detail::FaultActive: d = "FaultActive (a fault condition is still active)"; break;
     case defs::Detail::MonitorUnavailable: d = "MonitorUnavailable"; break;
     case defs::Detail::RebootPending: d = "RebootPending"; break;
-    case defs::Detail::LinkTrialActive: d = "LinkTrialActive"; break;
+    case defs::Detail::LinkTrialActive:
+        d = "LinkTrialActive (confirm the serial link trial or wait for it to revert)";
+        break;
     case defs::Detail::OtaActive: d = "OtaActive"; break;
     case defs::Detail::OtaPendingConfirm: d = "OtaPendingConfirm"; break;
     case defs::Detail::WrongState: d = "WrongState"; break;
@@ -961,14 +961,15 @@ hardware_interface::CallbackReturn DriveLinkSystem::on_activate(const rclcpp_lif
             const auto &state = m.resolved.states[s];
             m.runs[state.group].copies.push_back({m.handles[s], state.slot, state.type});
         }
-        // The first sample of every group, so read() starts fresh.
+        // The first sample of every group, so read() and every state interface start fresh.
         const auto deadline = std::chrono::steady_clock::now() + m.config.timeout;
         for (size_t i = 0; i < m.runs.size(); ++i)
         {
             auto &run = m.runs[i];
             const auto period = std::chrono::microseconds(uint64_t(1e6 / m.resolved.groups[i].rate_hz));
             const auto group_deadline = deadline + 3 * period;
-            while (!run.buffer->latest(m.sample))
+            bool got_sample = false;
+            while (!(got_sample = run.buffer->latest(m.sample)))
             {
                 if (std::chrono::steady_clock::now() > group_deadline)
                 {
@@ -978,8 +979,13 @@ hardware_interface::CallbackReturn DriveLinkSystem::on_activate(const rclcpp_lif
                 if (m.watch->fault.load() != Fault::None) { break; }
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
+            if (!got_sample) { break; }
             run.counter = m.sample.counter;
             run.seen_us = drivelink::monotonicUs();
+            for (const auto &copy : run.copies)
+            {
+                std::ignore = set_state(copy.handle, toDouble(copy.type, m.sample.values[copy.slot]), true);
+            }
         }
         // H4b: one command group per loop with a command input, without
         // keepalives: only write() feeds the device watchdog, so a stalled

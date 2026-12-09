@@ -14,7 +14,7 @@ python tools/validate.py full              # every check, as CI runs them (30 to
 python tools/validate.py --only fw-nolog   # one check (--list names them)
 ```
 
-It runs the checks one at a time, skips a check whose code is unchanged since it passed, and writes the logs and a summary to `build/validate/`. See [Validation](#validation-toolsvalidatepy) below. The commands below are the ones it runs, for working on one build by hand.
+It defaults locally to `--concurrency builds` (overlapping independent builds while keeping tests serial), skips a check whose code is unchanged since it passed, and writes per-check logs and a summary to `build/validate/`. See [Validation](#validation-toolsvalidatepy) below. The commands below are the ones it runs, for working on one build by hand.
 
 **Export ESP-IDF first** (for `idf.py` by hand; `tools/validate.py` does this itself). In PowerShell: `. $HOME\esp\v5.5.2\esp-idf\export.ps1`. On this machine two things go wrong:
 - The IDF Python env is built for Python 3.11. If `export.ps1` reports a missing `py3.14` env, put `C:\Espressif\tools\idf-python\3.11.2` first on `PATH` and export again.
@@ -90,38 +90,82 @@ python smoke_protocol_firmware.py --port COM3                      # needs the m
 - **A changed Kconfig default doesn't reach an existing `sdkconfig`.** After a pull that changes one, delete `firmware/sdkconfig` and `firmware/test/uart_comm/sdkconfig` before building, or the old values stay.
 - **Restoring an older sdkconfig.** A copied backup may retain its old timestamp, so Ninja can leave the bench settings in generated headers. Run `idf.py -C firmware reconfigure build flash` when restoring normal firmware; check `firmware/build/config/sdkconfig.h` and verify bench commands are refused on the board.
 - **Zero warnings.** The builds have none today, and CI fails on any.
-- **One build at a time.** In F4a three IDF builds ran together, and a timing-sensitive native test failed under the load. `tools/validate.py` runs everything in sequence; do the same by hand.
+- **Concurrency levels (`--concurrency`).** In F4a three IDF builds ran together, and a timing-sensitive native test failed under the load. `tools/validate.py` therefore provides three levels: `serial` (one check at a time; the CI default), `builds` (the local default: independent `build` steps overlap up to `--max-builds`, while `test` steps take a global lock and never overlap), and `full` (opt-in: `test` steps overlap too). Checks that share a build directory (`fw` and `fw-package` on `firmware/build`) or shared cache (`linux-deps`, `docker-ros-jazzy`) lock against each other. When running commands by hand, keep builds and timing-sensitive tests separated the same way.
 - **A compiler crash in an IDF file.** Cold builds on this machine used to stop with `internal compiler error: Segmentation fault` (`during RTL pass: ira`) in IDF's `esp_lcd_panel_rgb.c`. The firmware no longer compiles that file. If another IDF file crashes the compiler, run the build again and Ninja resumes. `tools/validate.py` retries once and says so in the result.
 - **A new pure source file** must also be added to `firmware/test/native/CMakeLists.txt` (see [test rules](../firmware/test/CLAUDE.md)).
 
+## VS Code tasks (`tools/dev.py`)
+
+The committed `.vscode/tasks.json` covers the everyday commands (Terminal, Run
+Task). Ctrl+Shift+B lists the build tasks and "Run Test Task" the test tasks.
+Compiler errors go to the Problems panel. Open the repository root as the folder.
+
+| Area | Tasks |
+|---|---|
+| Firmware | `Firmware build`, `Firmware flash`, `Firmware flash debug`, `Firmware monitor`, `Firmware menuconfig`, `Firmware size`, `Firmware fullclean` |
+| [JTAG](#jtag-debugging-toolsjtagpy) | `JTAG server`, `JTAG stop`, `JTAG info`, `JTAG backtraces`, `JTAG tasks`, `JTAG decode panic` |
+| Host | `Host configure`, `Host build`, `Host tests`, `Host tests (filter)`, `GUI on vdev`, `GUI on board`, `GUI`, `vdev`, `vdev reset state`, `CLI info on board`, `CLI status on board` |
+| Checks | `Native tests`, `Validate quick`, `Validate full`, `Validate one check` |
+| Generated files | `Generate definitions`, `Generate GUI theme`, `Generate notices`, `Generate check` |
+| User guide | `Guide setup`, `Guide build`, `Guide serve` |
+| Packages | `Package firmware`, `Package Windows installer` (Windows only), `Package deb` |
+| Release | `Release version` |
+
+- **Ports are asked**, with this bench's as the default (COM3 protocol and flash,
+  COM4 console). For the flash tasks the prompt is also the confirmation: Escape
+  cancels. They run `tools/bench_fw.py`; `Firmware flash debug` needs `Firmware
+  flash` afterwards ([guarded bench builds](#guarded-bench-builds)).
+- **`tools/dev.py`** runs what has no tool of its own, from any shell:
+  `python tools/dev.py --help`. It sets up ESP-IDF, Qt and the guide dependencies with
+  `validate.py`'s code. On Linux, export ESP-IDF first and start VS Code from that shell.
+- **`GUI on vdev`** builds both programs, starts a vdev on port 8765 and stops it
+  when the GUI closes. The vdev's state and that GUI's settings are kept in
+  `build/dev/`. Only one vdev may run at a time, as two would share the state.
+- **`Firmware monitor`** does not reset the board when it opens (`--no-reset`). It
+  holds the console port; close it as [bench.md](bench.md#serial-traps) describes.
+- A new task also goes into the table above; `gen` checks it
+  (`tools/tests/test_dev.py`).
+
 ## Build and preview the user guide
+
+The user guide under `guide/` is built with Astro 5 + Starlight and requires
+Python 3 (with PyYAML) plus Node.js 22 (`node` and `npm`).
 
 From the repository root on Ubuntu:
 
 ~~~sh
 sudo sh tools/setup_linux.sh guide
-build/guide-venv/bin/python tools/guide.py build
-build/guide-venv/bin/python tools/guide.py serve
+npm --prefix guide ci
+python3 tools/guide.py build
+python3 tools/guide.py serve
 ~~~
 
-On Windows:
+On Windows (with Python 3 + PyYAML and Node 22 on `PATH`):
 
 ~~~powershell
-python -m venv build/guide-venv
-build/guide-venv/Scripts/python.exe -m pip install -r guide/requirements.txt
-build/guide-venv/Scripts/python.exe tools/guide.py build
-build/guide-venv/Scripts/python.exe tools/guide.py serve
+npm --prefix guide ci
+python tools/guide.py build
+python tools/guide.py serve
 ~~~
 
 Open `http://localhost:8000/drivelink_v2/`. This mount matches the GitHub Pages
 project path and gives Chromium a secure context for Web Serial. The server
-binds only to localhost. Use `check` on existing output or run
-`python tools/validate.py --only guide` to run the tests, build and check.
+binds only to localhost. For interactive editing with hot reload, run
+`python tools/guide.py prepare` once and then `npm --prefix guide run dev`.
+Use `python tools/guide.py check` on existing output or run
+`python tools/validate.py --only guide` to run the unit tests, build and check.
 The guide’s writing rules are in [guide/CLAUDE.md](../guide/CLAUDE.md).
 
-- `build` writes `build/guide/`. It uses the page list in
-  `guide/navigation.json`, the generated GUI color tokens and self-hosted
-  assets. Run `python host/gui/theme/gen_theme.py` after updating tokens.
+- `prepare` writes `guide/src/data/generated.json` from `VERSION`,
+  `packaging/apt/FINGERPRINT`, `guide/screenshots.json` and `protocol/defs/`,
+  and syncs vendored `esp-web-tools` scripts and third-party license notices
+  into `guide/public/`.
+- `build` runs `prepare`, executes `npm run build` in `guide/` (which also
+  generates the Pagefind search index), stages `guide/dist/` atomically into
+  `build/guide/` (override with `--out DIR`) and runs `check`. Sidebar entries
+  live in `guide/astro.config.mjs`, pages in `guide/src/content/docs/`, and
+  synced GUI color tokens in `guide/src/styles/gui-tokens.css` (run
+  `python host/gui/theme/gen_theme.py` after updating Figma tokens).
 - `build --screenshots DIR --firmware DIR` takes the scenario output (see
   [Shell screenshots](../host/gui/README.md#shell-screenshots)) and an
   extracted firmware package containing `flash_args.json` and the merged
@@ -140,29 +184,31 @@ The guide’s writing rules are in [guide/CLAUDE.md](../guide/CLAUDE.md).
   ros-deb ros-deb-install`. The last check installs from a test-signed
   repository and tests the launch and recovery with vdev behind the installed
   agent on both Jazzy and Lyrical. See the deferred rows in
-  [host status](../plans/host-status.md#deferred-hardware-checks) for the Pi
+  [hardware checklist](../plans/hardware-checklist.md) for the Pi
   UART and floor runs.
-- The guide renders its module, result, detail, and diagnostic tables from
-  `protocol/defs/` at build time using the protocol generator’s model and
-  Markdown emitters. Edit definitions in their source files. See
+- `prepare` extracts module, result, detail, and diagnostic data from
+  `protocol/defs/` via the protocol generator’s validated model (`tools/gen/model.py`)
+  into `guide/src/data/generated.json` for `<ProtocolModules>` and `<ProtocolCodes>`.
+  Edit definitions in their source files. See
   [Definitions](protocol/definitions.md) for regeneration of the wire reference.
-- `build --release` requires both inputs, the exact release firmware version,
-  and the committed apt fingerprint. CI supplies the images and firmware
-  packaged for the same tag.
-- `combine --apt DIR --out NEW_DIR` copies the signed apt tree and overlays
-  the guide. It checks every path and byte under `dists/` and `pool/` and the
-  public key against the original tree. The CI build runs apt verification on
-  the result. Use `serve --site NEW_DIR` for a downloaded combined preview.
+- `build --release` requires both `--firmware` and `--screenshots`, the exact
+  release firmware version, the public Pages apt URL, and the committed apt
+  fingerprint. CI supplies the images and firmware packaged for the same tag.
+- `combine --apt DIR --out NEW_DIR [--site DIR]` copies the signed apt tree and
+  overlays the built guide (default `build/guide/`). It checks every path and
+  SHA-256 digest under `dists/` and `pool/` and `drivelink-archive-keyring.asc`
+  against the original tree, then runs `check`. CI runs apt verification on the
+  result. Use `serve --site NEW_DIR` for a downloaded combined preview.
   CI previews use a temporary signing key. Try their apt instructions in a
   disposable Ubuntu environment.
 
 ## Validation (`tools/validate.py`)
 
-One script holds the list of checks and their commands. CI calls it with `--only`, so a check runs the same way locally and in CI. It needs only Python 3 (with PyYAML for `gen` and `native`), and runs from the repository root in any shell.
+One script holds the list of checks and their commands. CI calls it with `--only`, so a check runs the same way locally and in CI. It needs only Python 3 (with PyYAML for `gen`, `guide` and `native`), and runs from the repository root in any shell.
 
 | Check | What it runs | Toolchain it sets up |
 |---|---|---|
-| `guide` | Guide builder tests, warning-free build, Pagefind index, navigation, links, anchors and local assets | The guide virtual environment in `build/guide-venv`, or the calling Python with `guide/requirements.txt` installed |
+| `guide` | Guide unit tests (`guide/tests/test_build.py`), `tools/guide.py build` (prepare + Astro/Starlight build + Pagefind), and `tools/guide.py check` (links, anchors, alt text, duplicate IDs including SVG `<defs>`, local assets, apt path collisions) | Python 3 with PyYAML, Node 22 (`node`/`npm`), and `guide/node_modules` (`npm --prefix guide ci`) |
 | `gen` | `gen.py --check`, `version.py --check` (every consumer names the root `VERSION`), the generator's tests, the script's own tests (`tools/tests`), `protocol.py`, the GUI `Theme` (`gen_theme.py --check` and its tests), the third-party notices (`gen_notices.py --check` for the GUI, the firmware and the CLI and agent packages' `host/notices/`, and its tests) | The Python that runs the script |
 | `native` | Configure, build and ctest of `firmware/test/native` (C++23) | Windows: explicitly named MSYS2 UCRT64 GCC 16.2 and Qt CMake/CTest/Ninja, isolated `build/ucrt64/` and runtime PATH. Linux: GCC, CMake/CTest and Ninja from `PATH` |
 | `host-win` | The `windows-mingw` preset: build, ctest (including the offscreen GUI tests), `install_smoke.py`. Windows only | Qt's MinGW GCC 13.1.0 (version checked), CMake and Ninja, first on `PATH`; Qt 6.12.0 from `C:/Qt/6.12.0/mingw_64` |
@@ -170,21 +216,22 @@ One script holds the list of checks and their commands. CI calls it with `--only
 | `host-linux` | The `linux` preset (with the GUI against Ubuntu's Qt 6.10): build, ctest (not label `agent`), `install_smoke.py` | On Windows it runs inside WSL (the default distro, or `DRIVELINK_WSL_DISTRO`). It first runs `tools/setup_linux.sh --check host` and names the fix when a package is missing |
 | `agent` | The `linux-no-gui` preset (GUI off): build `drivelink-agent`, then ctest with label `agent` (`agent-unit`, `agent-integration`: the agent against the vdev and the CLI). `host-linux` skips that label (`-LE agent`), so the tests run once | As `host-linux` (WSL on Windows, build in `~/.cache/drivelink/<worktree>/agent`), but it runs `tools/setup_linux.sh --check agent`: no Qt needed. Part of `quick` on Linux only |
 | `deb` | `tools/package_linux.py`, the H3c packages for the Ubuntu release it runs on. It builds the `linux-release` preset (`linux-release-no-gui` where Ubuntu's Qt is below 6.10, so 24.04). Each package is staged under `/usr`: stripped programs, licence and notices in `/usr/share/<package>`, which minimised systems keep, unlike `/usr/share/doc`. The stages bundle no shared library. The staged programs are smoked, the agent with the shipped `agent.json` and then with a vdev device. The packages are `build/deb/<package>_<version>~ubuntu<release>_<arch>.deb`: `drivelink-cli`, `drivelink-agent` (with `host/agent/deploy/`) and, on 26.04, the GUI's `drivelink`. Depends is `dpkg-shlibdeps`' list plus what it cannot see: the QML modules and `drivelink-cli (= version)` for the GUI, `passwd` for the agent | As `host-linux` (WSL on Windows; the stage and build are in `~/.cache/drivelink/<worktree>/linux-release` there). Off Windows it checks the `tools/setup_linux.sh` profile the release needs (`host`, or `agent` without the GUI). Installing them is CI's `linux-install` job (`installed_packages_smoke.py`, `installed_gui_smoke.py --deb`) or `deploy_check.py` on a host with systemd |
-| `apt-repo` | `tools/apt_repo.py` (H3d): builds the apt repository from the `deb` check's packages (`build/deb`, or the directory in `DRIVELINK_APT_DEBS`) with a throwaway key, then `verify` checks it with apt itself, rootless: `apt-get update` clean, every package listed at its version and hash, the agent and CLI resolve for the host's suite, and a copy signed by another key, an unsigned copy and a changed index are refused. Layout and signing: [packaging/apt/README.md](../packaging/apt/README.md) | As `deb` (WSL on Windows; the repository is in `~/.cache/drivelink/<worktree>/apt-repo` there, `build/apt` elsewhere). Needs the `base` profile (gpg) and the `deb` check's packages |
+| `apt-repo` | `tools/apt_repo.py` (H3d): builds the apt repository from the `deb` check's packages (`build/deb`, or the directory in `DRIVELINK_APT_DEBS`) with a throwaway key (`--complete` in CI for the architectures in `DRIVELINK_APT_ARCHES`, or both when unset), then `verify` checks it with apt itself, rootless: `apt-get update` clean, every package listed at its version and hash, the agent and CLI resolve for the host's suite, and a copy signed by another key, an unsigned copy and a changed index are refused. Layout and signing: [packaging/apt/README.md](../packaging/apt/README.md) | As `deb` (WSL on Windows; the repository is in `~/.cache/drivelink/<worktree>/apt-repo` there, `build/apt` elsewhere). Needs the `base` profile (gpg) and the `deb` check's packages |
 | `ros` | `tools/ros_check.sh` builds the superbuild's agent, vdev and CLI, then runs `colcon build` over `protocol/`, `host/libdrivelink` and `host/ros/*` with warnings as errors. `colcon test` runs hardware mapping and integration tests, recovery tests, and the installed bringup launch against vdev behind the agent. Outputs stay under the build directory | WSL on Windows (Lyrical, under `~/.cache/drivelink/<worktree>/ros`) and `build/ros` elsewhere with the installed ROS. Needs the `ros` profile |
 | `ros-jazzy` | The `ros` steps on ROS 2 Jazzy (Ubuntu 24.04, GCC 13) in Docker: `tools/ros.Dockerfile` builds `drivelink-ros:jazzy` (`ros:jazzy` plus `setup_linux.sh ros`, cached by Docker), then each phase runs with the checkout mounted read-only and the build in the `drivelink-ros-jazzy` volume | Needs Docker (Docker Desktop on Windows; the check names the fix when it is stopped). CI runs `ros` in `ros:jazzy` instead |
 | `ros-deb` | `tools/package_ros.py` stages the four ROS packages, runs Bloom and builds the Debian binaries. It checks the resulting names, versions and exact dependencies between the DriveLink ROS packages. Local packages go in `build/ros-debs/<distro>/` | Docker with the Lyrical and Jazzy images and the `ros-deb` profile. CI runs on the native amd64 and arm64 runners |
 | `ros-deb-install` | Builds the Ubuntu 24.04 CLI and agent packages, combines them with the Ubuntu 26.04 `deb` output and the two `ros-deb` outputs, and signs the repository with a test key. It then installs from the signed repo and runs the bringup launch against the installed agent and vdev in both distros | Docker with clean ROS images. Locally run `--only deb ros-deb ros-deb-install` from Ubuntu 26.04 or Windows with WSL set up for the `deb` check. CI tests from the signed `apt-repo` artifact on each architecture |
 | `fw`, `fw-nolog`, `fw-hil-app` | `idf.py build` of the firmware, its no-log variant and the HIL test app, each from inside its app, failing on any `warning:` | ESP-IDF: the caller's export if there is one. Otherwise, on Windows, `export.ps1` with the two fixes of this guide |
-| `fw-package` | `idf.py reconfigure build` of the firmware (the version is read at configure time), then `tools/package_fw.py`: checks the app image's embedded version and project name, and writes `build/firmware/drivelink-firmware-<version>/` (a merged image for 0x0, the parts at their offsets, the OTA app, the ELF, `flash_args.json`, `README.txt`, licence, `firmware/notices/THIRD_PARTY_NOTICES.txt`, `SHA256SUMS`) | As `fw` (esptool comes with ESP-IDF) |
+| `fw-package` | `idf.py reconfigure build` of the firmware (the version is read at configure time), then `tools/package_fw.py`: checks the app image's embedded version and project name, and writes `build/firmware/drivelink-firmware-<version>/` (a merged image for 0x0, the parts at their offsets, the OTA app, the ELF, `flash_args.json`, `README.txt`, `LICENSE.txt`, `NOTICE.txt`, `firmware/notices/THIRD_PARTY_NOTICES.txt`, `SHA256SUMS`) | As `fw` (esptool comes with ESP-IDF) |
 
 - **Modes.** `quick` is `gen`, `native` and the host check of this OS (on Linux also `agent`). `full` is every check. `--only` and `--skip` pick by name. The summary names the checks a run left out. A `full` run with nothing left out is the full gate; a PR needs less ([Checks before a PR](#checks-before-a-pr)).
-- **One at a time.** Checks never run in parallel: each build already uses every CPU, and the tests have timing bounds. `--jobs` caps the CMake builds. `idf.py` has no job option for Ninja.
-- **Unchanged checks are skipped.** A check that passed shows as `pass (unchanged)` until a file it covers changes. `--force` runs it anyway.
-  - A change under `plans/`, `.claude/`, `.agents/` or `.github/` reruns nothing. A change under `docs/` or to a `.md` file reruns `gen` and `guide`. Any other change reruns every check.
-  - The state is `build/validate/state.json`. Toolchain changes are not seen: use `--force` after one.
-- **Build directories** are the ones the commands in this guide and `host/README.md` use, so they stay warm between runs. The WSL build is in `~/.cache/drivelink/<worktree>/host-linux` inside the distro. That is on the Linux filesystem (no rename locks) and not in `/tmp`, which WSL keeps in RAM and loses when the idle VM stops. Delete it there when the worktree is gone.
-- **ccache.** On Windows the IDF export turns on ccache, so the first IDF build of a new worktree mostly reuses another worktree's objects. A cached object replays its warnings, so the warning scan still sees them.
+- **Concurrency (`--concurrency`, `--max-builds`).** Checks run under one of three levels: `builds` (the local default), `serial` (one check at a time; the default when `CI` is set), or `full` (opt-in for fast iteration). Every `Step` has a `kind` (`build` or `test`, defaulting to `test`): configure, build, `idf.py build`, Bloom, package, and Docker image steps are `build`, while unit, integration, smoke, and verify steps are `test`. Under `builds`, up to `--max-builds` (default `2`) `build` steps from different checks overlap (each CMake build capped by `--jobs`, and each `idf.py build` taking one build slot), while `test` steps take a global lock and never overlap; under `full`, `test` steps overlap too. `Check.after` orders dependent checks (`apt-repo` waits for `deb`; `ros-deb-install` waits for `deb` and `ros-deb`), and `Check.locks` serializes checks that share directories or caches (`fw` and `fw-package` share `firmware/build`; WSL checks share `linux-deps`; `ros-jazzy` and `ros-deb-install` share `docker-ros-jazzy`). Live result lines print as checks finish, per-check logs stay clean in `build/validate/<check>.log` (`-v` prefixes console lines with `[check] `), `--fail-fast` cancels unstarted checks while letting running steps finish, and `summary.txt` / `summary.json` keep `CHECKS` order via locked atomic writes. Within `host-win` and `host-linux`, CTest runs isolated unit/GUI suites with up to 2 parallel workers on Windows and 4 on Linux while `host-concurrency` (`RUN_SERIAL`) and the separate `host-integration` step run alone.
+- **Unchanged checks are skipped.** A check that passed shows as `pass (unchanged)` until a file in its scoped inputs changes. `--force` runs it anyway.
+  - A change under `plans/`, `.claude/`, `.agents/` or `.github/` reruns nothing. A change under `docs/` or to a `.md` file reruns `gen` (and `guide` when under `guide/`). Code changes rerun only the checks whose input paths cover the edited subsystem (`gen` always covers the whole checkout).
+  - Passed checks are shared across worktrees in `$(git rev-parse --git-common-dir)/drivelink-validate/passes.json` (keyed by check name and input fingerprint, with atomic writes and file locking on `passes.lock`). Matching passes from any worktree report as `reused` with the originating worktree and revision in `execution.source` (and `[from <worktree> @ <sha7>]` in the console summary when reused from another worktree); log paths are verified by SHA-256 before being claimed. If a downstream consumer check (`apt-repo`, `ros-deb-install`) is going to run, any upstream package producer (`deb`, `ros-deb`) that was reused from another worktree or has stale/missing local artifacts re-runs first so consumers never test stale packages. Corrupt cache files are ignored and healed on the next pass; `--force` still runs the check anyway.
+  - Per-worktree state (`warned` flag and build directory) stays in `build/validate/state.json`. Toolchain changes are not seen: use `--force` after one.
+- **Build directories and caches** stay warm between runs. The WSL builds live in `~/.cache/drivelink/<worktree>/` inside the distro (on the Linux filesystem, outside `/tmp`, which WSL loses when idle), alongside a `src` symlink to the Windows checkout so `CCACHE_BASEDIR` matches across worktrees, and share `~/.cache/drivelink/ccache` and `~/.cache/drivelink/deps-<hash>` across worktrees. Docker checks (`ros-jazzy`, `ros-deb`, `ros-deb-install`) mount persistent cache volumes for `ccache`, `FetchContent` sources and apt package archives while still running install checks in clean `ros:<distro>` containers. Delete `~/.cache/drivelink/<worktree>` when a worktree is gone.
+- **ccache.** `tools/validate.py` sets `CMAKE_C_COMPILER_LAUNCHER`, `CMAKE_CXX_COMPILER_LAUNCHER`, `CCACHE_DIR`, `CCACHE_BASEDIR`, `CCACHE_NOHASHDIR=1`, `CCACHE_COMPILERCHECK=content`, and `CCACHE_MAXSIZE` (`5G` locally) for every CMake check (`native`, `host-win`, `installer`, `host-linux`, `agent`, `deb`, and native Linux `ros`) so worktrees share cached objects (`%LOCALAPPDATA%/drivelink/ccache` on Windows, `~/.cache/drivelink/ccache` in WSL/Linux). On Windows, `validate.py` looks only at `%LOCALAPPDATA%/drivelink/tools/ccache-<ver>/ccache.exe` (installed by `tools/setup_windows.py ccache`) and never uses Strawberry's `ccache` on `PATH`; on Windows IDF checks, the IDF export enables ccache. Docker checks (`ros-jazzy`, `ros-deb`, `ros-deb-install`) use `ccache` inside persistent Docker volumes. Missing `ccache` never fails a check: the run proceeds and reports `ccache: off` (`CCACHE_DISABLE=1` opts out everywhere). Cached objects replay their warnings, so the warning scan still sees them.
 - **Warnings.** The scan sees only the files compiled in that run. After a run that found warnings, the next run deletes that app's build directory and compiles everything. So fix the warning; a rerun never makes it go away. CI always builds from clean.
 - **Compiler crashes.** A step that fails with `internal compiler error` in its output runs once more (see "Build traps" in this guide). If it then passes, the result says `pass (after one retry of a compiler crash)`. Nothing else is retried: a failing test fails the check.
 - **Missing tools.** Every check's toolchain is looked up before anything runs. A check that can't run shows as `UNAVAILABLE` and fails the run.
@@ -204,7 +251,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 
 ### Checks before a PR
 
-CI runs every check on every pull request, so a PR needs only the local checks of the areas it touches. `gen` always runs; `native` too, unless the change is only docs or guide.
+On every pull request, CI runs the path-filtered jobs whose inputs the PR touches (`amd64` cells unless labelled `ci:full`, which adds `arm64`), while pushes to `main` and `v*` tags run every job on both architectures. A PR therefore needs only the local checks of the areas it touches. `gen` always runs; `native` too, unless the change is only docs or guide.
 
 | What changes | Local checks besides `gen` and `native` |
 |---|---|
@@ -220,24 +267,30 @@ CI runs every check on every pull request, so a PR needs only the local checks o
 - On Linux, `host-linux` takes the place of `host-win`. A check that cannot run on the PC is left to CI and named in the PR.
 - **Keep `native` local.** CI runs it only on Linux, the PC with UCRT64 GCC.
 - **Run `full`** when a check, a toolchain or the CI workflow changes, and before a release tag. A wording change in `tools/validate.py` needs only `gen`.
-- **Run the bare-board checks** of the affected area when firmware behavior on the device changes, not for comments, docs or a new descriptor hash alone. Ask before driving output pins, restore the configuration, and log the run. Without the board, motor or sensor the check becomes a deferred row in [host status](../plans/host-status.md) and does not block the PR.
+- **Run the bare-board checks** of the affected area when firmware behavior on the device changes, not for comments, docs or a new descriptor hash alone. Ask before driving output pins, restore the configuration, and log the run. Without the board, motor or sensor the check becomes a deferred item in the [hardware checklist](../plans/hardware-checklist.md) and does not block the PR.
 - **The PR says** which checks ran locally, at which commit, and which are left to CI.
-- **Every CI job must pass before a merge** (jobs that run only on a tag aside). Rerun a failure that looks unrelated and name it in the PR, whether or not the rerun passes.
+- **Every selected CI job must pass before a merge** (jobs skipped by the path filter count as passing; jobs that run only on a tag aside). Rerun a failure that looks unrelated and name it in the PR, whether or not the rerun passes.
 
 ### JSON report (schema version 1)
 
-- Top-level fields: `schema_version`, UTC `started_at`/`finished_at`, `source`
-  (`revision`: full Git SHA, `dirty`: boolean; both null if unknown), `request`
-  (`mode`, `only`, `skip`, `force`, `fail_fast`), `status` (`passed`/`failed`),
+- Top-level fields: `schema_version`, UTC `started_at`/`finished_at`,
+  `concurrency` (`serial`/`builds`/`full`), `source`
+  (`revision`: full Git SHA, `dirty`: boolean, `worktree`: resolved checkout path; revision/dirty null if unknown), `request`
+  (`mode`, `only`, `skip`, `force`, `fail_fast`, `concurrency`, `max_builds`),
+  `status` (`passed`/`failed`),
   `full_gate_passed`, `hardware_status` (always `not_run`), `omitted_checks`,
   and `checks` in validator order, for checks supported on the current OS.
 - Each check has `name`, `status` (`passed`, `reused`, `failed`, `unavailable`,
   `not_selected`, `skipped_after_failure`), `input_fingerprint`,
-  `duration_seconds`, absolute `log_path`, `failure_reason`, `diagnostic_excerpt`,
-  `execution` and `compiler_crash_retried`. Inapplicable/unknown values are null;
+  `duration_seconds`, `steps` (`[{title, kind, started_at, finished_at, duration_seconds}]`
+  for steps executed in this run, including up to a failing step; `null` when no steps
+  ran), absolute `log_path`, `failure_reason`, `diagnostic_excerpt`,
+  `execution`, `compiler_crash_retried`, `ccache` (`"on"`, `"off"`, or `null`
+  when ccache does not apply or no steps executed), and `concurrency`
+  (`serial`/`builds`/`full` when executed, or `null` when not run). Inapplicable/unknown values are null;
   fingerprints are null in CI. Unavailable/unexecuted checks never point to stale logs.
-- `execution` records the actual attempt's `source` and UTC start/end timestamps.
-  A reused check retains its original execution; its duration is null because no
+- `execution` records the actual attempt's `source` (including originating `worktree`, `revision`, and `dirty`) and UTC start/end timestamps.
+  A reused check retains its original execution (including across worktrees via `passes.json`); its duration is null because no
   test ran now. Old cache entries reuse as before but have null execution/retry
   provenance. Missing log files produce null paths. The top-level source always
   identifies the current invocation, not the cached execution.
@@ -245,6 +298,9 @@ CI runs every check on every pull request, so a PR needs only the local checks o
   failures/unavailable/skipped checks. A partial run can have `status: passed`
   while this field is false. Hardware and toolchain freshness are not certified;
   existing `--force` rules still apply. Reports are replaced atomically.
+- Under GitHub Actions (`GITHUB_ACTIONS` with `GITHUB_STEP_SUMMARY` set),
+  `validate.py` also appends a Markdown table of selected checks and per-step
+  timings to `$GITHUB_STEP_SUMMARY`.
 
 ## Version (`VERSION`)
 
@@ -262,8 +318,9 @@ worktree. vdev reports `<VERSION>-vdev`. The `package.xml` files repeat it
 literally. `python tools/version.py --check` (in `gen`) fails on any
 mismatch, and `python tools/version.py` prints the full version.
 
-To release, edit `VERSION` and the four `package.xml` files, merge, then push
-tag `v<VERSION>` on that commit. CI runs every job on the tag; when all pass,
+To release, run `python tools/release.py <VERSION>` (or the VS Code task
+`Release version`), or edit `VERSION` and the four `package.xml` files, merge,
+then push tag `v<VERSION>` on that commit. CI runs every job on the tag; when all pass,
 its `release` job checks the tag against `VERSION` and that every package
 carries the plain version, and publishes a GitHub Release with
 `drivelink-firmware-<version>.zip`, `DriveLink-<version>-setup.exe`, 26
@@ -282,11 +339,12 @@ upgrades anything.
 
 | Profile | Packages for | Used by |
 |---|---|---|
-| `base` | compilers, CMake, Ninja, Python 3, PyYAML, git, gpg | `gen`, `native` (CI native-tests), `apt-repo` |
+| `base` | compilers, CMake, Ninja, `ccache`, Python 3, PyYAML, git, gpg | `gen`, `native` (CI native-tests), `apt-repo` |
 | `agent` | the `base` packages (the GUI-less superbuild; no Qt) | `agent` (WSL and CI), `deb` on 24.04 (CI) |
 | `host` (default) | `base` plus Ubuntu's Qt 6.10 development packages, the QML modules (including Qt Quick Dialogs for the GUI's file picker) and the offscreen platform plugin | `host-linux` and `deb` on 26.04 (WSL and CI) |
 | `ros` | `base` plus ROS 2 (Lyrical on 26.04, Jazzy on 24.04), with `ros-base`, `ros2-control`, `ros2-controllers`, `ament-cmake-gtest`, `xacro`, `robot-state-publisher` and `ros-dev-tools` (colcon, rosdep). The setup script adds the ROS apt source when needed and checks the key fingerprint | `ros` (WSL and CI), `ros-jazzy` (its image) |
-| `ros-deb` | `base` plus Bloom, rosdep and Debian packaging tools. The build installs the Build-Depends from the generated control file inside the container | `ros-deb` |
+| `ros-deb` | `base` plus Bloom, rosdep, Debian packaging tools and the ROS build dependencies (`hardware_interface`, `controller_manager_msgs`, `diagnostic_msgs`, `pluginlib`, `rclcpp_lifecycle`). Any additional Build-Depends from the generated control file are installed on demand | `ros-deb` |
+| `guide` | `python3`, `python3-yaml`, `ca-certificates` (plus Node 22 / `npm` check for the Astro 5 + Starlight guide) | `guide` (local and CI) |
 
 ```bash
 wsl -d Ubuntu-26.04 -u root sh tools/setup_linux.sh host
@@ -297,35 +355,69 @@ wsl -d Ubuntu-26.04 -u root sh tools/setup_linux.sh ros    # the ros check (H4a)
 runs it first. `.gitattributes` keeps
 `*.sh` at LF, because WSL runs the scripts from the Windows checkout.
 
-## CI (`.github/workflows/ci.yml`)
+## Windows tools (`tools/setup_windows.py`)
 
-CI runs on every pull request, on pushes to `main` and on pushed release tags. Each job provides a toolchain and calls `tools/validate.py --only <checks>`; the commands are in the script. The Ubuntu jobs install only git for the checkout; their packages come from `tools/setup_linux.sh` ("Linux packages" below), so `ci.yml` holds no package list.
-- `fw`, `fw-nolog` and `fw-hil-app`, one job each, in the `espressif/idf:v5.5.2` container.
-- `firmware-package` runs `fw-package` in the same container (git marked safe,
-  so the version has its `+g<sha7>`) and uploads `drivelink-firmware`.
-- `release` runs only on a pushed `v*` tag, after every other job passed; it
+`tools/setup_windows.py` downloads, SHA-256-verifies, and unpacks the pinned
+Windows `ccache` release (version, URL, and SHA-256 constants live in
+`tools/validate.py`) into `%LOCALAPPDATA%/drivelink/tools/ccache-<ver>/`:
+
+```powershell
+python tools/setup_windows.py ccache
+python tools/setup_windows.py ccache --check
+```
+
+`validate.py` looks only at that pinned path and never uses a `ccache` from
+`PATH` (such as Strawberry Perl's). Cached objects are shared across worktrees
+in `%LOCALAPPDATA%/drivelink/ccache`.
+
+## CI (`.github/workflows/ci.yml` and `.github/workflows/docs.yml`)
+
+CI runs on every pull request (`opened`, `synchronize`, `reopened`, `labeled`, where `labeled` restarts CI only for `ci:full`), on pushes to `main`, on pushed release tags (`v*`), on a monthly UTC schedule (`0 3 1 * *`), and on `workflow_dispatch`. Each job provides a toolchain and calls `tools/validate.py --only <checks>`; the commands are in the script. Every job sets a job-level `timeout-minutes` of roughly 3× its measured runtime (10-minute floor; `host-windows-tests` and `host-windows-package` keep 45- and 30-minute step timeouts inside 55- and 35-minute job timeouts so diagnostic artifacts still upload on a step timeout), and appends per-step `validate.py` timings to the GitHub Actions step summary. Profiled Linux/ROS CI jobs run inside prebuilt public GHCR images (`ghcr.io/<owner>/drivelink-ci`) built from `tools/ci.Dockerfile` (`ubuntu:<release>`) and `tools/ros.Dockerfile` (`ros:<distro>`) using `tools/setup_linux.sh` ("Linux packages" below) and verify them with `sh tools/setup_linux.sh --check <profile>`, falling back to stock `ubuntu:`/`ros:` images plus `tools/setup_linux.sh <profile>` on PRs when a prebuilt tag is missing or on `v*` release tags, so `ci.yml` holds no package list.
+- **Path filter, architecture selection, and prebuilt image tags (`changes`, `images-build`, `images`).** The first job, `changes`, runs `tools/validate.py --affected` and `tools/validate.py --ci-images`, emitting the selected `jobs`, `arches`, dynamic `matrices` for `linux-package`, `linux-install`, `ros-deb`, and `apt-install`, and content-hashed GHCR image refs (`<profile>-<base>-<hash>`, where `<hash>` covers the monthly UTC `YYYY-MM` epoch, `tools/setup_linux.sh`, and the relevant Dockerfile):
+  - On a pull request (`--affected <base sha>`), each job runs only when the PR's commits touch one of its checks' scoped inputs (the fingerprint pathspecs), its own `inputs` in `CI_JOBS` (such as the smoke scripts in `linux-install`), or a running job needs it. A plans-only PR runs only `changes`, and a docs-only PR adds `native-tests` (for `gen`). Skipped jobs count as passing.
+  - Pull requests run `amd64` matrix cells by default; adding the `ci:full` label passes `--all-arches` to include `arm64` cells without widening the selected jobs.
+  - Pushes, `v*` tags, `workflow_dispatch`, schedules, any change under `.github/`, `tools/validate.py`, or `tools/ci.Dockerfile`, or a git error (with a warning) select every job; pushes, tags, `workflow_dispatch`, schedules, and git errors also select both `amd64` and `arm64`.
+  - When any needed image tag or architecture is missing on GHCR during a non-tag `push`, `workflow_dispatch`, or `schedule` run (e.g. a change to `tools/setup_linux.sh` or a new monthly UTC epoch; GHCR lookup errors fail `changes` instead of rebuilding), `images-build` builds the missing per-architecture images natively on `ubuntu-latest` (`amd64`) and `ubuntu-24.04-arm` (`arm64`) and refuses to overwrite any existing GHCR tag, and `images` publishes the final manifest tags before downstream profiled jobs run. Pull requests never push to GHCR (`images-build` and `images` are skipped): if a PR's selected architecture is missing on GHCR (including fork PRs or `setup_linux.sh` edits), `changes` emits the stock `ubuntu:`/`ros:` image and the job installs packages via `tools/setup_linux.sh <profile>`. `v*` tag builds always pass `--stock` and install directly on stock `ubuntu:`/`ros:` images so releases never depend on mutable GHCR tags. When all needed GHCR tags already exist, `images-build` and `images` are skipped.
+  - `linux-install`, `apt-install`, `release`, `apt-publish`, and `guide-deploy` keep stock images/runners so clean-system install checks remain authentic; `firmware` and `firmware-package` keep `espressif/idf:v5.5.2`; `guide-preview` stays on stock `ubuntu-24.04` (where `setup_linux.sh guide` takes <1 s with Node cached, faster than a container pull).
+  - Locally, `python tools/validate.py --affected origin/main` (plus `--all-arches` for `ci:full`) prints the same selection for the current branch's commits, and `python tools/validate.py --ci-images` prints the image refs.
+- **Compiler and FetchContent caches (`.github/actions/ccache`).** Every compiling CI job (`host-windows-tests`, `host-windows-package`, `host-linux-tests`, `agent`, `ros`, `linux-package`, `ros-deb`, `firmware`, `firmware-package`, `native-tests`) restores `ccache` via `.github/actions/ccache` (pinned Windows `ccache` through `tools/setup_windows.py ccache`, `ccache` from `tools/setup_linux.sh` on Linux/ROS, and `IDF_CCACHE_ENABLE=1` on IDF containers), exports `CCACHE_DIR`, `CCACHE_BASEDIR`, `CCACHE_NOHASHDIR=1`, `CCACHE_COMPILERCHECK=content`, and a per-job `CCACHE_MAXSIZE` (400–600 M under the 10 GB repository cache budget), and appends `ccache -s` to `$GITHUB_STEP_SUMMARY`. Cache keys stay separate per job, OS, architecture, and toolchain/config (including Debug vs Release). The seven FetchContent jobs (`host-windows-tests`, `host-windows-package`, `host-linux-tests`, `agent`, `ros`, `linux-package`, `ros-deb`) also restore `DRIVELINK_DEPS_CACHE`, keyed by `tools/validate.py --deps-key` from the `changes` job. Cache saving (`actions/cache/save@v4`) runs only on pushes to `main`; PRs only restore, and `v*` tag builds set `CCACHE_DISABLE=1`, skip compiler/`FetchContent` caches, and use stock Linux/ROS images so release builds compile from clean (while retaining the pinned `windows-qt` kit cache and `setup-node` npm cache).
+- `firmware` runs `fw-nolog` and `fw-hil-app` in the `espressif/idf:v5.5.2` container; `firmware-package` runs `fw-package` in the same container as the zero-warning main firmware build (git marked safe, so the version has its `+g<sha7>`) and uploads `drivelink-firmware`. (`fw` remains in `tools/validate.py` for local iteration.)
+- `release` runs only on a pushed `v*` tag, after every other job (including `ros`) passed; it
   and `apt-publish` are the only jobs with `contents: write` (see "Version" for what it checks and
   publishes).
-- `gen` and `native` in an `ubuntu:26.04` container with `tools/setup_linux.sh base`.
+- `gen` and `native` in the prebuilt `base` container (`ubuntu:26.04` + `tools/setup_linux.sh base`, verified via `--check base`).
 - Host tests and host packages are separate jobs, so a test failure never hides
   the package's result and each job finishes sooner.
-- `host-linux-tests` runs `host-linux` in an `ubuntu:26.04` container with `tools/setup_linux.sh host` (Ubuntu's Qt 6.10, the GUI's API floor). It also covers the installed CMake packages and the Linux PTY serial path. Both host checks run CLI golden/replay and device-model CTest cases; Linux additionally checks SIGINT during testgen START. The installed consumer uses typed model headers with JSON package discovery disabled.
+- `host-linux-tests` runs `host-linux` in the prebuilt `host` container (`ubuntu:26.04` + `tools/setup_linux.sh host` with Ubuntu's Qt 6.10, the GUI's API floor, verified via `--check host`). It also covers the installed CMake packages and the Linux PTY serial path. Both host checks run CLI golden/replay and device-model CTest cases; Linux additionally checks SIGINT during testgen START. The installed consumer uses typed model headers with JSON package discovery disabled.
 - `host-linux-tests` renders the guide’s scenario list against vdev and
-  uploads `guide-screenshots`. `guide-preview` validates the guide, combines
-  its CI-built firmware and screenshots with the test-signed apt tree, and
-  uploads `guide-preview`. Tag builds also sign and deploy the combined
-  release via `apt-publish` and `guide-deploy`.
-- `agent` runs `agent` in an `ubuntu:26.04` container with `tools/setup_linux.sh agent` (no Qt), and uploads `agent-validation` on failure. `host-linux-tests` skips the `agent` ctest label, so each test runs once.
-- `ros` runs `ros` in the `ros:lyrical` and `ros:jazzy` images (a matrix) with `tools/setup_linux.sh ros`, and uploads `ros-<distro>-validation`.
-- `linux-package` runs `deb` in a matrix of `ubuntu:26.04` and `ubuntu:24.04`
-  containers on `ubuntu-latest` (amd64) and `ubuntu-24.04-arm` (arm64), with
-  `setup_linux.sh host` on 26.04 and `agent` on 24.04. Git is marked safe, so
-  the version has its `+g<sha7>`. The 24.04 build also holds the GCC 13 floor
-  on Linux. Each run uploads `drivelink-debs-<release>-<arch>`: the CLI and
-  agent packages, plus the GUI on 26.04.
-- `linux-install` takes each artifact into a clean container of its release
-  and architecture with only git and Python. There it runs
-  `installed_packages_smoke.py`:
+  uploads `guide-screenshots`. `guide-preview` runs on stock `ubuntu-24.04` (faster than pulling a container since `setup_linux.sh guide` takes <1 s), installs Node 22 + `npm ci`,
+  runs `validate.py --only guide`, builds the Astro guide with CI-built
+  firmware and screenshots, combines it with the test-signed apt tree, and
+  uploads `guide-preview`. Tag builds sign and deploy the combined release via
+  `apt-publish` and `guide-deploy`.
+- `.github/workflows/docs.yml` runs on pushes to `main`, pull requests touching
+  guide/protocol/version files, and `workflow_dispatch`. It installs Node 22
+  (cached on `guide/package-lock.json`), checks out `gh-pages` (when present),
+  runs `tools/guide.py prepare --from-published build/gh-pages` (reusing the
+  published light/dark GUI screenshots and Web Flasher firmware), `npm ci`,
+  `npm run build`, and `tools/guide.py check`. On non-PR events it combines the
+  freshly built site with any existing `dists/`, `pool/`, and
+  `drivelink-archive-keyring.asc` via `tools/guide.py combine` (verified with
+  `tools/apt_repo.py verify`), and deploys to GitHub Pages without disturbing
+  the signed apt repository.
+- `agent` runs `agent` in the prebuilt `agent` container (`ubuntu:26.04` + `tools/setup_linux.sh agent`, no Qt, verified via `--check agent`), and uploads `agent-validation` on failure. `host-linux-tests` skips the `agent` ctest label, so each test runs once.
+- `ros` runs `ros` in the prebuilt `ros` containers for `lyrical` and `jazzy` (a matrix, verified via `--check ros`), and uploads `ros-<distro>-validation`.
+- `linux-package` runs `deb` in a matrix of prebuilt `host` (`ubuntu:26.04`) and `agent` (`ubuntu:24.04`)
+  containers driven by `needs.changes.outputs.run` (`ubuntu-latest` for `amd64`
+  on PRs, plus `ubuntu-24.04-arm` for `arm64` on pushes, tags, `workflow_dispatch`,
+  and `ci:full` PRs), verified via `--check host` on 26.04 and `--check agent` on 24.04.
+  Git is marked safe, so the version has its `+g<sha7>`. The 24.04 build also
+  holds the GCC 13 floor on Linux. Each run uploads
+  `drivelink-debs-<release>-<arch>`: the CLI and agent packages, plus the GUI
+  on 26.04.
+- `linux-install` takes each built `linux-package` artifact into a clean
+  container of its release and architecture with only git and Python. There it
+  runs `installed_packages_smoke.py`:
   - install, then an upgrade from a relabelled lower version, during which
     the service is never restarted;
   - remove, reinstall and purge;
@@ -335,12 +427,15 @@ CI runs on every pull request, on pushes to `main` and on pushed release tags. E
   On 26.04 it also runs `installed_gui_smoke.py --deb --vdev`: the installed
   GUI renders every screen against the installed vdev, and the screenshots
   are uploaded as `drivelink-installed-screens-<arch>`.
-- `ros-deb` builds and uploads four Bloom packages for each combination of
-  ROS distro and architecture.
-- `apt-repo` waits for `linux-package` and `ros-deb`. It verifies the full
-  26-package inventory and uploads the throwaway-signed repository as
-  `apt-repo-test`.
-- `apt-install` uses that repository in clean ROS containers on both
+- `ros-deb` builds and uploads four Bloom packages for each selected
+  combination of ROS distro and architecture (`amd64` on PRs; `amd64` and
+  `arm64` on pushes, tags, `workflow_dispatch`, and `ci:full` PRs).
+- `apt-repo` waits for `linux-package` and `ros-deb`. It passes
+  `DRIVELINK_APT_ARCHES` from `changes` to `apt_repo.py build --complete` so
+  PRs verify the 13 `amd64` packages while pushes, tags, `workflow_dispatch`,
+  and `ci:full` PRs verify the full 26-package inventory, and uploads the
+  throwaway-signed repository as `apt-repo-test`.
+- `apt-install` uses that repository in clean ROS containers for the selected
   architectures. `host/test/apt_repo_smoke.py --ros` verifies install and
   purge, confirms the GUI resolves on 26.04 and a copy signed by another key
   is refused, and runs the packaged launch against the installed agent and
@@ -413,6 +508,11 @@ lock cycle. This is stress coverage, not a forced scheduling interleaving.
 it also checks Boot invalidation/reload, restoring the original idle groups.
 See host/README.md for its preconditions and native scheduling distinction.
 
+`host-link` runs the link trial and the baud auto-detection of `libdrivelink`
+(`link_probe`) against vdev: over TCP, and on Linux also over a PTY, where vdev drops
+the traffic of every other rate and of moved wires. `link_probe` also drives the
+[link-trial bench procedure](bench.md#link-trial).
+
 For a focused Linux GNU ThreadSanitizer run, use a separate build directory:
 
 ```sh
@@ -432,8 +532,7 @@ held-out residual/drift gates; run idle and `--traffic` for the CH343.
 
 Use `python tools/bench_fw.py <mode>` rather than editing the normal sdkconfig.
 The helper exports IDF; flashing modes default to COM3 (`--port` overrides it).
-Read the ports and traps in [bench.md](bench.md) and the current board state in
-[host-status.md](../plans/host-status.md#board-state) before a run.
+Read the [bench ports and traps](bench.md) and check the [board state](../plans/hardware-checklist.md#board-state) before a run.
 `--dry-run` after a subcommand prints its commands without exporting IDF,
 building or flashing. Logs are in `build/bench_fw/<mode>.log`.
 
@@ -442,15 +541,61 @@ building or flashing. Logs are in `build/bench_fw/<mode>.log`.
 | `bench` | Builds and flashes `sdkconfig.bench` in isolated `firmware/build_bench/`; enables BenchCrash and BenchStall. |
 | `normal` | Reconfigures/builds normal firmware and refuses to flash if bench or any XiP/code/rodata relocation option is enabled. |
 | `xip` | Builds/flashes `sdkconfig.xip` in `firmware/build_xip/`; verifies bench off and XiP, instruction fetch and rodata relocation on. |
+| `debug` | Builds and flashes `sdkconfig.debug` in isolated `firmware/build_debug/` for [JTAG debugging](#jtag-debugging-toolsjtagpy): both hardware watchpoints free, heap poisoning and a compiler stack guard on. |
 | `ota-image` | Builds a distinct candidate in `firmware/build_ota/`, verifies normal bench/XiP settings, and never flashes. Upload `firmware/build_ota/drivelink_v2.bin` through the CLI OTA workflow. |
 
 All modes verify rollback, the custom dual-slot partition layout and 16 MB
 flash. NVS stays at 0x9000/0x6000. Never erase flash as an update step.
-Always restore `normal` after bench/XiP checks and verify the board refuses
+Always restore `normal` after bench/XiP/debug checks and verify the board refuses
 bench commands. XiP measurements are in
 [the F7b record](../plans/archive/f7b-implementation.md).
 OTA commands and recovery are in [host/README.md](../host/README.md#ota-f9)
 and [the OTA spec](protocol/ota.md).
+
+## JTAG debugging (`tools/jtag.py`)
+
+OpenOCD and GDB over the ESP32-S3's built-in USB-JTAG: the native USB cable that
+also carries the console. The protocol UART stays free. Read the rules and traps
+in [bench.md](bench.md#jtag) first. Setup, once:
+
+- OpenOCD, GDB and the ROM ELFs come with ESP-IDF's `install.ps1 esp32s3`; the
+  tool exports ESP-IDF itself.
+- On Windows the interface "USB JTAG/serial debug unit (Interface 2)" needs the
+  WinUSB driver (Espressif's `idf-driver`, or Zadig). Interface 0, the COM port,
+  keeps its serial driver.
+
+```powershell
+python tools/jtag.py info
+python tools/jtag.py tasks
+python tools/jtag.py break core::Loop::applyStaged --count 3 --dump xTickCount
+```
+
+| Command | Purpose |
+|---|---|
+| `info` | The running firmware and the ELF that matches it. |
+| `bt`, `tasks` | Every task's backtrace; or priority, core, smallest free stack and position. |
+| `print EXPR...` | GDB expressions. An assignment or a function call changes the board. |
+| `break LOC`, `watch EXPR` | Stop, dump backtrace, arguments and locals, run on. `--count` stops, `--timeout` seconds, `--dump EXPR` extra values. |
+| `server`, `stop` | Keep OpenOCD running for GDB or VS Code (GDB port 23333); end it. |
+| `gdb` | Interactive GDB, on a running server or its own. |
+| `decode [FILE]` | Source lines for a panic copied from the console. Needs no board. |
+
+- **The ELF must match.** The tool reads the ELF SHA-256 from the running app and
+  searches `firmware/build*` in every worktree. No match is refused (exit 2);
+  `--elf FILE --allow-mismatch` overrides. `decode` does the same with the
+  SHA prefix in the panic. A released image has no local ELF: build and flash it.
+- **Normal or debug build.** Debug the normal firmware by default. It is `-Og` with
+  symbols. Its stack watchpoint uses one of the two hardware watchpoints. `bench_fw.py
+  debug` frees it and adds heap and stack checks.
+- **Hardware breakpoints only**, two per core: a session never writes flash.
+- **Every session ends with the board running**, also after an error, a timeout,
+  Ctrl+C or a killed OpenOCD. The log is `build/jtag/openocd.log`.
+- **VS Code** (C/C++ extension): "JTAG: start server and attach" starts the
+  server, attaches and stops the server afterwards. "JTAG: attach to a running
+  server" uses one you started. The committed `.vscode/launch.json` names the GDB
+  of a default ESP-IDF 5.5.2 install. The ESP-IDF extension's own debugger
+  bypasses the ELF check and `tools/jtag/openocd.cfg`; don't use it.
+- `validate.py` never runs the tool; `gen` runs its tests.
 
 ## Serial adapter in WSL (`tools/wsl_serial.py`)
 

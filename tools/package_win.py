@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Build the Windows release, stage it and wrap it in the Inno Setup installer.
 
-    python tools/package_win.py [--skip-build] [--no-installer] [--out DIR]
-                                [--jobs N] [--iscc PATH]
+    python tools/package_win.py [--skip-build] [--no-smoke] [--no-installer]
+                                [--smoke-only | --installer-only]
+                                [--out DIR] [--jobs N] [--iscc PATH]
 
 Steps: release build (Qt MinGW kit), stage (exes, windeployqt, runtime DLLs,
-license and notices), notices coverage (every staged DLL is in
+LICENSE, NOTICE and third-party notices), notices coverage (every staged DLL is in
 host/gui/notices/notices.json), a self-contained smoke with Qt and MinGW off
 PATH, then ISCC on host/gui/installer/drivelink.iss. Exit 0 ok, 1 failure,
 2 missing prerequisite. Standard library only.
@@ -128,7 +129,12 @@ def build(out, jobs):
     if found != '13.1.0':
         raise Unavailable(f'the release build needs Qt MinGW GCC 13.1.0, found {found!r}')
     log = out / 'build.log'
-    for argv in (['cmake', '--preset', PRESET],
+    configure = ['cmake', '--preset', PRESET]
+    deps_cache = os.environ.get('DRIVELINK_DEPS_CACHE')
+    if deps_cache:
+        deps_arg = deps_cache.replace('\\', '/')
+        configure.append(f'-DFETCHCONTENT_BASE_DIR={deps_arg}')
+    for argv in (configure,
                  ['cmake', '--build', '--preset', PRESET, '--parallel', str(jobs)]):
         if run(argv, env=env, cwd=SUPERBUILD, log=log).returncode != 0:
             tail = '\n'.join(log.read_text(encoding='utf-8', errors='replace').splitlines()[-15:])
@@ -170,6 +176,7 @@ def stage(out, build_dir=BUILD):
                 raise Failure(f'MinGW runtime {name} not found in {TOOL_DIRS[0]}')
             shutil.copy2(source, target / name)
     shutil.copy2(ROOT / 'LICENSE', target / 'LICENSE.txt')
+    shutil.copy2(ROOT / 'NOTICE', target / 'NOTICE.txt')
     notices = NOTICES_DIR / 'THIRD_PARTY_NOTICES.txt'
     shutil.copy2(notices, target / notices.name)
     say(f'stage: {sum(1 for p in target.rglob("*") if p.is_file())} files, '
@@ -214,15 +221,38 @@ def installer(target, out, iscc, full):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--skip-build', action='store_true', help='reuse the existing release build')
-    parser.add_argument('--no-installer', action='store_true', help='stop after the staged smoke')
+    parser.add_argument('--no-smoke', action='store_true', help='skip the staged smoke')
+    parser.add_argument('--no-installer', action='store_true', help='stop before ISCC')
+    parser.add_argument('--smoke-only', action='store_true', help='only smoke an existing stage directory')
+    parser.add_argument('--installer-only', action='store_true', help='only build the installer from an existing stage directory')
     parser.add_argument('--out', type=Path, default=ROOT / 'build/installer')
     parser.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
     parser.add_argument('--iscc', help='path to ISCC.exe')
     args = parser.parse_args(argv)
+    if args.smoke_only and (args.installer_only or args.no_smoke or args.no_installer):
+        parser.error('--smoke-only cannot be combined with --installer-only, --no-smoke, or --no-installer')
+    if args.installer_only and (args.no_installer or args.no_smoke):
+        parser.error('--installer-only cannot be combined with --no-installer or --no-smoke')
     out = args.out.resolve()
     try:
         if sys.platform != 'win32':
             raise Unavailable('the Windows package is built on Windows')
+        target = out / 'stage'
+        if args.smoke_only:
+            if not target.is_dir():
+                raise Failure(f'missing stage directory {target}; stage first (omit --smoke-only)')
+            smoke(target)
+            return 0
+        if args.installer_only:
+            if not target.is_dir():
+                raise Failure(f'missing stage directory {target}; stage first (omit --installer-only)')
+            if not find_iscc(args.iscc):
+                raise Unavailable(f'Inno Setup 6 (ISCC.exe) not found; install it with: {INSTALL_HINT}'
+                                  ' (or pass --iscc PATH, or --no-installer)')
+            full = version.full()
+            out.mkdir(parents=True, exist_ok=True)
+            installer(target, out, args.iscc, full)
+            return 0
         check_tools()
         if not args.no_installer and not find_iscc(args.iscc):
             raise Unavailable(f'Inno Setup 6 (ISCC.exe) not found; install it with: {INSTALL_HINT}'
@@ -234,7 +264,8 @@ def main(argv=None):
             build(out, args.jobs)
         target = stage(out)
         check_notices(target)
-        smoke(target)
+        if not args.no_smoke:
+            smoke(target)
         if not args.no_installer:
             installer(target, out, args.iscc, full)
     except Unavailable as error:

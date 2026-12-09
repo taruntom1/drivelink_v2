@@ -1,0 +1,74 @@
+---
+title: Install the app
+description: Install the DriveLink desktop app on Windows 11 or Ubuntu 26.04 and open the Connect screen.
+---
+
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import generated from '../../../data/generated.json';
+
+You need a 64-bit PC running Windows 11 or Ubuntu 26.04 and an internet connection. At the end you’ll have DriveLink installed and open to **Connect**. You can install it before plugging in the board.
+
+<Tabs syncKey="os">
+  <TabItem label="Windows">
+    <Steps>
+
+    1. <a href={generated.assets.windows.url}>{generated.assets.windows.label}</a> (<code>{generated.assets.windows.filename}</code>). Find the setup file in Downloads. You can [verify its checksum](/drivelink_v2/downloads/#verify-a-download) before opening it.
+
+    2. Open the setup file and follow the installer. You should see **DriveLink** in the Start menu when setup finishes.
+
+    3. Open **DriveLink**. The window should say **Connect to a device**.
+
+    </Steps>
+
+    The installer is unsigned. Verify the [download checksum](/drivelink_v2/downloads/#verify-a-download) first if Windows shows a SmartScreen prompt. A current-user install is the default. The installer also offers an all-users install. You can remove DriveLink from **Settings → Apps → Installed apps**.
+  </TabItem>
+
+  <TabItem label="Ubuntu">
+    Use one installation method below. Both install the app and its dependencies.
+
+    ### Install from the signed apt repository
+
+    <Steps>
+
+    1. Follow [Install from apt](/drivelink_v2/apt/#add-the-repository). You should see `apt` read the DriveLink source without a signature error.
+
+    2. Run the command below. Apt should list `drivelink` and finish setting it up.
+
+       ```sh
+       sudo apt install drivelink
+       ```
+
+    </Steps>
+
+    ### Install from downloaded packages
+
+    <Steps>
+
+    1. Open a terminal and check your computer’s architecture. The result should be `amd64` or `arm64`.
+
+       ```sh
+       dpkg --print-architecture
+       ```
+
+    2. Download both files in the matching row into an empty folder. You should have two `.deb` files for the same release. You can [verify their checksums](/drivelink_v2/downloads/#verify-a-download).
+
+       | Architecture | Desktop app | Required dependency |
+       | --- | --- | --- |
+       | `amd64` | <a href={generated.assets.gui_amd64.url}>{generated.assets.gui_amd64.label}</a> | <a href={generated.assets.cli_amd64.url}>{generated.assets.cli_amd64.label}</a> |
+       | `arm64` | <a href={generated.assets.gui_arm64.url}>{generated.assets.gui_arm64.label}</a> | <a href={generated.assets.cli_arm64.url}>{generated.assets.cli_arm64.label}</a> |
+
+    3. Open a terminal in that folder and run the command below. Apt should install both files along with any dependencies from Ubuntu.
+
+       ```sh
+       sudo apt install ./drivelink_*.deb ./drivelink-cli_*.deb
+       ```
+
+    </Steps>
+
+    After either install, search your application launcher for **DriveLink** and open it. The window should say **Connect to a device**.
+
+    For more on `apt` and packages, see [Ubuntu’s package management guide](https://ubuntu.com/server/docs/how-to/software/package-management/).
+  </TabItem>
+</Tabs>
+
+For a new board, [flash DriveLink](/drivelink_v2/flash/). If DriveLink is already on the board, [connect and tour the app](/drivelink_v2/pc/connect/).

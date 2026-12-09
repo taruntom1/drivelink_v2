@@ -37,6 +37,22 @@ Type id `0x30`. Loops: non_realtime.
 | 0x0053 | `calibration.sic_6` | i32 |  | -32768 .. 32767 |  | persist |  |
 | 0x0054 | `calibration.sic_7` | i32 |  | -32768 .. 32767 |  | persist |  |
 | 0x0055 | `calibration.sic_8` | i32 |  | -32768 .. 32767 |  | persist |  |
+| 0x0056 | `calibration.gyro_scale_x` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published gyro.x. |
+| 0x0057 | `calibration.gyro_scale_y` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published gyro.y. |
+| 0x0058 | `calibration.gyro_scale_z` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published gyro.z. |
+| 0x0059 | `calibration.accel_scale_x` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published accel.x. |
+| 0x005A | `calibration.accel_scale_y` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published accel.y. |
+| 0x005B | `calibration.accel_scale_z` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published accel.z. |
+| 0x005C | `calibration.linear_accel_scale_x` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published linear_accel.x. |
+| 0x005D | `calibration.linear_accel_scale_y` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published linear_accel.y. |
+| 0x005E | `calibration.linear_accel_scale_z` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published linear_accel.z. |
+| 0x005F | `calibration.gravity_scale_x` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published gravity.x. |
+| 0x0060 | `calibration.gravity_scale_y` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published gravity.y. |
+| 0x0061 | `calibration.gravity_scale_z` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published gravity.z. |
+| 0x0062 | `calibration.mag_scale_x` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published mag.x. |
+| 0x0063 | `calibration.mag_scale_y` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published mag.y. |
+| 0x0064 | `calibration.mag_scale_z` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published mag.z. |
+| 0x0065 | `calibration.temperature_scale` | f32 |  | 0.100000001 .. 10 | 1 | persist | Divisor for published temperature. |
 
 ## Signals
 

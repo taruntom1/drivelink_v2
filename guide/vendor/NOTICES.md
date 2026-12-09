@@ -2,7 +2,7 @@
 
 The guide serves Inter, JetBrains Mono and the Lucide Activity icon from the
 same copies bundled in DriveLink’s desktop app. Their versions and upstream
-sources appear in [GUI resource sources](https://github.com/taruntom1/drivelink_v2/blob/main/host/gui/resources/SOURCES.md).
+sources appear in [GUI resource sources](https://github.com/drivelinkorg/drivelink_v2/blob/main/host/gui/resources/SOURCES.md).
 The accompanying license files are available beside this notice.
 
 The ESP Web Tools 10.5.2 browser distribution comes from the

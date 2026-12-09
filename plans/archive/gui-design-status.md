@@ -1,6 +1,6 @@
 # GUI design status
 
-**The design phase is complete** (G0–G7b accepted; G8 folded into host step H2a on 2026-11-14 and done in H2a-1 on 2026-11-15). This file is now the Figma reference for the GUI steps H2a–H3b: the node ids, the rules to keep and the Figma traps. The plan, the decisions and the open issues are in [gui-design.md](../gui-design.md); the build is tracked in [host-status.md](../host-status.md).
+**The design phase is complete** (G0–G7b accepted; G8 folded into host step H2a on 2026-11-14 and done in H2a-1 on 2026-11-15). This file is now the Figma reference for the GUI steps H2a–H3b: the node ids, the rules to keep and the Figma traps. The plan, the decisions and the open issues are in [gui-design.md](gui-design.md); the build is tracked in [host-status.md](host-status.md).
 
 Last updated: 2026-11-14 (host re-plan). The last design PR was [#62](https://github.com/taruntom1/drivelink_v2/pull/62).
 
@@ -43,7 +43,7 @@ States: `planned`, `in progress`, `in review` (built, waiting for the user's acc
   - The mock actuator and feedback need a real-time loop. In wiring picker `85:4111`, move the scenario's `sim_motor` into second real-time loop `test`; its cross-loop entry stays disabled with a reason.
   - Read `docs/protocol/core.md`, `docs/protocol/types/loop.md` and `docs/protocol/types/fusion.mock.md`. The source target picker accepts signals and inputs of the required value type; `left_enc.count` is i32 and cannot feed fusion.mock's f32 feedback source. Use `left_enc.position` instead.
   - Source validity is derived from the age sentinel and discovered instance state; `fresh` is not a wire signal. Hide invalid values, distinguish telemetry unavailable from no valid sample, and do not infer that a producer is paused from age alone. Pending targets must not relabel current live values.
-- **Scope rules:** design only. No QML or C++. Don't touch `firmware/`, `protocol/` or `docs/protocol/`. Firmware needs found while designing go into a `plans/todo-*.md` file (like [todo-device-name.md](todo-device-name.md)) and a line in the Notes of [host-status.md](../host-status.md), after asking the user.
+- **Scope rules:** design only. No QML or C++. Don't touch `firmware/`, `protocol/` or `docs/protocol/`. Firmware needs found while designing go into a `plans/todo-*.md` file (like [todo-device-name.md](todo-device-name.md)) and a line in the Notes of [host-status.md](host-status.md), after asking the user.
 - **Things to check in G5** (from G2): plot series 2 (orange) is close to Armed amber, so never put it next to the arm state. The Light Unsaved contrast was fixed in G3.
 - **G5 rules to keep:** run colours are fixed per run; Run is disabled with "Arm first" while disarmed (no "Arm and run"); Auto re-run waits for a first manual Run; Tune has no Save of its own (status bar), only "Revert gains to saved"; a refused plot add says why next to the signal and offers a lower rate.
 - **G4 rules to keep:** pending (reboot-required) is violet and never looks live; a refused layout op is not staged and its row says why, naming the clashing instance; ARM blocked by the layout shows as ArmButton "Arm disabled" with the reason in the status bar, not as Fault; there is no per-change undo, only Discard all.
@@ -105,6 +105,8 @@ Team `drivelink` (Education plan). The MCP seat is a View seat, but `use_figma` 
 
 **Device settings frames** (issue 105 step 4, 2026-11-24). Screens – Local `2:5`: header `264:24230`, notes `264:24231`, row labels `264:24232` to `264:24234`; rows at y 37480, 39480, 41480 and 43900. Live values `255:17195`, Staged `257:17873`, Unsaved `257:18790`, Armed `258:19882`, Refused `258:18326`, Safe mode `258:20608`, Saved then discarded `258:18937`, Discard dialog `259:18681`, Narrow `260:19078`, 1920×1080 Light check `261:19465`. Screens – Remote `2:6`: header `264:24235`, notes `264:24236`, label `264:24237`, Observer (ROS holds the lease) `263:5681` with its card `263:5811` and tooltip `263:6208`. No new tokens, styles or G2 components. G2 gaps: ParamRow has no "reboot and live, locked or rejected" variant (instance overrides used), and Normal's Note is 0 px wide.
 
+**Link settings and baud auto-detect frames** (issue 105 step 5b, 2026-11-25, accepted). Screens – Local `2:5`: header `272:21031`, notes `272:21032`, row labels `272:21033`, `275:22481`, `275:24301`; rows at y 46480, 48700, 50920. Connect · Auto baud `272:21034`, Link staged (baud) `272:21219`, Link staged (pins) `272:21699`, Confirm link reboot dialog (pins) `272:22183`, Overlay · Reconnecting (link trial, move wires) `275:22482`, Active trial (confirm link) `275:22755`, Outcome: Confirmed `275:23200`, Outcome: Reverted `275:23854`, Overlay · Link trial not reachable `275:24302`, 1920×1080 Light check · Active trial `275:24553`, 1920×1080 Light check · Connect Auto baud `275:24797`. Screens – Remote `2:6`: header `276:5983`, notes `276:5984`; row at y 13880. Active trial (observer without lease) `276:5985`, Overlay · Reconnecting through agent `276:6500`, 1920×1080 Light check · Active trial (observer) `276:6993`. No new tokens, styles or G2 components.
+
 **G2 changes in G4:** Banner `37:359` booleans `Button 2`, `Button 3`; MenuItem `31:154` boolean `Show detail` and a Detail text; mapping rows `40:928` (Banner) and `40:820` (Menu / MenuItem) extended.
 
 **Cover:** G0 `2:20`, G1 `2:25`, G2 `2:30`, G3 `2:35`, G4 `2:40`, G5 `2:45`, G6 `2:50`, G7 `2:55`, G8 `2:60` (state texts).
@@ -162,6 +164,7 @@ Team `drivelink` (Education plan). The MCP seat is a View seat, but `use_figma` 
 
 | Date | Session | Work |
 |---|---|---|
+| 2026-11-25 | runtime settings step 5b | Link settings and baud auto-detect: three user decisions, 14 Figma frames (11 local incl. 2 Light checks, 3 remote incl. 1 Light check), accepted by the user. |
 | 2026-11-24 | runtime settings step 4 | Device settings card: four user decisions, 13 frames, accepted by the user. |
 | 2026-11-14 | G7/G7b acceptance | User accepted G7b, then G7, including their G2 extensions. Both phases and Cover labels marked done. Next is G8 discussion; inherited G5 responsive issues and calibration/host contracts remain explicit handoff items |
 | 2026-11-14 | G7b build | User approved Parts A–G. Built 8 loop header states, SourcePicker, SourceRow and AddMenu with mappings/reviews; 17 new Layout frames; updated G4/G7 trees, local/remote Device tables and Monitor browsers; deleted 2 obsolete G4 states; rebuilt G4 checks; updated Cover/flow 5. Checked all new frames and 44 changed primary frames in full size and 1080p Light, inspected retained copies, fixed header heights/compact fields/overlays/pending ARM controls. G5 inherited fixed plot/toolbar issues remain open. G7b in review; G7 left in review |

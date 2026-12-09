@@ -1,0 +1,29 @@
+---
+title: Start here
+description: Understand how the ESP32-S3 firmware, desktop app, Raspberry Pi agent, and ROS 2 packages fit together and choose your starting path.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import SystemPathsDiagram from '../../components/diagrams/SystemPathsDiagram.astro';
+
+DriveLink runs motors and reads sensors on an ESP32-S3 board. You use the desktop app to configure the board, watch its measurements, and try changes on the bench. Start with a computer and a USB data cable to see how everything fits together and choose what to set up.
+
+## How the pieces fit
+
+<SystemPathsDiagram />
+
+- **At your desk**, the [desktop app](/drivelink_v2/pc/install/) talks directly to the ESP over USB. The [firmware](/drivelink_v2/concepts/firmware/) on the ESP runs the control loops and reads the sensors.
+- **On a robot**, an [agent](/drivelink_v2/concepts/agent/) on a Raspberry Pi talks to the ESP over UART, the board's serial connection. The desktop app talks to the agent over your local network.
+- **With [ROS 2](/drivelink_v2/concepts/ros/)**, robot software talks to the ESP through that same agent. The ESP still runs the motor loops.
+
+## Choose your starting point
+
+Start with the ESP and USB data cable. You can install the app, flash the board, and explore the **Device** screen with the ESP on its own. Add a motor and encoder once you can connect. The [reference build](/drivelink_v2/reference/bench/) lists the parts and explains which alternatives fit. The Pi and IMU are optional for a first motor test.
+
+<Aside type="danger" title="Safety">
+  Before a step that can move a motor, lift the wheels clear of the ground, use a current-limited supply, set a low duty cap, and keep one hand on the power switch. Disconnect power before changing wiring.
+</Aside>
+
+- [Install the app and start the PC bench walkthrough](/drivelink_v2/pc/install/).
+- [Prepare the Pi and connect over the LAN](/drivelink_v2/pi/prepare/).
+- [Install ROS 2 and start the robot example](/drivelink_v2/ros/install/).

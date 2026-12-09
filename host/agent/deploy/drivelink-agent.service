@@ -3,7 +3,7 @@
 # then `systemctl restart drivelink-agent`. Stopping it DISARMs every device.
 [Unit]
 Description=DriveLink agent (shares DriveLink devices over TCP)
-Documentation=https://github.com/taruntom1/drivelink_v2/blob/main/host/agent/README.md
+Documentation=https://github.com/drivelinkorg/drivelink_v2/blob/main/host/agent/README.md
 After=network.target
 
 [Service]

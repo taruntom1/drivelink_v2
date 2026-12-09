@@ -1,9 +1,9 @@
 # Repository rules
 
 DriveLink is an ESP32-S3 motion stack with a self-describing device and generic
-host. Read [host status](plans/host-status.md) when the task depends on board
-state, deferred hardware checks, or the current host milestone. For work on the Pages website, see the
-[guide rules](guide/CLAUDE.md) and [guide status](plans/guide-status.md).
+host. Read the [hardware checklist](plans/hardware-checklist.md) when the task
+depends on bench state or deferred hardware checks. For work on the Pages
+website, see the [guide rules](guide/CLAUDE.md).
 
 ## Read for the task
 
@@ -29,8 +29,14 @@ the repository root through the file's containing directory.
   installer, `.deb`); `tools/version.py --check` enforces it.
 - Before a PR, the [checks for the areas it touches](docs/development.md#checks-before-a-pr)
   must pass with zero-warning builds, and the bare-board checks if firmware
-  behavior on the device changes. CI runs every check: all its jobs must pass
-  before a PR is merged. Name in the PR what ran locally and what is left to CI.
+  behavior on the device changes. On every pull request, CI runs only the jobs
+  whose inputs its changes touch (`tools/validate.py --affected`) and builds
+  `amd64` package/ROS cells unless labelled `ci:full` (which adds `arm64`);
+  a skipped job counts as passing. Pushes to `main`, `v*` tags,
+  and `workflow_dispatch` run every job on both architectures (see
+  [CI](docs/development.md#ci-githubworkflowsciyml-and-githubworkflowsdocsyml)).
+  Every selected job must pass before a PR is merged. Name in the PR what ran
+  locally and what is left to CI.
   While iterating, use `--only` for the affected checks (for example,
   `python tools/validate.py --only guide`) or `quick` for broader feedback.
   Update affected API/Kconfig READMEs in the same PR;
@@ -49,5 +55,5 @@ the repository root through the file's containing directory.
   port is missing or the board is unresponsive, stop hardware-dependent work,
   report the blocker and pending checks, and continue independent work. A
   missing board, motor or sensor does not block a PR: the check becomes deferred.
-- Keep deferred checks and pass criteria in [host status](plans/host-status.md).
+- Keep deferred checks and pass criteria in the [hardware checklist](plans/hardware-checklist.md).
   Log actual runs in [the hardware log](plans/hardware-log.md).

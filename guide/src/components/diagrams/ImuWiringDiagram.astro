@@ -1,0 +1,113 @@
+---
+---
+
+<figure class="dl-diagram not-content">
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 760 250"
+    fill="none"
+    role="img"
+    aria-label="I2C wiring between ESP32-S3-DevKitC-1 and Adafruit BNO055 breakout: GPIO 8 connects to SDA, GPIO 9 connects to SCL, 3V3 connects to VIN, and GND connects to GND; runs at 400 kHz I2C with default address 0x28 on the non-RT sensor loop"
+  >
+    <defs>
+      <pattern id="imu-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1" fill="var(--dg-grid)" />
+      </pattern>
+      <marker id="imu-arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-violet-stroke)" />
+      </marker>
+      <marker id="imu-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--dg-amber-stroke)" />
+      </marker>
+    </defs>
+
+    <!-- Dot-grid canvas -->
+    <rect x="0" y="0" width="760" height="250" rx="10" fill="var(--dg-canvas)" />
+    <rect x="0" y="0" width="760" height="250" rx="10" fill="url(#imu-dots)" />
+
+    <!-- Top header -->
+    <text x="18" y="23" fill="var(--dg-muted)" font-size="10.5" font-weight="700" letter-spacing="0.08em">I²C IMU WIRING — ESP32-S3 TO ADAFRUIT BNO055</text>
+    <text x="742" y="23" text-anchor="end" class="dg-mono" fill="var(--dg-muted)" font-size="9.5">400 kHz I²C · DEFAULT ADDR 0x28</text>
+
+    <!-- ================================================================ -->
+    <!-- Left Board: ESP32-S3-DevKitC-1                                   -->
+    <!-- ================================================================ -->
+    <rect x="18" y="38" width="206" height="196" rx="10" fill="var(--dg-cyan-bg)" stroke="var(--dg-cyan-stroke)" stroke-width="1.5" />
+    <text x="32" y="60" fill="var(--dg-text)" font-size="11.5" font-weight="700">ESP32-S3-DevKitC-1</text>
+    <text x="32" y="76" fill="var(--dg-cyan-text)" font-size="9">Non-RT sensor loop (Core 0)</text>
+
+    <!-- Right-side pin labels -->
+    <text x="208" y="109" text-anchor="end" class="dg-mono" fill="var(--dg-text)" font-size="9.5" font-weight="700">GPIO 8 (SDA)</text>
+    <circle cx="224" cy="105" r="3.5" fill="var(--dg-violet-stroke)" />
+
+    <text x="208" y="142" text-anchor="end" class="dg-mono" fill="var(--dg-text)" font-size="9.5" font-weight="700">GPIO 9 (SCL)</text>
+    <circle cx="224" cy="138" r="3.5" fill="var(--dg-violet-stroke)" />
+
+    <text x="208" y="175" text-anchor="end" class="dg-mono" fill="var(--dg-amber-text)" font-size="9.5" font-weight="700">3V3</text>
+    <circle cx="224" cy="171" r="3.5" fill="var(--dg-amber-stroke)" />
+
+    <text x="208" y="208" text-anchor="end" class="dg-mono" fill="var(--dg-slate-text)" font-size="9.5" font-weight="700">GND</text>
+    <circle cx="224" cy="204" r="3.5" fill="var(--dg-slate-stroke)" />
+
+    <!-- ================================================================ -->
+    <!-- Center-Top Module Badge                                          -->
+    <!-- ================================================================ -->
+    <rect x="262" y="38" width="236" height="42" rx="8" fill="var(--dg-emerald-bg)" fill-opacity="0.65" stroke="var(--dg-emerald-stroke)" stroke-width="1.1" />
+    <text x="380" y="55" text-anchor="middle" class="dg-mono" fill="var(--dg-emerald-text)" font-size="9" font-weight="700">imu.bno055 (realtime: forbidden)</text>
+    <text x="380" y="70" text-anchor="middle" fill="var(--dg-muted)" font-size="8.6">Keep motor supply off while wiring</text>
+
+    <!-- ================================================================ -->
+    <!-- Right Board: Adafruit BNO055 Breakout                            -->
+    <!-- ================================================================ -->
+    <rect x="536" y="38" width="206" height="196" rx="10" fill="var(--dg-violet-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1.5" />
+    <text x="550" y="60" fill="var(--dg-text)" font-size="11.5" font-weight="700">Adafruit BNO055</text>
+    <text x="550" y="76" class="dg-mono" fill="var(--dg-violet-text)" font-size="9">Breakout · addr 0x28 (40)</text>
+
+    <!-- Left-side pin labels -->
+    <circle cx="536" cy="105" r="3.5" fill="var(--dg-violet-stroke)" />
+    <text x="550" y="109" class="dg-mono" fill="var(--dg-text)" font-size="9.5" font-weight="700">SDA</text>
+
+    <circle cx="536" cy="138" r="3.5" fill="var(--dg-violet-stroke)" />
+    <text x="550" y="142" class="dg-mono" fill="var(--dg-text)" font-size="9.5" font-weight="700">SCL</text>
+
+    <circle cx="536" cy="171" r="3.5" fill="var(--dg-amber-stroke)" />
+    <text x="550" y="175" class="dg-mono" fill="var(--dg-amber-text)" font-size="9.5" font-weight="700">VIN</text>
+
+    <circle cx="536" cy="204" r="3.5" fill="var(--dg-slate-stroke)" />
+    <text x="550" y="208" class="dg-mono" fill="var(--dg-slate-text)" font-size="9.5" font-weight="700">GND</text>
+
+    <text x="639" y="224" text-anchor="middle" fill="var(--dg-muted)" font-size="8.5">Mount flat · ADR low = 0x28</text>
+
+    <!-- ================================================================ -->
+    <!-- 4 Straight Horizontal Connections                                -->
+    <!-- ================================================================ -->
+    <!-- SDA (bidir) -->
+    <path d="M 230 105 L 530 105" stroke="var(--dg-violet-stroke)" stroke-width="1.8" marker-start="url(#imu-arr-violet)" marker-end="url(#imu-arr-violet)" />
+    <rect x="282" y="94" width="196" height="22" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1" />
+    <text x="380" y="108.5" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.8" font-weight="600">SDA — I²C Data (400 kHz)</text>
+
+    <!-- SCL (ESP -> BNO055) -->
+    <path d="M 228 138 L 530 138" stroke="var(--dg-violet-stroke)" stroke-width="1.8" marker-end="url(#imu-arr-violet)" />
+    <rect x="282" y="127" width="196" height="22" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-violet-stroke)" stroke-width="1" />
+    <text x="380" y="141.5" text-anchor="middle" class="dg-mono" fill="var(--dg-violet-text)" font-size="8.8" font-weight="600">SCL — I²C Clock (400 kHz)</text>
+
+    <!-- 3V3 -> VIN -->
+    <path d="M 228 171 L 530 171" stroke="var(--dg-amber-stroke)" stroke-width="1.8" marker-end="url(#imu-arr-amber)" />
+    <rect x="282" y="160" width="196" height="22" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-amber-stroke)" stroke-width="1" />
+    <text x="380" y="174.5" text-anchor="middle" class="dg-mono" fill="var(--dg-amber-text)" font-size="8.8" font-weight="600">3.3 V Rail (3V3 → VIN)</text>
+
+    <!-- GND -->
+    <path d="M 228 204 L 532 204" stroke="var(--dg-slate-stroke)" stroke-width="1.8" />
+    <rect x="282" y="193" width="196" height="22" rx="6" fill="var(--dg-pill-bg)" stroke="var(--dg-slate-stroke)" stroke-width="1" />
+    <text x="380" y="207.5" text-anchor="middle" class="dg-mono" fill="var(--dg-slate-text)" font-size="8.8" font-weight="600">GND — Shared Reference</text>
+  </svg>
+  <figcaption class="dl-diagram__caption">
+    <span><strong>Wire the BNO055 to the ESP32-S3's low-voltage 3.3 V rail and I²C pins <code class="dg-mono">GPIO 8/9</code>.</strong> Assign <code class="dg-mono">imu.bno055</code> to the non-RT <code class="dg-mono">sensor</code> loop at address <code class="dg-mono">0x28</code> (40) and 400 kHz so I²C reads never block Core 1 motor control.</span>
+    <div class="dl-diagram__legend" aria-hidden="true">
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--cyan"></span>ESP32-S3 I²C host</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--violet"></span>BNO055 &amp; 400 kHz I²C bus</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--amber"></span>3.3 V power rail</span>
+      <span class="dl-diagram__legend-item"><span class="dl-diagram__dot dl-diagram__dot--slate"></span>Shared ground</span>
+    </div>
+  </figcaption>
+</figure>

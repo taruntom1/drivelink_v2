@@ -1,9 +1,9 @@
 # H2e Tune: plan and results
 
-Brief: [host-steps.md](../host-steps.md) "H2e Tune". Design: G5 Tune frames (run
+Brief: [host-steps.md](host-steps.md) "H2e Tune". Design: G5 Tune frames (run
 results, disarmed, run in progress, stopped by a disarm, A/B compare, plant
 identification) and the G2 GainControl and Slider `Scale=Log`
-([gui-design.md](../gui-design.md), node ids in
+([gui-design.md](gui-design.md), node ids in
 [gui-design-status.md](gui-design-status.md)).
 
 ## User decisions (2026-11-18)

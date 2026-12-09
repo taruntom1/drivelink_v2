@@ -189,6 +189,134 @@ items:
   type: i32
   min: -32768
   max: 32767
+- id: 86
+  kind: param
+  name: calibration.gyro_scale_x
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published gyro.x.
+- id: 87
+  kind: param
+  name: calibration.gyro_scale_y
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published gyro.y.
+- id: 88
+  kind: param
+  name: calibration.gyro_scale_z
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published gyro.z.
+- id: 89
+  kind: param
+  name: calibration.accel_scale_x
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published accel.x.
+- id: 90
+  kind: param
+  name: calibration.accel_scale_y
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published accel.y.
+- id: 91
+  kind: param
+  name: calibration.accel_scale_z
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published accel.z.
+- id: 92
+  kind: param
+  name: calibration.linear_accel_scale_x
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published linear_accel.x.
+- id: 93
+  kind: param
+  name: calibration.linear_accel_scale_y
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published linear_accel.y.
+- id: 94
+  kind: param
+  name: calibration.linear_accel_scale_z
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published linear_accel.z.
+- id: 95
+  kind: param
+  name: calibration.gravity_scale_x
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published gravity.x.
+- id: 96
+  kind: param
+  name: calibration.gravity_scale_y
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published gravity.y.
+- id: 97
+  kind: param
+  name: calibration.gravity_scale_z
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published gravity.z.
+- id: 98
+  kind: param
+  name: calibration.mag_scale_x
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published mag.x.
+- id: 99
+  kind: param
+  name: calibration.mag_scale_y
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published mag.y.
+- id: 100
+  kind: param
+  name: calibration.mag_scale_z
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published mag.z.
+- id: 101
+  kind: param
+  name: calibration.temperature_scale
+  type: f32
+  min: 0.1
+  max: 10.0
+  default: 1.0
+  description: Divisor for published temperature.
 - id: 256
   kind: signal
   name: yaw

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build and verify the signed DriveLink apt repository (H3d).
 
-    python3 tools/apt_repo.py build --debs DIR --out DIR [--clean] [--url URL]
+    python3 tools/apt_repo.py build --debs DIR --out DIR [--clean] [--url URL] [--complete [ARCH ...]]
                                     (--throwaway-key | --key-env NAME [--expect-fingerprint FILE])
                                     [--public-key-out FILE]
     python3 tools/apt_repo.py verify --repo DIR --key FILE
@@ -52,7 +52,7 @@ SUITES = {'24.04': 'noble', '26.04': 'resolute'}
 ARCHES = ('amd64', 'arm64')
 COMPONENT = 'main'
 ORIGIN = 'DriveLink'
-DEFAULT_URL = 'https://taruntom1.github.io/drivelink_v2'
+DEFAULT_URL = 'https://drivelinkorg.github.io/drivelink_v2'
 KEYRING = 'drivelink-archive-keyring.asc'
 INDEX_TEMPLATE = ROOT / 'packaging/apt/index.html'
 DAYS = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
@@ -191,16 +191,42 @@ def select(debs):
     return dict(sorted(chosen.items()))
 
 
-def check_complete(debs):
-    """A published repository carries the full Linux and ROS release matrix."""
+def parse_arches(values):
+    """Parse --complete architecture arguments into a deduplicated tuple of ARCHES."""
+    if not values:
+        return ARCHES
+    parsed = []
+    for item in values:
+        tokens = [token.strip() for token in item.split(',')]
+        if any(not token for token in tokens):
+            raise RepoError(f'empty architecture in {item!r}')
+        for token in tokens:
+            if token not in ARCHES:
+                raise RepoError(f'unknown architecture {token!r} (known: {", ".join(ARCHES)})')
+            parsed.append(token)
+    return tuple(dict.fromkeys(parsed))
+
+
+def check_complete(debs, arches=ARCHES):
+    """A published repository carries the full Linux and ROS release matrix for `arches`."""
     from package_linux import packages_for
 
+    arches = tuple(arches)
+    if not arches:
+        raise RepoError('at least one architecture is required')
+    for arch in arches:
+        if arch not in ARCHES:
+            raise RepoError(f'unknown architecture {arch!r} (known: {", ".join(ARCHES)})')
+
     groups = select(debs)
+    for suite, arch in groups:
+        if arch not in arches:
+            raise RepoError(f'{suite} {arch}: unexpected architecture (expected {", ".join(arches)})')
     for release, suite in SUITES.items():
         distro = ROS_TARGETS[release]
         expected = {package.name for package in packages_for('ubuntu', release)}
         expected.update(debian_name(distro, name) for name in ROS_PACKAGES)
-        for arch in ARCHES:
+        for arch in arches:
             actual = {deb.package for deb in groups.get((suite, arch), [])}
             if actual != expected:
                 raise RepoError(f'{suite} {arch}: missing {sorted(expected - actual)}, '
@@ -584,8 +610,8 @@ def run_build(args):
         if not source.is_dir():
             raise RepoError(f'{source} is not a directory')
     debs = [read_deb(path) for source in sources for path in sorted(source.glob('*.deb'))]
-    if args.complete:
-        check_complete(debs)
+    if args.complete is not None:
+        check_complete(debs, parse_arches(args.complete))
     out = Path(args.out).resolve()
     if args.clean and out.exists():
         if any(out == source or out in source.parents for source in sources) or out == Path(out.anchor):
@@ -608,7 +634,9 @@ def main(argv=None):
     build_parser = commands.add_parser('build', help='write the repository')
     build_parser.add_argument('--debs', required=True, action='append', type=Path,
                               help='directory of .deb files (repeat for multiple directories)')
-    build_parser.add_argument('--complete', action='store_true', help='require the full release matrix')
+    build_parser.add_argument('--complete', nargs='*', default=None, metavar='ARCH',
+                              help='require the full release matrix for ARCH... '
+                                   '(comma- or space-separated; default: all architectures)')
     build_parser.add_argument('--out', required=True, type=Path)
     build_parser.add_argument('--clean', action='store_true', help='remove --out first')
     build_parser.add_argument('--url', default=DEFAULT_URL, help='public URL, shown on the index page')
