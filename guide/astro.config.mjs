@@ -2,7 +2,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
 export default defineConfig({
-  site: 'https://taruntom1.github.io',
+  site: 'https://drivelinkorg.github.io',
   base: '/drivelink_v2',
   trailingSlash: 'always',
   integrations: [
@@ -19,11 +19,11 @@ export default defineConfig({
         {
           icon: 'github',
           label: 'GitHub',
-          href: 'https://github.com/taruntom1/drivelink_v2',
+          href: 'https://github.com/drivelinkorg/drivelink_v2',
         },
       ],
       editLink: {
-        baseUrl: 'https://github.com/taruntom1/drivelink_v2/edit/main/guide/',
+        baseUrl: 'https://github.com/drivelinkorg/drivelink_v2/edit/main/guide/',
       },
       customCss: [
         './src/styles/gui-tokens.css',
