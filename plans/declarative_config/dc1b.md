@@ -14,5 +14,6 @@ Approved in the implementation chat. Base `origin/declarative_config` at `9f1dbf
 ## Checks and handoff
 
 - Test through the public library against real-core vdev on TCP on Windows and Linux, with a Linux PTY smoke case. Cover factory apply and idempotence, new-loop placement and bindings, pin swaps, capacity changes, patch and reset, guards and discard, early staging and SAVE refusals, both rollback baselines, and verification. Use a scripted peer for uncertain replies and batch boundaries.
+- Use vdev's `--test-fast-status` option for the apply integration suite. Sending status at twice the advertised rate gives the host's one-period wait room for CI scheduling delays. The frames still report real core state, including after discard and revert.
 - Run `python tools/validate.py --only gen native host-win host-linux agent ros` and `git diff --check`, requiring zero warnings. Document the library API and exercise the installed consumer without JSON discovery. The bare-board check belongs to DC3.
 - Mark DC1a merged in status, record the DC1b PR and checks, and leave the DC2 handoff. Open the PR against `declarative_config`.

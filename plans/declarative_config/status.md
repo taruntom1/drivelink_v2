@@ -13,7 +13,7 @@ States: `planned`, `in progress`, `waiting on hardware`, `in review`, `merged`.
 | Step | Scope | State | PR | Checks (local / CI) |
 |---|---|---|---|---|
 | DC1a | Config model, export, validate, plan (pure, `libdrivelink`) | merged | [#215](https://github.com/drivelinkorg/drivelink_v2/pull/215) | Local and selected CI passed. |
-| DC1b | Apply, guards, rollback, verify, vdev tests | in review | [#216](https://github.com/drivelinkorg/drivelink_v2/pull/216) | Local: `gen`, `native`, `host-win`, `host-linux`, `agent`, `ros` passed. Selected jobs left to CI. |
+| DC1b | Apply, guards, rollback, verify, vdev tests | in review | [#216](https://github.com/drivelinkorg/drivelink_v2/pull/216) | Local step checks passed. After the vdev timing fix, apply integration passed on Linux and in 10 consecutive Windows runs. Final checks on PR CI. |
 | DC2 | `rapidyaml`, `host/config_yaml`, JSON Schema, notices | planned | | |
 | DC3 | `drivelink-cli config …`, integration tests, docs, bare-board check | planned | | |
 

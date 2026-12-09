@@ -5,7 +5,7 @@ A virtual device that runs the firmware [core](../../firmware/components/core/RE
 ## Run
 
 ```sh
-drivelink-vdev [--state DIR] [--port PORT | --pty] [--allow-crash] [--device-id HEX12] [--fail-writes-after N] [--scenario-file PATH] [--safe-mode] [--test-setting] [--link-trial-ms N]
+drivelink-vdev [--state DIR] [--port PORT | --pty] [--allow-crash] [--device-id HEX12] [--fail-writes-after N] [--scenario-file PATH] [--safe-mode] [--test-setting] [--test-fast-status] [--link-trial-ms N]
 ```
 
 | Option | Effect |
@@ -18,6 +18,7 @@ drivelink-vdev [--state DIR] [--port PORT | --pty] [--allow-crash] [--device-id 
 | `--fail-writes-after N` | Fails persistent KV writes after N successful operations, for save and recovery tests |
 | `--scenario-file PATH`, `--safe-mode` | GUI test controls; see [Scenario controls](#scenario-controls) |
 | `--test-setting` | Adds one test-only `reboot_required` system param, `test.setting` (0:0:32512, u16, 1..100, default 10), for the pending-settings tests |
+| `--test-fast-status` | Sends real status frames at twice the configured `status.rate_hz` without changing the reported setting. Gives config apply guard tests room for desktop scheduling delays |
 | `--link-trial-ms N` | Length of every [link trial](../../docs/protocol/core.md#link-settings-and-trial) instead of 30 s and 120 s |
 
 None of these options affect hardware firmware.
