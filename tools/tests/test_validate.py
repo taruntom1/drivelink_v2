@@ -393,7 +393,8 @@ class CcacheEnvTest(unittest.TestCase):
                 k3 = validate.deps_cache_key()
                 self.assertNotEqual(k2, k3)
                 yaml_cmake.write_text('rapidyaml v2', encoding='utf-8')
-                self.assertNotEqual(k3, validate.deps_cache_key())
+                k4 = validate.deps_cache_key()
+                self.assertNotEqual(k3, k4)
 
             out_dir = root / 'out'
             stdout = ReportTest.Output()
@@ -402,7 +403,7 @@ class CcacheEnvTest(unittest.TestCase):
                     mock.patch('sys.stdout', stdout):
                 code = validate.main(['--deps-key'])
             self.assertEqual(code, 0)
-            self.assertEqual(stdout.getvalue().strip(), k3)
+            self.assertEqual(stdout.getvalue().strip(), k4)
             self.assertFalse((out_dir / 'summary.json').exists())
 
     def test_installer_and_deb_plans_propagate_ccache_env(self):
