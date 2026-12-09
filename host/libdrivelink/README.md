@@ -5,6 +5,7 @@
 | Own a serial/TCP connection, receive events, track time or close outstanding work | [Session](include/drivelink/session.hpp) |
 | Issue a typed device operation or submit it for asynchronous completion | [Client](include/drivelink/client.hpp), [completion and cancellation](include/drivelink/async.hpp), [result types](include/drivelink/types.hpp) |
 | Discover modules and follow configured, pending and runtime state across updates | [DeviceModel](include/drivelink/model.hpp) |
+| Export, validate or plan a declarative configuration | [Config model](include/drivelink/config.hpp) |
 | Pull high-rate telemetry or supply commands from a control loop | [Subscription buffers](include/drivelink/buffers.hpp), [managed commands](include/drivelink/command.hpp) |
 | Change the serial link's rate or pins with a trial, or confirm one | [Link workflow](include/drivelink/link.hpp) |
 | Prepare an image, update a device or reconcile an interrupted update | [OTA workflow](include/drivelink/ota.hpp) |
@@ -65,6 +66,12 @@ After SET or a layout change, `refreshConfigAsync()` refreshes configured/pendin
 | Agent events | `nextAgentEvent()` has a separate bounded queue and `droppedAgentEvents()`. Device telemetry cannot evict lease or closing events from this queue. |
 | Model notifications | Inspect `notification_losses`, `malformed_events` and reload failures. Reconcile the current generation before acting on stale state. |
 | Subscription buffers | `dropped()` counts ring overflow and `malformed()` counts invalid frames. Track wire counter gaps separately. |
+
+## Declarative configuration
+
+`exportConfig` builds a typed `DeviceConfig` from the configured view by default. Select `pending` to export the view that will be saved. `validateConfig` reports issues by config path. `planConfig` returns the intended diff and ordered operations against the effective pending layout. Plan writes to newly added entries use labels until the device allocates their IDs. The functions accept a snapshot and perform no device I/O or file parsing.
+
+`ConfigParams` uses flat descriptor names. Supply a scalar's input path when available for more precise errors. The library matches layout entries by label and treats omitted and explicitly empty sections differently. Patch mode preserves inherited entries, including when resetting defaults on declared entries.
 
 ## Telemetry and command producers
 

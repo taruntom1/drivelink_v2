@@ -34,7 +34,7 @@ cleanly between `export` and `apply`.
 | Subcommands | `config export`, `config diff`, `config validate`, `config apply` (and `config schema`, 2026-12-09). |
 | Dotted param names | Canonical flat descriptor names on `export` (`vel.kp`, `limits.loops`); `apply`/`diff`/`validate` accept both flat keys and nested maps (`vel: { kp: 0.4 }`). |
 | Reconciliation | Authoritative on loops and instances by default (removes unlisted ones, requires full layout sections); `--patch` allows partial files (e.g. tuning-only or system-only overlays) without pruning unlisted entries. |
-| Omitted params | Preserved on existing instances by default (protects tuned gains and IMU calibration); `--reset-defaults` resets omitted writable params to descriptor defaults. |
+| Omitted params | Preserved on existing entries by default (protects tuned gains and IMU calibration). `--reset-defaults` resets omitted writable params in a supplied `system` section and on declared loops and instances. Patch entries inherited from the device keep their values. |
 | Numeric range checks | Strict client-side validation against descriptor `[min, max]`; reject out-of-range values (exit 2) instead of letting the firmware silently clamp them. |
 | Export defaults | Concise by default: emit non-default writable params plus all `gpio`, `ref`, `source` wiring and loop `rate_hz`/`realtime`; omit `device.id` for portability. Flags: `--all-params`, `--pending`, `--include-device-id`. |
 | Safety guards & rollback | Refuse if Armed, in safe mode (`--allow-safe-mode` to override), if unsaved edits exist (`--discard-pending` to override; refined 2026-12-09), or on `device.id` mismatch (`--force-device` to override). Roll back automatically if anything fails before `SAVE`. |
@@ -135,7 +135,7 @@ instances:
   - `enum`: discovered enum entry name string (exact match against `GET_ENUM`).
   - `gpio` (`ItemFlag::Gpio`): integer pin number or `null` (`kNoGpio` = `0xFF`, no pin).
   - `ref` (wiring param, `ItemDescriptor::ref` non-empty): target instance label string or `null` (`0`, unwired). Client-side validation checks the target exists, matches the required category (`defs::inCategory`), and runs in the same loop.
-  - `source` (`ItemFlag::Source`): `<instance_label>.<signal_or_input_name>` string or `null` (`0`, disconnected). Client-side validation checks the target instance and item exist, item kind is `signal` or `input`, and value type matches the source's value type.
+  - `source` (`ItemFlag::Source`): `<instance_label>.<signal_or_input_name>` string or `null` (`0`, disconnected). Labels and item names can both contain dots. Validation and export require a unique label/item match and report conflicts. Validation also checks that the item kind is `signal` or `input` and that its type matches the discovered source sample type.
 - **Board-specific params.** Non-default `imu.bno055` `calibration.*` params and all pins are exported; they describe one sensor or board. The guide page says to delete them before reusing a file on another robot (omitted params are preserved on apply).
 
 ## Reconciliation, ordering, and safety
@@ -152,6 +152,10 @@ instances:
 - An existing instance whose **type** or **loop** changed cannot be mutated in place on the wire; the planner models it as a **replace** (remove old + add new, transferring preserved params only when type is unchanged and `--reset-defaults` is not set, or re-applying declared params).
 - A label that disappears while another appears is a remove + add, never a rename (`SET_LABEL` is not used in v1); preserved params of the old label are lost. The docs say so.
 - Changing a loop's `realtime` flag is a normal `reboot_required` param write on the existing loop instance (no remove/re-add needed).
+- Core v12 can reuse a configured address for a pending add. Live writes to that
+  address still target the configured record. Preflight refuses an add that
+  needs such writes. Stage the layout with those live params at their defaults,
+  reboot, then apply the live values.
 
 ### Preflight validation (before any wire write)
 All checks run against the loaded `DeviceSnapshot` before sending a single mutation:
@@ -175,7 +179,9 @@ The planner produces a typed, inspectable `ConfigPlan` (used by both `diff` and 
 2. **Raise `limits.*` (reboot-required system params that increase):** staged first so subsequent `ADD_INSTANCE` calls see the higher pending limits in the same session.
 3. **Clear pins / break references & remove instances:**
    - Unwire refs/sources on kept instances that point to removed/replaced instances (so `REMOVE_INSTANCE` is never blocked by `Referenced`).
+     Omitted links to pruned targets require an explicit new target or `null`.
    - Remove deleted/replaced module instances in reverse dependency order (dependents before dependencies; e.g., controllers before actuators/feedback, source consumers before producers).
+     Clear source links on a removal cycle as needed before removing its members.
    - Remove deleted loops after all their module instances are removed.
    - Free pins on kept instances whose pin is being reassigned to another instance (set to `0xFF` first if a pin swap occurs between two kept instances).
 4. **Add loops & stage loop params:** `ADD_INSTANCE` for new loops (loop `0xFF`; record the firmware-allocated loop IDs), then stage `reboot_required` loop params (`realtime`, `core`, `priority`, `stack_bytes`) and `rate_hz` for new loops.
