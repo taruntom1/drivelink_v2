@@ -14,7 +14,7 @@ States: `planned`, `in progress`, `waiting on hardware`, `in review`, `merged`.
 |---|---|---|---|---|
 | DC1a | Config model, export, validate, plan (pure, `libdrivelink`) | merged | [#215](https://github.com/drivelinkorg/drivelink_v2/pull/215) | Local and selected CI passed. |
 | DC1b | Apply, guards, rollback, verify, vdev tests | merged | [#216](https://github.com/drivelinkorg/drivelink_v2/pull/216) | Local and selected CI passed. |
-| DC2 | `rapidyaml`, `host/config_yaml`, JSON Schema, notices | in progress | | |
+| DC2 | `rapidyaml`, `host/config_yaml`, JSON Schema, notices | in review | [#217](https://github.com/drivelinkorg/drivelink_v2/pull/217) | Local `gen`, `native`, `host-win`, `host-linux`, `deb`, `installer` passed. Selected CI pending. |
 | DC3 | `drivelink-cli config …`, integration tests, docs, bare-board check | planned | | |
 
 **Next step after DC2 merges:** `DC3`.
