@@ -1268,7 +1268,7 @@ class AffectedTest(unittest.TestCase):
              'aux_controller/common/src/channel_bank.cpp', 'aux_controller/test/native/test_x.cpp',
              'aux_controller/test/support/src/fake_bus.cpp', 'aux_controller/targets/esp32s3/main/app_main.cpp',
              'firmware/platforms/esp_idf/motor_hal/src/esp_motor.cpp', 'firmware/components/core/src/core.cpp',
-             'firmware/components/core_os/include/core_os/clock.hpp', *AUX_MOTOR_FILES)
+             'firmware/components/core_os/include/core_os/clock.hpp', 'hwcaps/src/checker.cpp', *AUX_MOTOR_FILES)
     EVERYTHING = [check.name for check in validate.CHECKS]
 
     def setUp(self):
@@ -1344,6 +1344,11 @@ class AffectedTest(unittest.TestCase):
     def test_aux_native_tests_select_only_aux_native(self):
         checks, jobs, _ = self.change('aux_controller/test/native/test_x.cpp')
         self.assertEqual(checks, ['gen', 'aux-native'])
+        self.assertEqual(self.running(jobs), {'native-tests'})
+
+    def test_hwcaps_changes_select_native(self):
+        checks, jobs, _ = self.change('hwcaps/src/checker.cpp')
+        self.assertEqual(checks, ['gen', 'native'])
         self.assertEqual(self.running(jobs), {'native-tests'})
 
     def test_aux_test_support_also_selects_native(self):

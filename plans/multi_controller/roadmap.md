@@ -211,30 +211,32 @@ their exact encodings are planned with the user in M4a–M4c.
 
 ## M3 — `hwcaps`
 
+Splits into M3a and M3b (~5,300–7,200 non-generated lines combined).
+
+### M3a — Core library, checker, `vendor/` tool and MCU generator
+
+[Implementation checklist](phase-m3a.md).
+
 - **Scope:**
-  - The `hwcaps/` library (D-17, D-21): types, the checker (§5), and the
-    registry of MCU kinds and board ids.
-  - The first `vendor/` entry, `STM32_open_pin_data`, with `vendor/MANIFEST`
-    and the fetch-and-verify tool (D-50). Confirm its licence.
-  - The MCU-table generator (D-26) and the board YAML generator (D-41),
-    with tests under `tools/`, outputs committed and checked in `gen`.
-  - Board files: the S3 main devkit, the aux devkit boards, the WeAct
-    MiniSTM32H723.
-  - The type-need annotations in `protocol/defs/` and their generated
-    `hwcaps` data (D-18, D-29).
-  - The CMake package and `package.xml` for the ROS build.
-  - Core checks pins with the S3 board's table in place of `gpio_policy`
-    (behaviour-neutral: same allowed pins), and the IMU bus's pin and port
-    limits go to the checker.
-- **Gate:** CI with `ci:full` (a new ROS package). Locally `gen`, `native`
-  (or the `hwcaps` check, decided here), `fw-s3`, `host-win`, `aux-native`;
-  `tools/ros_packages.py` and `package_ros.py` learn the new package, and
-  `ros`, `ros-deb`, `deb` and `ros-deb-install` are left to CI if WSL can't
-  run them. The bare suite on the S3 (pin refusals unchanged).
-- **Depends on:** M1. Independent of M2. Likely splits into M3a (library,
-  checker, registry, `vendor/` tool, MCU-table generator) and M3b (board
-  YAML and its generator, board files, type-need annotations, the S3
-  switch-over, packaging).
+  - The `hwcaps/` pure C++20 library (D-17, D-21): types, MCU/board data model, bounded allocation-free checker (§5), and the registry of MCU kinds, board ids, and link transports.
+  - The first `vendor/` entry, `STM32_open_pin_data` (BSD-3-Clause, `STM32H723VGT6` and `STM32F411CEU6`), with `vendor/MANIFEST`, `vendor/.gitattributes`, `vendor/README.md`, and `tools/vendor.py` (`--check`, `fetch`, `verify-upstream`) with unit tests (D-50).
+  - The MCU-table and registry generator (`tools/hwcaps/gen.py`, D-26) for ESP32-S3 (hand-written spec), STM32H723VGT6, and STM32F411CEU6, with unit tests under `tools/hwcaps/tests/`, outputs committed and checked in `gen`.
+  - `hwcaps/test/` unit tests joined into `native` (`firmware/test/native/CMakeLists.txt`), including `--wrap=malloc` zero-allocation checks for the checker.
+  - `tools/validate.py` (`gen` steps and `native` inputs) and `docs/development.md`.
+- **Gate:** `gen`, `native`, `quick` locally on Windows (zero warnings); CI (`native-tests` + affected jobs). No S3 firmware or bench changes.
+- **Depends on:** M1. Independent of M2.
+
+### M3b — Board YAML, boards, type needs, S3 switch-over and packaging
+
+- **Scope:**
+  - Board YAML schema and generator (D-41): C++ `Board` data, `hwcaps` table hash, and docs pin tables, checked in `gen`.
+  - Board files (`hwcaps/boards/`): S3 main devkit (matching `gpio_policy` allowed set), S3 aux devkit SPI/I2C boards, WeAct MiniSTM32H723 (reserve soldered/system pins: crystals, SWD, USB, SPI1+OSPI1 flash, LED PE3, Key PC13; keep TFT LCD, MicroSD, and DCMI pins usable with `BoardUsed`/labels; flag `PA15` `UnsafeAtReset`).
+  - Type-need annotations in `protocol/defs/` and their generated `hwcaps` data (D-18, D-29).
+  - `hwcaps/package.xml` and ROS/Debian packaging integration (`tools/ros_packages.py`, `tools/package_ros.py`, `tools/version.py`).
+  - Add `STM32_open_pin_data` (BSD-3-Clause) to firmware and host notices when S3/host link `hwcaps`; link `hwcaps` into `aux-native` (strict C++20 without extensions).
+  - Core checks pins with the S3 board's table in place of `gpio_policy` (behaviour-neutral: same allowed pins), and the IMU bus's pin and port limits go to the checker.
+- **Gate:** CI with `ci:full` (a new ROS package). Locally `gen`, `native`, `fw-s3`, `host-win`, `aux-native`, `quick`; `ros`, `ros-deb`, `deb`, and `ros-deb-install` left to CI if WSL can't run them. The bare suite on the S3 (pin refusals unchanged).
+- **Depends on:** M3a.
 
 ## M4 — Wire v13 (on `multi_controller-v13`)
 

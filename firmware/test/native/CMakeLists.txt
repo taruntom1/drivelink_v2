@@ -24,6 +24,9 @@ set(CMAKE_CXX_EXTENSIONS ON) # gnu++23, matching IDF's gnu++2b
 
 set(COMPONENTS_DIR ${CMAKE_CURRENT_LIST_DIR}/../../components)
 set(PROTOCOL_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../protocol)
+set(HWCAPS_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../hwcaps)
+
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/DriveLinkVersion.cmake)
 
 find_package(Threads REQUIRED)
 
@@ -31,6 +34,10 @@ find_package(Threads REQUIRED)
 # errors here, like for the firmware sources below.
 add_subdirectory(${PROTOCOL_DIR} ${CMAKE_CURRENT_BINARY_DIR}/protocol)
 target_compile_options(drivelink_protocol PRIVATE -Werror)
+
+# Pure C++20 hardware capabilities library.
+add_subdirectory(${HWCAPS_DIR} ${CMAKE_CURRENT_BINARY_DIR}/hwcaps)
+target_compile_options(drivelink_hwcaps PRIVATE -Werror)
 
 # The aux firmware's common code and its test support (FakeBus, FakeHal, the
 # test boards): DriveLink's aux link node runs against the real aux side.
@@ -90,6 +97,9 @@ set(TEST_SOURCES
     ${PROTOCOL_DIR}/test/test_aux_link_mailbox.cpp
     ${PROTOCOL_DIR}/test/test_aux_link_session.cpp
     ${PROTOCOL_DIR}/test/test_aux_link_transfer.cpp
+    ${HWCAPS_DIR}/test/test_registry.cpp
+    ${HWCAPS_DIR}/test/test_mcus.cpp
+    ${HWCAPS_DIR}/test/test_checker.cpp
     tests/test_core_commands.cpp
     tests/test_core_ota.cpp
     tests/test_core_link.cpp
@@ -142,7 +152,7 @@ target_compile_options(drivelink_link PRIVATE -Wall -Wextra -Werror)
 add_executable(native_tests ${TEST_SOURCES} ${GEN_FIXTURE_HEADERS}
     ${COMPONENTS_DIR}/mod_aux_link/src/native/reset_line_native.cpp)
 target_link_libraries(native_tests PRIVATE
-    drivelink::aux_test_support drivelink_core drivelink_diag drivelink_mod_mock
+    drivelink::hwcaps drivelink::aux_test_support drivelink_core drivelink_diag drivelink_mod_mock
     drivelink_mod_motor drivelink_mod_servo drivelink_mod_imu_bno055 drivelink_mod_aux_link
     drivelink_bus_master drivelink_mod_bus drivelink_bus_sim drivelink_link drivelink_rtos_util)
 

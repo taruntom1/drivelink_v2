@@ -1,0 +1,25 @@
+schema_version: 1
+sources:
+- name: stm32_open_pin_data
+  upstream: https://github.com/STMicroelectronics/STM32_open_pin_data
+  ref: STM32CubeMX-DB.6.0.190
+  commit: 45c04599e2e0a788c5ed9b6218dc5a28a36041f7
+  license: BSD-3-Clause
+  license_file: LICENSE
+  raw_url_template: https://raw.githubusercontent.com/STMicroelectronics/STM32_open_pin_data/{commit}/{src}
+  files:
+  - src: LICENSE
+    dst: LICENSE
+    sha256: 2e80479026d27db007f8bdd190860e4b0452ca30d622ef4c04084b064418a096
+  - src: mcu/STM32H723VGTx.xml
+    dst: mcu/STM32H723VGTx.xml
+    sha256: 601987014a6e79245c9c6ca8f34b280935e20d1fe25bfbe18a9ad1a1fcd51116
+  - src: mcu/IP/GPIO-STM32H72_gpio_v1_0_Modes.xml
+    dst: mcu/IP/GPIO-STM32H72_gpio_v1_0_Modes.xml
+    sha256: 3589056b6537a909d273b6cd2a3acc3fe3faf8c07139ab02f95309ca0ee4c0bd
+  - src: mcu/STM32F411C(C-E)Ux.xml
+    dst: mcu/STM32F411C(C-E)Ux.xml
+    sha256: 962e848cc9ce9682aa74213706ed79583e94f6f6d67dc45e314bc7c83a7fe87d
+  - src: mcu/IP/GPIO-STM32F411_gpio_v1_0_Modes.xml
+    dst: mcu/IP/GPIO-STM32F411_gpio_v1_0_Modes.xml
+    sha256: ac1753a62670b4b27dfb1b9b7d8c3106d5e7926066e2f1cc6e8385178b28c34b

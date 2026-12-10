@@ -27,7 +27,7 @@ SEMVER = re.compile(r'^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$')
 PACKAGE_XML = ['protocol/package.xml', 'host/libdrivelink/package.xml', 'host/ros/drivelink_hardware/package.xml',
                'host/ros/drivelink_bringup/package.xml']
 # CMake projects that must take their version from cmake/DriveLinkVersion.cmake.
-CMAKE_PROJECTS = ['protocol/CMakeLists.txt', 'host/libdrivelink/CMakeLists.txt',
+CMAKE_PROJECTS = ['protocol/CMakeLists.txt', 'hwcaps/CMakeLists.txt', 'host/libdrivelink/CMakeLists.txt',
                   'host/superbuild/CMakeLists.txt', 'host/ros/drivelink_hardware/CMakeLists.txt',
                   'host/ros/drivelink_bringup/CMakeLists.txt']
 CMAKE_PROJECT_VER = ['firmware/targets/esp32s3/CMakeLists.txt', 'firmware/test/uart_comm/CMakeLists.txt',

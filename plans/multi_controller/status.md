@@ -26,7 +26,8 @@ phase. The phase's planning stage re-rates it.
 | M1 | S3 project move and symmetric check names | 5 | 8 | merged | [#225](https://github.com/drivelinkorg/drivelink_v2/pull/225) |
 | M2a | Shared FreeRTOS backend, host link and identity | 8 | 9 | merged | [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226) |
 | M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | in review | [#227](https://github.com/drivelinkorg/drivelink_v2/pull/227) |
-| M3 | `hwcaps`: library, generators, boards | 7 | 9 | planned | |
+| M3a | `hwcaps`: core library, checker, `vendor/` tool, MCU generator | 7 | 9 | in review | [#228](https://github.com/drivelinkorg/drivelink_v2/pull/228) |
+| M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 7 | 9 | planned | |
 | M4a | v13: identity, errors, system commands | 6 | 8 | planned | |
 | M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | planned | |
 | M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 6 | 7 | planned | |
@@ -130,6 +131,23 @@ M4 the portable error category on the wire, and M11 the STM32 bus backends.
 All Windows gates and both S3 bench campaigns passed at `bc05c43`. See the
 [checklist](phase-m2b.md) and [hardware log](../hardware-log.md).
 
+**M3a (`hwcaps` core, `vendor/`, MCU generator).** Adds the pure C++20
+`drivelink::hwcaps` static library (`hwcaps/`), the registry (`McuKind`,
+`BoardId`, `LinkTransport`), the bounded allocation-free resource checker
+(`checkInstance()`, `checkLayout()`, `isValidUartLink()`), the `vendor/`
+manifest and fetch-and-verify tool (`tools/vendor.py`, pinned
+`stm32_open_pin_data` BSD-3-Clause for `STM32H723VGT6` and `STM32F411CEU6`),
+and the MCU table generator (`tools/hwcaps/gen.py`, plus hand-written
+`esp32s3` spec). `hwcaps/test/` runs inside `native` and `gen` checks
+`vendor.py --check` and `tools/hwcaps/gen.py --check`. See the
+[hwcaps README](../../hwcaps/README.md) and [vendor README](../../vendor/README.md).
+Known limits: board YAML + generator, the four board definitions,
+`protocol/defs/` type-need annotations, S3 `gpio_policy`/IMU switch-over,
+notices updates, `aux-native` linking, and ROS/Debian packaging belong to M3b.
+Deviation from design: enum string helpers are named `nameOf(...)` rather than
+`toString(...)` to avoid doctest ADL collisions, and `STM32H723VGTx`
+`_C`-suffixed pins (`PC2_C`, `PC3_C`) normalize to `PC2`/`PC3`.
+
 ## Notes for later phases
 
 - **All phases.** Nothing in the repo may be named `aux`, with or without
@@ -183,10 +201,20 @@ All Windows gates and both S3 bench campaigns passed at `bc05c43`. See the
   `firmware/components/motor_hal`, `rotary_encoder_hal`, `servo_hal`,
   `rtos_util`, `pid`, `cascade` and `velocity_estimator`. Moved paths must
   be updated there, and `aux-s3` is in the gate.
-- **M3.** The ESP32-S3 pins today: GPIO 0–48, none at 22–25; reserved 19/20
+- **M3b.** The ESP32-S3 pins today: GPIO 0–48, none at 22–25; reserved 19/20
   (USB) and 26–37 (flash and PSRAM); UART0 on 43/44 is never a module pin
   (`core/gpio_policy.hpp`). The S3 board's YAML must reproduce exactly this
-  allowed set, or M3 stops being behaviour-neutral.
+  allowed set, or M3b stops being behaviour-neutral.
+- **M3b.** Agreed WeAct MiniSTM32H723 board overlay: reserve only
+  soldered/system pins (HSE `PH0`/`PH1`, LSE `PC14`/`PC15`, SWD `PA13`/`PA14`,
+  USB `PA11`/`PA12`, SPI1 flash `PB3`/`PB4`/`PD6`/`PD7`, OSPI1 flash
+  `PB2`/`PB6`/`PD11`–`PD13`/`PE2`, LED `PE3`, User Key `PC13`); keep TFT LCD
+  (`PE10`–`PE14`), MicroSD (`PC8`–`PC12`, `PD2`), and 14 DCMI header pins usable
+  with `BoardUsed` + labels, and flag `PA15` `UnsafeAtReset`. Add
+  `STM32_open_pin_data` (BSD-3-Clause) to `firmware/targets/esp32s3/notices/notices.json`,
+  `host/notices/notices.json`, and `host/gui/notices/notices.json` when S3 and
+  host link `hwcaps`, and build `hwcaps` under strict C++20 without extensions
+  in `aux-native`.
 - **M3, M4b2.** The aux model being replaced:
   - `aux_common::Board` (`aux_controller/common/include/drivelink/aux_common/board.hpp`)
     with `checkBoard()` and `checkConfigure()`;

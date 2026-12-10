@@ -242,8 +242,11 @@ def plan_gen(jobs):
     need_yaml()
     return [
         Step('generated files are current', [python(), 'tools/gen/gen.py', '--check']),
+        Step('vendor manifest is valid', [python(), 'tools/vendor.py', '--check']),
+        Step('hwcaps generated files are current', [python(), 'tools/hwcaps/gen.py', '--check']),
         Step('versions match VERSION', [python(), 'tools/version.py', '--check']),
         Step('generator tests', [python(), '-m', 'unittest', 'discover', '-s', 'tools/gen/tests']),
+        Step('hwcaps generator tests', [python(), '-m', 'unittest', 'discover', '-s', 'tools/hwcaps/tests']),
         Step('validate.py tests', [python(), '-m', 'unittest', 'discover', '-s', 'tools/tests']),
         Step('Python frame reference', [python(), 'firmware/test/uart_comm/protocol.py']),
         Step('GUI Theme is current', [python(), 'host/gui/theme/gen_theme.py', '--check']),
@@ -843,8 +846,9 @@ CHECKS = [
                   'tools/setup_linux.sh', 'tools/validate.py', 'host/gui/theme', 'packaging/apt',
                   'VERSION', 'LICENSE', 'NOTICE')),
     Check('native', 'native unit tests (firmware/test/native)', plan_native,
-          inputs=('firmware/test/native', 'firmware/components', 'protocol', 'aux_controller/common',
-                  'aux_controller/test/support', 'tools/gen', 'tools/setup_linux.sh', 'tools/validate.py')),
+          inputs=('firmware/test/native', 'firmware/components', 'protocol', 'hwcaps',
+                  'aux_controller/common', 'aux_controller/test/support',
+                  'tools/gen', 'tools/hwcaps', 'tools/setup_linux.sh', 'tools/validate.py')),
     Check('aux-native', 'aux firmware native tests (aux_controller/test/native)', plan_aux_native,
           inputs=('aux_controller', 'protocol', 'firmware/test/native/third_party/doctest',
                   *AUX_MOTOR_INPUTS,

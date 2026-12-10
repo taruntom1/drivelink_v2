@@ -1,0 +1,24 @@
+# Hardware capabilities registry: permanent wire/identity enumerations.
+# Never renumber published values.
+# Regenerate after editing:
+#   python tools/hwcaps/gen.py
+
+mcu_kinds:
+  unknown: 0
+  esp32s3: 1
+  stm32f411: 2
+  stm32h723: 3
+
+board_ids:
+  unknown: 0
+  esp32s3_devkit: 1
+  esp32s3_aux_devkit_spi: 2
+  esp32s3_aux_devkit_i2c: 3
+  weact_mini_stm32h723: 4
+
+link_transports:
+  none: 0
+  uart: 1
+  usb_cdc: 2
+  spi_slave: 3
+  i2c_slave: 4
