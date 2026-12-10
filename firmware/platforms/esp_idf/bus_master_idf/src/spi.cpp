@@ -198,7 +198,6 @@ unsigned SpiMaster::close()
         if (m_slots[i] && !releaseSlot(i)) {
             ++errors;
         }
-        m_slots[i].reset();
     }
     if (m_have_isr_service) {
         releaseIsrService();
@@ -208,6 +207,9 @@ unsigned SpiMaster::close()
         ++errors;
     }
     m_host = -1;
+    for (auto &slot : m_slots) {
+        slot.reset();
+    }
     return errors;
 }
 

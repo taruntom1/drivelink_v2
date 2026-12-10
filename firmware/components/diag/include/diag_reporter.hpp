@@ -5,8 +5,6 @@
 #include <memory>
 
 #include "drivelink/protocol/gen/registry.hpp"
-#include "freertos/FreeRTOS.h"
-#include "sdkconfig.h"
 
 namespace drivelink::link {
 class Link;
@@ -21,8 +19,12 @@ struct ReporterConfig {
     uint8_t instances_ok = 0;
     uint8_t instances_failed = 0;
     uint8_t safe_mode = 0;                                                              ///< safe-mode flag
-    uint32_t task_stack_size = CONFIG_DIAG_TASK_STACK;
-    UBaseType_t task_priority = CONFIG_DIAG_TASK_PRIO;
+    uint32_t task_stack_size = defaultStackSize();
+    uint32_t task_priority = defaultPriority();
+
+private:
+    static uint32_t defaultStackSize();
+    static uint32_t defaultPriority();
 };
 
 /// Sends diag events to the host and answers diag queries.

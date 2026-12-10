@@ -41,63 +41,10 @@ target_compile_options(drivelink_aux_common PRIVATE -Werror)
 add_subdirectory(${AUX_DIR}/test/support ${CMAKE_CURRENT_BINARY_DIR}/aux_test_support)
 target_compile_options(drivelink_aux_test_support PRIVATE -Werror)
 
-# core_os, native backend (backend/native), and the pure core: every core
-# source except src/idf/, which reads Kconfig.
-set(CORE_SOURCES
-    ${COMPONENTS_DIR}/core_os/backend/native/src/ota_native.cpp
-    ${COMPONENTS_DIR}/core/src/ota_service.cpp
-    ${COMPONENTS_DIR}/core_os/backend/native/src/realtime_native.cpp
-    ${COMPONENTS_DIR}/core_os/backend/native/src/core_os_native.cpp
-    ${COMPONENTS_DIR}/core_os/backend/native/src/periodic_timer_native.cpp
-    ${COMPONENTS_DIR}/core_os/backend/native/src/kv_store_native.cpp
-    ${COMPONENTS_DIR}/core_os/backend/native/src/native_file.cpp
-    ${COMPONENTS_DIR}/core/src/config_blob.cpp
-    ${COMPONENTS_DIR}/core/src/capture_service.cpp
-    ${COMPONENTS_DIR}/core/src/testgen_service.cpp
-    ${COMPONENTS_DIR}/core/src/command_service.cpp
-    ${COMPONENTS_DIR}/core/src/group_service.cpp
-    ${COMPONENTS_DIR}/core/src/source_service.cpp
-    ${COMPONENTS_DIR}/mod_mock/src/modules.cpp
-    ${COMPONENTS_DIR}/mod_motor/src/controller.cpp
-    ${COMPONENTS_DIR}/mod_motor/src/pwm_dir.cpp
-    ${COMPONENTS_DIR}/mod_motor/src/quadrature.cpp
-    ${COMPONENTS_DIR}/mod_servo/src/servo_pwm.cpp
-    ${COMPONENTS_DIR}/mod_imu_bno055/src/state.cpp
-    ${COMPONENTS_DIR}/mod_imu_bno055/src/driver.cpp
-    ${COMPONENTS_DIR}/mod_imu_bno055/src/module.cpp
-    ${COMPONENTS_DIR}/mod_motor/src/hardware_types.cpp
-    ${COMPONENTS_DIR}/core/src/core.cpp
-    ${COMPONENTS_DIR}/core/src/safety.cpp
-    ${COMPONENTS_DIR}/core/src/crc32.cpp
-    ${COMPONENTS_DIR}/core/src/instance.cpp
-    ${COMPONENTS_DIR}/core/src/layout_validation.cpp
-    ${COMPONENTS_DIR}/core/src/loop_instance.cpp
-    ${COMPONENTS_DIR}/core/src/loop.cpp
-    ${COMPONENTS_DIR}/core/src/param_service.cpp
-    ${COMPONENTS_DIR}/core/src/pending_layout.cpp
-    ${COMPONENTS_DIR}/core/src/boot.cpp
-    ${COMPONENTS_DIR}/core/src/link_service.cpp
-    ${COMPONENTS_DIR}/core/src/link_settings.cpp
-    ${COMPONENTS_DIR}/core/src/persistence.cpp
-    ${COMPONENTS_DIR}/core/src/ram_estimate.cpp
-    ${COMPONENTS_DIR}/core/src/registry.cpp
-    ${COMPONENTS_DIR}/core/src/value.cpp
-    ${COMPONENTS_DIR}/core/src/wiring_order.cpp
-)
-
-# Pure sources of other firmware components under test. Add a file here only
-# if it builds without ESP-IDF (beyond the shims).
-set(FIRMWARE_SOURCES
-    ${COMPONENTS_DIR}/diag/src/diag_protocol.cpp
-    ${COMPONENTS_DIR}/diag/src/diag_table.cpp
-    ${COMPONENTS_DIR}/mod_aux_link/src/engine.cpp
-    ${COMPONENTS_DIR}/mod_aux_link/src/module.cpp
-    ${COMPONENTS_DIR}/mod_aux_link/src/backends.cpp
-    ${COMPONENTS_DIR}/mod_aux_link/src/aux_types.cpp
-    ${COMPONENTS_DIR}/mod_aux_link/src/aux_controller.cpp
-    ${COMPONENTS_DIR}/mod_aux_link/src/native/reset_line_native.cpp
-    ${COMPONENTS_DIR}/mod_bus/src/sim/bus_sim.cpp
-)
+include(${COMPONENTS_DIR}/native.cmake)
+foreach(library IN LISTS DRIVELINK_NATIVE_FIRMWARE_TARGETS)
+    target_compile_options(${library} PRIVATE -Wall -Wextra -Werror)
+endforeach()
 
 # Generator fixtures: the generator runs on tools/gen/tests/fixtures at build
 # time. test_defs.cpp includes the type headers it writes, and the core tests
@@ -190,33 +137,22 @@ add_subdirectory(${COMPONENTS_DIR}/rtos_util ${CMAKE_CURRENT_BINARY_DIR}/rtos_ut
 target_compile_options(drivelink_rtos_util PRIVATE -Wall -Wextra -Werror)
 add_subdirectory(${COMPONENTS_DIR}/link ${CMAKE_CURRENT_BINARY_DIR}/link)
 target_compile_options(drivelink_link PRIVATE -Wall -Wextra -Werror)
-add_subdirectory(${COMPONENTS_DIR}/bus_master ${CMAKE_CURRENT_BINARY_DIR}/bus_master)
 
-add_executable(native_tests ${TEST_SOURCES} ${CORE_SOURCES} ${FIRMWARE_SOURCES} ${GEN_FIXTURE_HEADERS})
-target_link_libraries(native_tests PRIVATE drivelink::protocol drivelink::aux_test_support
-    drivelink_bus_master drivelink_link drivelink_rtos_util Threads::Threads)
+add_executable(native_tests ${TEST_SOURCES} ${GEN_FIXTURE_HEADERS}
+    ${COMPONENTS_DIR}/mod_aux_link/src/native/reset_line_native.cpp)
+target_link_libraries(native_tests PRIVATE
+    drivelink::aux_test_support drivelink_core drivelink_diag drivelink_mod_mock
+    drivelink_mod_motor drivelink_mod_servo drivelink_mod_imu_bno055 drivelink_mod_aux_link
+    drivelink_bus_master drivelink_bus_sim drivelink_link drivelink_rtos_util)
 
 target_include_directories(native_tests PRIVATE
     shim
-    ${COMPONENTS_DIR}/core_os/include
-    ${COMPONENTS_DIR}/core_os/backend/native/include
-    ${COMPONENTS_DIR}/core/include
-    ${COMPONENTS_DIR}/mod_imu_bno055/include
-    ${COMPONENTS_DIR}/mod_mock/include
-    ${COMPONENTS_DIR}/mod_motor/include
-    ${COMPONENTS_DIR}/mod_bus/include
     ${COMPONENTS_DIR}/mod_bus/priv_include
-    ${COMPONENTS_DIR}/mod_aux_link/include
     ${COMPONENTS_DIR}/mod_aux_link/src/native
-    ${COMPONENTS_DIR}/mod_bus/src/sim
-    ${COMPONENTS_DIR}/mod_servo/include
-    ${COMPONENTS_DIR}/pid/include
-    ${COMPONENTS_DIR}/velocity_estimator/include
-    ${COMPONENTS_DIR}/cascade/include
     ${COMPONENTS_DIR}/diag/include
     ${COMPONENTS_DIR}/diag/priv_include
-    tests
-)
+    tests)
+
 # The generated fixture headers, written at build time.
 target_include_directories(native_tests PRIVATE ${GEN_FIXTURE_INCLUDE})
 # Third-party headers: no warnings from them.

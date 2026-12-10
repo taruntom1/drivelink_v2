@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include "esp_timer.h"
+#include "sdkconfig.h"
 
 #include "diag_internal.hpp"
 #include "diag_observer.hpp"
@@ -58,7 +59,7 @@ uint32_t counterPeriodMs() { return s_counter_period_ms.load(std::memory_order_r
 uint32_t pollMs() { return s_poll_ms.load(std::memory_order_relaxed); }
 uint32_t stackLogPeriodS() { return s_stack_log_s.load(std::memory_order_relaxed); }
 
-void report(Code code, esp_err_t err, uint32_t arg0, uint32_t arg1, uint8_t instance)
+void report(Code code, int32_t err, uint32_t arg0, uint32_t arg1, uint8_t instance)
 {
     const auto slot=s_table.resolve(code.slot,instance);
     if(slot>=detail::kRuntimeSlots) { s_table.safetyOverflow(code,instance);s_observer.notify(code);s_table.add(codes::diag::kRecordDropped.slot,1);return; }
@@ -67,7 +68,7 @@ void report(Code code, esp_err_t err, uint32_t arg0, uint32_t arg1, uint8_t inst
 
     detail::QueuedEvent ev{};
     ev.timestamp_us = detail::wallClockUs();
-    ev.esp_err = static_cast<int32_t>(err);
+    ev.esp_err = err;
     ev.arg0 = arg0;
     ev.arg1 = arg1;
     ev.slot = static_cast<uint8_t>(slot);

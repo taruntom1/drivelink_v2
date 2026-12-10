@@ -1,6 +1,6 @@
 # M2b — ESP32-S3 platform split
 
-Next: Finish shared headers and CMake source selection.
+Next: Run the Windows validation gate and both S3 bench campaigns.
 
 M2a merged in [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226).
 M2b keeps v12 wire behavior, ESP32-S3 timing, diagnostics and safety rules.
@@ -26,7 +26,7 @@ moves. Difficulty 7, importance 9.
 - [x] Relocate the three HALs and module backends into `platforms/esp_idf`,
   preserving component names. Update main and aux project discovery and
   build both aux board variants. `fw-s3` and both `aux-s3` variants passed.
-- [ ] Remove ESP-IDF dependencies from shared headers, preserve v12 diagnostic
+- [x] Remove ESP-IDF dependencies from shared headers, preserve v12 diagnostic
   codes and console settings, share CMake source lists across the IDF,
   native and vdev builds, and update validation paths and READMEs.
 - [ ] Run `quick`, `fw-s3`, `fw-nolog`, `fw-s3-hil-app` and `aux-s3` on

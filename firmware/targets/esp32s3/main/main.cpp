@@ -28,7 +28,7 @@
 #include "core_os/clock.hpp"
 #include "core_os/kv_store.hpp"
 #include "core_os/bench_affinity.hpp"
-#include "diag.hpp"
+#include "diag_log.hpp"
 #include "diag_reporter.hpp"
 #include "drivelink/protocol/gen/registry.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"

@@ -12,6 +12,8 @@ The ESP-IDF project is in [`targets/esp32s3/`](targets/esp32s3/). Its [`main.cpp
 | [uart_comm](platforms/esp_idf/uart_comm/README.md) | ESP-IDF UART byte transport for the host link. |
 | [diag](components/diag/README.md) | Diagnostic records, counters and reporting to the host. |
 | [rtos_util](components/rtos_util/README.md) | FreeRTOS task, timer and delay helpers. |
+| [bus_master](components/bus_master/README.md) | Separate I2C and SPI master interfaces for shared firmware. |
+| [mod_bus](components/mod_bus/README.md) | Auxiliary bus timing, node attachment and I2C recovery policy. |
 | [mod_motor](components/mod_motor/README.md) | Motor actuator, encoder feedback and cascade controller module types. |
 | [motor_hal](platforms/esp_idf/motor_hal/README.md) | MCPWM peripheral allocation and motor output. |
 | [mod_servo](components/mod_servo/README.md) | Positional RC PWM servo actuator module type (`actuator.servo_pwm`). |
