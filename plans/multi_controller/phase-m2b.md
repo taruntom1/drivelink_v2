@@ -1,6 +1,6 @@
 # M2b — ESP32-S3 platform split
 
-Next: Open the draft PR into `main` and link it from status.
+Next: Done. M2b is in review in [#227](https://github.com/drivelinkorg/drivelink_v2/pull/227).
 
 M2a merged in [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226).
 M2b keeps v12 wire behavior, ESP32-S3 timing, diagnostics and safety rules.
@@ -34,7 +34,7 @@ moves. Difficulty 7, importance 9.
 - [x] Run the bare suite and `--suite nightly --only test_uart_comm` under
   the shared lock. Verify the normal firmware, saved layout and disarm.
   Log results or record blockers and deferred pass criteria.
-- [ ] Record the handoff and open a draft PR into `main` with the
+- [x] Record the handoff and open a draft PR into `main` with the
   validation results and remaining CI and bench checks.
 
 ## Validation
