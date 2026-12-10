@@ -13,7 +13,7 @@
       "group": "build",
       "problemMatcher": {
         "owner": "firmware",
-        "fileLocation": ["autodetect", "${workspaceFolder}/firmware/build"],
+        "fileLocation": ["autodetect", "${workspaceFolder}/firmware/targets/esp32s3/build"],
         "pattern": { "regexp": "^(.+?):(\\d+):(\\d+):\\s+(?:fatal\\s+)?(error|warning):\\s+(.*)$",
                      "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5 }
       }
@@ -387,7 +387,7 @@
       "type": "process",
       "command": "python",
       "linux": { "command": "python3" },
-      "args": ["${workspaceFolder}/tools/validate.py", "--only", "fw-package", "--force", "--verbose"],
+      "args": ["${workspaceFolder}/tools/validate.py", "--only", "fw-s3-package", "--force", "--verbose"],
       "problemMatcher": []
     },
     {
@@ -452,7 +452,7 @@
       "description": "Check (docs/development.md, \"Validation\")",
       "options": ["gen", "hil-unit", "guide", "native", "aux-native", "host-win", "installer", "host-linux", "agent", "deb", "apt-repo",
         "ros", "ros-jazzy", "ros-deb", "ros-deb-install",
-        "fw", "fw-nolog", "fw-hil-app", "aux-s3", "fw-package"]
+        "fw-s3", "fw-nolog", "fw-s3-hil-app", "aux-s3", "fw-s3-package"]
     },
     {
       "id": "releaseVersion",

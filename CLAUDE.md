@@ -12,7 +12,7 @@ the repository root through the file's containing directory.
 
 | Area | Rules / reference |
 |---|---|
-| Firmware | [firmware/CLAUDE.md](firmware/CLAUDE.md) |
+| Firmware | [firmware/CLAUDE.md](firmware/CLAUDE.md), [ESP32-S3 startup rules](firmware/targets/esp32s3/main/CLAUDE.md) |
 | Host | [host/CLAUDE.md](host/CLAUDE.md), [build and usage](host/README.md) |
 | Shared wire library | [protocol/CLAUDE.md](protocol/CLAUDE.md) |
 | Aux controller firmware | [aux_controller/CLAUDE.md](aux_controller/CLAUDE.md), [common README](aux_controller/common/README.md) |

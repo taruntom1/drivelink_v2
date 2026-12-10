@@ -1,6 +1,6 @@
 # DriveLink firmware (ESP32-S3)
 
-[main/main.cpp](main/main.cpp) assembles the firmware. See the [startup rules](main/CLAUDE.md) for initialization order and partial-failure handling.
+The ESP-IDF project is in [`targets/esp32s3/`](targets/esp32s3/). Its [`main.cpp`](targets/esp32s3/main/main.cpp) assembles the firmware. See the [startup rules](targets/esp32s3/main/CLAUDE.md) for initialization order and partial-failure handling.
 
 ## Components
 
@@ -39,5 +39,5 @@ For a release image, use the flashing instructions in the package’s `README.tx
 Regenerate firmware notices from the repository root:
 
 ```bash
-python host/gui/notices/gen_notices.py --write --manifest firmware/notices/notices.json --output firmware/notices/THIRD_PARTY_NOTICES.txt
+python host/gui/notices/gen_notices.py --write --manifest firmware/targets/esp32s3/notices/notices.json --output firmware/targets/esp32s3/notices/THIRD_PARTY_NOTICES.txt
 ```

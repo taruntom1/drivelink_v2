@@ -22,8 +22,8 @@ phase. The phase's planning stage re-rates it.
 
 | Phase | Scope | D | I | State | PR |
 |---|---|---|---|---|---|
-| M0 | Plans: decisions, design, roadmap, status, `/multi-phase` skill | 5 | 9 | in review | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
-| M1 | S3 project move and symmetric check names | 5 | 8 | planned | |
+| M0 | Plans: decisions, design, roadmap, status, `/multi-phase` skill | 5 | 9 | merged | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
+| M1 | S3 project move and symmetric check names | 5 | 8 | in review | [#225](https://github.com/drivelinkorg/drivelink_v2/pull/225) |
 | M2 | Platform layer on the S3 (behaviour-neutral) | 8 | 9 | planned | |
 | M3 | `hwcaps`: library, generators, boards | 7 | 9 | planned | |
 | M4a | v13: identity, errors, system commands | 6 | 8 | planned | |
@@ -60,7 +60,7 @@ Why the highest ratings:
 ## Decisions
 
 Every decision is logged with its id in [decisions.md](decisions.md) (D-0a
-to D-77, 2026-12-10). D-65 to D-77 settle an independent review's open
+to D-78, 2026-12-10). D-65 to D-77 settle an independent review's open
 points. The most consequential:
 
 - **No release from `main` until this line is done; correctness and
@@ -98,6 +98,14 @@ and the `/multi-phase` skill. An independent review checked them against
 the code; its fixes are in, and its open points are D-65 to D-77. Nothing
 to build on yet.
 
+**M1 (S3 project).** The IDF project is in `firmware/targets/esp32s3/`.
+Shared components and the standalone UART HIL app stay under `firmware/`.
+Use `fw-s3`, `fw-s3-hil-app` and `fw-s3-package`, with `fw-nolog` through M5.
+The private nightly keeps using `tools/hil.py` at the tested commit (D-78).
+The bare suite passed with restoration verified. The explicit-image OTA
+check is in M4c's gate. See the [firmware README](../../firmware/README.md),
+[development guide](../../docs/development.md) and [hardware log](../hardware-log.md).
+
 ## Notes for later phases
 
 - **All phases.** Nothing in the repo may be named `aux`, with or without
@@ -107,8 +115,8 @@ to build on yet.
   conflicts with them in `tools/validate.py`, `docs/bench.md`, `host/test/`
   and `aux_controller/`. M1's path move touches nearly everything, so land
   it while few PRs are open, and tell the user before starting.
-- **M1.** drivelink-hil-ops names firmware paths and check names. Open its
-  PR alongside and merge them together, so the nightly doesn't break.
+- **M1.** Verify the private nightly's existing `tools/hil.py` integration
+  from the tested commit (D-78).
 - **M1, M7.** Host tools that assume the ESP32 (checked 2026-12-10):
   - `host/agent/src/ports.cpp` recognises only `303a:1001` (S3 native USB)
     and `1a86:55d3` (CH343), and names devices `esp-*`;
@@ -119,9 +127,9 @@ to build on yet.
   - `tools/validate.py`, `tools/dev.py`, `tools/jtag.py` and
     `tools/version.py` also reference IDF or esptool.
 
-  The S3's `firmware/sdkconfig.defaults` sets the target, octal PSRAM, 16 MB
-  flash, rollback and the USB-Serial-JTAG console (the console part changes
-  in M5).
+  The S3's `firmware/targets/esp32s3/sdkconfig.defaults` sets the target,
+  octal PSRAM, 16 MB flash, rollback and the USB-Serial-JTAG console (the
+  console part changes in M5).
 - **M2.** What was already platform-free on 2026-12-10, about 74 % of
   first-party firmware lines:
   - `pid`, `cascade`, `velocity_estimator` and `mod_mock`;

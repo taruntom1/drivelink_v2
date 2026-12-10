@@ -78,7 +78,7 @@ never renumber or reuse it.
       [ModuleType](../firmware/components/core/include/core/module_type.hpp).
       The core counts it when checking pending layouts.
 - [ ] Export its `core::ModuleType` and add it to `kModuleTypes` in
-      `firmware/main/main.cpp`. A pure type may also be registered by the vdev
+      `firmware/targets/esp32s3/main/main.cpp`. A pure type may also be registered by the vdev
       (`host/vdev/src/main.cpp`).
 - [ ] Add native tests for its pure logic under `firmware/test/native/`, and
       list any new pure source there ([test/CLAUDE.md](../firmware/test/CLAUDE.md)).
@@ -87,7 +87,7 @@ never renumber or reuse it.
 
 ## 3. Checks
 
-- [ ] `python tools/validate.py --only gen native fw fw-nolog` and the [other checks
+- [ ] `python tools/validate.py --only gen native fw-s3 fw-nolog` and the [other checks
       for what you touched](development.md#checks-before-a-pr) pass.
 - [ ] Verify descriptor-driven conformance (`host/test/hil/test_conformance.py`)
       covers the new module on `vdev` (`host-hil-vdev` in `host-win`/`host-linux`)

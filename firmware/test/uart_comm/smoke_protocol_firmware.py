@@ -2,7 +2,7 @@
 smoke_protocol_firmware.py - check that the main firmware's diag and time
 protocols answer over the link (docs/protocol/diag.md, time.md).
 
-This is not a pytest suite: it runs against the main firmware (firmware/), not
+This is not a pytest suite: it runs against the main firmware (firmware/targets/esp32s3/), not
 the uart_comm test app. Flash it, then run from firmware/test/uart_comm/:
 
     python smoke_protocol_firmware.py --port COM5            (921600 baud by default)
@@ -13,7 +13,7 @@ It checks, each with the protocol version the firmware must speak:
   - time ping host request 0x02 -> stamped response 0x42, independent v1
 
 Exit code 0 when every check passes. Watch the USB-Serial-JTAG console
-(idf.py -C firmware monitor) for the "Stack high-water" lines, logged every
+(idf.py -C firmware/targets/esp32s3 monitor) for the "Stack high-water" lines, logged every
 diag.stack_log_s (30 s by default).
 """
 

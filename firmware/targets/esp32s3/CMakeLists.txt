@@ -2,8 +2,10 @@
 # CMakeLists in this exact order for cmake to work correctly
 cmake_minimum_required(VERSION 3.16)
 
-# The pure wire library (framing, CRC, scanner, codec) lives outside firmware/.
-set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../protocol")
+# Both the shared firmware components and the pure wire library live outside
+# this IDF project. Keep protocol first, as it was before the move.
+get_filename_component(firmware_dir "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+set(EXTRA_COMPONENT_DIRS "${firmware_dir}/../protocol" "${firmware_dir}/components")
 # Build only main and what it REQUIRES, not every IDF component. A component
 # must list each IDF component it uses in its REQUIRES or PRIV_REQUIRES.
 # esp_vfs_console is named here because no component requires it: it brings in
@@ -13,7 +15,7 @@ set(COMPONENTS main esp_vfs_console)
 
 # The app version (esp_app_desc_t.version, GET_INFO's firmware_version) comes
 # from the root VERSION file; bench_fw.py's -D PROJECT_VER override wins.
-include(${CMAKE_CURRENT_LIST_DIR}/../cmake/DriveLinkVersion.cmake)
+include("${firmware_dir}/../cmake/DriveLinkVersion.cmake")
 if(NOT DEFINED PROJECT_VER)
     set(PROJECT_VER "${DRIVELINK_VERSION_FULL}")
 endif()
@@ -25,7 +27,7 @@ project(drivelink_v2)
 # components (components/ and main/), not only the text part of the DIAG_*
 # macros. ESP-IDF's own components keep CONFIG_LOG_DEFAULT_LEVEL.
 if(NOT CONFIG_DIAG_CONSOLE_LOG)
-    set(first_party_components "${CMAKE_SOURCE_DIR}/components")
+    set(first_party_components "${firmware_dir}/components")
     set(first_party_main "${CMAKE_SOURCE_DIR}/main")
     idf_build_get_property(build_components BUILD_COMPONENTS)
     foreach(component ${build_components})

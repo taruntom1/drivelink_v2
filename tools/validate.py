@@ -40,6 +40,7 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+FW_S3 = 'firmware/targets/esp32s3'
 OUT = ROOT / 'build' / 'validate'  # ignored by .gitignore (build/)
 WINDOWS = os.name == 'nt'
 CI = bool(os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS'))
@@ -203,10 +204,10 @@ def idf_build(cwd, *options):
 
 
 def fw_version_matches():
-    """True when firmware/build already configured this checkout's exact version."""
+    """True when the S3 build already configured this checkout's exact version."""
     if CI:
         return False
-    desc = ROOT / 'firmware/build/project_description.json'
+    desc = ROOT / FW_S3 / 'build/project_description.json'
     if not desc.is_file():
         return False
     try:
@@ -221,7 +222,7 @@ def fw_version_matches():
 def plan_fw_package(jobs):
     """Reconfigure when the cached version differs (or in CI), build, package."""
     options = () if fw_version_matches() else ('reconfigure',)
-    build = idf_build('firmware', *options)(jobs)
+    build = idf_build(FW_S3, *options)(jobs)
     return [*build, Step('package', ['python', 'tools/package_fw.py'], env=build[0].env, kind='build')]
 
 
@@ -250,8 +251,8 @@ def plan_gen(jobs):
                                            '-s', 'host/gui/theme', '-p', 'test_*.py']),
         Step('third-party notices are current', [python(), 'host/gui/notices/gen_notices.py', '--check']),
         Step('firmware notices are current', [python(), 'host/gui/notices/gen_notices.py', '--check',
-                                              '--manifest', 'firmware/notices/notices.json',
-                                              '--output', 'firmware/notices/THIRD_PARTY_NOTICES.txt']),
+                                              '--manifest', f'{FW_S3}/notices/notices.json',
+                                              '--output', f'{FW_S3}/notices/THIRD_PARTY_NOTICES.txt']),
         Step('CLI and agent package notices are current', [python(), 'host/gui/notices/gen_notices.py', '--check',
                                                            '--manifest', 'host/notices/notices.json',
                                                            '--output', 'host/notices/THIRD_PARTY_NOTICES.txt']),
@@ -821,10 +822,10 @@ HOST_COMMON_INPUTS = (
     'protocol', 'firmware/components', 'aux_controller/common', 'firmware/test/uart_comm/protocol.py',
     'firmware/test/native/third_party/doctest', 'cmake', 'VERSION', 'LICENSE', 'NOTICE', 'tools/validate.py',
 )
-FW_APP_INPUTS = (
-    'firmware', ':(exclude)firmware/test', ':(exclude)firmware/notices',
-    'protocol', 'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py',
+FW_PROJECT_INPUTS = (
+    FW_S3, 'firmware/components', 'protocol', 'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py',
 )
+FW_APP_INPUTS = (*FW_PROJECT_INPUTS, f':(exclude){FW_S3}/notices')
 
 CHECKS = [
     Check('gen', 'generated files and Theme, generator tests, Python frame reference', plan_gen, reads_docs=True),
@@ -832,7 +833,7 @@ CHECKS = [
           inputs=('host/test', 'tools/hil.py', 'tools/bench_fw.py', 'tools/wsl_serial.py',
                   'tools/tests/hil', 'tools/tests/test_bench_fw.py', 'tools/tests/test_wsl_serial.py',
                   'tools/validate.py', 'docs/bench.example.toml',
-                  'firmware/test/uart_comm', 'firmware/partitions.csv', 'protocol')),
+                  'firmware/test/uart_comm', f'{FW_S3}/partitions.csv', 'protocol')),
     Check('guide', 'user guide build, search, links and unit tests', plan_guide, reads_docs=True,
           inputs=('guide', 'protocol/defs', 'tools/gen', 'tools/guide.py', 'tools/version.py',
                   'tools/setup_linux.sh', 'tools/validate.py', 'host/gui/theme', 'packaging/apt',
@@ -903,12 +904,12 @@ CHECKS = [
           locks=('docker-ros-jazzy',)),
     # Each IDF app is built from inside its directory, so every relative path
     # (build dir, sdkconfig, defaults files) resolves against the app.
-    Check('fw', 'firmware build, zero warnings', idf_build('firmware'),
-          build_dir=ROOT / 'firmware/build', inputs=FW_APP_INPUTS,
-          locks=('firmware/build',)),
+    Check('fw-s3', 'ESP32-S3 firmware build, zero warnings', idf_build(FW_S3),
+          build_dir=ROOT / FW_S3 / 'build', inputs=FW_APP_INPUTS,
+          locks=(f'{FW_S3}/build',)),
     Check('fw-nolog', 'firmware build with console logs off, zero warnings',
-          idf_build('firmware', *NOLOG), build_dir=ROOT / 'firmware/build_variant', inputs=FW_APP_INPUTS),
-    Check('fw-hil-app', 'HIL test app build, zero warnings', idf_build('firmware/test/uart_comm'),
+          idf_build(FW_S3, *NOLOG), build_dir=ROOT / FW_S3 / 'build_variant', inputs=FW_APP_INPUTS),
+    Check('fw-s3-hil-app', 'ESP32-S3 HIL test app build, zero warnings', idf_build('firmware/test/uart_comm'),
           build_dir=ROOT / 'firmware/test/uart_comm/build',
           inputs=('firmware/test/uart_comm', 'firmware/components', 'protocol',
                   'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
@@ -918,12 +919,11 @@ CHECKS = [
                   'firmware/components/motor_hal', 'firmware/components/rotary_encoder_hal',
                   'firmware/components/servo_hal', 'firmware/components/rtos_util',
                   'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
-    Check('fw-package', 'firmware release package (merged image, parts, OTA app, notices)',
+    Check('fw-s3-package', 'ESP32-S3 release package (merged image, parts, OTA app, notices)',
           plan_fw_package,
-          inputs=('firmware', ':(exclude)firmware/test', 'protocol', 'cmake/DriveLinkVersion.cmake',
-                  'VERSION', 'LICENSE', 'NOTICE', 'tools/package_fw.py', 'tools/package_common.py',
-                  'tools/version.py', 'tools/validate.py'),
-          locks=('firmware/build',)),
+          inputs=(*FW_PROJECT_INPUTS, 'LICENSE', 'NOTICE', 'tools/package_fw.py',
+                  'tools/package_common.py', 'tools/version.py'),
+          locks=(f'{FW_S3}/build',)),
 ]
 
 
@@ -950,9 +950,9 @@ CI_JOBS = {
     'ros-deb': CiJob(('ros-deb',)),
     'apt-repo': CiJob(('apt-repo',), needs=('linux-package', 'ros-deb')),
     'apt-install': CiJob(('ros-deb-install',), needs=('apt-repo',)),
-    'firmware': CiJob(('fw-nolog', 'fw-hil-app')),
+    'firmware': CiJob(('fw-nolog', 'fw-s3-hil-app')),
     'aux-s3': CiJob(('aux-s3',)),
-    'firmware-package': CiJob(('fw-package',)),
+    'firmware-package': CiJob(('fw-s3-package',)),
     'guide-preview': CiJob(('guide',), needs=('host-linux-tests', 'firmware-package', 'apt-repo'),
                            inputs=('tools/apt_repo.py', 'tools/package_fw.py')),
     'hil-unit': CiJob(('hil-unit',)),
@@ -1803,10 +1803,10 @@ def run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
 CCACHE_CHECKS = frozenset({
     'native', 'aux-native', 'host-win', 'installer', 'host-linux', 'agent', 'deb',
     'ros', 'ros-jazzy', 'ros-deb', 'ros-deb-install',
-    'fw', 'fw-nolog', 'fw-hil-app', 'aux-s3', 'fw-package',
+    'fw-s3', 'fw-nolog', 'fw-s3-hil-app', 'aux-s3', 'fw-s3-package',
 })
 DOCKER_CCACHE_CHECKS = frozenset({'ros-jazzy', 'ros-deb', 'ros-deb-install'})
-IDF_CCACHE_CHECKS = frozenset({'fw', 'fw-nolog', 'fw-hil-app', 'aux-s3', 'fw-package'})
+IDF_CCACHE_CHECKS = frozenset({'fw-s3', 'fw-nolog', 'fw-s3-hil-app', 'aux-s3', 'fw-s3-package'})
 
 
 def check_ccache_status(check_name, steps):

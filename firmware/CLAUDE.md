@@ -1,6 +1,7 @@
 # Firmware rules
 
-Paths in backticks are repo-relative. The firmware uses ESP-IDF 5.5.2.
+Paths in backticks are repo-relative. The ESP32-S3 project in
+`firmware/targets/esp32s3/` uses ESP-IDF 5.5.2.
 
 ## Commands
 
@@ -65,6 +66,6 @@ Build/test commands, ESP-IDF setup, build traps and hardware commands are in
   commands and restoration traps are in [the development guide](../docs/development.md).
 - New pure sources also join `firmware/test/native/CMakeLists.txt`; see
   [test rules](test/CLAUDE.md).
-- Published firmware ships `notices/THIRD_PARTY_NOTICES.txt`: a newly linked
-  third-party library or IDF component under its own licence needs a
-  `notices/notices.json` entry (see [README.md](README.md)).
+- Published firmware ships the target's `notices/THIRD_PARTY_NOTICES.txt`.
+  A newly linked third-party library or IDF component under its own licence
+  needs an entry in the target's `notices/notices.json` (see [README.md](README.md)).

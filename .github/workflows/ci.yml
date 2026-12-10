@@ -893,7 +893,7 @@ jobs:
           - name: firmware, console logs off
             check: fw-nolog
           - name: firmware/test/uart_comm
-            check: fw-hil-app
+            check: fw-s3-hil-app
     steps:
       - uses: actions/checkout@v4
       - name: Compiler cache
@@ -1024,7 +1024,7 @@ jobs:
           # version (VERSION+g<sha>) needs git.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . "$IDF_PATH/export.sh"
-          python3 tools/validate.py --only fw-package
+          python3 tools/validate.py --only fw-s3-package
       - name: Upload the firmware package
         uses: actions/upload-artifact@v4
         with:

@@ -24,7 +24,7 @@ To install a release and operate a device, start with the [user guide](https://d
 Before opening a pull request, run the checks for the areas it touches from the repository root, for example:
 
 ```bash
-python tools/validate.py --only gen native fw fw-nolog
+python tools/validate.py --only gen native fw-s3 fw-nolog
 ```
 
 CI is the gate: on a pull request it runs the jobs the change touches (the `ci:full` label runs every job), and all of them must pass before a merge. Locally, `--only` and `quick` are for iterating; `python tools/validate.py full` runs every check but is never required. See [which checks to run](docs/development.md#checks-before-a-pr), the [validation matrix and prerequisites](docs/development.md#validation-toolsvalidatepy) and [repository rules](CLAUDE.md).

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Package the built ESP32-S3 firmware (firmware/build) for publishing.
+"""Package built ESP32-S3 firmware from firmware/targets/esp32s3/build.
 
     python tools/package_fw.py [--build DIR] [--out DIR]
 
 Run it in the exported ESP-IDF environment after `idf.py build` (validate.py's
-fw-package check does both). It reads flasher_args.json, checks that the app
+fw-s3-package check does both). It reads flasher_args.json, checks that the app
 image's embedded version is this checkout's full version and its project name
 is the firmware's, then writes build/firmware/drivelink-firmware-<version>/:
 
@@ -34,9 +34,10 @@ sys.path.insert(0, str(TOOLS))
 import version  # noqa: E402
 from package_common import Failure, Unavailable, run_logged, say  # noqa: E402
 
-BUILD = ROOT / 'firmware/build'
+TARGET = ROOT / 'firmware/targets/esp32s3'
+BUILD = TARGET / 'build'
 PROJECT = 'drivelink_v2'
-NOTICES = ROOT / 'firmware/notices/THIRD_PARTY_NOTICES.txt'
+NOTICES = TARGET / 'notices/THIRD_PARTY_NOTICES.txt'
 # Build-relative file -> name in the package.
 PARTS = {'bootloader/bootloader.bin': 'bootloader.bin',
          'partition_table/partition-table.bin': 'partition-table.bin',

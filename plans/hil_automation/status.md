@@ -148,7 +148,8 @@ passed again from a clean tree: run `20261208-112614-04187c9` (`dirty: false`).
     nightly covering both.
   - M1 moves the S3 IDF project to `firmware/targets/esp32s3/` and renames
     the firmware checks (`fw-s3`, …), which touches `tools/hil.py`,
-    `bench_fw.py` and drivelink-hil-ops.
+    `bench_fw.py` and validation. The private nightly uses the existing
+    `tools/hil.py` interface at the tested commit (multi-controller D-78).
 
 - **Promoted early (2026-12-10).** The work so far reached `main` through
   the `aux_controller` promote; `hil_automation` and its CI push trigger are

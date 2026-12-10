@@ -1,8 +1,8 @@
 # Startup rules
 
-These add to [firmware rules](../CLAUDE.md).
-The bench and its ports are in [bench.md](../../docs/bench.md), the board's
-current state in the [hardware checklist](../../plans/hardware-checklist.md#board-state).
+These add to [firmware rules](../../../CLAUDE.md).
+The bench and its ports are in [bench.md](../../../../docs/bench.md), the board's
+current state in the [hardware checklist](../../../../plans/hardware-checklist.md#board-state).
 
 - Preserve startup order: diag, crash/safe-mode decision, NVS, link settings, UART,
   core, CoreLink, then Reporter. The UART opens on the link `core::loadBoot()` chose,
@@ -22,8 +22,8 @@ current state in the [hardware checklist](../../plans/hardware-checklist.md#boar
   Never use `uxTaskGetSystemState()`: scanning stacks in its critical section
   stalls the other core's control loop.
 - Keep bench options disabled in normal firmware. Follow the
-  [guarded bench procedure](../../docs/development.md#guarded-bench-builds)
+  [guarded bench procedure](../../../../docs/development.md#guarded-bench-builds)
   for bench profiles, restoration and verification.
 - Check OTA boot state before loops start. Pending/unreadable state blocks
   ARM while leaving recovery available; startup never confirms a candidate.
-  No separate time or OTA task. See [ota.md](../../docs/protocol/ota.md).
+  No separate time or OTA task. See [ota.md](../../../../docs/protocol/ota.md).

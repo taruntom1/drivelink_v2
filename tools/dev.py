@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Everyday development commands, with each toolchain set up as validate.py does.
 
-  fw build|menuconfig|size|fullclean   idf.py on firmware/ (normal build)
+  fw build|menuconfig|size|fullclean   idf.py on firmware/targets/esp32s3/ (normal build)
   fw monitor [--port COM4]             the console; Ctrl+] ends it
   host configure|build [TARGET...]     this OS's debug preset of host/superbuild
   host test [REGEX]                    build, then every test or those matching
@@ -42,7 +42,7 @@ GUIDE_NODE_MODULES = ROOT / 'guide' / 'node_modules'
 IDF_ACTIONS = {'build': ['build'], 'menuconfig': ['menuconfig'], 'size': ['size-components'],
                'fullclean': ['fullclean']}
 NOTICES = [[], *(['--manifest', f'{folder}/notices.json', '--output', f'{folder}/THIRD_PARTY_NOTICES.txt']
-                 for folder in ('firmware/notices', 'host/notices'))]  # []: the GUI's, the script's default
+                 for folder in (f'{validate.FW_S3}/notices', 'host/notices'))]  # []: the GUI's, the script's default
 
 
 class ToolError(Exception):
@@ -85,7 +85,7 @@ def idf_command(args):
 def firmware(args):
     env = validate.idf_env()
     idf_py = str(Path(env['IDF_PATH']) / 'tools' / 'idf.py')
-    return run(['python', idf_py, *idf_command(args)], ROOT / 'firmware', env)
+    return run(['python', idf_py, *idf_command(args)], ROOT / validate.FW_S3, env)
 
 
 # --- Host -------------------------------------------------------------------

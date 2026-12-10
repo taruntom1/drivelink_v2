@@ -141,6 +141,8 @@ their exact encodings are planned with the user in M4a–M4c.
 
 ## M1 — S3 project move and check names
 
+[Implementation checklist](phase-m1.md).
+
 - **Scope:** move the IDF project from `firmware/` to
   `firmware/targets/esp32s3/` (its `CMakeLists.txt`, `main/`,
   `sdkconfig.defaults` and fragments, `partitions.csv`, project Kconfig,
@@ -152,7 +154,8 @@ their exact encodings are planned with the user in M4a–M4c.
   - `.github/workflows/`, `CI_JOBS`, `.vscode/tasks.json`;
   - the docs, the guide, `firmware/CLAUDE.md`, the root `CLAUDE.md`;
   - `docs/bench.md` and the HIL harness paths;
-  - drivelink-hil-ops, with a matching PR there.
+  - verify the existing drivelink-hil-ops integration through `tools/hil.py`
+    at the tested commit (D-78).
 
   Traps found in review:
   - the no-log filter in the project `CMakeLists.txt` builds its
@@ -163,8 +166,8 @@ their exact encodings are planned with the user in M4a–M4c.
   - IDF stops finding `firmware/components/` on its own, so the project's
     `EXTRA_COMPONENT_DIRS` names it;
   - `package_fw.py` and the `validate.py` notices step read
-    `firmware/notices/`; `tools/tests/test_partitions.py` and `host/test/cli_golden.py` use
-    firmware paths.
+    `firmware/notices/`; `tools/tests/test_partitions.py` reads the partition
+    table by path.
 
   Behaviour-neutral: the built app must match the pre-move build apart from
   paths in its build metadata.
