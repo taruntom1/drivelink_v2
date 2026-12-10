@@ -76,8 +76,8 @@ class GuideTest(unittest.TestCase):
     def test_doc_slugs_include_home_and_all_new_pages(self):
         slugs = guide.doc_slugs()
         self.assertIn('', slugs)
-        self.assertEqual(len(slugs), 48)
-        for slug in ('start', 'apt', 'flash', 'pc/settings', 'pc/servo',
+        self.assertEqual(len(slugs), 49)
+        for slug in ('start', 'apt', 'flash', 'pc/config', 'pc/settings', 'pc/servo',
                      'concepts/protocol', 'reference/cli', 'reference/vdev'):
             self.assertIn(slug, slugs)
 

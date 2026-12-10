@@ -63,6 +63,20 @@ Parameters, signals, inputs, and actions are addressed as `TYPE:INSTANCE:ITEM`. 
 | `set` | `REF=VALUE...` | Atomically set up to 64 parameters. Pending writes return `pending_reboot: true`. Source params (`is_source: true`) take the packed value `(type << 24) \| (instance << 16) \| item_id` (`0` disconnects). |
 | `action` | `REF [ARG...] [--blob HEX]` | Invoke a module action with descriptor-typed scalar arguments and optional hex blob (up to 512 bytes). |
 
+### Declarative configuration
+
+See [Configure from a file](/drivelink_v2/pc/config/) for the workflow and editor setup.
+
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `config export` | `[FILE] [--pending] [--all-params] [--include-device-id] [--schema URI]` | Export YAML. With `--json`, the envelope includes `data.yaml` and `data.config`. |
+| `config schema` | `[FILE] [--patch]` | Generate JSON Schema from the connected device. With `--json`, find it in `data.schema`. |
+| `config validate` | `FILE [--patch]` | Check YAML or JSON against the device's descriptors. Invalid input exits 2. |
+| `config diff` | `FILE [--patch] [--reset-defaults] [--force-device]` | Show changes and apply guards. A valid diff exits 0 even with changes. |
+| `config apply` | `FILE [--patch] [--reset-defaults] [--force-device] [--discard-pending] [--allow-safe-mode] [--no-save \| --reboot [--wait [--wait-timeout-ms N]]]` | Apply and save. `--reboot` only reboots when this apply saves reboot-required changes. `--wait` verifies the rebooted device. The default reconnect window is 15 seconds. |
+
+Full files replace the layout. Use `--patch` to keep unlisted loops and instances. `--discard-pending` discards unsaved layout edits and restores saved live values before planning. If planning fails after cleanup, those edits stay discarded and the file is unapplied. A live-only apply checks that instances that were running or received a parameter write are running afterward. `--reboot --wait` checks every configured instance after reboot. Through an agent, `config diff` shows the lease guard and `config apply` accepts `--lease`. Config files exclude `link.*`. Finish any pending serial link change before using `config apply --reboot`.
+
 ### System, arming, and safety
 
 <Aside type="danger" title="Safety">
