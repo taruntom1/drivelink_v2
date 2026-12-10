@@ -1,6 +1,6 @@
 # M3a — `hwcaps` Core Library, Checker, `vendor/` Tool & MCU Generator
 
-Next: Step 6 — Run final checks (`verify-upstream`, `gen`, `native`, `quick`), record handoff in `status.md`, and open the PR into `main`.
+Next: Done. M3a is in review.
 
 M3 splits into M3a and M3b (~5,300–7,200 non-generated lines combined; above the ~4,000-line split threshold in [roadmap.md](roadmap.md)). M3a builds the shared pure C++20 `hwcaps` library, resource checker, registry, `vendor/` manifest/fetch tool with `STM32_open_pin_data`, and the MCU-table generator. Estimate: ~3,000–3,800 non-generated lines. Difficulty 7, importance 9.
 
@@ -25,4 +25,4 @@ M3 splits into M3a and M3b (~5,300–7,200 non-generated lines combined; above t
 - [x] **Step 3:** Add `hwcaps/defs/registry.yaml`, `hwcaps/defs/mcus/{esp32s3,stm32h723vgtx,stm32f411ceux}.yaml`, `tools/hwcaps/` generator (`model.py`, `stm32_xml.py`, `emit_cpp.py`, `gen.py`), and `tools/hwcaps/tests/test_gen.py`. Generate and commit `registry.hpp`, `mcus.hpp`, and `mcu_*.cpp`. Verify `tools/hwcaps/gen.py --check` and generator tests.
 - [x] **Step 4:** Add `hwcaps/CMakeLists.txt`, `hwcaps/README.md`, pure C++20 headers (`types.hpp`, `mcu.hpp`, `board.hpp`, `checker.hpp`, `registry.hpp`), and stack-only implementation (`src/mcu.cpp`, `src/checker.cpp`).
 - [x] **Step 5:** Add `hwcaps/test/{test_registry,test_mcus,test_checker}.cpp` (including `--wrap=malloc` zero-allocation checks), wire into `firmware/test/native/CMakeLists.txt`, update `tools/validate.py` (`plan_gen()` + `native` inputs), `tools/tests/test_validate.py`, `tools/version.py`, and `docs/development.md`.
-- [ ] **Step 6:** Run `python tools/vendor.py verify-upstream stm32_open_pin_data`, `python tools/validate.py --only gen`, `python tools/validate.py --only native`, and `python tools/validate.py quick` (all zero warnings). Update `status.md` (handoff note + `in review`) and `phase-m3a.md`, push, and open the PR into `main`.
+- [x] **Step 6:** Run `python tools/vendor.py verify-upstream stm32_open_pin_data`, `python tools/validate.py --only gen`, `python tools/validate.py --only native`, and `python tools/validate.py quick` (all zero warnings). Update `status.md` (handoff note + `in review`) and `phase-m3a.md`, push, and open the PR into `main`.

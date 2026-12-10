@@ -26,7 +26,7 @@ phase. The phase's planning stage re-rates it.
 | M1 | S3 project move and symmetric check names | 5 | 8 | merged | [#225](https://github.com/drivelinkorg/drivelink_v2/pull/225) |
 | M2a | Shared FreeRTOS backend, host link and identity | 8 | 9 | merged | [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226) |
 | M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | planned | |
-| M3a | `hwcaps`: core library, checker, `vendor/` tool, MCU generator | 7 | 9 | in progress | |
+| M3a | `hwcaps`: core library, checker, `vendor/` tool, MCU generator | 7 | 9 | in review | |
 | M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 7 | 9 | planned | |
 | M4a | v13: identity, errors, system commands | 6 | 8 | planned | |
 | M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | planned | |
@@ -120,6 +120,23 @@ CoreLink still has S3 build config, CPU load and bench crash glue.
 M2b owns the bus and HAL moves and remaining header and CMake work.
 Both S3 campaigns passed with the board restored. See the
 [hardware log](../hardware-log.md).
+
+**M3a (`hwcaps` core, `vendor/`, MCU generator).** Adds the pure C++20
+`drivelink::hwcaps` static library (`hwcaps/`), the registry (`McuKind`,
+`BoardId`, `LinkTransport`), the bounded allocation-free resource checker
+(`checkInstance()`, `checkLayout()`, `isValidUartLink()`), the `vendor/`
+manifest and fetch-and-verify tool (`tools/vendor.py`, pinned
+`stm32_open_pin_data` BSD-3-Clause for `STM32H723VGT6` and `STM32F411CEU6`),
+and the MCU table generator (`tools/hwcaps/gen.py`, plus hand-written
+`esp32s3` spec). `hwcaps/test/` runs inside `native` and `gen` checks
+`vendor.py --check` and `tools/hwcaps/gen.py --check`. See the
+[hwcaps README](../../hwcaps/README.md) and [vendor README](../../vendor/README.md).
+Known limits: board YAML + generator, the four board definitions,
+`protocol/defs/` type-need annotations, S3 `gpio_policy`/IMU switch-over,
+notices updates, `aux-native` linking, and ROS/Debian packaging belong to M3b.
+Deviation from design: enum string helpers are named `nameOf(...)` rather than
+`toString(...)` to avoid doctest ADL collisions, and `STM32H723VGTx`
+`_C`-suffixed pins (`PC2_C`, `PC3_C`) normalize to `PC2`/`PC3`.
 
 ## Notes for later phases
 
