@@ -26,7 +26,7 @@ constexpr bool isKnown(McuKind value) noexcept
     return false;
 }
 
-constexpr const char *toString(McuKind value) noexcept
+constexpr const char *nameOf(McuKind value) noexcept
 {
     switch (value) {
         case McuKind::Unknown: return "unknown";
@@ -58,7 +58,7 @@ constexpr bool isKnown(BoardId value) noexcept
     return false;
 }
 
-constexpr const char *toString(BoardId value) noexcept
+constexpr const char *nameOf(BoardId value) noexcept
 {
     switch (value) {
         case BoardId::Unknown: return "unknown";
@@ -91,7 +91,7 @@ constexpr bool isKnown(LinkTransport value) noexcept
     return false;
 }
 
-constexpr const char *toString(LinkTransport value) noexcept
+constexpr const char *nameOf(LinkTransport value) noexcept
 {
     switch (value) {
         case LinkTransport::None: return "none";

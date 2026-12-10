@@ -93,12 +93,18 @@ cmake --build aux_controller/test/native/build
 ctest --test-dir aux_controller/test/native/build --output-on-failure
 ```
 
-**Definitions** (after editing anything in `protocol/defs/`, regenerate and commit the outputs; the generator needs PyYAML, which the IDF Python env and this machine's Python both have):
+**Definitions & `hwcaps`** (after editing anything in `protocol/defs/`, `hwcaps/defs/`, or `vendor/MANIFEST`, regenerate and commit the outputs; the generators need PyYAML, which the IDF Python env and this machine's Python both have):
 
 ```bash
-python tools/gen/gen.py            # regenerate
+python tools/gen/gen.py            # regenerate protocol headers and docs
 python tools/gen/gen.py --check    # what CI runs
 python -m unittest discover -s tools/gen/tests
+
+python tools/hwcaps/gen.py         # regenerate hwcaps registry and MCU tables
+python tools/hwcaps/gen.py --check # what CI runs
+python -m unittest discover -s tools/hwcaps/tests
+
+python tools/vendor.py --check     # verify vendored files against vendor/MANIFEST
 ```
 
 **Hardware-in-the-loop and smoke tests** (from `firmware/test/uart_comm/`, after `pip install -r requirements.txt`; the board and its ports are in [bench.md](bench.md)):
@@ -234,7 +240,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 |---|---|---|
 | `guide` | Guide unit tests (`guide/tests/test_build.py`), `tools/guide.py build` (prepare + Astro/Starlight build + Pagefind), and `tools/guide.py check` (links, anchors, alt text, duplicate IDs including SVG `<defs>`, local assets, apt path collisions) | Python 3 with PyYAML, Node 22 (`node`/`npm`), and `guide/node_modules` (`npm --prefix guide ci`) |
 | `hil-unit` | Offline bench library, HIL pytest harness and runner tests | Python with pytest |
-| `gen` | `gen.py --check`, `version.py --check` (every consumer names the root `VERSION`), the generator's tests, the script's own tests (`tools/tests`), `protocol.py`, the GUI `Theme` (`gen_theme.py --check` and its tests), the third-party notices (`gen_notices.py --check` for the GUI, the firmware and the CLI and agent packages' `host/notices/`, and its tests) | The Python that runs the script |
+| `gen` | `gen.py --check`, `vendor.py --check`, `tools/hwcaps/gen.py --check`, `version.py --check` (every consumer names the root `VERSION`), the generator tests (`tools/gen/tests`, `tools/hwcaps/tests`), the script's own tests (`tools/tests`), `protocol.py`, the GUI `Theme` (`gen_theme.py --check` and its tests), the third-party notices (`gen_notices.py --check` for the GUI, the firmware and the CLI and agent packages' `host/notices/`, and its tests) | The Python that runs the script |
 | `native` | Configure, build and ctest of `firmware/test/native` (C++23) | Windows: explicitly named MSYS2 UCRT64 GCC 16.2 and Qt CMake/CTest/Ninja, isolated `build/ucrt64/` and runtime PATH. Linux: GCC, CMake/CTest and Ninja from `PATH` |
 | `aux-native` | Configure, build and ctest of `aux_controller/test/native` (C++20, no extensions): the aux common code, and the S3 target's board files and pure helpers | The same tools as `native` |
 | `host-win` | The `windows-mingw` preset: build, ctest (including the offscreen GUI tests), `install_smoke.py`. Windows only | Qt's MinGW GCC 13.1.0 (version checked), CMake and Ninja, first on `PATH`; Qt 6.12.0 from `C:/Qt/6.12.0/mingw_64` |
@@ -299,6 +305,7 @@ A change under `.github/`, `tools/validate.py` or `tools/ci.Dockerfile` already 
 | Firmware | `fw-s3`, `fw-nolog` |
 | `uart_comm`, Kconfig or sdkconfig fragments, the HIL app | also `fw-s3-hil-app` |
 | Definitions, generator output, `protocol/`, the wire | `fw-s3`, `fw-nolog`, `host-win` |
+| `hwcaps/`, its generators, or `vendor/` | `native` (`hwcaps` tests) and `gen` (`vendor.py --check`, `hwcaps` generator); `fw-s3`, `host-win`, `aux-native` once they consume it |
 | Host library, CLI, vdev or GUI | `host-win`; `host-linux` for Linux, serial or PTY code |
 | Agent, or what it uses of the host library or wire | `agent` |
 | ROS packages, or what they use of the host library | `ros` |

@@ -62,7 +62,7 @@ def _emit_enum(enum_name: str, underlying: str, entries: list[dict[str, Any]]) -
     lines.append("    return false;")
     lines.append("}")
     lines.append("")
-    lines.append(f"constexpr const char *toString({enum_name} value) noexcept")
+    lines.append(f"constexpr const char *nameOf({enum_name} value) noexcept")
     lines.append("{")
     lines.append("    switch (value) {")
     for e in entries:
