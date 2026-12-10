@@ -4,6 +4,9 @@ One short row per hardware run, newest first: the date, the step, what was run (
 
 | Date | Step | What was run | Result |
 |---|---|---|---|
+| 2026-12-11 | M4a UART HIL | 20261210-204108-1cec209, 1cec209, 1cdbd446ff38 on COM3, hil-app 63bbd6be80a575c1 | Pass (22 cases). Normal v13 firmware and saved layout restored. Evidence: C:/hil/state/20261210-204108-1cec209/report.json |
+| 2026-12-11 | M4a bare HIL | 20261210-202758-1cec209, 1cec209, 1cdbd446ff38 on COM3, normal cb157422dbe06d24 | Pass (22 cases, OTA deferred to M4c). Minimum free stack 1608 B. Restored normal image, saved layout and disarm. Evidence: C:/hil/state/20261210-202758-1cec209/report.json |
+| 2026-12-11 | M4a ROM loader | 1cdbd446ff38, normal v13 65b6e666bf5e9a1c. Sent REBOOT_TO_LOADER and probed COM3 with automatic entry disabled. | Pass. The ROM returned the device MAC. After reset the app reported the same ID and the original saved layout, disarmed. Evidence: C:/hil/state/20261211-015716-m4a-loader/result.json |
 | 2026-12-10 | HIL bare | 20261210-172121-fef0a2e, fef0a2e, 1cdbd446ff38 on COM3, normal 3b4cbe33fee49383 | pass (1 deferred, 22 pass). Minimum free stack 1608 B. Normal image and layout restored. M3b: pins checked on the hwcaps S3 devkit board; conformance still refuses GPIO 19 with GpioNotAllowed. The explicit-image OTA check remains with M4c. Evidence: C:/hil/state/20261210-172121-fef0a2e/report.json |
 | 2026-12-10 | HIL nightly | 20261210-134111-bc05c43, bc05c43, 1cdbd446ff38 on COM3, hil-app 29b951434c324ae2 | pass (22 pass). Normal image and layout restored. M2b standalone UART campaign. Evidence: C:/hil/state/20261210-134111-bc05c43/report.json |
 | 2026-12-10 | HIL bare | 20261210-132750-bc05c43, bc05c43, 1cdbd446ff38 on COM3, normal 6cc09fa5d807cb2f | pass (1 deferred, 22 pass). Minimum free stack 1608 B. Normal image and layout restored. M2b. The explicit-image OTA check remains with M4c. Evidence: C:/hil/state/20261210-132750-bc05c43/report.json |

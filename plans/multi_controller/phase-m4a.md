@@ -1,6 +1,6 @@
 # Phase M4a — Identity, errors and system commands
 
-Next: Finish the Windows and firmware validation, then run the guarded S3 bench campaigns.
+Next: Finish the host checks and generator retest, then open the review PR.
 
 Approved 2026-12-11. Base: `main` at `f104ef3`, including the M3 review
 fixes. Target the `multi_controller-v13` integration branch. Estimated
@@ -28,11 +28,16 @@ fixes. Target the `multi_controller-v13` integration branch. Estimated
 
 - [x] Update definitions, codecs, generator and Python HIL codec. Verify
   wire bytes, malformed IDs, version refusals and hash inputs.
-- [ ] Implement firmware and vdev support. Test registered types and paging,
+- [x] Implement firmware and vdev support. Test registered types and paging,
   single-core factory and refusal paths, USB pin policy, and loader dispatch.
 - [ ] Update the CLI, GUI, agent, ROS consumers and protocol docs. Run vdev
   integration with the S3 and WeAct profiles, including agent history.
-- [ ] Run the M4a software gates and S3 bench suite, UART HIL, and loader
-  smoke. Verify ROM synchronization with automatic reset disabled and the
-  same ID and restored configuration after returning to the app.
+- [x] Run the S3 bare suite, UART HIL and loader smoke. Verify ROM
+  synchronization with automatic reset disabled and the same ID and
+  restored configuration after returning to the app.
+- [ ] Finish the M4a software gates.
 - [ ] Record validation and the phase handoff and open the draft PR.
+
+The normal ESP32-S3, no-log, and standalone HIL app builds passed.
+The [hardware log](../hardware-log.md) records the two guarded bench suites
+and the loader probe on COM3.

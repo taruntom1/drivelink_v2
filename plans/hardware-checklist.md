@@ -462,6 +462,13 @@ timing evidence.
 
 ## Board state
 
+On 2026-12-11, M4a left the main S3 on COM3 with normal core v13 firmware
+`0.3.2+g1cec209` (ELF `cb157422dbe06d24`) and the original saved layout,
+disarmed. COM4 remains the console. The bare suite and standalone UART
+campaign each passed 22 cases. The S3 ROM loader answered on COM3 after
+`REBOOT_TO_LOADER`. Explicit-image OTA stays in M4c. See the
+[hardware log](hardware-log.md).
+
 On 2026-12-10, M3b left the main ESP32-S3 on COM3 with normal firmware
 `0.3.2+gfef0a2e` (ELF `3b4cbe33fee49383`) and COM4 available for the console.
 The bare suite passed 22 cases, with pins now checked on the hwcaps S3

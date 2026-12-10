@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <string>
 
 using drivelink::protocol::wire::Reader;
 using drivelink::protocol::wire::Writer;
@@ -190,9 +191,6 @@ TEST_CASE("Writer::appendBytes and patchU8")
     }
 }
 
-
-#include "drivelink/protocol/identity_codec.hpp"
-#include <string>
 
 TEST_CASE("Device names validate Unicode scalars and exact byte limits")
 {
