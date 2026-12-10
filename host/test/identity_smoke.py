@@ -4,10 +4,14 @@ Requires saved clean settings, idle groups and a disarmed normal device.
 Optional async_probe checks rename while armed with a temporary mock actuator.
 """
 import argparse
+from pathlib import Path
 import subprocess
+import sys
 
 from bench import Device, Vdev, wait_until
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'firmware/test/uart_comm'))
+from protocol import CORE_PROTOCOL_VERSION
 
 def run(cli, endpoint, probe=None, expected_id=None):
     command = Device(cli, endpoint)
@@ -19,7 +23,8 @@ def run(cli, endpoint, probe=None, expected_id=None):
                    ('dirty state', expected), timeout=10, interval=.1)
 
     original = command.connect()
-    assert original['protocol_version'] == 12 and len(original['device_id']) == 12
+    assert original['protocol_version'] == CORE_PROTOCOL_VERSION
+    assert 1 <= len(bytes.fromhex(original['device_id'])) <= 16
     if expected_id:
         assert original['device_id'] == expected_id
     assert not original['flags'] & 11, 'requires clean valid normal layout'

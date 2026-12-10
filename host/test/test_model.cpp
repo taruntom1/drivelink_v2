@@ -179,7 +179,7 @@ struct ModelPeer
                         w.appendU8(p::core_wire::kVersion);w.appendU8(0);w.appendU16Le(1);w.appendU64Le(100);
                         w.appendU8(1);w.appendU8(12);w.appendU8(0);w.appendU8(1);w.appendU8(2);w.appendU8(0);w.appendU8(0);
                     } else {
-                        w.appendU8(3);w.appendU16Le(0);w.appendU8(4);w.appendU8(0);w.appendU64Le(1);
+                        w.appendU8(p::diag_wire::kVersion);w.appendU16Le(0);w.appendU8(4);w.appendU8(0);w.appendU64Le(1);
                         w.appendU8(0);w.appendU8(0);w.appendU8(0);w.appendU8(0);
                     }
                     Bytes frame(p::frameSize(event.size()));p::encodeFrame(frame.data(),frame.size(),injection==1?0x80:0xc0,event.data(),event.size());

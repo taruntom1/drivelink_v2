@@ -343,7 +343,7 @@ class DescriptorHash(TempCase):
                     "function: gpio_out, name: pin_a,")
         after = model.load_defs(self.defs)
         self.assertEqual(descriptor_hash.common_hash(before), descriptor_hash.common_hash(after))
-        changed = [old["name"] for old, new in zip(before["types"], after["types"], strict=True)
+        changed = [old["type_id"] for old, new in zip(before["types"], after["types"], strict=True)
                    if descriptor_hash.type_hash(old) != descriptor_hash.type_hash(new)]
         self.assertEqual(len(changed), 1)
 
