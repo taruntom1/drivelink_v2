@@ -20,6 +20,7 @@ the repository root through the file's containing directory.
 | New module type | [docs/adding-a-module.md](docs/adding-a-module.md) |
 | Build, validation, bench commands | [docs/development.md](docs/development.md) |
 | HIL automation (bench harness, runner, fixture) | [status](plans/hil_automation/status.md), [design](plans/hil_automation/design.md), [roadmap](plans/hil_automation/roadmap.md) |
+| Multi-controller support (more main MCUs, STM32H723 first) | [status](plans/multi_controller/status.md), [design](plans/multi_controller/design.md), [roadmap](plans/multi_controller/roadmap.md), [decisions](plans/multi_controller/decisions.md) |
 
 ## Cross-area constraints
 

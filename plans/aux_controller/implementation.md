@@ -2057,6 +2057,29 @@ closed-loop disarmed checks pending.
   join the lines, so it could not show one slave disturbing another's
   transfer). The F411 I2C slave must start each reply at its first byte
   after a partial read (design §5.7).
+- **From multi-controller planning (2026-12-10,
+  [design](../multi_controller/design.md)):**
+  - The F411's drivers live in the shared `firmware/platforms/stm32/`. The
+    general-purpose timer is one IP on F4 and H7, so one TIM driver serves
+    both: whichever of this phase and multi-controller M10 comes first
+    writes it. The F411's USART, SPI and I2C are older IPs than the H7's,
+    so they get drivers of their own there.
+  - **Depends on** multi-controller M3 (`hwcaps` board data) and the M4
+    promote (the HELLO below). Neither plan waits for the other otherwise.
+  - The Arm toolchain and `vendor/` (committed untouched with
+    `vendor/MANIFEST`) are added by whichever of this phase and
+    multi-controller M6 lands first; the other builds on them.
+  - The F411 board data is YAML in `hwcaps/boards/`, its MCU table is
+    generated from ST's open pin data, and `aux_common` uses `hwcaps` for
+    its board model.
+  - Multi-controller M4b2 changes the aux HELLO to name the board id and
+    the `hwcaps` table hash instead of carrying a pin table, and CONFIGURE
+    records to carry explicit units (`kAnyUnit` goes), with one aux link
+    version bump; this phase builds on that. The F411 board files name
+    their units.
+  - Shared timers on the F411 follow the interrupt-masked force rule of
+    multi-controller D-67.
+  - Check names stay `aux-f411`.
 - **Gate:** CI with the `ci:full` label (a new check and toolchain), and
   `aux-f411` run once locally on Windows, plus the disarmed F411 and
   shared-bus bench checks. Repeat the powered Phase 8 procedure in Phase 12.
@@ -2077,6 +2100,13 @@ closed-loop disarmed checks pending.
     recovery;
   - firmware, host library, CLI, agent, GUI, ROS, vdev, the Python HIL
     reference and `docs/protocol/` changed together.
+  - From multi-controller planning (2026-12-10): the bootloader's pure part
+    (image checks, slot state machine) is one shared library with the
+    STM32H723 main bootloader (multi-controller M9, design §8.3);
+    whichever phase comes first writes it. Images carry the DriveLink app
+    descriptor of multi-controller design §8.1. Multi-controller M4 also
+    bumps the core version (planned as v13); whichever of the two lands
+    second takes the next number.
 - **Gate:** CI with the `ci:full` label (it changes the `aux-f411` build and
   `tools/version.py`), and `aux-f411` once locally on Windows; updating the
   F411 aux from the host on the bench over SPI and over I2C, including an
