@@ -13,6 +13,7 @@
 #include "diag_table.hpp"
 #include "mod_motor/modules.hpp"
 #include "mod_servo/modules.hpp"
+#include "mod_servo/shared_logic.hpp"
 #include "drivelink/protocol/core_codec.hpp"
 #include "drivelink/protocol/gen/type_actuator_servo_pwm.hpp"
 #include "drivelink/protocol/gen/type_controller_cascade_pid.hpp"
@@ -37,6 +38,33 @@ using fake_servo_hw::timers;
 constexpr uint8_t kServo = srv::kTypeId;
 constexpr float kHalfPi = 1.5707964F;
 
+// A second instantiation of the servo logic, as the aux servo will be: the
+// same items, another backend factory (a fixed 333 Hz channel) and other
+// diag codes.
+std::unique_ptr<mod_servo::hw::ServoOutput> openTestServo(core::InstanceContext &ctx, mod_servo::ServoHw &hw, uint16_t)
+{
+    if (!ctx.bindParam(srv::kPwmPin, &hw.pwm_pin)) {
+        return nullptr;
+    }
+    core_os::Err err = 0;
+    auto out = mod_servo::hw::openServoPwm(hw.pwm_pin, 333, err);
+    if (!out) {
+        ctx.fail(9, err);
+    }
+    return out;
+}
+mod_servo::ServoTraits testServoTraits()
+{
+    mod_servo::ServoTraits t = mod_servo::kServoPwmTraits;
+    t.driver_fault = defs::diag::codes::actuator_pwm_dir::kDriverFault;
+    t.config_invalid = defs::diag::codes::feedback_quadrature::kReadFailed;
+    t.open = openTestServo;
+    return t;
+}
+const mod_servo::ServoTraits kTestServoTraits = testServoTraits();
+core::Instance *makeTestServo(const core::InstanceConfig &) { return mod_servo::createServoPwm(kTestServoTraits); }
+const core::ModuleType kTestServoType{srv::kDesc, makeTestServo};
+
 struct Manual {
     Manual()
     {
@@ -58,6 +86,7 @@ struct ServoOptions {
     bool loop_realtime = true;
     core_os::Err open_error = 0;
     std::vector<core::ParamPair> extra{};
+    bool test_traits = false; ///< kTestServoType, the second instantiation
 };
 
 /// One loop + one actuator.servo_pwm instance (instance 0), with a command
@@ -66,11 +95,14 @@ struct ServoFixture {
     Manual manual;
     core_os::KvStore store;
     core::Core c{core::CoreConfig{}};
-    const std::array<const core::ModuleType *, 1> types{&mod_servo::kServoPwmType};
+    std::array<const core::ModuleType *, 1> types{&mod_servo::kServoPwmType};
     int64_t next_cmd_us = 0;
 
     explicit ServoFixture(ServoOptions o = {})
     {
+        if (o.test_traits) {
+            types[0] = &kTestServoType;
+        }
         std::vector<core::persist::StoredInstance> layout(2);
         layout[0].type_id = defs::kLoopTypeId;
         layout[0].instance = 0;
@@ -1131,6 +1163,181 @@ TEST_CASE("Servo concurrency and DriverFault: mid-write emergencyStop race, stre
         f.tick();
         CHECK_FALSE(active(codes::kDriverFault));
         REQUIRE(f.c.acknowledgeFault().ok());
+    }
+}
+
+TEST_CASE("Servo fallback: the park pulse while hold_park holds, 0 otherwise, passed on only when it changes")
+{
+    SUBCASE("stop_pwm never has a fallback")
+    {
+        ServoFixture f;
+        f.tick(5);
+        f.arm();
+        REQUIRE(f.send(0.3F));
+        f.tick(3);
+        CHECK(channels[0].fallbacks.load() == 0U);
+        CHECK(channels[0].fallback_ticks.load() == 0U);
+    }
+
+    SUBCASE("hold_park: park, trim, an invalid config, a fault and a disarm_mode change")
+    {
+        ServoFixture f(ServoOptions{
+            .extra = {
+                {srv::kDisarmMode, 1},
+                {srv::kParkPosition, defs::f32Bits(0.25F)},
+            },
+        });
+        auto &ch = channels[0];
+        const uint32_t park = ch.duty_ticks.load(); // disarmed in hold_park: the park pulse
+        REQUIRE(park > 0U);
+        CHECK(ch.fallback_ticks.load() == park);
+        CHECK(ch.fallbacks.load() == 1U); // from start(); unchanged ticks don't repeat it
+        f.tick(5);
+        CHECK(ch.fallbacks.load() == 1U);
+
+        // It follows park_position (locked while armed, so set disarmed).
+        f.setFloat(srv::kParkPosition, 0.75F);
+        CHECK(ch.fallback_ticks.load() != park);
+        CHECK(ch.fallback_ticks.load() == ch.duty_ticks.load()); // the new park pulse
+        CHECK(ch.fallbacks.load() == 2U);
+        f.setFloat(srv::kParkPosition, 0.25F);
+        CHECK(ch.fallback_ticks.load() == park);
+        CHECK(ch.fallbacks.load() == 3U);
+
+        // It follows trim while armed, and stays the park pulse while moving.
+        f.arm();
+        REQUIRE(f.send(-0.5F));
+        f.tick();
+        CHECK(ch.fallback_ticks.load() == park);
+        f.setFloat(srv::kTrim, 0.1F);
+        CHECK(ch.fallback_ticks.load() > park);
+        const uint32_t trimmed = ch.fallback_ticks.load();
+        f.setFloat(srv::kTrim, 0.0F);
+        CHECK(ch.fallback_ticks.load() == park);
+
+        // A DriverFault drops it to 0 until the fault clears.
+        ch.fail_write = true;
+        REQUIRE(f.send(0.6F));
+        f.tick();
+        REQUIRE(active(codes::kDriverFault));
+        CHECK(ch.fallback_ticks.load() == 0U);
+        ch.fail_write = false;
+        f.tick();
+        REQUIRE_FALSE(active(codes::kDriverFault));
+        CHECK(ch.fallback_ticks.load() == park);
+        REQUIRE(f.c.acknowledgeFault().ok());
+
+        // An invalid config drops it to 0; fixed, it returns.
+        f.set(srv::kMinPulseUs, 2000);
+        REQUIRE(active(codes::kConfigInvalid));
+        CHECK(ch.fallback_ticks.load() == 0U);
+        f.set(srv::kMinPulseUs, 1000);
+        CHECK(ch.fallback_ticks.load() == park);
+
+        // stop_pwm has none.
+        f.set(srv::kDisarmMode, 0);
+        CHECK(ch.fallback_ticks.load() == 0U);
+        CHECK(trimmed != park);
+    }
+
+    SUBCASE("a fault the monitor raises: the monitor never calls setFallback; the fault holds the fallback at 0 until a park write succeeds")
+    {
+        ServoFixture f(ServoOptions{
+            .extra = {
+                {srv::kDisarmMode, 1},
+                {srv::kParkPosition, defs::f32Bits(0.25F)},
+            },
+        });
+        auto &ch = channels[0];
+        const uint32_t park = ch.fallback_ticks.load();
+        REQUIRE(park > 0U);
+        f.arm();
+        REQUIRE(f.send(0.5F));
+        f.tick();
+        const uint32_t calls = ch.fallbacks.load();
+
+        // The park write fails on the monitor: it stops and raises DriverFault,
+        // but leaves the fallback to the owning loop.
+        ch.fail_write = true;
+        {
+            core_os::RealtimeScope rt(true);
+            f.servo().emergencyStop();
+        }
+        REQUIRE(active(codes::kDriverFault));
+        CHECK(ch.fallbacks.load() == calls);
+        CHECK(ch.fallback_ticks.load() == park);
+
+        // While the park write keeps failing, DriverFault stays raised (a stop
+        // that succeeds doesn't clear it) and the loop publishes 0, steadily.
+        f.tick();
+        CHECK(ch.fallback_ticks.load() == 0U);
+        const uint32_t zero_calls = ch.fallbacks.load();
+        for (int i = 0; i < 4; ++i) {
+            f.tick();
+            CHECK(active(codes::kDriverFault));
+            CHECK(ch.stopped.load());
+            CHECK(ch.fallback_ticks.load() == 0U);
+        }
+        CHECK(ch.fallbacks.load() == zero_calls);
+
+        // The first park write that succeeds clears it.
+        ch.fail_write = false;
+        f.tick();
+        REQUIRE_FALSE(active(codes::kDriverFault));
+        CHECK_FALSE(ch.stopped.load());
+        CHECK(ch.fallback_ticks.load() == park);
+        REQUIRE(f.c.acknowledgeFault().ok());
+    }
+}
+
+TEST_CASE("A second instantiation of the servo logic uses its own backend factory and diag codes")
+{
+    ServoFixture f(ServoOptions{.test_traits = true});
+    REQUIRE_FALSE(f.c.instancesFailed());
+    auto &ch = channels[0];
+    CHECK(ch.pwm_freq_hz == 333); // its own factory, not the saved 50 Hz
+    CHECK(ch.stopped.load());
+    f.arm();
+    REQUIRE(f.send(0.2F));
+    f.tick();
+    CHECK_FALSE(ch.stopped.load());
+    CHECK(f.getBool(srv::kOutputActive));
+
+    SUBCASE("a failed write raises the traits' DriverFault")
+    {
+        ch.fail_write = true;
+        REQUIRE(f.send(0.3F));
+        f.tick();
+        CHECK(active(defs::diag::codes::actuator_pwm_dir::kDriverFault));
+        CHECK(ch.stopped.load());
+        ch.fail_write = false;
+        f.tick();
+        CHECK_FALSE(active(defs::diag::codes::actuator_pwm_dir::kDriverFault));
+        REQUIRE(f.c.acknowledgeFault().ok());
+    }
+    SUBCASE("an invalid config raises the traits' ConfigInvalid")
+    {
+        f.c.disarm();
+        f.tick();
+        f.set(srv::kMinPulseUs, 2000);
+        CHECK(active(defs::diag::codes::feedback_quadrature::kReadFailed));
+        f.set(srv::kMinPulseUs, 1000);
+        CHECK_FALSE(active(defs::diag::codes::feedback_quadrature::kReadFailed));
+    }
+    SUBCASE("its actions are the traits' ids")
+    {
+        CHECK(f.runServoAction(srv::kRelease).ok());
+        CHECK_FALSE(f.getBool(srv::kOutputActive));
+        CHECK(f.runServoAction(srv::kPark).ok());
+    }
+    SUBCASE("the backend is polled once per tick from the loop")
+    {
+        const uint32_t before = ch.polls.load();
+        f.tick(5);
+        CHECK(ch.polls.load() == before + 5U);
+        f.c.disarm();
+        f.tick(2); // disarmed ticks poll too
+        CHECK(ch.polls.load() == before + 7U);
     }
 }
 

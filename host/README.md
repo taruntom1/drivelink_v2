@@ -30,6 +30,12 @@ Preset binaries are under `host/superbuild/build/<preset>/` in component directo
 
 The automated host checks exercise discovery, identity, concurrency and transport through vdev. See the [library checks](../docs/development.md#library-checks) for probe commands and serial prerequisites. The read-only `model_probe ENDPOINT` loads and reloads the device snapshot. For integration failures, run `ctest --preset linux -V -R '^host-integration$' --no-tests=error` from the superbuild, substituting the Windows preset as needed.
 
+New smoke scripts use the [bench library](test/bench/README.md) for CLI calls, readiness polling, vdev processes, layout recovery, console capture and evidence. The offline `host-bench-lib` CTest covers the shared helpers.
+
+### HIL pytest harness (`host/test/hil/`)
+
+The [HIL harness](test/hil/README.md) runs the bare-board and virtual-device suite with one set of tests across both targets (`pytest --target vdev|bench`). CTest runs the offline harness checks as `host-hil-harness-unit` and the virtual-device suite as `host-hil-vdev`. For physical bench runs, copy [bench.example.toml](../docs/bench.example.toml) to `bench.local.toml` at the repository root (gitignored); `build/hil/bench.lock` prevents concurrent board access, and tests missing equipment tags, active image mode or pin approvals are reported as deferred rather than silently skipped.
+
 Run the following physical checks from the repository root. Port examples refer to the [bench configuration](../docs/bench.md). For the identity check, use a disarmed device on normal firmware with saved settings and idle groups. The script creates a temporary mock actuator and restores name, layout and settings.
 
 ```sh
@@ -77,6 +83,19 @@ Linux integration restarts the vdev on a serial PTY (with `--allow-crash`) for t
 `python host/test/servo_smoke.py --cli <cli> --vdev <vdev> --pool-check` exercises `actuator.servo_pwm` end-to-end on vdev (`host-servo` in CTest): discovery, unset-pin `InitFailed`, `stop_pwm` and `waiting_for_command`, calibration and soft limits, live `trim` clamping, `max_speed` slew-rate limiting, `release`/`park` actions (armed and disarmed `NotArmed`), `testgen` step handoff, watchdog expiry in both `stop_pwm` and `hold_park`, `ConfigInvalid` interlock, and 8-channel / 4-timer LEDC pool exhaustion. It requires and restores a clean loops-only layout with idle groups.
 
 On a physical ESP32-S3 over serial, pass `--modules real --endpoint serial://COM3 --pwm-pin P` with `--no-servo` (and optional `--pool-check`) on a bare bench board, or `--confirm-first-run` (with `--min-us`/`--max-us` and `--pwm-freq`) when a servo is attached.
+
+## Aux smoke
+
+`python host/test/aux_smoke.py --cli <cli> --vdev <vdev>` exercises the aux raw-I/O types end to end on vdev (`host-aux` in CTest), on its `bus.sim` and plant ([vdev README](vdev/README.md#aux-controllers)): discovery (the aux types, their `node` ref and plain aux pins, `ConfigRejected`), a `link.aux` node reaching cyclic after save and reboot, open loop and a `controller.cascade_pid` velocity loop through `actuator.aux_pwm_dir` and `feedback.aux_quadrature`, the `actuator.aux_servo_pwm` pulse, and the aux vanishing while armed (`present_mask` 0: `LinkLost` disarms, `LinkDown` blocks ARM) and coming back. It requires and restores a clean loops-only layout with idle groups.
+
+The same test exercises an I2C `controller.aux_cascade_pid` driving the vdev
+plant. `testgen-start` and `testgen-run` use the target's descriptor to find
+its `params_ready` action. They wait up to five seconds for the aux to
+acknowledge its latest gains before starting a test signal. `testgen-run`
+first waits while disarmed and continues to feed the watchdog if it has
+to wait again after ARM.
+
+`python host/test/aux_bus_bench.py --cli <cli> --endpoint serial://COM3 --confirm-bare-board [--report result.json]` checks the device's SPI and I2C masters without a connected aux. It uses SPI GPIO10–13, I2C GPIO4–5 and BOOT0 GPIO14–15. After the bench operator confirms those pins are disconnected, it checks instance startup, save/reboot, overload detection and clearing, and `LinkDown` as the sole ARM blocker. It requires a clean loops-only layout with idle groups, a real-time loop and a non-real-time loop. It runs one transport at a time and restores the original layout and rates after each. If cleanup cannot finish, it prints a recovery command with the retained record. Use `--restore <record>` after regaining protocol access, including when the board is in safe mode. See the [hardware checklist](../plans/hardware-checklist.md#aux-bus-bring-up-phase-5c-and-7).
 
 ## Capture smoke (F7a)
 

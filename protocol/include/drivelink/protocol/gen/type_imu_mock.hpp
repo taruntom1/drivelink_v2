@@ -1397,6 +1397,7 @@ inline constexpr TypeDesc kDesc{
     .type_id = kTypeId,
     .loops = loopMask(LoopClass::NonRealtime),
     .items = kItems,
+    .emergency_stop = false,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of imu.mock share an id");

@@ -15,6 +15,12 @@ Build, flash and bench-build commands are in the [development guide](development
 - **COM3** is the CH343 adapter on UART0 (GPIO43/44). It carries the protocol and
   also flashes the board through DTR/RTS.
 - **COM4** is the native USB port, the console. The same cable carries [JTAG](#jtag).
+- **COM5** is the CH343 adapter of the second devkit (`1cdbd446eba8`), the
+  aux for the aux controller's bring-up. It runs the
+  [S3 aux target](../aux_controller/targets/esp32s3/README.md): flash it and
+  read its console (boot log and stats lines, 115200) through COM5. Its board
+  files use GPIO 10-13 (SPI) and 4/5 (I2C), DriveLink's bench pins for its
+  aux buses.
 
 ## The board through the agent (WSL)
 
@@ -130,6 +136,111 @@ Use `python tools/jtag.py` ([commands](development.md#jtag-debugging-toolsjtagpy
 - **Overruns are expected.** A one-shot command costs about 45 ms of halt (45
   overruns at 1 kHz), plus every stop.
 
+## HIL pin approval
+
+The A3 runner may drive inventory GPIOs explicitly declared unconnected after
+it acquires the shared bench lock and verifies the matching board is clean and
+disarmed. The inventory must declare an unloaded bench with the driver supply
+and motor off. Resolve every test GPIO from that inventory. The inventory
+loader refuses the GPIOs the firmware's GPIO policy reserves (19–20, 22–37 and
+43–44). Direct pin tests
+still require per-run approval. Wired harness approval starts with Phase C
+qualification. During A3 validation, obtain per-run pin approval before
+driving any outputs.
+
+## HIL runner and recovery
+
+The runner, direct bench pytest and `wsl_serial.py run` share the primary Git
+checkout’s `build/hil/bench.lock`. Set `DRIVELINK_BENCH_LOCK` to the same
+absolute path for separate clones. Smoke scripts that call the shared
+`preflight` on a physical board, and `bench_fw.py` flashes, refuse while
+another live process owns that lock. They accept the runner's pytest children
+and the command a `wsl_serial.py run` lends the adapter to. `bench_fw.py`
+holds the lock while it flashes. GUI bench tests fail, rather than skip, when
+the lock file or a recovery record is present. `hil.py lock` displays the
+owner and `hil.py unlock` only clears a provably stale owner. A recovery
+record survives stale-lock takeover.
+
+The runner builds with `bench_fw.py` and replaces only the verified active
+app slot. It checks the device identity, production partition table and OTA
+select data before an app write. `bench_fw.py hil-app` builds the UART test
+app for this path. Its default standalone partition layout is unsuitable
+for a whole-image flash over DriveLink’s production layout.
+
+Run folders sit beside the lock, in the primary checkout’s
+`build/hil/<run-id>/`, so removing a worktree does not remove them. Retain
+the run folders referenced by the hardware log. The report holds every attempt
+and points to pytest output, JUnit XML, stack captures, and bounded CLI
+transcripts. The run's summary line and drafted log row count the tests that
+passed only after a rerun; such a run still exits 0.
+The stack floor is more than 1,024 free bytes. After collecting comparable
+normal and bench COM4 captures, commit both maps in the HIL stack baseline
+with their run IDs in the hardware log. An empty map allows baseline
+collection and still applies the absolute floor. A seeded map additionally
+allows a decrease of up to 256 bytes.
+
+A pending recovery record (`build/hil/bench-recovery.json` next to the lock)
+blocks every later run, direct bench pytest, lend, `preflight` and every
+`bench_fw.py` image except `normal`. The record notes whether any write or
+test could have changed the board. Before restoring, the runner sends DISARM;
+a latched fault does not block the normal-image flash, whose reboot clears it.
+
+If restoration fails, keep the board unloaded and follow the printed
+`hil.py recover RUN` command. It revalidates the saved board and image before
+restoring normal firmware and checking the layout. If one test left its
+layout recovery record, the runner uses that record to remove only the
+test’s known temporary instances and restore its settings. Reconcile any
+remaining edits using the printed test recovery instructions before
+retrying recovery. When no write or test began and the board still runs its
+preflight app, slot and saved layout, the runner and `recover` clear the
+record without flashing and report that normal firmware was not restored.
+
+If `recover` cannot finish, for example because the flash tool is unavailable
+or a full `bench_fw.py normal` flash moved the boot slot, restore by hand:
+
+1. Flash normal firmware with `python tools/bench_fw.py normal`.
+2. Compare `drivelink-cli info`, `instances` and the settings with the run's
+   `snapshot.json`. To restore them, copy the file and run
+   `python host/test/aux_bus_bench.py --cli <cli> --endpoint serial://COM3 --restore <copy>`
+   (it deletes the file it restores from).
+3. Confirm the board is disarmed and that `drivelink-cli --endpoint serial://COM3 bench-crash`
+   is refused (exit 5).
+4. Only then delete `bench-recovery.json`, and record the manual recovery in
+   the hardware log.
+
+## Scheduled Windows bench
+
+The private [control repository](https://github.com/drivelinkorg/drivelink-hil-ops)
+owns the self-hosted workflow and service setup. Register the Windows runner
+with that repository as a non-admin service and label it `drivelink-bench`.
+Grant write access only to the bench maintainers and read access to artifact
+readers. Keep the publisher App installed only on the public DriveLink repo.
+Its private key belongs in the private Actions secret used by the hosted
+publisher job.
+
+Set `DRIVELINK_BENCH_LOCK` to the same absolute path for the service and all
+manual tools on the bench PC. Set `DRIVELINK_BENCH_INVENTORY` for the service
+to the verified inventory outside the source checkout. The service and manual
+operators need permission to use the shared lock and recovery directory.
+Verify the protocol and console USB identities, the board ID, the required
+GPIO roles and the unloaded equipment under the service account. Use the
+[inventory template](bench.example.toml) for the file format.
+
+The workflow retains the bench source checkout beside the shared run folders.
+Keep it with the run evidence if a recovery record exists, since the printed
+command references that checkout and its host binaries. Recover the board
+before another run changes the checkout. Acquire the same lock from manual
+processes. A scheduled attempt that encounters a live owner records
+`Skipped: bench busy` before host validation or port access.
+
+Dispatch `hil.yml` from the control repo default branch and put the DriveLink
+branch name and reviewed full SHA into the `ref` and `sha` inputs. Keep
+`HIL_NIGHTLY_ENABLED` unset until the [B1 qualification](../plans/hil_automation/phase-b1.md)
+and dispatch checks pass. Once enabled, scheduled runs resolve the protected
+`main` tip at 04:17 IST (`hil_automation` until it was promoted with
+`aux_controller` on 2026-12-10). The private Actions run stores the
+evidence. A matching public PR gets the SHA, counts, reruns and restore status.
+
 ## Smoke scripts
 
 - `firmware/test/uart_comm/smoke_protocol_firmware.py`: diag v3 and time v1 on the
@@ -143,6 +254,119 @@ Use `python tools/jtag.py` ([commands](development.md#jtag-debugging-toolsjtagpy
   `testgen_smoke.py`, `ota_smoke.py`, `loop_affinity_smoke.py`, `time_smoke.py`)
   are described in [host/README.md](../host/README.md). Every one restores the
   layout and settings it found.
+
+## Auxiliary controller Phase 7
+
+The [Phase 7 checklist](../plans/hardware-checklist.md#aux-bus-bring-up-phase-5c-and-7)
+uses two S3 devkits and jumpers. Use the normal DriveLink image on COM3,
+its native USB console on COM4, and the
+[S3 aux image](../aux_controller/targets/esp32s3/README.md) on COM5. Record
+the main and aux builds and the wiring. Obtain approval for the outputs
+before any flash or stimulus.
+
+1. Disconnect GPIO4–5 and GPIO10–15 on DriveLink and leave the driver supply
+   off. Run `python host/test/aux_hil_bench.py --cli <cli> --case bare --out build/hil/bare`.
+   The runner checks both Phase 5c layouts and captures COM4 during each.
+   For an already confirmed disconnected board, `--confirm-bare-board`
+   allows a run without an interactive terminal.
+2. Power down and verify continuity one line at a time in both directions,
+   with no shorts between signals. Join GND, GPIO10 CS, GPIO11 MOSI, GPIO12
+   SCLK, GPIO13 MISO, GPIO4 SDA and GPIO5 SCL between boards. Leave the
+   inter-board BOOT0 and reset unconnected. The aux uses GPIO1 PWM,
+   GPIO2 DIR, GPIO6/7 encoder, GPIO8 servo PWM and GPIO14 driver enable.
+   Keep the outputs unloaded for Phase 7.
+3. Flash the COM5 SPI image and run the cases for SPI at 10 MHz on the
+   1 kHz real-time loop. For the jumper-only I2C gate use a matched
+   100 kHz main/aux clock and a 50 Hz loop. The stock runner and aux
+   build assume 400 kHz, so use the matching diagnostic build and
+   runner settings for this gate and record both. Strap GPIO15/16 low
+   for `0x28` and GPIO15 high / GPIO16
+   low for `0x29`, sampled at aux boot. Keep the harness connected when
+   changing images. Use the board reset button when the runner calls for
+   an aux reset.
+
+Run one case at a time from a terminal. Use a new output directory for
+each case, address, and repeat. For example:
+
+```powershell
+python host/test/aux_hil_bench.py --cli <cli> --transport spi --case steady --out build/hil/spi-steady
+python -m unittest discover -s host/test -p 'test_aux*bench.py'
+```
+
+| Cases | Procedure and evidence |
+|---|---|
+| `steady` | Both buses. Let the counters accumulate 10,000 clean exchanges after START. |
+| `hello`, `reset`, `reject` | Both buses. Start with the active bus isolated for `hello` and `reject`. Retain matching HELLO and diagnostic device tick captures, arguments and record-rate evidence. |
+| `servo`, `watchdog` | Both buses. Use a digital pad probe for unloaded 50 Hz outputs. Record command pulses and the fallback after DISARM and watchdog in both servo modes. On SPI, verify PWM and enable stay off until explicit re-arm and a fresh command. |
+| `link-loss`, `request-cut` | Both buses. Hold the stimulus while verifying the fault and interlock. For SPI request interruption, leave CS, SCLK and MISO connected. |
+| `sda-held`, `scl-held`, `i2c-abort` | Record held-line masks, diagnostic counts and cyclic recovery. For the missing-response trial, hold the aux in reset and save its abort, clear and reopen counts. |
+| `peer` | Poll the other address as absent for each strap. Retain the baseline counts and healthy node state across multiple reply windows. |
+| `agent`, unloaded ROS | Use [WSL serial lending](#the-board-through-the-agent-wsl) to expose `bench`. For unloaded SPI ROS, verify joint-state publication, zero velocity command and disarm on teardown. Return COM3 to Windows. |
+
+For `agent`, use the CLI through the agent with device `bench`. Write
+`remote.json` with the unwrapped `data` from `info` as `info`,
+`instances` as `instances`, and `diag-entries` with the link cut and
+after recovery as `cut_diagnostics` and `ready_diagnostics`. Do the cut
+while DriveLink is disarmed. The main device identity and the aux instances
+must agree with the serial run.
+
+### Auxiliary controller Phase 8c
+
+With both devkits bare, the existing harness verified and the driver
+supply off, obtain approval to flash and use the aux PWM/DIR and encoder
+pins from the Phase 7 setup. Run `aux_hil_bench.py --case closed-loop`
+per transport and stack size (`--stack-bytes 4096`, then `--stack-bytes 3072`)
+with separate evidence directories. SPI uses 10 MHz at 1 kHz. The disarmed
+I2C repeat uses a matched 100 kHz aux image and a 50 Hz loop. The packed
+full-telemetry reservation exceeds the half-period ARM budget at that rate.
+
+The smoke stays disarmed, checks gain acknowledgement, changes the aux
+rate from 500 Hz to 1 kHz and basic telemetry to full, then verifies a
+clean window of at least 10,000 exchanges at zero duty. Use a normal
+console-enabled DriveLink image. The runner sets `diag.stack_log_s` to one
+second and records COM4 stack marks and COM5 timing while COM3 carries the
+test protocol. The link loop needs more than 1 KiB free. The runner restores
+the saved layout and logging interval. Back up and restore the firmware
+images. The [Phase 12 powered gate](../plans/hardware-checklist.md#powered-closed-loop-acceptance-phase-12)
+covers the remaining motion tests.
+
+### Auxiliary controller Phase 12 and equipment follow-up
+
+Use the [RP2350 fixture checklist](../plans/hardware-checklist.md#three-microcontroller-digital-fixture-phase-12)
+for raw capture and controlled faults after Phase 11. Capture cyclic and
+packed frames and the complete I2C HELLO, safe output and watchdog timing,
+the lost-zero reversal, clear clocks and STOP under each I2C fault, and
+a malformed reply before a healthy peer reply. Verify the fixture's
+timing and clean pass-through before fault injection.
+
+For the [equipment-dependent follow-up](../plans/hardware-checklist.md#aux-equipment-dependent-follow-up),
+use external pull-ups for the 400 kHz I2C retest. Use a current-limited
+supply, a secured unloaded motor and a hardware cutoff for powered
+motor or ROS checks. Supply `--motor-settings <json>` with measured
+`counts_per_rev` after 4× decoding, `gear_ratio` and commissioned
+`vel_kp`, `vel_ki` and `pos_kp`. The standalone motor check allows
+zero position gain. For the powered ROS check, run the existing
+`host/test/ros_command_check.py` on WSL against `--device bench --joint
+aux_joint=hil_pid --velocity 1 --duty-cap 0.2 --report <run>/remote.json`.
+Use its first-run procedure and record disarm during teardown.
+
+For electrical cases the runner writes `wave-template.json`. Save the
+instrument export in the run directory and fill out its measurements in
+`wave.json`, with the export's relative name in `trace`. When evidence
+is still being analyzed after cleanup, the verdict stays pending. Run
+`python host/test/aux_hil_bench.py --review <run>` to validate the added
+waveform without opening any serial port. Each run writes `report.json`
+with the settings, verdict and evidence paths. Phase 7 records the
+two-board results in the hardware log while the electrical portions
+remain pending in the full-case reports.
+
+The runner snapshots the original saved layout before editing. If it
+prints a recovery command, keep the driver supply off, return COM3 to
+Windows and recover the recorded device's protocol access with NVS
+preserved. Run the printed `--restore` command. After the matrix, restore
+COM5 to its SPI image, verify both boards are disarmed or driving only
+their configured disarmed outputs, and record the actual runs in the
+[hardware log](../plans/hardware-log.md).
 
 ## Link trial
 

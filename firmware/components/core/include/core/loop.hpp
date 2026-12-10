@@ -75,11 +75,17 @@ public:
     uint8_t id() const { return m_id; }
     const char *name() const { return m_name; }
     bool realtime() const { return m_realtime; }
+    /// While armed the core refuses paused actions on this loop: it is
+    /// real-time, or an instance on it asked (`refusePauseWhileArmed()`).
+    bool refusesPauseWhileArmed() const { return m_realtime || m_refuse_pause_armed; }
+    /// Boot only, before the loop runs: an instance on it asked.
+    void refusePauseWhileArmed() { m_refuse_pause_armed = true; }
     void enable(bool enabled) { m_enabled.store(enabled, std::memory_order_release); }
 
     /// Append an instance. Boot only: the core adds them in tick order.
+    /// `end_tick`: the instance opted in to `Instance::endTick()`.
     /// @return false when the list is full.
-    bool addInstance(Instance *instance);
+    bool addInstance(Instance *instance, bool end_tick = false);
     void addInputs(const detail::InstanceRecord &record); // boot only
     size_t instanceCount() const { return m_count; }
     /// Per input, vector slack included, for the RAM estimate.
@@ -91,7 +97,7 @@ public:
     ///      signal the config task)
     ///   5. swap group configs and consume command mailboxes with the current arm instant
     ///   7. tick() each instance in list order (the wiring's tick order, fixed at
-///      boot)
+    ///      boot), then endTick() each instance that opted in, in the same order
     ///   8. latch due subscription groups on this loop
     ///   9. update the statistics
     /// Real-time: no lock, no logging, no allocation, no blocking, and the
@@ -140,6 +146,7 @@ private:
     const uint8_t m_id;
     const char *const m_name;
     const bool m_realtime;
+    bool m_refuse_pause_armed = false; // set at boot only
     std::atomic<bool> m_enabled{false};
     LoopStats *m_published;
     GroupService *m_groups = nullptr;
@@ -151,8 +158,10 @@ private:
 
     struct TickEntry { Instance *instance; size_t source_index; };
     std::unique_ptr<TickEntry[]> m_instances;
+    std::unique_ptr<Instance *[]> m_end_tick; // opted in to endTick(), tick order
     const size_t m_capacity;
     size_t m_count = 0;
+    size_t m_end_tick_count = 0;
     struct Input { defs::ValueType type; void *ptr; uint32_t bits; int64_t *receipt_us; detail::Binding *gate; };
     std::vector<Input> m_inputs;
     std::atomic<uint32_t> m_bench_stall_us{0};

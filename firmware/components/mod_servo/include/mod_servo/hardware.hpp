@@ -35,6 +35,22 @@ public:
 
     /// Duty timer resolution in bits (14 on ESP32-S3 LEDC).
     virtual uint32_t resolutionBits() const = 0;
+
+    /// The pulse, in duty ticks, that an output its own watchdog guards falls
+    /// back to (an aux servo, design §4.4): the park pulse while hold_park
+    /// holds, 0 (stop pulses) otherwise. The logic calls it from the owning
+    /// loop whenever the value changes, and never with 0 first: a backend
+    /// starts with a fallback of 0. That loop need not be the one that sends
+    /// the backend's frames, so a backend keeps the value where its sender
+    /// reads it safely (an atomic). Nothing local has such a watchdog: a
+    /// no-op by default.
+    virtual void setFallback(uint32_t duty_ticks) { (void)duty_ticks; }
+
+    /// Called by the logic once per tick from the owning loop, before the
+    /// tick's output, for a backend that has loop-side work of its own (the
+    /// aux backend's ConfigRejected). Bounded, no lock wait. A no-op by
+    /// default.
+    virtual void poll() {}
 };
 
 /// Setup time only (allocates). Created forced low (stopped). On failure:

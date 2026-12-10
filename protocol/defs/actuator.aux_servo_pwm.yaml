@@ -1,0 +1,27 @@
+type: actuator.aux_servo_pwm
+type_id: 0x26
+realtime: any
+description: "A positional RC PWM servo on an aux controller: the logic of actuator.servo_pwm, with the pulse on a channel of the link.aux node it names. Each frame carries the output pulse and the hold_park fallback the aux applies if its watchdog trips."
+items:
+  - {id: 1, kind: param, name: pwm_pin, type: u8, default: 255, flags: [reboot_required], description: "The aux's servo output pin, as the aux numbers it (the pin list in its HELLO). 255 is unset. The aux checks it at CONFIGURE (ConfigRejected)."}
+  - {id: 2, kind: param, name: pwm_freq_hz, type: u16, unit: Hz, min: 50, max: 333, default: 50, flags: [reboot_required], description: "Pulse refresh frequency on the aux."}
+  - {id: 3, kind: param, name: min_pulse_us, type: u16, unit: us, min: 300, max: 2700, default: 1000, flags: [locked_while_armed], description: "Calibrated minimum pulse width."}
+  - {id: 4, kind: param, name: max_pulse_us, type: u16, unit: us, min: 300, max: 2700, default: 2000, flags: [locked_while_armed], description: "Calibrated maximum pulse width."}
+  - {id: 5, kind: param, name: min_angle, type: f32, unit: rad, min: -6.2831855, max: 6.2831855, default: -1.5707964, flags: [locked_while_armed], description: "Angle corresponding to min_pulse_us (before invert)."}
+  - {id: 6, kind: param, name: max_angle, type: f32, unit: rad, min: -6.2831855, max: 6.2831855, default: 1.5707964, flags: [locked_while_armed], description: "Angle corresponding to max_pulse_us (before invert)."}
+  - {id: 7, kind: param, name: limit_min, type: f32, unit: rad, min: -6.2831855, max: 6.2831855, default: -1.5707964, flags: [locked_while_armed], description: "Lower soft travel limit applied to commanded positions."}
+  - {id: 8, kind: param, name: limit_max, type: f32, unit: rad, min: -6.2831855, max: 6.2831855, default: 1.5707964, flags: [locked_while_armed], description: "Upper soft travel limit applied to commanded positions."}
+  - {id: 9, kind: param, name: invert, type: bool, default: false, flags: [locked_while_armed], description: "Reverse servo direction across the calibrated range."}
+  - {id: 10, kind: param, name: disarm_mode, type: enum, values: {stop_pwm: 0, hold_park: 1}, default: stop_pwm, flags: [locked_while_armed], description: "Output behavior while disarmed and on emergencyStop."}
+  - {id: 11, kind: param, name: park_position, type: f32, unit: rad, min: -6.2831855, max: 6.2831855, default: 0, flags: [locked_while_armed], description: "Safe/park angle used by hold_park and the park action."}
+  - {id: 12, kind: param, name: trim, type: f32, unit: rad, min: -0.5, max: 0.5, default: 0, description: "Mechanical horn offset applied before mapping; pulse stays within [min_pulse_us, max_pulse_us]."}
+  - {id: 13, kind: param, name: max_speed, type: f32, unit: rad/s, min: 0, max: 100, default: 0, description: "Optional slew-rate limit (0 = unlimited)."}
+  - {id: 14, kind: param, name: node, type: u32, flags: [reboot_required], ref: link, description: "The link.aux node of the aux that drives the servo. Required."}
+  - {id: 256, kind: signal, name: target_position, type: f32, unit: rad, description: "Clamped target position after soft limits (0.0 when inactive/waiting)."}
+  - {id: 257, kind: signal, name: applied_position, type: f32, unit: rad, description: "Position currently being output after slew limiting (0.0 when stopped)."}
+  - {id: 258, kind: signal, name: applied_pulse_us, type: f32, unit: us, description: "Pulse width sent to the aux (0.0 when stopped)."}
+  - {id: 259, kind: signal, name: output_active, type: bool, description: "True when PWM pulses are actively driven; false when forced low."}
+  - {id: 260, kind: signal, name: waiting_for_command, type: bool, description: "True while armed and waiting for a fresh position_sp command or park action."}
+  - {id: 512, kind: input, name: position_sp, type: f32, unit: rad, min: -6.2831855, max: 6.2831855, testgen: true, description: "Target servo angle."}
+  - {id: 768, kind: action, name: release, runs_in: loop, description: "While armed, stop PWM pulses and wait for a fresh command (refused while disarmed)."}
+  - {id: 769, kind: action, name: park, runs_in: loop, description: "While armed, move to park_position and clear waiting_for_command (refused while disarmed)."}

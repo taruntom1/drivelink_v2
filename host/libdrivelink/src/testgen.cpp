@@ -18,6 +18,23 @@ uint8_t parseTestgenWaveform(const std::string &text)
     for (uint8_t i=0; i<6; ++i) { if (text == kWaveforms[i]) { return i; } }
     throw Error(ErrorKind::Usage, "unknown testgen waveform: " + text);
 }
+bool isTestgenReadinessAction(const ItemDescriptor &item)
+{
+    return item.name == "params_ready" && item.kind == ItemKind::Action &&
+        item.runs_in == ActionPlacement::Loop && item.blob_direction == BlobDir::None &&
+        item.args.empty() && item.results.size() == 1 && item.results.front().name == "ready" &&
+        item.results.front().value_type == ValueType::Bool;
+}
+
+bool Client::testgenParamsReady(Ref action_ref)
+{
+    const auto result = action(action_ref);
+    if (result.values[0] > 1U || !result.blob.empty()) {
+        throw Error(ErrorKind::Protocol, "malformed testgen readiness response");
+    }
+    return result.values[0] == 1U;
+}
+
 TestgenStarted Client::testgenStart(const TestgenConfig &c)
 try
 {

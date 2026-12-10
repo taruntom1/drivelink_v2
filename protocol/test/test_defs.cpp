@@ -64,10 +64,23 @@ TEST_CASE("Descriptor hash is set, and the diag table comes through")
     CHECK(kDescriptorHash != 0);
     CHECK(diag::kCodeTable.size() == diag::kSlotCount);
     CHECK(diag::kSlotCount > 0);
-    // System, loop, the controller, the hardware motor/servo/IMU types and four
-    // mock types, ordered by type id.
-    REQUIRE(kTypeTable.size() == 11);
+    // System, loop, the controller, the hardware motor/servo/IMU types, the
+    // four aux channel types, four mock types, three buses and link.aux, ordered
+    // by type id.
+    REQUIRE(kTypeTable.size() == 19);
     CHECK(kTypeTable[0] == &system::kDesc);
+    CHECK(kTypeTable[6] == &actuator_aux_pwm_dir::kDesc);
+    CHECK(kTypeTable[7] == &feedback_aux_quadrature::kDesc);
+    CHECK(kTypeTable[8] == &actuator_aux_servo_pwm::kDesc);
+    CHECK(kTypeTable[9] == &controller_aux_cascade_pid::kDesc);
+    CHECK(kTypeTable[11] == &bus_spi::kDesc);
+    CHECK(kTypeTable[12] == &bus_i2c::kDesc);
+    CHECK(kTypeTable[13] == &bus_sim::kDesc);
+    CHECK(kTypeTable[14] == &link_aux::kDesc);
+    CHECK(runsIn(bus_spi::kDesc, LoopClass::Realtime));
+    CHECK_FALSE(runsIn(bus_spi::kDesc, LoopClass::NonRealtime));
+    CHECK_FALSE(runsIn(bus_i2c::kDesc, LoopClass::Realtime));
+    CHECK(runsIn(bus_i2c::kDesc, LoopClass::NonRealtime));
 }
 
 TEST_CASE("Built-in descriptors: system rates retired, configurable loop parameters")

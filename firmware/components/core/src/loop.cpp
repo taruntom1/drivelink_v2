@@ -17,17 +17,19 @@ Loop::Loop(uint8_t id, const char *name, bool realtime, size_t capacity, uint32_
       m_realtime(realtime),
       m_published(published),
       m_instances(std::make_unique<TickEntry[]>(capacity)),
+      m_end_tick(std::make_unique<Instance *[]>(capacity)),
       m_capacity(capacity),
       m_period_us(period_us)
 {
 }
 
-bool Loop::addInstance(Instance *instance)
+bool Loop::addInstance(Instance *instance, bool end_tick)
 {
     if (instance == nullptr || m_count >= m_capacity) {
         return false;
     }
     m_instances[m_count++] = {instance, m_sources ? m_sources->consumerIndex(instance) : SourceService::kNoConsumer};
+    if (end_tick) { m_end_tick[m_end_tick_count++] = instance; } // at most one per instance
     return true;
 }
 
@@ -109,14 +111,20 @@ void Loop::runTick(uint32_t elapsed)
 
     // 7. Instances, in the wiring's tick order (the list order, set at boot).
     const uint32_t period_us = m_period_us.load(std::memory_order_relaxed);
-    const TickContext t{
+    TickContext t{
         .now_us = start_us,
         .dt_s = static_cast<float>(elapsed) * static_cast<float>(period_us) * 1e-6F,
         .elapsed = elapsed,
+        .period_us = period_us,
     };
     for (size_t i = 0; i < m_count; ++i) {
         if (m_sources) { m_sources->beforeInstance(m_instances[i].source_index); }
         m_instances[i].instance->tick(t);
+    }
+    // 7b. End-of-tick hooks (for the aux node, which will start its exchanges here).
+    if (m_end_tick_count != 0U) {
+        t.before_end_us = static_cast<uint32_t>(core_os::nowUs() - start_us);
+        for (size_t i = 0; i < m_end_tick_count; ++i) { m_end_tick[i]->endTick(t); }
     }
 
     // 8. Tick-owned plain storage, including loop statistics from the previous

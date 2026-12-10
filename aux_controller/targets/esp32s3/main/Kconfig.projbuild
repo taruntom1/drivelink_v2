@@ -1,0 +1,59 @@
+menu "DriveLink aux (ESP32-S3)"
+
+    choice AUX_S3_BOARD
+        prompt "Board file"
+        default AUX_S3_BOARD_DEVKIT_SPI
+        help
+            The board file (boards/): the transport, its pins, the node id,
+            the address straps and the pin table HELLO reports.
+
+        config AUX_S3_BOARD_DEVKIT_SPI
+            bool "Devkit, SPI slave on GPIO 10-13, node id 0"
+
+        config AUX_S3_BOARD_DEVKIT_I2C
+            bool "Devkit, I2C slave on GPIO 4/5, address 0x28 + straps on GPIO 15/16"
+    endchoice
+
+    config AUX_S3_LINK_TASK_PRIORITY
+        int "Link task priority"
+        range 2 24
+        default 20
+        help
+            The task that runs the link slave, its transport and every
+            channel output. Above every other application task.
+
+    config AUX_S3_LINK_TASK_CORE
+        int "Link task core"
+        range 0 1
+        default 1
+
+    config AUX_S3_LINK_TASK_STACK
+        int "Link task stack (bytes)"
+        range 3072 16384
+        default 6144
+
+    config AUX_S3_POLL_HZ
+        int "Link poll rate (Hz)"
+        range 200 5000
+        default 1000
+        help
+            How often the link task runs the watchdog and finishes motor
+            reversals between exchanges. A reversal holds the output at zero
+            for at least one PWM period; a slower poll lengthens that hold
+            by up to one poll period.
+
+    config AUX_S3_STATS_LOG
+        bool "Print the link counters on the console"
+        default y
+        help
+            A low-priority task prints the link's counters, the slave
+            driver's counters and the task stack marks. Nothing is printed
+            from the link path itself.
+
+    config AUX_S3_STATS_PERIOD_MS
+        int "Stats period (ms)"
+        depends on AUX_S3_STATS_LOG
+        range 1000 60000
+        default 5000
+
+endmenu

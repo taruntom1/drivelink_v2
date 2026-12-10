@@ -1524,6 +1524,69 @@ def scenario_P_pending_setting(ctx):
     return 'a reboot_required system setting is staged, discarded, saved and runs after a reboot through the agent'
 
 
+def scenario_S_aux_layout(ctx):
+    # An aux layout through an agent of its own (aux controller Phase 5b): vdev's
+    # bus.sim and link.aux and an aux type, added, saved and rebooted through the
+    # agent; the link reaches cyclic and the aux type runs on it.
+    vdev, vdev_url = start_vdev('vdev-aux', ctx['vdev'], ctx['tmp'] / 'aux')
+    agent = Proc('agent-aux', [ctx['agent_exe'], '--port', '0', '--token', TOKEN, '--device', f'aux={vdev_url}',
+                               '--retry-ms', '300', '--no-advertise'])
+    bus_sim, link, servo, cascade = 0x42, 0x48, 0x26, 0x27
+
+    def run(*command):
+        return data(cli(url, *map(str, command), device='aux', token=TOKEN))
+
+    def wait_for(predicate, what, timeout=20):
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if predicate():
+                    return
+            except Fail:  # the agent is (re)connecting to the device
+                pass
+            if time.monotonic() >= deadline:
+                fail(f'timed out waiting for {what}')
+            time.sleep(0.3)
+
+    try:
+        url = agent.next_line(15, 'READY ')[len('READY '):]
+        wait_for(lambda: run('info'), 'the device through the agent')
+        names = {t['type']: t['name'] for t in run('types')}
+        expect(names.get(bus_sim) == 'bus.sim' and names.get(link) == 'link.aux'
+               and names.get(servo) == 'actuator.aux_servo_pwm'
+               and names.get(cascade) == 'controller.aux_cascade_pid', 'aux types by name', names=names)
+        bus = run('add', bus_sim, 'aux_bus', 0)['instance']
+        node = run('add', link, 'aux0', 0)['instance']
+        arm = run('add', servo, 'aux_servo', 0)['instance']
+        pid = run('add', cascade, 'aux_pid', 0)['instance']
+        items = {item['name']: item['id'] for item in run('items', cascade)}
+        prefix = f'{cascade}:{pid}'
+        pins = dict(node=(link << 8) | node, pwm_pin=1, dir_pin=2, pin_a=3, pin_b=4)
+        run('set', f'{link}:{node}:1={(bus_sim << 8) | bus}', f'{servo}:{arm}:14={(link << 8) | node}',
+            f'{servo}:{arm}:1=5', *(f'{prefix}:{items[name]}={value}' for name, value in pins.items()))
+        run('save')
+        run('reboot')
+        # The node raises LinkDown at start and clears it once the link is
+        # cyclic. (Its state is a signal: a group would end with each CLI
+        # client.)
+        def cyclic():
+            for entry in run('diag-entries'):
+                if entry['source'] == link and entry['code'] == 2 and entry['instance'] == node:
+                    return not entry['state'] & 2
+            return False
+        wait_for(cyclic, 'a cyclic link (LinkDown cleared)')
+        states = {(r['type'], r['instance']): r['state'] for r in run('instances')}
+        expect(all(states.get(key) == 0 for key in ((servo, arm), (link, node), (cascade, pid))),
+               'the aux instances run', states=states)
+        ready = f'{prefix}:{items["params_ready"]}'
+        run('set', f'{prefix}:{items["vel.kp"]}=0.25')
+        wait_for(lambda: run('action', ready)['values'][0] == 1, 'the latest gain acknowledgement')
+    finally:
+        agent.kill()
+        vdev.kill()
+    return 'aux servo and closed-loop motor saved and rebooted through the agent, with live gains acknowledged'
+
+
 def scenario_Q_group_limits(ctx):
     # A PTY vdev keeps its port across a REBOOT: the agent sees the Boot and must take
     # the new group pools, which are settings, from the device.
@@ -1722,7 +1785,7 @@ SCENARIOS = [scenario_1_agent_devices, scenario_2_access, scenario_3_same_as_dir
              scenario_I_per_device, scenario_J_lobby_ops, scenario_K_device_connection_cap,
              scenario_L_discovery_lan, scenario_M_discovery_quiet, scenario_N_browse_usage,
              scenario_O_no_devices, scenario_P_pending_setting, scenario_Q_group_limits, scenario_R_link_trial_pty,
-             scenario_9_device_clean_after_agent]
+             scenario_S_aux_layout, scenario_9_device_clean_after_agent]
 
 
 def main():

@@ -20,6 +20,8 @@ struct Output {
     std::atomic<bool> forced{false};
     std::atomic<float> duty{0};          // last successful write
     std::atomic<uint32_t> writes{0}, forces{0}, releases{0};
+    std::atomic<uint32_t> polls{0};      // poll() calls
+    std::atomic<uint32_t> writes_at_poll{0}; // `writes` when poll() last ran
     std::atomic<bool> fail_write{false}, fail_force{false}, fail_release{false};
     /// One-shot: called inside releaseForce() before the release lands, to
     /// place a concurrent monitor stop exactly in the race window.
@@ -36,6 +38,16 @@ struct Counter {
     std::atomic<bool> open{false};
     std::atomic<int32_t> count{0};
     std::atomic<bool> fail_read{false};
+    /// Measured timing (an aux-like counter): reads report `time_us`. Set
+    /// `next_measured` before the open. Either timing: no new sample while
+    /// `stale`.
+    bool measured = false;
+    std::atomic<int64_t> time_us{0};
+    std::atomic<bool> stale{false};
+    /// One-shot: the next fresh read reports `restart`.
+    std::atomic<bool> restart{false};
+    std::atomic<uint32_t> polls{0}, reads{0};
+    std::atomic<uint32_t> reads_at_poll{0}; // `reads` when poll() last ran
 };
 
 inline constexpr size_t kMax = 8;
@@ -45,6 +57,8 @@ extern std::array<Counter, kMax> counters;
 extern size_t output_count, counter_count;
 /// The error the next openPwmDir / openQuadrature returns (0: succeed).
 extern core_os::Err fail_next_pwm_open, fail_next_quadrature_open;
+/// The next openQuadrature gives a counter with measured timing (one-shot).
+extern bool next_measured;
 
 /// Forget every output and counter. Call with no module alive.
 void reset();

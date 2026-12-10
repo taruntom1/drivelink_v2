@@ -24,9 +24,9 @@ REAL_RUN_STEP = validate.run_step
 class SelectTest(unittest.TestCase):
     def test_quick_is_the_fast_checks_for_this_os(self):
         self.assertEqual(validate.select('quick', None, None, windows=True)[0],
-                         ['gen', 'native', 'host-win'])
+                         ['gen', 'hil-unit', 'native', 'aux-native', 'host-win'])
         self.assertEqual(validate.select('quick', None, None, windows=False)[0],
-                         ['gen', 'native', 'host-linux', 'agent'])
+                         ['gen', 'hil-unit', 'native', 'aux-native', 'host-linux', 'agent'])
 
     def test_full_is_every_check_of_this_os(self):
         chosen, left_out = validate.select('full', None, None, windows=True)
@@ -154,6 +154,13 @@ class NativeToolchainTest(unittest.TestCase):
             self.assertEqual(step.env['CMAKE_CXX_COMPILER_LAUNCHER'], '/usr/bin/ccache')
             self.assertEqual(step.env['CCACHE_DIR'], '/home/u/.cache/drivelink/ccache')
             self.assertEqual(step.env['CCACHE_NOHASHDIR'], '1')
+
+    def test_aux_native_builds_its_own_project_with_the_same_tools(self):
+        with mock.patch.object(validate, 'WINDOWS', False), mock.patch.object(validate, 'need'):
+            steps = validate.plan_aux_native('2')
+        configure = steps[0].argv
+        self.assertEqual(configure[configure.index('-S') + 1], 'aux_controller/test/native')
+        self.assertEqual(configure[configure.index('-B') + 1], 'aux_controller/test/native/build')
 
 
 class GuideToolchainTest(unittest.TestCase):
@@ -1252,7 +1259,10 @@ class AffectedTest(unittest.TestCase):
              'guide/index.md', 'plans/status.md', '.claude/skill.md', '.github/workflows/ci.yml',
              'tools/validate.py', 'tools/setup_linux.sh', 'tools/setup_windows.py',
              'tools/apt_repo.py', 'tools/package_fw.py', 'tools/ci.Dockerfile', 'tools/ros.Dockerfile',
-             'README.md', 'host/test/installed_packages_smoke.py')
+             'README.md', 'host/test/installed_packages_smoke.py',
+             'aux_controller/common/src/channel_bank.cpp', 'aux_controller/test/native/test_x.cpp',
+             'aux_controller/test/support/src/fake_bus.cpp', 'aux_controller/targets/esp32s3/main/app_main.cpp',
+             'firmware/components/motor_hal/src/esp_motor.cpp', 'firmware/components/core/src/core.cpp')
     EVERYTHING = [check.name for check in validate.CHECKS]
 
     def setUp(self):
@@ -1313,6 +1323,43 @@ class AffectedTest(unittest.TestCase):
         self.assertNotIn('guide', checks)
         self.assertNotIn('ros-deb', checks)
 
+    def test_aux_native_tests_select_only_aux_native(self):
+        checks, jobs, _ = self.change('aux_controller/test/native/test_x.cpp')
+        self.assertEqual(checks, ['gen', 'aux-native'])
+        self.assertEqual(self.running(jobs), {'native-tests'})
+
+    def test_aux_test_support_also_selects_native(self):
+        # DriveLink's aux link node is tested against the aux test harness in
+        # native.
+        checks, _, _ = self.change('aux_controller/test/support/src/fake_bus.cpp')
+        self.assertEqual(checks, ['gen', 'native', 'aux-native'])
+
+    def test_aux_s3_target_selects_its_build_and_aux_native(self):
+        # aux-native tests the S3 board files and pure helpers.
+        checks, jobs, _ = self.change('aux_controller/targets/esp32s3/main/app_main.cpp')
+        self.assertEqual(checks, ['gen', 'aux-native', 'aux-s3'])
+        self.assertEqual(self.running(jobs), {'native-tests', 'aux-s3'})
+
+    def test_firmware_hals_select_the_aux_s3_build(self):
+        checks, _, _ = self.change('firmware/components/motor_hal/src/esp_motor.cpp')
+        self.assertIn('aux-s3', checks)
+        self.assertIn('fw', checks)
+
+    def test_other_firmware_components_skip_the_aux_s3_build(self):
+        checks, _, _ = self.change('firmware/components/core/src/core.cpp')
+        self.assertNotIn('aux-s3', checks)
+
+    def test_aux_common_also_selects_the_checks_that_build_vdev(self):
+        # vdev's bus.sim builds the aux common code (aux controller Phase 5b),
+        # and the S3 aux target builds it too.
+        checks, jobs, _ = self.change('aux_controller/common/src/channel_bank.cpp')
+        self.assertEqual(checks, ['gen', 'native', 'aux-native', 'host-win', 'installer', 'host-linux', 'agent',
+                                  'deb', 'apt-repo', 'ros', 'ros-jazzy', 'ros-deb-install', 'aux-s3'])
+        self.assertNotIn('fw', checks)
+        self.assertIn('native-tests', self.running(jobs))
+        self.assertIn('host-windows-tests', self.running(jobs))
+        self.assertIn('aux-s3', self.running(jobs))
+
     def test_protocol_selects_everything_but_the_guide(self):
         checks, _, _ = self.change('protocol/frame.h')
         self.assertEqual(checks, [name for name in self.EVERYTHING if name != 'guide'])
@@ -1350,6 +1397,7 @@ class AffectedTest(unittest.TestCase):
     def test_setup_linux_and_ros_dockerfile_select_their_jobs(self):
         checks, jobs, _ = self.change('tools/setup_linux.sh')
         self.assertIn('native', checks)
+        self.assertIn('aux-native', checks)
         self.assertIn('host-linux', checks)
         self.assertIn('ros', checks)
         for job in ('native-tests', 'host-linux-tests', 'agent', 'linux-package',
@@ -1650,6 +1698,8 @@ class CiJobsTest(unittest.TestCase):
         release_needs = self.needs(self.jobs['release'])
         self.assertIn('ros', release_needs)
         self.assertIn("needs.ros.result == 'success'", str(self.jobs['release'].get('if', '')))
+        self.assertIn('aux-s3', release_needs)
+        self.assertIn("needs.aux-s3.result == 'success'", str(self.jobs['release'].get('if', '')))
 
 
 class AptRepoPlanTest(unittest.TestCase):
@@ -1709,9 +1759,9 @@ class WorkflowTimeoutsTest(unittest.TestCase):
                     jobs[current_job] = int(value)
         return push_branches, jobs
 
-    def test_every_ci_job_has_timeout_and_main_push_trigger(self):
+    def test_every_ci_job_has_timeout_and_expected_push_triggers(self):
         push_branches, jobs = self.parse_ci_workflow()
-        self.assertEqual(push_branches, ['main'])
+        self.assertCountEqual(push_branches, ['main'])
         self.assertGreaterEqual(len(jobs), 17)
         for job, timeout in jobs.items():
             with self.subTest(job=job):
@@ -1723,7 +1773,7 @@ class WorkflowCacheTest(unittest.TestCase):
     """Enforce CI compiler and FetchContent cache wiring and save gates (stdlib only)."""
     EXPECTED_CCACHE_JOBS = {
         'host-windows-tests', 'host-windows-package', 'host-linux-tests', 'agent',
-        'ros', 'linux-package', 'ros-deb', 'firmware', 'firmware-package', 'native-tests',
+        'ros', 'linux-package', 'ros-deb', 'firmware', 'aux-s3', 'firmware-package', 'native-tests',
     }
     EXPECTED_DEPS_JOBS = {
         'host-windows-tests', 'host-windows-package', 'host-linux-tests', 'agent',
@@ -1855,7 +1905,7 @@ class WorkflowCacheTest(unittest.TestCase):
             key_tuple = (inputs['job'], inputs['os'], inputs['arch'], inputs['toolchain'])
             self.assertNotIn(key_tuple, seen_tuples, f'{job} collides with {seen_tuples.get(key_tuple)}')
             seen_tuples[key_tuple] = job
-            if job in ('firmware', 'firmware-package'):
+            if job in ('firmware', 'aux-s3', 'firmware-package'):
                 self.assertEqual(inputs.get('idf'), 'true', job)
             else:
                 self.assertNotEqual(inputs.get('idf'), 'true', job)

@@ -52,10 +52,10 @@ private:
     uint16_t m_diag_stack_log_s = 0;
 };
 
-void reportStartFailed(uint8_t type,uint8_t instance,core_os::Err err,uint32_t stage) {
+void reportStartFailed(uint8_t type,uint8_t instance,core_os::Err err,uint32_t stage,uint32_t detail = 0) {
     for(const auto &code:defs::diag::kCodeTable) {
         if(static_cast<uint8_t>(code.source)==type && code.code==1 && type>=0x20) {
-            core_os::reportDiag(code,err,stage,0,instance);return;
+            core_os::reportDiag(code,err,stage,detail,instance);return;
         }
     }
     core_os::reportDiag(diag_codes::core::kInstanceStartFailed,err,(static_cast<uint32_t>(type)<<8U)|instance,stage,instance);
@@ -143,7 +143,7 @@ Core::Core(const CoreConfig &config)
     m_params.setPendingLayout(&m_pending);
     m_params.useArmWord(&m_arm.word);
     m_pending.setLinkGate(&Core::linkChangeAllowed, this);
-    m_actuators = std::make_unique<Instance *[]>(m_config.max_instances);
+    m_emergency = std::make_unique<Instance *[]>(m_config.max_instances);
     std::unique_ptr<detail::InstanceRecord> record =
         makeRecord(systemType(), drivelink::protocol::defs::kSystemTypeId, 0, kNoLoop, "system", nullptr);
     record->object = std::make_unique<SystemInstance>();
@@ -239,7 +239,7 @@ Status Core::startInstance(detail::InstanceRecord &record)
     }
     if (stage != 0U) {
         reportStartFailed(record.type_id,record.instance,err,
-                            stage);
+                            stage, ctx.failDetail());
         return Status::fail(Result::Fault, Detail::StartFailed);
     }
     return Status::success();
@@ -261,6 +261,8 @@ void Core::createObject(detail::InstanceRecord &record)
     }
     if (!startInstance(record).ok()) {
         record.object.reset();
+        record.end_tick = false;
+        record.refuse_pause_armed = false;
         // Forget the binds into the freed object; the shadow (its config) stays.
         record.bindings = std::make_unique<detail::Binding[]>(record.desc->items.size());
         return;
@@ -434,10 +436,11 @@ Status Core::boot(BootPlan plan)
     }
     for (const size_t i : tickOrder(entries, include)) {
         detail::InstanceRecord &record = *records[i];
-        (void)loop(record.loop).addInstance(record.object.get()); // sized for max_instances
+        (void)loop(record.loop).addInstance(record.object.get(), record.end_tick); // sized for max_instances
+        if (record.refuse_pause_armed) { loop(record.loop).refusePauseWhileArmed(); }
         loop(record.loop).addInputs(record);
-        if (defs::inCategory(record.desc->name, "actuator")) {
-            m_actuators[m_actuator_count++] = record.object.get();
+        if (record.desc->emergency_stop) {
+            m_emergency[m_emergency_count++] = record.object.get();
         }
     }
 
@@ -516,12 +519,12 @@ void Core::stop()
     m_arm.word.fetch_or(ArmState::kStopping, std::memory_order_acq_rel);
     m_arm.disarm(DisarmReason::Shutdown);
     m_monitor.stop();
-    for (size_t i = 0; i < m_actuator_count; ++i) { m_actuators[i]->emergencyStop(); }
+    for (size_t i = 0; i < m_emergency_count; ++i) { m_emergency[i]->emergencyStop(); }
     for (size_t i = 0; i < m_config.max_loops; ++i) {
         if (m_loops[i]) { m_loops[i]->enable(false); }
         m_tasks[i].stop();
     }
-    for (size_t i = 0; i < m_actuator_count; ++i) { m_actuators[i]->emergencyStop(); }
+    for (size_t i = 0; i < m_emergency_count; ++i) { m_emergency[i]->emergencyStop(); }
     m_running = false;
     if (m_observing) { core_os::setDiagDisarmHandler(nullptr, nullptr); m_observing = false; }
 }
@@ -886,7 +889,7 @@ Status Core::runAction(Ref ref, const ActionArgs &args, ActionOut &out)
     const auto *item = defs::findItem(*record->desc, ref.id);
     if (!item) { return Status::fail(Result::NotFound, Detail::UnknownRef); }
     if (item->kind != defs::ItemKind::Action) { return Status::fail(Result::InvalidArgument, Detail::WrongKind); }
-    if (item->runs_in == defs::ActionPlacement::Paused && findLoop(record->loop) && findLoop(record->loop)->realtime() && m_params.armed()) {
+    if (item->runs_in == defs::ActionPlacement::Paused && findLoop(record->loop) && findLoop(record->loop)->refusesPauseWhileArmed() && m_params.armed()) {
         return Status::fail(Result::Armed, Detail::LockedWhileArmed);
     }
     if (args.blob.size() > kActionBlobBytes ||

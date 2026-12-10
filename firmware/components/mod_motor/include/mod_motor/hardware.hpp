@@ -26,14 +26,48 @@ public:
     /// allocation-free; may run on the monitor concurrently with write().
     virtual core_os::Err forceLow() = 0;
     virtual core_os::Err releaseForce() = 0;
+    /// Called by the logic once per tick from the loop, before the tick's
+    /// write, for a backend that has loop-side work of its own (the aux
+    /// backend's ConfigRejected). Bounded, no lock wait. A no-op by default.
+    virtual void poll() {}
+};
+
+/// One read of a quadrature counter.
+struct QuadratureSample {
+    int32_t count = 0;   ///< the accumulated count
+    int64_t time_us = 0; ///< when it was sampled (core_os::nowUs() time base)
+    bool fresh = true;   ///< false: no new sample since the previous read
+    /// The counter restarted (an aux reset or a new configuration): `count`
+    /// continues the previous one but the time between them is not an
+    /// interval, so the logic re-primes on this sample: its new base, and
+    /// the velocity from 0. Only with `fresh`.
+    bool restart = false;
+};
+
+/// Where a counter's dt comes from.
+enum class SampleTiming : uint8_t {
+    /// Sampled at each read, at the tick's start: dt is the tick's nominal
+    /// dt_s (period × elapsed ticks). The local PCNT counter.
+    Nominal,
+    /// Samples carry their own times (an aux, sampled at its own exchange):
+    /// dt is the time between fresh samples.
+    Measured,
 };
 
 /// One quadrature encoder counter (4x decoding, accumulated past 16 bits).
 class QuadratureCounter {
 public:
     virtual ~QuadratureCounter() = default;
-    /// The accumulated count. Loop only; bounded, no lock wait, no log.
-    virtual core_os::Err read(int32_t &count) = 0;
+    /// Read the latest sample. The caller passes `sample` with `time_us` set
+    /// to the tick's start and `fresh` true; a counter sampled at the read
+    /// sets only `count`, and one with its own sample times also sets
+    /// `time_us`, and `fresh` false when nothing new arrived (`count` is
+    /// then ignored). Loop only; bounded, no lock wait, no log.
+    virtual core_os::Err read(QuadratureSample &sample) = 0;
+    /// Fixed for the counter's life.
+    virtual SampleTiming timing() const { return SampleTiming::Nominal; }
+    /// As PwmDirOutput::poll(): once per tick from the loop, before read().
+    virtual void poll() {}
 };
 
 /// Setup time only (they allocate). On failure: nullptr, and `err` is the

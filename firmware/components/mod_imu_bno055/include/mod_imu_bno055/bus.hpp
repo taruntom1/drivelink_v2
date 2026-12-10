@@ -26,5 +26,6 @@ public:
     virtual core_os::Err write(uint8_t reg, std::span<const uint8_t> bytes) = 0;
     virtual void delayMs(uint32_t ms) = 0; // minimum settling time
 };
-std::unique_ptr<Bus> openBus(const BusConfig &config, core_os::Err &err);
+std::unique_ptr<Bus> openBus(const BusConfig &config, core_os::Err &err,
+                             uint8_t instance = 0, uint16_t *conflict = nullptr);
 } // namespace mod_imu_bno055

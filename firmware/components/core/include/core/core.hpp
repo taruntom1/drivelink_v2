@@ -256,8 +256,10 @@ private:
     std::atomic<uint32_t> m_watchdog_us{200000};
     struct Heartbeat { uint32_t value = 0; int64_t advanced_us = 0; bool stalled = false; };
     std::array<Heartbeat, kMaxLoops> m_heartbeats{};
-    std::unique_ptr<Instance *[]> m_actuators;
-    size_t m_actuator_count = 0;
+    /// The emergency list: running instances whose type is flagged
+    /// `emergency_stop` (every actuator). Built at boot, read by the monitor.
+    std::unique_ptr<Instance *[]> m_emergency;
+    size_t m_emergency_count = 0;
     bool m_observing = false;
     core_os::KvStore *m_store = nullptr;
     uint32_t m_newest_gen = 0; ///< the newest generation in NVS; SAVE writes a newer one

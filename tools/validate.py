@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run DriveLink's validation checks: one list, used locally and by CI.
 
-    python tools/validate.py quick          # generator, native tests, this OS's host tests (+ agent on Linux)
+    python tools/validate.py quick          # generator, native and aux native tests, this OS's host tests (+ agent on Linux)
     python tools/validate.py full           # every check below (docs/development.md says when)
     python tools/validate.py --only fw-nolog
     python tools/validate.py --list
@@ -225,6 +225,18 @@ def plan_fw_package(jobs):
     return [*build, Step('package', ['python', 'tools/package_fw.py'], env=build[0].env, kind='build')]
 
 
+def plan_hil_unit(_jobs):
+    return [
+        Step('bench library unit tests', [python(), '-m', 'unittest', 'discover', '-s', 'bench/tests', '-t', '.'],
+             ROOT / 'host/test'),
+        Step('HIL harness unit tests',
+             [python(), '-m', 'pytest', '-c', 'host/test/hil/pytest.ini', 'host/test/hil/tests']),
+        Step('HIL runner tests', [python(), '-m', 'unittest', 'discover', '-s', 'tools/tests/hil']),
+        Step('Bench firmware tool tests', [python(), '-m', 'unittest', 'discover', '-s', 'tools/tests', '-p', 'test_bench_fw.py']),
+        Step('WSL lending tests', [python(), '-m', 'unittest', 'discover', '-s', 'tools/tests', '-p', 'test_wsl_serial.py']),
+    ]
+
+
 def plan_gen(jobs):
     need_yaml()
     return [
@@ -320,7 +332,18 @@ def wsl_path(path):
 
 def plan_native(jobs):
     need_yaml()
-    build = 'firmware/test/native/build'
+    # The generator fixtures run Python at build time.
+    return cmake_native_steps('firmware/test/native', jobs, [f'-DPython3_EXECUTABLE={python()}'])
+
+
+def plan_aux_native(jobs):
+    return cmake_native_steps('aux_controller/test/native', jobs, [])
+
+
+def cmake_native_steps(source, jobs, extra):
+    """Configure, build and test a native CMake test project with the native
+    compilers (UCRT64 GCC on Windows)."""
+    build = f'{source}/build'
     cmake, ctest = 'cmake', 'ctest'
     options = []
     if WINDOWS:
@@ -343,8 +366,8 @@ def plan_native(jobs):
         need('cmake', 'ctest', 'ninja', 'gcc', 'g++')
         env = ccache_env()
     return [
-        Step('configure', [cmake, '-S', 'firmware/test/native', '-B', build, '-G', 'Ninja',
-                           f'-DPython3_EXECUTABLE={python()}', *options], env=env, kind='build'),
+        Step('configure', [cmake, '-S', source, '-B', build, '-G', 'Ninja',
+                           *extra, *options], env=env, kind='build'),
         Step('build', [cmake, '--build', build, '--parallel', jobs], env=env, kind='build'),
         Step('test', [ctest, '--test-dir', build, '--output-on-failure'], env=env, kind='test'),
     ]
@@ -781,10 +804,21 @@ def plan_guide(jobs):
 NOLOG = ['-B', 'build_variant', '-D', 'SDKCONFIG=build_variant/sdkconfig',
          '-D', 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.ci.nolog']
 
+# The S3 aux target's two board files, each in its own build directory under
+# aux_controller/targets/esp32s3/build/.
+AUX_S3_SPI = ['-B', 'build/spi', '-D', 'SDKCONFIG=build/spi/sdkconfig', '-D', 'SDKCONFIG_DEFAULTS=sdkconfig.defaults']
+AUX_S3_I2C = ['-B', 'build/i2c', '-D', 'SDKCONFIG=build/i2c/sdkconfig',
+              '-D', 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.board_i2c']
+
+
+def plan_aux_s3(jobs):
+    app = 'aux_controller/targets/esp32s3'
+    return idf_build(app, *AUX_S3_SPI)(jobs) + idf_build(app, *AUX_S3_I2C)(jobs)
+
 # Per-check input pathspecs so unchanged subsystems reuse their last pass.
 HOST_COMMON_INPUTS = (
     'host/superbuild', 'host/cmake', 'host/libdrivelink', 'host/config_yaml', 'host/vdev', 'host/cli', 'host/test',
-    'protocol', 'firmware/components', 'firmware/test/uart_comm/protocol.py',
+    'protocol', 'firmware/components', 'aux_controller/common', 'firmware/test/uart_comm/protocol.py',
     'firmware/test/native/third_party/doctest', 'cmake', 'VERSION', 'LICENSE', 'NOTICE', 'tools/validate.py',
 )
 FW_APP_INPUTS = (
@@ -794,25 +828,35 @@ FW_APP_INPUTS = (
 
 CHECKS = [
     Check('gen', 'generated files and Theme, generator tests, Python frame reference', plan_gen, reads_docs=True),
+    Check('hil-unit', 'hardware-free bench library, pytest harness and runner tests', plan_hil_unit,
+          inputs=('host/test', 'tools/hil.py', 'tools/bench_fw.py', 'tools/wsl_serial.py',
+                  'tools/tests/hil', 'tools/tests/test_bench_fw.py', 'tools/tests/test_wsl_serial.py',
+                  'tools/validate.py', 'docs/bench.example.toml',
+                  'firmware/test/uart_comm', 'firmware/partitions.csv', 'protocol')),
     Check('guide', 'user guide build, search, links and unit tests', plan_guide, reads_docs=True,
           inputs=('guide', 'protocol/defs', 'tools/gen', 'tools/guide.py', 'tools/version.py',
                   'tools/setup_linux.sh', 'tools/validate.py', 'host/gui/theme', 'packaging/apt',
                   'VERSION', 'LICENSE', 'NOTICE')),
     Check('native', 'native unit tests (firmware/test/native)', plan_native,
-          inputs=('firmware/test/native', 'firmware/components', 'protocol', 'tools/gen',
-                  'tools/setup_linux.sh', 'tools/validate.py')),
+          inputs=('firmware/test/native', 'firmware/components', 'protocol', 'aux_controller/common',
+                  'aux_controller/test/support', 'tools/gen', 'tools/setup_linux.sh', 'tools/validate.py')),
+    Check('aux-native', 'aux firmware native tests (aux_controller/test/native)', plan_aux_native,
+          inputs=('aux_controller', 'protocol', 'firmware/test/native/third_party/doctest',
+                  'firmware/components/core/include/core/gpio_policy.hpp',
+                  'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/setup_linux.sh', 'tools/validate.py')),
     Check('host-win', 'host build and tests, Qt MinGW', plan_host_win, windows_only=True,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/agent', 'protocol', 'firmware/components',
-                  'firmware/test/uart_comm/protocol.py', 'firmware/test/native/third_party/doctest',
+                  'aux_controller/common', 'firmware/test/uart_comm/protocol.py',
+                  'firmware/test/native/third_party/doctest',
                   'cmake', 'VERSION', 'LICENSE', 'NOTICE', 'tools/setup_windows.py', 'tools/validate.py')),
     Check('installer', 'Release staging, self-contained smoke and Inno Setup installer', plan_installer,
           windows_only=True,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/agent', ':(exclude)host/test',
-                  'protocol', 'firmware/components', 'cmake', 'VERSION', 'LICENSE', 'NOTICE',
+                  'protocol', 'firmware/components', 'aux_controller/common', 'cmake', 'VERSION', 'LICENSE', 'NOTICE',
                   'tools/package_win.py', 'tools/package_common.py', 'tools/setup_windows.py',
                   'tools/version.py', 'tools/validate.py')),
     Check('host-linux', 'host build and tests, Linux (through WSL on Windows)', plan_host_linux,
-          inputs=('host', ':(exclude)host/ros', 'protocol', 'firmware/components',
+          inputs=('host', ':(exclude)host/ros', 'protocol', 'firmware/components', 'aux_controller/common',
                   'firmware/test/uart_comm/protocol.py', 'firmware/test/native/third_party/doctest',
                   'cmake', 'VERSION', 'LICENSE', 'NOTICE', 'tools/setup_linux.sh', 'tools/validate.py'),
           locks=('linux-deps',)),
@@ -821,13 +865,14 @@ CHECKS = [
           locks=('linux-deps',)),
     Check('deb', 'Linux release, staged smoke and the .deb packages (through WSL on Windows)', plan_deb,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/test', 'protocol', 'firmware/components',
-                  'cmake', 'VERSION', 'LICENSE', 'NOTICE', 'tools/package_linux.py', 'tools/package_common.py',
-                  'tools/version.py', 'tools/setup_linux.sh', 'tools/validate.py'),
+                  'aux_controller/common', 'cmake', 'VERSION', 'LICENSE', 'NOTICE', 'tools/package_linux.py',
+                  'tools/package_common.py', 'tools/version.py', 'tools/setup_linux.sh', 'tools/validate.py'),
           locks=('linux-deps',), artifacts_dir='build/deb', artifacts_glob='*.deb'),
     Check('apt-repo', 'apt repository from the .deb packages, checked by apt (through WSL on Windows)',
           plan_apt_repo,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/test', 'protocol', 'firmware/components',
-                  'cmake', 'VERSION', 'LICENSE', 'NOTICE', 'packaging/apt', 'tools/package_linux.py',
+                  'aux_controller/common', 'cmake', 'VERSION', 'LICENSE', 'NOTICE', 'packaging/apt',
+                  'tools/package_linux.py',
                   'tools/package_common.py', 'tools/apt_repo.py', 'tools/version.py',
                   'tools/setup_linux.sh', 'tools/validate.py'),
           after=('deb',)),
@@ -849,7 +894,8 @@ CHECKS = [
           artifacts_dir='build/ros-debs', artifacts_glob='**/*.deb'),
     Check('ros-deb-install', 'install the signed ROS packages and run the packaged launch in Docker',
           plan_ros_deb_install,
-          inputs=('host', 'protocol', 'firmware/components', 'cmake', 'VERSION', 'LICENSE', 'NOTICE', 'packaging/apt',
+          inputs=('host', 'protocol', 'firmware/components', 'aux_controller/common', 'cmake', 'VERSION',
+                  'LICENSE', 'NOTICE', 'packaging/apt',
                   'tools/package_linux.py', 'tools/package_ros.py', 'tools/ros_packages.py',
                   'tools/package_common.py', 'tools/apt_repo.py', 'tools/version.py',
                   'tools/setup_linux.sh', 'tools/ros.Dockerfile', 'tools/validate.py'),
@@ -865,6 +911,12 @@ CHECKS = [
     Check('fw-hil-app', 'HIL test app build, zero warnings', idf_build('firmware/test/uart_comm'),
           build_dir=ROOT / 'firmware/test/uart_comm/build',
           inputs=('firmware/test/uart_comm', 'firmware/components', 'protocol',
+                  'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
+    Check('aux-s3', 'ESP32-S3 aux target builds (SPI and I2C board), zero warnings', plan_aux_s3,
+          build_dir=ROOT / 'aux_controller/targets/esp32s3/build',
+          inputs=('aux_controller/targets/esp32s3', 'aux_controller/common', 'protocol',
+                  'firmware/components/motor_hal', 'firmware/components/rotary_encoder_hal',
+                  'firmware/components/servo_hal', 'firmware/components/rtos_util',
                   'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
     Check('fw-package', 'firmware release package (merged image, parts, OTA app, notices)',
           plan_fw_package,
@@ -899,10 +951,12 @@ CI_JOBS = {
     'apt-repo': CiJob(('apt-repo',), needs=('linux-package', 'ros-deb')),
     'apt-install': CiJob(('ros-deb-install',), needs=('apt-repo',)),
     'firmware': CiJob(('fw-nolog', 'fw-hil-app')),
+    'aux-s3': CiJob(('aux-s3',)),
     'firmware-package': CiJob(('fw-package',)),
     'guide-preview': CiJob(('guide',), needs=('host-linux-tests', 'firmware-package', 'apt-repo'),
                            inputs=('tools/apt_repo.py', 'tools/package_fw.py')),
-    'native-tests': CiJob(('gen', 'native')),
+    'hil-unit': CiJob(('hil-unit',)),
+    'native-tests': CiJob(('gen', 'native', 'aux-native')),
 }
 
 # Architecture matrices in .github/workflows/ci.yml. PRs run amd64; pushes,
@@ -1256,7 +1310,7 @@ def select(mode, only, skip, windows=WINDOWS):
     unknown = [name for name in [*(only or []), *(skip or [])] if name not in here]
     if unknown:
         raise SystemExit(f"unknown check on this OS: {', '.join(unknown)} (have: {', '.join(here)})")
-    quick = ['gen', 'native', *(['host-win'] if windows else ['host-linux', 'agent'])]
+    quick = ['gen', 'hil-unit', 'native', 'aux-native', *(['host-win'] if windows else ['host-linux', 'agent'])]
     wanted = only or (quick if mode == 'quick' else here)
     chosen = [name for name in here if name in wanted and name not in (skip or [])]
     return chosen, [name for name in here if name not in chosen]
@@ -1742,12 +1796,12 @@ def run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
 
 
 CCACHE_CHECKS = frozenset({
-    'native', 'host-win', 'installer', 'host-linux', 'agent', 'deb',
+    'native', 'aux-native', 'host-win', 'installer', 'host-linux', 'agent', 'deb',
     'ros', 'ros-jazzy', 'ros-deb', 'ros-deb-install',
-    'fw', 'fw-nolog', 'fw-hil-app', 'fw-package',
+    'fw', 'fw-nolog', 'fw-hil-app', 'aux-s3', 'fw-package',
 })
 DOCKER_CCACHE_CHECKS = frozenset({'ros-jazzy', 'ros-deb', 'ros-deb-install'})
-IDF_CCACHE_CHECKS = frozenset({'fw', 'fw-nolog', 'fw-hil-app', 'fw-package'})
+IDF_CCACHE_CHECKS = frozenset({'fw', 'fw-nolog', 'fw-hil-app', 'aux-s3', 'fw-package'})
 
 
 def check_ccache_status(check_name, steps):

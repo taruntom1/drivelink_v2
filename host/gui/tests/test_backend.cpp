@@ -130,6 +130,30 @@ private slots:
         fixture.process.kill();QVERIFY(fixture.process.waitForFinished(10000));
         QVERIFY_EXCEPTION_THROWN(fixture.stats(),std::runtime_error);
     }
+    void groupProbeWaitsForVdevHandoff() {
+        Fixture fixture;
+        Session owner(fixture.endpoint.toStdString());
+        const std::vector<Ref> refs{{5,0,defs::loop::kTicks}};
+        Client(owner).subConfigure(0,0,5,refs);
+        auto probeOnce=[&] {
+            Session observer(fixture.endpoint.toStdString());
+            return Client(observer).groups();
+        };
+        QVERIFY_EXCEPTION_THROWN(probeOnce(),Error);
+
+        // Close the owner only once the observer yields to the event loop.
+        QTimer release;
+        release.setSingleShot(true);
+        connect(&release,&QTimer::timeout,&release,[&]{owner.close();});
+        release.start(0);
+        GroupList groups;
+        try {groups=fixture.groupsAfterDisconnect();}
+        catch(const Error &e) {QFAIL(e.what());}
+        QVERIFY(!release.isActive());
+        QVERIFY(!groups.groups.empty());
+        QVERIFY(groups.groups.front().configured);
+        QCOMPARE(groups.groups.front().refs,refs);
+    }
     void planning() {
         auto s=sample();auto groups=available();
         auto plan=planCommands(s,groups);QCOMPARE(plan.size(),size_t(4));
@@ -617,9 +641,11 @@ private slots:
             disconnect(hook);QVERIFY(seen);QVERIFY(withoutGroup);
         }
         // Close clears every group this GUI configured.
-        c.disconnectDevice();QVERIFY(waitFor([&]{return !c.closing();}));
-        Session after(fixture.endpoint.toStdString());Client check(after);check.info();
-        for(const auto &g:check.groups().groups) {QVERIFY2(!(g.kind==GroupKind::Subscription && g.configured),qPrintable(QString::number(g.id)));}
+        c.disconnectDevice();QVERIFY(waitFor([&]{return !c.closing() && !c.linked();}));
+        GroupList after;
+        try {after=fixture.groupsAfterDisconnect();}
+        catch(const Error &e) {QFAIL(e.what());}
+        for(const auto &g:after.groups) {QVERIFY2(!(g.kind==GroupKind::Subscription && g.configured),qPrintable(QString::number(g.id)));}
     }
     void layoutOperations() {
         Fixture fixture;LocalConnection c;QTemporaryDir dir;c.setSettingsPath(dir.filePath("gui.ini"));
@@ -1184,10 +1210,13 @@ private slots:
         QVERIFY(c.ota()["active"].toBool());QVERIFY(!c.reason().startsWith("Firmware update"));
         const auto disarms=fixture.stats();c.disarm();
         QVERIFY(waitFor([&]{return fixture.stats()!=disarms;}));     // fast DISARM bypasses the busy service queue
+        // Exercise the interval when the post-abort STATUS read is still in flight.
+        fixture.command("slow 400");
         c.abortUpdate();QVERIFY(!c.ota()["canAbort"].toBool());
         QVERIFY2(waitFor([&]{return c.ota()["phase"]=="aborted";},10000),qPrintable(otaText(c)));
-        QVERIFY(waitFor([&]{return c.otaStatus() && c.otaStatus()->state==0;}));
         c.setOtaPauseAt(-1);c.closeUpdate();
+        QVERIFY2(waitFor([&]{return c.updateBlocked().isEmpty();}),qPrintable(c.updateBlocked()));
+        fixture.command("slow 0");
         QVERIFY(fixture.stats().contains("reboots 0\n"));
         // No reply and no reboot: wait out the window; REBOOT is not sent again.
         c.setReconnectWindow(3000);fixture.command("drop-reboot 1");
@@ -1250,6 +1279,10 @@ private slots:
     // board's original application) the same way.
     void benchOta() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
+        }
         const auto candidate=qEnvironmentVariable("DRIVELINK_GUI_BENCH_OTA_IMAGE");
         if(endpoint.isEmpty() || candidate.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT and DRIVELINK_GUI_BENCH_OTA_IMAGE");}
         const auto restore=qEnvironmentVariable("DRIVELINK_GUI_BENCH_OTA_RESTORE");
@@ -1298,6 +1331,10 @@ private slots:
     // and the layout and name are restored afterwards.
     void benchBoard() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
+        }
         if(endpoint.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT to run on a device");}
         constexpr uint8_t kMockActuator=112; // actuator.mock, as the fixtures use it
         QTemporaryDir dir;
@@ -1677,6 +1714,10 @@ private slots:
     // restores the configuration the same way. Nothing arms.
     void benchDeviceSettings() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
+        }
         if(endpoint.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT to run on a device");}
         Q_INIT_RESOURCE(qmake_DriveLink_Shell);
         Q_INIT_RESOURCE(drivelink_gui_shell_raw_qml_0);registerShellTypes();
@@ -2184,6 +2225,10 @@ private slots:
     // normal bench runs never change serial settings.
     void benchLinkTrial() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
+        }
         if(endpoint.isEmpty() || qEnvironmentVariable("DRIVELINK_GUI_BENCH_LINK_TRIAL")!="1") {
             QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT and DRIVELINK_GUI_BENCH_LINK_TRIAL=1 to run");
         }

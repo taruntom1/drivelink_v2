@@ -521,6 +521,10 @@ private slots:
     // calibration params at the end (the sensor keeps the profile it read).
     void benchCalibration() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
+        }
         const auto node=qEnvironmentVariable("DRIVELINK_GUI_BENCH_IMU");
         if(endpoint.isEmpty() || node.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT and DRIVELINK_GUI_BENCH_IMU to run on a device");}
         const int wait=qEnvironmentVariableIntValue("DRIVELINK_GUI_BENCH_CAL_WAIT")>0?qEnvironmentVariableIntValue("DRIVELINK_GUI_BENCH_CAL_WAIT"):300;

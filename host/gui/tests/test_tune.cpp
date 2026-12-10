@@ -17,6 +17,7 @@
 #include "tune_view.hpp"
 #include <drivelink/protocol/defs.hpp>
 #include <drivelink/protocol/gen/registry.hpp>
+#include <drivelink/protocol/gen/type_controller_aux_cascade_pid.hpp>
 #include <drivelink/protocol/gen/type_controller_cascade_pid.hpp>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -167,6 +168,28 @@ private slots:
         // Open loop selects neither: both are collapsed (both match a mode).
         layout=gainLayout(sample(0),{32,0});
         QVERIFY(!layout.groups[0].open && !layout.groups[1].open);
+        {
+            // Tune picks by flags, never by type name: a servo and a motor on
+            // an aux controller (aux controller Phase 5b) list exactly as
+            // their local twins do.
+            const auto withServo=[](uint8_t type,const char *name,const char *motor) {
+                auto d=sample(1);
+                auto &servo=d.types[type];servo.descriptor={type,1,name};
+                servo.items[0x200]=ranged(item(0x200,"position_sp",ItemKind::Input,ValueType::F32,"rad",kTestgen),-6.3f,6.3f);
+                auto &m=d.types[uint8_t(type-2)];m.descriptor={uint8_t(type-2),1,motor};
+                d.configured[{type,0}]={{type,0,0,0,"gripper"},{}};
+                d.configured[{uint8_t(type-2),0}]={{uint8_t(type-2),0,0,0,"left_pwm"},{}};
+                d.pending=d.configured;
+                return d;
+            };
+            const auto local=tuneControllers(withServo(0x23,"actuator.servo_pwm","actuator.pwm_dir"));
+            const auto aux=tuneControllers(withServo(0x26,"actuator.aux_servo_pwm","actuator.aux_pwm_dir"));
+            QCOMPARE(aux.size(),local.size());
+            for(size_t i=0;i<aux.size();++i) {
+                QCOMPARE(aux[i].label,local[i].label);QCOMPARE(aux[i].targets.size(),local[i].targets.size());
+            }
+            QVERIFY(std::any_of(aux.begin(),aux.end(),[](const TuneController &c){return c.label==QString("gripper");}));
+        }
         // A group no enum value names is always open.
         auto other=sample(1);other.types[32].items[34]=ranged(item(34,"ff.gain",ItemKind::Param,ValueType::F32,"",kTune),0,10);
         layout=gainLayout(other,{32,0});
@@ -1150,6 +1173,111 @@ private slots:
     // it back, duty_sp returns to 0, the fit matches the mock plant, Apply
     // writes the suggested gains with a history entry; a pre-level step;
     // Stop and a disarm mid-step still write the mode back; no Auto re-run.
+    void closedLoopAuxTuneAndIdentify() {
+        namespace aux=protocol::defs::controller_aux_cascade_pid;
+        const uint8_t type=aux::kTypeId, busType=0x42, nodeType=0x48;
+        Fixture fixture;
+        uint8_t drive=0;
+        {
+            Session session(fixture.endpoint.toStdString());
+            Client client(session);
+            client.info();
+            const auto bus=client.add(busType,"bus",0).instance;
+            const auto node=client.add(nodeType,"node",0).instance;
+            drive=client.add(type,"aux_drive",0).instance;
+            const std::array<Ref,8> setup{{{busType,bus,1},{nodeType,node,1},{nodeType,node,2},
+                {type,drive,aux::kNode},{type,drive,aux::kPwmPin},{type,drive,aux::kDirPin},
+                {type,drive,aux::kPinA},{type,drive,aux::kPinB}}};
+            const std::array<uint32_t,8> values{{2,uint32_t(busType)<<8|bus,8,uint32_t(nodeType)<<8|node,1,2,3,4}};
+            client.set(setup,values);
+            const std::array<Ref,1> loopRate{{{5,0,1}}};
+            const std::array<Ref,1> nodeTimeout{{{nodeType,node,4}}};
+            const std::array<uint32_t,1> rate{{50}}, timeout{{500}};
+            client.set(loopRate,rate);
+            client.set(nodeTimeout,timeout);
+            client.system(5);
+            client.system(8);
+        }
+        QTest::qWait(150);
+        LocalConnection c;
+        QTemporaryDir dir;
+        c.setSettingsPath(dir.filePath("gui.ini"));
+        QStringList toasts;
+        connect(&c,&Connection::notification,[&](QString text,int){toasts<<text;});
+        c.connectTo(fixture.endpoint);
+        QVERIFY2(waitFor([&]{return c.armEnabled() && c.snapshot()->configured.contains({type,drive});},15000),
+                 qPrintable(c.armBlockedReason()));
+        c.setPage("tune");
+        auto &tune=c.tuneView();
+        tune.selectController(nodeKey(type,drive));
+        tune.setTarget(itemKey(type,drive,aux::kDutySp));
+        QCOMPARE(tune.setSignalField("amplitude","0.2"),QString());
+        QCOMPARE(tune.setSignalField("duration","1"),QString());
+        c.arm();
+        QVERIFY(waitFor([&]{return c.armState()==1 && c.commandView().enabled();}));
+
+        bool wrote=false;
+        QString problem;
+        const auto setGain=[&](float gain) {
+            wrote=false;
+            c.runOnDevice([type,drive,gain](Client &client) {
+                const std::array<Ref,1> refs{{{type,drive,aux::kVelKp}}};
+                const std::array<uint32_t,1> values{{std::bit_cast<uint32_t>(gain)}};
+                client.set(refs,values);
+            },[&](const QString &text){problem=text;wrote=true;});
+        };
+        setGain(0.05F);
+        QVERIFY(waitFor([&]{return wrote;}));
+        QVERIFY2(problem.isEmpty(),qPrintable(problem));
+        tune.startRun();
+        QVERIFY(tune.run()["text"].toString().contains("acknowledge"));
+        tune.stopRun();
+        QVERIFY(waitFor([&]{return !c.tuneRunning();}));
+        bool checking=false,ready=false;
+        TestgenStatus stopped;
+        QVERIFY(waitFor([&]{
+            if (!checking && !ready && problem.isEmpty()) {
+                checking=true;
+                c.runOnDevice([&](Client &client){
+                    ready=client.testgenParamsReady({type,drive,aux::kParamsReady});
+                    stopped=client.testgenStatus(0);
+                },[&](const QString &text){problem=text;checking=false;});
+            }
+            return !checking && (ready || !problem.isEmpty());
+        }));
+        QVERIFY2(problem.isEmpty(),qPrintable(problem));
+        QVERIFY(ready);
+        QCOMPARE(stopped.state,TestgenState::Idle);
+        QCOMPARE(tune.runCount(),0);
+
+        setGain(0.1F);
+        QVERIFY(waitFor([&]{return wrote;}));
+        QVERIFY2(problem.isEmpty(),qPrintable(problem));
+        tune.startRun();
+        QVERIFY(waitFor([&]{return tune.phase()==TuneView::Phase::Running;}));
+        QVERIFY2(waitFor([&]{return !c.tuneRunning();},15000),qPrintable(toasts.join("; ")));
+        QCOMPARE(tune.runCount(),1);
+        QCOMPARE(tune.runList().back().capture.refs.front(),(Ref{type,drive,aux::kDutySp}));
+
+        auto &identify=tune.identifyView();
+        identify.setShown(true);
+        QVERIFY(identify.availability()["available"].toBool());
+        QCOMPARE(identify.step()["input"].toString(),itemKey(type,drive,aux::kDutySp));
+        identify.setConfirmed(true);
+        QCOMPARE(identify.setField("to","0.2"),QString());
+        QCOMPARE(identify.setField("seconds","1"),QString());
+        setGain(0.15F);
+        QVERIFY(waitFor([&]{return wrote;}));
+        QVERIFY2(problem.isEmpty(),qPrintable(problem));
+        identify.startStep();
+        QVERIFY2(waitFor([&]{return identify.phase()==IdentifyView::Phase::Running;}),qPrintable(toasts.join("; ")));
+        QVERIFY2(waitFor([&]{return !tune.identifying();},15000),qPrintable(toasts.join("; ")));
+        identify.waitFit();
+        QVERIFY2(identify.current(),qPrintable(toasts.join("; ")));
+        c.disarm();
+        QVERIFY(waitFor([&]{return c.armState()==0;}));
+    }
+
     void identifyOperations() {
         Fixture fixture;
         uint8_t driven=0,enc=0,drive=0;
@@ -1426,6 +1554,10 @@ private slots:
     // stopped. The gain ends at its original value (live, not saved).
     void benchTune() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
+        }
         const bool stage=qEnvironmentVariable("DRIVELINK_GUI_BENCH_STAGE_MOCK")=="1";
         auto controllerKey=qEnvironmentVariable("DRIVELINK_GUI_BENCH_TUNE");
         auto targetKey=qEnvironmentVariable("DRIVELINK_GUI_BENCH_TARGET");
@@ -1566,6 +1698,10 @@ private slots:
     // _FROM (0), _TO (0.2), _DURATION (1 s), _MIN_GAIN (0), _APPLY (1).
     void benchIdentify() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
+        }
         const auto controllerKey=qEnvironmentVariable("DRIVELINK_GUI_BENCH_IDENTIFY");
         if(endpoint.isEmpty() || controllerKey.isEmpty()) {
             QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT and DRIVELINK_GUI_BENCH_IDENTIFY to run on a device");

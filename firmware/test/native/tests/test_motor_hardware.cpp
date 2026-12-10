@@ -12,6 +12,7 @@
 #include "core_os/realtime.hpp"
 #include "diag_table.hpp"
 #include "mod_motor/modules.hpp"
+#include "mod_motor/shared_logic.hpp"
 #include "drivelink/protocol/core_codec.hpp"
 #include "drivelink/protocol/gen/type_actuator_pwm_dir.hpp"
 #include "drivelink/protocol/gen/type_feedback_quadrature.hpp"
@@ -33,6 +34,38 @@ using fake_motor_hw::counters;
 constexpr uint8_t kPwm = pwm::kTypeId, kQuad = quad::kTypeId, kPid = 0x20;
 constexpr float kTwoPi = 6.28318530717958647692F;
 
+// A second instantiation of each shared logic, as the aux types will be:
+// the same items, another backend factory (a fixed PWM frequency; a counter
+// with measured timing) and other diag codes.
+std::unique_ptr<mod_motor::hw::PwmDirOutput> openTestPwm(core::InstanceContext &ctx, mod_motor::PwmDirHw &hw) {
+    if (!ctx.bindParam(pwm::kPwmPin, &hw.pwm_pin) || !ctx.bindParam(pwm::kDirPin, &hw.dir_pin) ||
+        !ctx.bindParam(pwm::kPwmFreqHz, &hw.pwm_freq_hz)) { return nullptr; }
+    core_os::Err err = 0;
+    auto out = mod_motor::hw::openPwmDir(hw.pwm_pin, hw.dir_pin, 12345, err);
+    if (!out) { ctx.fail(9, err); }
+    return out;
+}
+std::unique_ptr<mod_motor::hw::QuadratureCounter> openTestQuad(core::InstanceContext &ctx, mod_motor::QuadratureHw &hw) {
+    if (!ctx.bindParam(quad::kPinA, &hw.pin_a) || !ctx.bindParam(quad::kPinB, &hw.pin_b) ||
+        !ctx.bindParam(quad::kPullup, &hw.pullup) || !ctx.bindParam(quad::kGlitchNs, &hw.glitch_ns)) { return nullptr; }
+    core_os::Err err = 0;
+    fake_motor_hw::next_measured = true;
+    auto counter = mod_motor::hw::openQuadrature(hw.pin_a, hw.pin_b, hw.pullup, hw.glitch_ns, err);
+    if (!counter) { ctx.fail(9, err); }
+    return counter;
+}
+const mod_motor::PwmDirTraits kTestPwmTraits{
+    .invert = pwm::kInvert, .duty_limit = pwm::kDutyLimit, .applied_duty = pwm::kAppliedDuty, .forced = pwm::kForced,
+    .driver_fault = codes::actuator_servo_pwm::kDriverFault, .open = openTestPwm};
+const mod_motor::QuadratureTraits kTestQuadTraits{
+    .counts_per_rev = quad::kCountsPerRev, .gear_ratio = quad::kGearRatio, .velocity_cutoff = quad::kVelocityCutoff,
+    .invert = quad::kInvert, .count = quad::kCount, .velocity = quad::kVelocity, .position = quad::kPosition,
+    .read_failed = codes::actuator_pwm_dir::kDriverFault, .open = openTestQuad};
+core::Instance *makeTestPwm(const core::InstanceConfig &) { return mod_motor::createPwmDir(kTestPwmTraits); }
+core::Instance *makeTestQuad(const core::InstanceConfig &) { return mod_motor::createQuadrature(kTestQuadTraits); }
+const core::ModuleType kTestPwmType{pwm::kDesc, makeTestPwm};
+const core::ModuleType kTestQuadType{quad::kDesc, makeTestQuad};
+
 struct Manual {
     Manual() {
         core_os::native::setManualScheduling(true); core_os::native::resetRecordedDiag();
@@ -46,6 +79,8 @@ struct Options {
     bool controller = true;
     core_os::Err pwm_open_error = 0, quadrature_open_error = 0;
     std::vector<core::ParamPair> pwm_extra{}, quadrature_extra{};
+    bool measured_counter = false; ///< the fake counter reports its own sample times (aux-like)
+    bool test_traits = false;      ///< the second instantiations (kTestPwmType, kTestQuadType)
 };
 
 /// loop 0 (1 kHz, real-time), actuator.pwm_dir 0, feedback.quadrature 0 and,
@@ -55,11 +90,12 @@ struct Hw {
     Manual manual;
     core_os::KvStore store;
     core::Core c{core::CoreConfig{}};
-    const std::array<const core::ModuleType *, 3> types{
+    std::array<const core::ModuleType *, 3> types{
         mod_motor::kTypes[0], mod_motor::kHardwareTypes[0], mod_motor::kHardwareTypes[1]};
     double plant_velocity = 0, plant_position = 0;
 
     explicit Hw(Options o = {}) {
+        if (o.test_traits) { types[1] = &kTestPwmType; types[2] = &kTestQuadType; }
         std::vector<core::persist::StoredInstance> layout(o.controller ? 4 : 3);
         const uint8_t type_ids[]{defs::kLoopTypeId, kPwm, kQuad, kPid};
         for (size_t i = 0; i < layout.size(); ++i) {
@@ -78,6 +114,7 @@ struct Hw {
         REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
         fake_motor_hw::fail_next_pwm_open = o.pwm_open_error;
         fake_motor_hw::fail_next_quadrature_open = o.quadrature_open_error;
+        fake_motor_hw::next_measured = o.measured_counter;
         REQUIRE(c.init(types).ok()); REQUIRE(c.boot(core::prepareBoot(store)).ok());
         if (o.controller && !c.instancesFailed()) {
             std::array<core::Ref, 3> inputs{{{kPid, 0, 514}, {kPid, 0, 512}, {kPid, 0, 513}}};
@@ -452,6 +489,125 @@ TEST_CASE("Quadrature feedback scales, inverts across the int32 range and keeps 
     counters[0].count = INT32_MAX; f.c.loop(0).runTick(1); CHECK(f.count() == -INT32_MAX);
     CHECK(std::isfinite(f.get(kQuad, quad::kVelocity)));
     f.c.disarm(); f.c.loop(0).runTick(1); CHECK(f.count() == -INT32_MAX);
+}
+
+TEST_CASE("A counter with measured timing: dt between its samples, stale samples skipped") {
+    Hw f(Options{.controller = false, .quadrature_extra = {{quad::kVelocityCutoff, defs::f32Bits(0.F)}},
+                 .measured_counter = true});
+    REQUIRE(counters[0].measured);
+    counters[0].time_us = 1000; counters[0].count = 0; f.c.loop(0).runTick(1); // primes
+    CHECK(f.get(kQuad, quad::kVelocity) == 0);
+    counters[0].time_us = 3000; counters[0].count = 144; f.c.loop(0).runTick(1);
+    const float v = .1F * kTwoPi / .002F; // 0.1 rev in 2 ms, not in the 1 ms tick
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    // No new sample: the count and the estimate stay, whatever the count reads.
+    counters[0].stale = true; counters[0].count = 999; f.c.loop(0).runTick(3);
+    CHECK(f.count() == 144); CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    CHECK(f.get(kQuad, quad::kPosition) == doctest::Approx(.1F * kTwoPi));
+    // The next fresh sample spans the gap: its own times, not the ticks'.
+    counters[0].stale = false; counters[0].time_us = 7000; counters[0].count = 288; f.c.loop(0).runTick(1);
+    CHECK(f.count() == 288);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(.1F * kTwoPi / .004F));
+}
+
+TEST_CASE("A measured sample not after the previous one becomes the new base, keeping the velocity") {
+    Hw f(Options{.controller = false, .quadrature_extra = {{quad::kVelocityCutoff, defs::f32Bits(0.F)}},
+                 .measured_counter = true});
+    const auto rate = [](float counts, float seconds) { return counts / 1440.F * kTwoPi / seconds; };
+    counters[0].time_us = 1000; counters[0].count = 0; f.c.loop(0).runTick(1); // primes
+    counters[0].time_us = 3000; counters[0].count = 144; f.c.loop(0).runTick(1);
+    const float v = rate(144, .002F);
+    REQUIRE(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    // Backwards (a reset or reordered time base): the count and position
+    // follow, the velocity stays.
+    counters[0].time_us = 2000; counters[0].count = 200; f.c.loop(0).runTick(1);
+    CHECK(f.count() == 200);
+    CHECK(f.get(kQuad, quad::kPosition) == doctest::Approx(200.F / 1440.F * kTwoPi));
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    // The next interval is measured from that sample, time and count alike:
+    // 100 counts in 2 ms, not 156 counts (from 144) in 1 ms (from 3000).
+    counters[0].time_us = 4000; counters[0].count = 300; f.c.loop(0).runTick(1);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(rate(100, .002F)));
+    // The same time again: a new base as well.
+    counters[0].count = 350; f.c.loop(0).runTick(1);
+    CHECK(f.count() == 350);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(rate(100, .002F)));
+    counters[0].time_us = 5000; counters[0].count = 400; f.c.loop(0).runTick(1);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(rate(50, .001F)));
+}
+
+TEST_CASE("A restarted counter's sample re-primes the estimator: the new base, velocity 0") {
+    Hw f(Options{.controller = false, .quadrature_extra = {{quad::kVelocityCutoff, defs::f32Bits(0.F)}},
+                 .measured_counter = true});
+    const auto rate = [](float counts, float seconds) { return counts / 1440.F * kTwoPi / seconds; };
+    counters[0].time_us = 1000; counters[0].count = 0; f.c.loop(0).runTick(1); // primes
+    counters[0].time_us = 3000; counters[0].count = 144; f.c.loop(0).runTick(1);
+    const float v = rate(144, .002F);
+    REQUIRE(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    // An aux reset 50 ms later: the backend continues the count; the logic
+    // must not read 6 counts over 50 ms as a speed, nor keep the old one.
+    counters[0].restart = true; counters[0].time_us = 53000; counters[0].count = 150; f.c.loop(0).runTick(1);
+    CHECK(f.count() == 150);
+    CHECK(f.get(kQuad, quad::kPosition) == doctest::Approx(150.F / 1440.F * kTwoPi));
+    CHECK(f.get(kQuad, quad::kVelocity) == 0.F);
+    // The next interval starts at the restart sample.
+    counters[0].time_us = 55000; counters[0].count = 222; f.c.loop(0).runTick(1);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(rate(72, .002F)));
+}
+
+TEST_CASE("The logic polls each backend once per tick, before its write or read") {
+    Hw f(Options{.controller = false});
+    f.tick(3);
+    CHECK(outputs[0].polls == 3);
+    CHECK(counters[0].polls == 3);
+    CHECK(outputs[0].writes_at_poll + 1 == outputs[0].writes); // the tick's write came after
+    CHECK(counters[0].reads_at_poll + 1 == counters[0].reads);
+    // A failed read still polled first.
+    counters[0].fail_read = true; f.tick();
+    CHECK(counters[0].polls == 4);
+}
+
+TEST_CASE("A counter with nominal timing: a stale tick keeps the measurement and its dt joins the next interval") {
+    Hw f(Options{.controller = false, .quadrature_extra = {{quad::kVelocityCutoff, defs::f32Bits(0.F)}}});
+    REQUIRE_FALSE(counters[0].measured);
+    const auto rate = [](float counts, float seconds) { return counts / 1440.F * kTwoPi / seconds; };
+    counters[0].count = 0; f.c.loop(0).runTick(1); // primes
+    counters[0].count = 144; f.c.loop(0).runTick(1);
+    const float v = rate(144, .001F);
+    REQUIRE(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    counters[0].stale = true; counters[0].count = 999;
+    f.c.loop(0).runTick(1); f.c.loop(0).runTick(1);
+    CHECK(f.count() == 144); CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(v));
+    counters[0].stale = false; counters[0].count = 288; f.c.loop(0).runTick(1);
+    CHECK(f.count() == 288);
+    CHECK(f.get(kQuad, quad::kVelocity) == doctest::Approx(rate(144, .003F))); // 1 ms + 2 ms skipped
+}
+
+TEST_CASE("A second instantiation of the shared logic uses its own backend factory and diag codes") {
+    Hw f(Options{.test_traits = true}); auto &o = outputs[0];
+    REQUIRE_FALSE(f.c.instancesFailed());
+    CHECK(o.pwm_freq_hz == 12345); // its own factory, not the saved 25 kHz
+    CHECK(counters[0].measured);
+    CHECK(o.forced); // forced from creation, as the local type
+    // The controller wires to it through the same interfaces and closes the loop.
+    f.arm(); REQUIRE(f.send(.3F)); f.tick();
+    CHECK(o.effective() == doctest::Approx(.3F)); CHECK_FALSE(o.forced);
+    SUBCASE("a failed write raises the traits' code, not actuator_pwm_dir's") {
+        o.fail_write = true; REQUIRE(f.send(.3F)); f.tick();
+        CHECK(active(codes::actuator_servo_pwm::kDriverFault)); CHECK(o.forced);
+        CHECK(f.c.armStatus() == core::ArmStatus::Fault);
+        o.fail_write = false; f.tick();
+        CHECK_FALSE(active(codes::actuator_servo_pwm::kDriverFault));
+        REQUIRE(f.c.acknowledgeFault().ok());
+    }
+    SUBCASE("a failed read raises the traits' code, not feedback_quadrature's") {
+        counters[0].fail_read = true; f.c.loop(0).runTick(1);
+        CHECK(active(codes::actuator_pwm_dir::kDriverFault));
+        CHECK(std::isnan(f.get(kQuad, quad::kPosition)));
+        counters[0].fail_read = false; f.c.loop(0).runTick(1);
+        CHECK_FALSE(active(codes::actuator_pwm_dir::kDriverFault));
+        REQUIRE(f.c.acknowledgeFault().ok());
+    }
 }
 
 TEST_CASE("A failed encoder read reports NaN, raises ReadFailed and the controller drives zero") {

@@ -29,6 +29,11 @@ class BenchTest(unittest.TestCase):
             patch = mock.patch.object(bench_fw, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+        self.lock_path = self.root / 'hil' / 'bench.lock'
+        environ = mock.patch.dict('os.environ', {'DRIVELINK_BENCH_LOCK': str(self.lock_path)})
+        environ.start()
+        self.addCleanup(environ.stop)
+        self.lock = bench_fw.bench_lock_module()
 
     def run_step(self, name, step, log, verbose):
         self.calls.append(step)
@@ -64,6 +69,38 @@ class BenchTest(unittest.TestCase):
             self.assertIn('SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bench', step.argv)
         self.assertEqual(self.normal_config.read_bytes(), before)
         self.assertIn('COM3', self.calls[-1].argv)
+
+    def test_manual_flash_holds_the_bench_lock_and_respects_owners(self):
+        seen = []
+        original = self.run_step
+
+        def record(name, step, log, verbose):
+            if step.title == 'flash':
+                seen.append(self.lock.read_lock(self.lock_path))
+            return original(name, step, log, verbose)
+
+        self.run_step = record
+        self.assertEqual(self.run_main('normal'), 0)
+        self.assertEqual(seen[0].command, 'bench_fw.py normal')
+        self.assertFalse(self.lock_path.exists())
+        self.calls.clear()
+        with self.lock.BenchLock(self.lock_path, command='hil.py run', pid_alive=lambda _pid: True):
+            with mock.patch.object(self.lock, '_pid_alive', return_value=True), \
+                    mock.patch.object(self.lock.os, 'getpid', return_value=-5):
+                self.assertEqual(self.run_main('normal'), 1)
+        self.assertEqual(self.calls, [])
+
+    def test_pending_recovery_blocks_bench_but_not_the_normal_restore(self):
+        self.lock_path.parent.mkdir(parents=True)
+        record = self.lock.recovery_path(self.lock_path)
+        record.write_text('{}', encoding='utf-8')
+        self.enabled = True
+        self.assertEqual(self.run_main('bench'), 1)
+        self.assertEqual(self.calls, [])
+        self.enabled = False
+        self.assertEqual(self.run_main('normal'), 0)
+        self.assertEqual([s.title for s in self.calls], ['build', 'flash'])
+        self.assertTrue(record.exists())
 
     def test_normal_reconfigures_before_check_and_flash(self):
         self.assertEqual(self.run_main('normal', '--port', 'COM9'), 0)

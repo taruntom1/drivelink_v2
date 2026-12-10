@@ -1,0 +1,21 @@
+# ESP32-S3 aux controller. The board file is a Kconfig choice (main/Kconfig.projbuild):
+# the SPI devkit board by default, sdkconfig.board_i2c for the I2C one.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_FREERTOS_HZ=100
+CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
+# Console on UART0 (the devkit's USB-UART bridge) at 115200: the boot log and
+# the stats lines. The same port flashes the board.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# A hung link task resets the aux: every output then goes back to its reset
+# state (off or high-Z). 1 s, the minimum: the link's own watchdog (polled by
+# that task) can't trip while it hangs, and CONFIGURE's timeout is at most
+# 1000 ms.
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=1
+# The slave interrupts stay in IRAM.
+CONFIG_SPI_SLAVE_ISR_IN_IRAM=y
+CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y

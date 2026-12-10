@@ -15,9 +15,11 @@ the repository root through the file's containing directory.
 | Firmware | [firmware/CLAUDE.md](firmware/CLAUDE.md) |
 | Host | [host/CLAUDE.md](host/CLAUDE.md), [build and usage](host/README.md) |
 | Shared wire library | [protocol/CLAUDE.md](protocol/CLAUDE.md) |
+| Aux controller firmware | [aux_controller/CLAUDE.md](aux_controller/CLAUDE.md), [common README](aux_controller/common/README.md) |
 | Definitions / generator | [docs/protocol/definitions.md](docs/protocol/definitions.md) |
 | New module type | [docs/adding-a-module.md](docs/adding-a-module.md) |
 | Build, validation, bench commands | [docs/development.md](docs/development.md) |
+| HIL automation (bench harness, runner, fixture) | [status](plans/hil_automation/status.md), [design](plans/hil_automation/design.md), [roadmap](plans/hil_automation/roadmap.md) |
 
 ## Cross-area constraints
 
@@ -51,7 +53,11 @@ the repository root through the file's containing directory.
 - Follow the [bench instructions](docs/bench.md) for bare-board checks. A PR runs
   the ones for the affected area when firmware behavior on the device changes
   (not for comments, docs or a new descriptor hash alone). Ask before driving
-  output pins, and restore the configuration. If the
+  output pins and restore the configuration. The A3 runner has standing
+  approval only for GPIOs explicitly declared unconnected in its inventory,
+  with the shared lock held, the matching board clean and disarmed, and an
+  unloaded bench with motor and driver supply off. Direct tests still ask
+  per run. Wired harnesses need Phase C qualification. If the
   port is missing or the board is unresponsive, stop hardware-dependent work,
   report the blocker and pending checks, and continue independent work. A
   missing board, motor or sensor does not block a PR: the check becomes deferred.

@@ -250,8 +250,15 @@ namespace {
 std::atomic<bool> s_reset_was_crash{false};
 std::atomic<uint32_t> s_crash_count{0};
 std::atomic<uint32_t> s_reboots{0};
+std::atomic<uint64_t> s_fw_version{0}; // major << 32 | minor << 16 | patch
 
 } // namespace
+
+FirmwareVersion firmwareVersion()
+{
+    const uint64_t v = s_fw_version.load();
+    return {static_cast<uint16_t>(v >> 32U), static_cast<uint16_t>(v >> 16U), static_cast<uint16_t>(v)};
+}
 
 bool resetWasCrash()
 {
@@ -286,6 +293,12 @@ void setResetWasCrash(bool crash)
 uint32_t rebootCount()
 {
     return s_reboots.load();
+}
+
+void setFirmwareVersion(FirmwareVersion version)
+{
+    s_fw_version.store((static_cast<uint64_t>(version.major) << 32U) | (static_cast<uint64_t>(version.minor) << 16U) |
+                       version.patch);
 }
 
 void resetBootInfo()

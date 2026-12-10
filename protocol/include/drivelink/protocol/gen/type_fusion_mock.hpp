@@ -182,6 +182,7 @@ inline constexpr TypeDesc kDesc{
     .type_id = kTypeId,
     .loops = loopMask(LoopClass::Realtime, LoopClass::NonRealtime),
     .items = kItems,
+    .emergency_stop = false,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of fusion.mock share an id");

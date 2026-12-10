@@ -9,7 +9,7 @@
 
 namespace rtos_util {
 
-/// A periodic esp_timer whose only job is to wake a StoppableTask.
+/// An esp_timer whose only job is to wake a StoppableTask.
 ///
 /// The timer uses task dispatch (`ESP_TIMER_TASK`) with
 /// `skip_unhandled_events`, and its callback does nothing but
@@ -18,7 +18,7 @@ namespace rtos_util {
 /// periods that elapsed since it last woke (plus one for a stop request).
 ///
 /// Lifecycle:
-///   create() -> start() / setPeriod() / stop() (any order, repeatedly)
+///   create() -> start() / startOnce() / setPeriod() / stop()
 ///   -> destroy() (or the destructor).
 ///
 /// `destroy()` waits out a callback that the esp_timer task has already
@@ -46,6 +46,10 @@ public:
     /// the new period. @return ESP_ERR_INVALID_STATE if not created,
     /// ESP_ERR_INVALID_ARG if `period_us` is 0, or the esp_timer error.
     esp_err_t start(uint32_t period_us);
+
+    /// Wake once after delay_us. Replaces any previously scheduled wake.
+    /// Returns errors to the caller without logging.
+    esp_err_t startOnce(uint32_t delay_us);
 
     /// Change the period. Restarts the timer if it is running; otherwise the
     /// new period is used by the next start(). On error the old period stays.

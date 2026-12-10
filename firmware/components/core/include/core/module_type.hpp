@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "drivelink/protocol/defs.hpp"
@@ -27,6 +28,8 @@ struct ModuleType {
     /// Make an instance, or return nullptr. Called at boot only; may
     /// allocate. The core owns the result and deletes it.
     Instance *(*create)(const InstanceConfig &cfg);
+    /// Object and driver heap allowance. Zero uses core's default.
+    size_t ram_bytes = 0;
 };
 
 } // namespace core

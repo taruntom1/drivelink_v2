@@ -28,7 +28,7 @@ public:
         : m_encoder(static_cast<gpio_num_t>(pin_a), static_cast<gpio_num_t>(pin_b), glitch_ns,
                     rotary_encoder_hal::Encoder::Options{.pullup = pullup}) {}
     core_os::Err initError() const { return m_encoder.initError(); }
-    core_os::Err read(int32_t &count) override { return m_encoder.readCount(count); }
+    core_os::Err read(QuadratureSample &sample) override { return m_encoder.readCount(sample.count); }
 
 private:
     rotary_encoder_hal::Encoder m_encoder;

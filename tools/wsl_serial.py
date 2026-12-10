@@ -29,11 +29,16 @@ import argparse
 from dataclasses import dataclass
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import time
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'host' / 'test'))
+from bench.lock import LOCK_ENV, OWNER_ENV, BenchLock, BenchLockError, require_recovered
 
 
 VID_PID = '1a86:55d3'
@@ -299,8 +304,11 @@ def cmd_run(ctx, command):
                 print(f'DRY RUN: {ENV_TTY}={tty} {subprocess.list2cmdline(command)}')
                 code = OK
             else:
+                # The lend's lock token reaches the command (and WSL), so bench
+                # scripts it runs are not refused by this lend's own lock.
+                shared = [ENV_TTY, OWNER_ENV, *([f'{LOCK_ENV}/p'] if os.environ.get(LOCK_ENV) else [])]
                 env = {**os.environ, ENV_TTY: tty,
-                       'WSLENV': ':'.join(filter(None, [os.environ.get('WSLENV'), ENV_TTY]))}
+                       'WSLENV': ':'.join(filter(None, [os.environ.get('WSLENV'), *shared]))}
                 code = subprocess.call(command, env=env)
         except ToolError as error:
             print(f'ERROR: {error}', file=sys.stderr)
@@ -358,10 +366,25 @@ def main(argv=None):
             return cmd_attach(ctx)
         if args.mode == 'detach':
             return cmd_detach(ctx)
-        return cmd_run(ctx, args.command)
+        if ctx.dry_run:
+            return cmd_run(ctx, args.command)
+        with BenchLock() as lock:
+            require_recovered(lock.path)
+            previous = os.environ.get(OWNER_ENV)
+            os.environ[OWNER_ENV] = lock.info.token
+            try:
+                return cmd_run(ctx, args.command)
+            finally:
+                if previous is None:
+                    os.environ.pop(OWNER_ENV, None)
+                else:
+                    os.environ[OWNER_ENV] = previous
     except ToolError as error:
         print(f'ERROR: {error}', file=sys.stderr)
         return error.code
+    except (BenchLockError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f'ERROR: {error}', file=sys.stderr)
+        return REFUSED
     except KeyboardInterrupt:
         print('interrupted', file=sys.stderr)
         return INTERRUPTED

@@ -1,5 +1,6 @@
 #include "mod_servo/modules.hpp"
 #include "mod_servo/hardware.hpp"
+#include "mod_servo/shared_logic.hpp"
 #include "core/instance.hpp"
 #include "core/ram_estimate.hpp"
 #include "core_os/atomics.hpp"
@@ -48,7 +49,26 @@ uint32_t pulseUsToTicks(float pulse_us, uint16_t pwm_freq_hz, uint32_t resolutio
     return static_cast<uint32_t>(raw);
 }
 
-/// actuator.servo_pwm: a standalone directly-commanded positional RC PWM servo.
+/// The local type's hardware: a GPIO pin on the LEDC backend.
+std::unique_ptr<hw::ServoOutput> openLocal(core::InstanceContext &ctx, ServoHw &hw, uint16_t pwm_freq_hz)
+{
+    if (!ctx.bindParam(d::kPwmPin, &hw.pwm_pin)) {
+        return nullptr;
+    }
+    if (hw.pwm_pin == defs::kNoGpio) {
+        ctx.fail(kStartStagePin, -1);
+        return nullptr;
+    }
+    core_os::Err err = core_os::kOk;
+    auto out = hw::openServoPwm(hw.pwm_pin, pwm_freq_hz, err);
+    if (!out) {
+        ctx.fail(kStartStageDriver, err != core_os::kOk ? err : -1);
+    }
+    return out;
+}
+
+/// A standalone directly-commanded positional RC PWM servo: the logic of
+/// actuator.servo_pwm, for any type with its traits.
 ///
 /// The hardware output starts forced low. While disarmed or after an
 /// emergencyStop(), the output follows `disarm_mode` (`stop_pwm` forces low;
@@ -60,59 +80,55 @@ uint32_t pulseUsToTicks(float pulse_us, uint16_t pwm_freq_hz, uint32_t resolutio
 /// emergency stop bumps `m_stop_epoch` and closes `m_stopped` before touching
 /// hardware; active writes and ARM releases check `m_stop_epoch` afterward so a
 /// monitor stop is never undone by a racing loop write or release.
-class ServoPwm final : public core::Instance {
+class ServoPwmLogic final : public core::Instance {
 public:
-    ~ServoPwm() override
+    explicit ServoPwmLogic(const ServoTraits &traits) : m_traits(traits) {}
+
+    ~ServoPwmLogic() override
     {
         if (m_out) {
             (void)m_out->stop();
             m_out.reset();
         }
         if (m_config_diag_raised) {
-            core_os::clearDiag(codes::kConfigInvalid, m_instance);
+            core_os::clearDiag(m_traits.config_invalid, m_instance);
             m_config_diag_raised = false;
         }
         if (m_fault_raised.exchange(false, std::memory_order_seq_cst)) {
-            core_os::clearDiag(codes::kDriverFault, m_instance);
+            core_os::clearDiag(m_traits.driver_fault, m_instance);
         }
     }
 
     bool start(core::InstanceContext &ctx) override
     {
         m_instance = ctx.instanceId();
+        const ServoTraits &t = m_traits;
         const bool bound =
-            ctx.bindParam(d::kPwmPin, &m_pwm_pin) &&
-            ctx.bindParam(d::kPwmFreqHz, &m_pwm_freq_hz) &&
-            ctx.bindParam(d::kMinPulseUs, &m_min_pulse_us, &onConfigChanged) &&
-            ctx.bindParam(d::kMaxPulseUs, &m_max_pulse_us, &onConfigChanged) &&
-            ctx.bindParam(d::kMinAngle, &m_min_angle, &onConfigChanged) &&
-            ctx.bindParam(d::kMaxAngle, &m_max_angle, &onConfigChanged) &&
-            ctx.bindParam(d::kLimitMin, &m_limit_min, &onConfigChanged) &&
-            ctx.bindParam(d::kLimitMax, &m_limit_max, &onConfigChanged) &&
-            ctx.bindParam(d::kInvert, &m_invert, &onConfigChanged) &&
-            ctx.bindParam(d::kDisarmMode, &m_disarm_mode, &onConfigChanged) &&
-            ctx.bindParam(d::kParkPosition, &m_park_position, &onConfigChanged) &&
-            ctx.bindParam(d::kTrim, &m_trim, &onConfigChanged) &&
-            ctx.bindParam(d::kMaxSpeed, &m_max_speed) &&
-            ctx.bindSignal(d::kTargetPosition, &m_sig_target_position) &&
-            ctx.bindSignal(d::kAppliedPosition, &m_sig_applied_position) &&
-            ctx.bindSignal(d::kAppliedPulseUs, &m_sig_applied_pulse_us) &&
-            ctx.bindSignal(d::kOutputActive, &m_sig_output_active) &&
-            ctx.bindSignal(d::kWaitingForCommand, &m_sig_waiting_for_command) &&
-            ctx.bindInput(d::kPositionSp, &m_position_sp, &m_position_receipt_us);
+            ctx.bindParam(t.pwm_freq_hz, &m_pwm_freq_hz) &&
+            ctx.bindParam(t.min_pulse_us, &m_min_pulse_us, &onConfigChanged) &&
+            ctx.bindParam(t.max_pulse_us, &m_max_pulse_us, &onConfigChanged) &&
+            ctx.bindParam(t.min_angle, &m_min_angle, &onConfigChanged) &&
+            ctx.bindParam(t.max_angle, &m_max_angle, &onConfigChanged) &&
+            ctx.bindParam(t.limit_min, &m_limit_min, &onConfigChanged) &&
+            ctx.bindParam(t.limit_max, &m_limit_max, &onConfigChanged) &&
+            ctx.bindParam(t.invert, &m_invert, &onConfigChanged) &&
+            ctx.bindParam(t.disarm_mode, &m_disarm_mode, &onConfigChanged) &&
+            ctx.bindParam(t.park_position, &m_park_position, &onConfigChanged) &&
+            ctx.bindParam(t.trim, &m_trim, &onConfigChanged) &&
+            ctx.bindParam(t.max_speed, &m_max_speed) &&
+            ctx.bindSignal(t.target_position, &m_sig_target_position) &&
+            ctx.bindSignal(t.applied_position, &m_sig_applied_position) &&
+            ctx.bindSignal(t.applied_pulse_us, &m_sig_applied_pulse_us) &&
+            ctx.bindSignal(t.output_active, &m_sig_output_active) &&
+            ctx.bindSignal(t.waiting_for_command, &m_sig_waiting_for_command) &&
+            ctx.bindInput(t.position_sp, &m_position_sp, &m_position_receipt_us);
         if (!bound) {
-            return false;
-        }
-        if (m_pwm_pin == defs::kNoGpio) {
-            ctx.fail(kStartStagePin, -1);
             return false;
         }
         // Acquire hardware last: an instance that fails before this holds no
         // LEDC channel or timer.
-        core_os::Err err = core_os::kOk;
-        m_out = hw::openServoPwm(m_pwm_pin, m_pwm_freq_hz, err);
+        m_out = t.open(ctx, m_hw, m_pwm_freq_hz);
         if (!m_out) {
-            ctx.fail(kStartStageDriver, err != core_os::kOk ? err : -1);
             return false;
         }
         const uint32_t res_bits = m_out->resolutionBits();
@@ -120,10 +136,32 @@ public:
 
         recomputeConfig();
         applyInitialDisarmOutput();
+        publishFallback();
         return true;
     }
 
     void tick(const core::TickContext &t) override
+    {
+        m_out->poll();
+        tickOutput(t);
+        publishFallback();
+    }
+
+    void onArmTransition(bool armed) override
+    {
+        armTransition(armed);
+        publishFallback();
+    }
+
+    void emergencyStop() override
+    {
+        if (m_out) {
+            applyEmergencyOutput();
+        }
+    }
+
+private:
+    void tickOutput(const core::TickContext &t)
     {
         if (m_stopped.load(std::memory_order_acquire)) {
             tickStopped();
@@ -194,7 +232,16 @@ public:
         m_sig_waiting_for_command = false;
     }
 
-    void onArmTransition(bool armed) override
+public:
+    core::Status runAction(uint16_t id, const core::ActionArgs &in, core::ActionOut &out) override
+    {
+        const core::Status status = action(id, in, out);
+        publishFallback();
+        return status;
+    }
+
+private:
+    void armTransition(bool armed)
     {
         m_armed = armed;
         m_boundary_us = 0;
@@ -244,22 +291,15 @@ public:
         }
     }
 
-    void emergencyStop() override
+    core::Status action(uint16_t id, const core::ActionArgs &, core::ActionOut &)
     {
-        if (m_out) {
-            applyEmergencyOutput();
-        }
-    }
-
-    core::Status runAction(uint16_t id, const core::ActionArgs &, core::ActionOut &) override
-    {
-        if (id != d::kRelease && id != d::kPark) {
+        if (id != m_traits.release && id != m_traits.park) {
             return core::Status::fail(core::Result::InvalidArgument, core::Detail::UnknownRef);
         }
         if (!m_armed || m_stopped.load(std::memory_order_acquire)) {
             return core::Status::fail(core::Result::NotArmed, core::Detail::WrongState);
         }
-        if (id == d::kRelease) {
+        if (id == m_traits.release) {
             const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
             const core_os::Err err = m_out->stop();
             if (err != core_os::kOk) {
@@ -290,7 +330,7 @@ public:
             m_sig_waiting_for_command = true;
             return core::Status::success();
         }
-        // id == d::kPark
+        // id == m_traits.park
         m_target_pos = clampedParkPosition();
         m_waiting = false;
         m_has_target = true;
@@ -298,10 +338,27 @@ public:
         return core::Status::success();
     }
 
-private:
     static void onConfigChanged(void *self, uint16_t)
     {
-        static_cast<ServoPwm *>(self)->recomputeConfig();
+        static_cast<ServoPwmLogic *>(self)->recomputeConfig();
+    }
+
+    /// The pulse an aux applies when its watchdog trips (design §4.4): the
+    /// park pulse when hold_park is active, the config is valid and there is
+    /// no DriverFault; otherwise 0 (stop pulses). Loop only: called after
+    /// start, every tick, every arm transition and every action, and passed
+    /// to the backend only when it changed, so a fault raised by the monitor
+    /// reaches it at the loop's next tick, before the next frame.
+    void publishFallback()
+    {
+        const bool park = m_hold_park.load(std::memory_order_acquire) &&
+            !m_config_invalid.load(std::memory_order_acquire) &&
+            !m_fault_raised.load(std::memory_order_acquire);
+        const uint32_t ticks = park ? m_park_ticks.load(std::memory_order_acquire) : 0U;
+        if (ticks != m_fallback_ticks) {
+            m_fallback_ticks = ticks;
+            m_out->setFallback(ticks);
+        }
     }
 
     bool checkConfig() const
@@ -364,7 +421,7 @@ private:
         if (!valid) {
             if (!m_config_diag_raised) {
                 m_config_diag_raised = true;
-                core_os::raiseDiag(codes::kConfigInvalid, m_instance);
+                core_os::raiseDiag(m_traits.config_invalid, m_instance);
             }
             if (m_out && m_stopped.load(std::memory_order_acquire)) {
                 (void)m_out->stop();
@@ -372,7 +429,7 @@ private:
             }
         } else if (m_config_diag_raised) {
             m_config_diag_raised = false;
-            core_os::clearDiag(codes::kConfigInvalid, m_instance);
+            core_os::clearDiag(m_traits.config_invalid, m_instance);
         }
     }
 
@@ -428,34 +485,41 @@ private:
 
     void tickStopped()
     {
-        const bool hard_stop = !m_hold_park.load(std::memory_order_acquire) ||
-            m_config_invalid.load(std::memory_order_acquire) ||
-            m_fault_raised.load(std::memory_order_acquire);
-        if (hard_stop) {
+        const bool park_mode = m_hold_park.load(std::memory_order_acquire) &&
+            !m_config_invalid.load(std::memory_order_acquire);
+        // Outside hold_park, and in hold_park after a failed stop, stop first.
+        if (!park_mode || m_stop_failed.load(std::memory_order_seq_cst)) {
             const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
             const core_os::Err err = m_out->stop();
             if (err != core_os::kOk) {
                 m_stop_failed.store(true, std::memory_order_seq_cst);
                 updateFault(true);
-            } else {
-                if (m_stop_epoch.load(std::memory_order_seq_cst) == epoch) {
-                    m_stop_failed.store(false, std::memory_order_seq_cst);
-                }
-                updateFault(m_stop_failed.load(std::memory_order_seq_cst));
+                syncStoppedSignals();
+                return;
             }
-            syncStoppedSignals();
-            return;
+            if (m_stop_epoch.load(std::memory_order_seq_cst) == epoch) {
+                m_stop_failed.store(false, std::memory_order_seq_cst);
+            }
+            if (!park_mode || m_stop_failed.load(std::memory_order_seq_cst)) {
+                updateFault(m_stop_failed.load(std::memory_order_seq_cst));
+                syncStoppedSignals();
+                return;
+            }
+            // hold_park: the stop worked; the park write below decides the fault.
         }
 
-        // Disarmed in hold_park with valid config and no fault: keep park pulse
-        // updated (e.g. if trim or park_position changed while disarmed).
+        // Disarmed in hold_park with valid config: keep the park pulse updated
+        // (e.g. if trim or park_position changed while disarmed). A DriverFault
+        // clears only when this write succeeds, so it stays raised (and the
+        // output stopped) while the write keeps failing, instead of clearing
+        // on every successful stop.
         const float park_pos = clampedParkPosition();
         const float park_pulse = angleToPulseUs(park_pos);
         const uint32_t ticks = pulseUsToTicks(park_pulse, m_pwm_freq_hz, m_resolution_bits);
         const uint32_t epoch = m_stop_epoch.load(std::memory_order_seq_cst);
         const core_os::Err err = m_out->writeDuty(ticks);
         if (err != core_os::kOk) {
-            raiseFault();
+            updateFault(true);
             applyEmergencyOutput(true);
             syncStoppedSignals();
             return;
@@ -584,7 +648,7 @@ private:
     void raiseFault()
     {
         m_fault_raised.store(true, std::memory_order_seq_cst);
-        core_os::raiseDiag(codes::kDriverFault, m_instance);
+        core_os::raiseDiag(m_traits.driver_fault, m_instance);
     }
 
     /// Loop side: DriverFault stays active until a tick whose hardware call
@@ -596,12 +660,15 @@ private:
                 raiseFault();
             }
         } else if (m_fault_raised.exchange(false, std::memory_order_seq_cst)) {
-            core_os::clearDiag(codes::kDriverFault, m_instance);
+            core_os::clearDiag(m_traits.driver_fault, m_instance);
             if (m_stop_failed.load(std::memory_order_seq_cst)) {
                 raiseFault();
             }
         }
     }
+
+    const ServoTraits &m_traits;
+    ServoHw m_hw; // the type's bound hardware params
 
     // Cross-thread state (loop + monitor).
     std::unique_ptr<hw::ServoOutput> m_out; // set in start(), immutable after
@@ -616,7 +683,7 @@ private:
     // Setup / bound parameters (loop-owned after start()).
     uint8_t m_instance = 255;
     uint32_t m_resolution_bits = hw::kDutyResolutionBits;
-    uint8_t m_pwm_pin = defs::kNoGpio;
+    uint32_t m_fallback_ticks = 0; // the last value given to setFallback (loop-owned)
     uint16_t m_pwm_freq_hz = 50;
     uint16_t m_min_pulse_us = 1000;
     uint16_t m_max_pulse_us = 2000;
@@ -653,15 +720,46 @@ private:
     bool m_sig_waiting_for_command = false;
 };
 
-static_assert(sizeof(ServoPwm) + 128 <= core::kModuleRamBytes,
-              "ServoPwm plus HAL state must fit inside core::kModuleRamBytes");
+static_assert(sizeof(ServoPwmLogic) + 128 <= core::kModuleRamBytes,
+              "ServoPwmLogic plus HAL state must fit inside core::kModuleRamBytes");
 
 core::Instance *make(const core::InstanceConfig &)
 {
-    return new ServoPwm;
+    return createServoPwm(kServoPwmTraits);
 }
 
 } // namespace
+
+const ServoTraits kServoPwmTraits{
+    .pwm_freq_hz = d::kPwmFreqHz,
+    .min_pulse_us = d::kMinPulseUs,
+    .max_pulse_us = d::kMaxPulseUs,
+    .min_angle = d::kMinAngle,
+    .max_angle = d::kMaxAngle,
+    .limit_min = d::kLimitMin,
+    .limit_max = d::kLimitMax,
+    .invert = d::kInvert,
+    .disarm_mode = d::kDisarmMode,
+    .park_position = d::kParkPosition,
+    .trim = d::kTrim,
+    .max_speed = d::kMaxSpeed,
+    .target_position = d::kTargetPosition,
+    .applied_position = d::kAppliedPosition,
+    .applied_pulse_us = d::kAppliedPulseUs,
+    .output_active = d::kOutputActive,
+    .waiting_for_command = d::kWaitingForCommand,
+    .position_sp = d::kPositionSp,
+    .release = d::kRelease,
+    .park = d::kPark,
+    .driver_fault = codes::kDriverFault,
+    .config_invalid = codes::kConfigInvalid,
+    .open = openLocal,
+};
+
+core::Instance *createServoPwm(const ServoTraits &traits)
+{
+    return new ServoPwmLogic(traits);
+}
 
 const core::ModuleType kServoPwmType{d::kDesc, make};
 

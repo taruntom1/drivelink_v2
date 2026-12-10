@@ -51,6 +51,7 @@ namespace
 {
 using drivelink_hardware::test::Harness;
 using drivelink_hardware::test::HarnessError;
+using drivelink_hardware::test::WheelLayout;
 using hardware_interface::return_type;
 using LifecycleState = lifecycle_msgs::msg::State;
 using Clock = std::chrono::steady_clock;
@@ -398,11 +399,12 @@ class Integration : public ::testing::Test
   protected:
     // TCP vdev by default; IntegrationPty serves it on a PTY, which survives a reboot.
     virtual bool pty() const { return false; }
+    virtual WheelLayout wheels() const { return WheelLayout::Mock; }
     void SetUp() override
     {
         try
         {
-            h = Harness::start(pty());
+            h = Harness::start(pty(), wheels());
         }
         catch (const HarnessError &e)
         {
@@ -517,6 +519,12 @@ class IntegrationPty : public Integration
 {
   protected:
     bool pty() const override { return true; }
+};
+
+class IntegrationAux : public Integration, public testing::WithParamInterface<WheelLayout>
+{
+  protected:
+    WheelLayout wheels() const override { return GetParam(); }
 };
 
 std::chrono::milliseconds since(Clock::time_point start)
@@ -1047,6 +1055,42 @@ TEST_F(Integration, DutyClaimSetsOpenLoop)
     EXPECT_LT(mean, 3.2);
     EXPECT_FALSE(r.failed()) << r.failure();
 }
+
+// The same joint mapping on raw-I/O and closed-loop aux controllers.
+TEST_P(IntegrationAux, ClaimArmsAndVelocityMovesTheAuxPlant)
+{
+    ASSERT_NO_FATAL_FAILURE(upCommanded());
+    Rm &r = *rm;
+    ASSERT_TRUE(r.switchTo({kLeftVel, kRightVel}, {})) << "the claim was refused; state " << r.stateLabel();
+    EXPECT_TRUE(h->waitArm(true).arm_state == 1);
+
+    const double p0 = state(r, "left_wheel/position");
+    ASSERT_TRUE(r.command(kLeftVel, 3.0));
+    ASSERT_TRUE(r.command(kRightVel, 3.0));
+    ASSERT_TRUE(waitFor([&] { return state(r, "left_wheel/position") > p0 + 1.0; }, 4s))
+        << "the left wheel's position did not increase: " << state(r, "left_wheel/position") << " from " << p0;
+    EXPECT_NEAR(meanOver(r, "left_wheel/velocity", 500ms), 3.0, 0.45) << "left velocity";
+    EXPECT_NEAR(meanOver(r, "right_wheel/velocity", 500ms), 3.0, 0.45) << "right velocity";
+    EXPECT_FALSE(r.failed()) << r.failure();
+
+    const bool closed_loop = wheels() == WheelLayout::ClosedLoopAux;
+    if (closed_loop) { EXPECT_FALSE(h->auxOutputsOff(1)) << "neither simulated motor is producing output"; }
+    ASSERT_TRUE(r.release({kLeftVel, kRightVel}));
+    EXPECT_NO_THROW(h->waitArm(false));
+    EXPECT_TRUE(r.waitCycles(30));
+    if (closed_loop) {
+        unsigned sequence = 1;
+        EXPECT_TRUE(waitFor([&] { return h->auxOutputsOff(++sequence); }, 2s))
+            << "simulated PWM duty or driver enable remained on";
+    }
+    EXPECT_FALSE(r.failed()) << "releasing the claims failed the component: " << r.failure();
+}
+
+INSTANTIATE_TEST_SUITE_P(AuxWheelLayouts, IntegrationAux,
+    testing::Values(WheelLayout::RawAux, WheelLayout::ClosedLoopAux),
+    [](const testing::TestParamInfo<WheelLayout> &info) {
+        return info.param == WheelLayout::RawAux ? "RawIO" : "ClosedLoop";
+    });
 
 TEST_F(Integration, NaNIsSentAsHold)
 {

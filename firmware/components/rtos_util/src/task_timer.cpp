@@ -55,14 +55,37 @@ esp_err_t TaskTimer::start(uint32_t period_us)
         return ESP_ERR_INVALID_ARG;
     }
 
+    if (isRunning() && periodUs() == 0U) {
+        // esp_timer_restart preserves the timer's mode.
+        const esp_err_t err = stop();
+        if (err != ESP_OK) {
+            return err;
+        }
+    }
     const esp_err_t err = isRunning() ? esp_timer_restart(m_timer, period_us)
-                                      : esp_timer_start_periodic(m_timer, period_us);
+                                     : esp_timer_start_periodic(m_timer, period_us);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "%s: start at %" PRIu32 " us failed: %s", m_name, period_us, esp_err_to_name(err));
         return err;
     }
     m_period_us.store(period_us, std::memory_order_relaxed);
     return ESP_OK;
+}
+
+esp_err_t TaskTimer::startOnce(uint32_t delay_us)
+{
+    if (m_timer == nullptr) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (delay_us == 0U) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const esp_err_t stopped = esp_timer_stop(m_timer);
+    if (stopped != ESP_OK && stopped != ESP_ERR_INVALID_STATE) {
+        return stopped;
+    }
+    m_period_us.store(0U, std::memory_order_relaxed);
+    return esp_timer_start_once(m_timer, delay_us);
 }
 
 esp_err_t TaskTimer::setPeriod(uint32_t period_us)

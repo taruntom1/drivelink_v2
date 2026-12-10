@@ -82,6 +82,7 @@ struct World {
     std::map<int, core::Instance *> objects; ///< every created module, by key()
     std::vector<int> fail_start;             ///< keys whose start() fails (wiring types)
     std::vector<int> tick_log;               ///< ids of ticked instances, in order (key())
+    std::vector<int> end_tick;               ///< FullModule keys that opt in to endTick() (logged as -key)
     std::vector<int> create_log;             ///< ids of created instances, in order
     std::mutex log_mutex;                    ///< the two loop threads both tick
 };
@@ -115,6 +116,7 @@ inline void reset()
     w.created.clear();
     w.objects.clear();
     w.fail_start.clear();
+    w.end_tick.clear();
     w.tick_log.clear();
     w.tick_log.reserve(4096);
     w.create_log.clear();
@@ -130,6 +132,10 @@ public:
     {
         hook_ids.reserve(128);
         boot_actuator = ctx.param(fx::kActuator);
+        const int key = (m_type << 8) | m_inst;
+        if (std::find(world().end_tick.begin(), world().end_tick.end(), key) != world().end_tick.end()) {
+            ctx.wantEndTick();
+        }
         const StartMode mode = world().mode;
         if (mode == StartMode::FailStage) {
             ctx.fail(7, -3);
@@ -166,6 +172,13 @@ public:
         last_elapsed = t.elapsed;
     }
 
+    void endTick(const core::TickContext &t) override
+    {
+        logTick(-((m_type << 8) | m_inst));
+        end_tick_elapsed = t.elapsed;
+        if (end_tick_position != 0.0f) { position = end_tick_position; }
+    }
+
     static void onChange(void *self, uint16_t id)
     {
         auto *m = static_cast<FullModule *>(self);
@@ -194,6 +207,8 @@ public:
     int ticks = 0;
     float last_dt = 0.0f;
     uint32_t last_elapsed = 0;
+    uint32_t end_tick_elapsed = 0;
+    float end_tick_position = 0.0f; ///< nonzero: endTick() writes it to `position`
     std::vector<uint16_t> hook_ids;
     float hook_saw_gain = 0.0f;
     uint8_t hook_saw_level = 0;

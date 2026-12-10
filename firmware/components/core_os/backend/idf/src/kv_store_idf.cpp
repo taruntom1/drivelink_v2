@@ -9,6 +9,7 @@
 #include "core_os/boot_info.hpp"
 #include "core_os/kv_store.hpp"
 #include "core_os/one_shot.hpp"
+#include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_err.h"
 #include "esp_log.h"
@@ -170,6 +171,28 @@ void storeCrashCount(uint32_t count)
 void reboot()
 {
     esp_restart();
+}
+
+FirmwareVersion firmwareVersion()
+{
+    // PROJECT_VER is the root VERSION, possibly with a pre-release or build
+    // suffix ("0.4.0-dev+g1234"): read the three leading numbers.
+    const char *p = esp_app_get_description()->version;
+    uint16_t parts[3] = {0, 0, 0};
+    for (uint16_t &part : parts) {
+        uint32_t value = 0;
+        while (*p >= '0' && *p <= '9') {
+            value = value * 10U + static_cast<uint32_t>(*p - '0');
+            value = value > 0xFFFFU ? 0xFFFFU : value;
+            ++p;
+        }
+        part = static_cast<uint16_t>(value);
+        if (*p != '.') {
+            break;
+        }
+        ++p;
+    }
+    return {parts[0], parts[1], parts[2]};
 }
 
 // -- OneShotTimer ----------------------------------------------------------------

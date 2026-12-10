@@ -13,6 +13,11 @@ where they differ.
       and sources, with units, ranges, enums and flags (`reboot_required`,
       `locked_while_armed`, `testgen`, `tune`, GPIO pins, `ref` wiring and its
       order). The format is in [protocol/definitions.md](protocol/definitions.md).
+- [ ] An `actuator.*` type is on the core's emergency-stop list implicitly:
+      the watchdog, loop-stall and Shutdown paths call its `emergencyStop()`.
+      Another type that drives an output (a controller whose outputs leave
+      the device) sets `emergency_stop: true`, and then keeps the actuators'
+      `emergencyStop` concurrency contract ([core README](../firmware/components/core/README.md#loop-execution-and-safety)).
 - [ ] For a controller, mark its gains `tune: true` (live numeric params) so the
       GUI's Tune page shows them, and an enum that selects which gains act
       (such as a mode) `tune: true` as well. The Tune page needs no code for
@@ -68,10 +73,10 @@ never renumber or reuse it.
 - [ ] Allocate and claim hardware (pins, pools, buses) only in `start()`, bind
       first and take hardware last, and release everything in the destructor.
       GPIO params go through the core's pin policy.
-- [ ] If one instance can allocate more than `kModuleRamBytes` (object and driver
-      handles), raise it in
-      [ram_estimate.hpp](../firmware/components/core/include/core/ram_estimate.hpp):
-      the core's RAM check counts that much per module.
+- [ ] If one instance can allocate more than `kModuleRamBytes` (object,
+      buffers and driver handles), declare its allowance in
+      [ModuleType](../firmware/components/core/include/core/module_type.hpp).
+      The core counts it when checking pending layouts.
 - [ ] Export its `core::ModuleType` and add it to `kModuleTypes` in
       `firmware/main/main.cpp`. A pure type may also be registered by the vdev
       (`host/vdev/src/main.cpp`).
@@ -84,6 +89,22 @@ never renumber or reuse it.
 
 - [ ] `python tools/validate.py --only gen native fw fw-nolog` and the [other checks
       for what you touched](development.md#checks-before-a-pr) pass.
+- [ ] Verify descriptor-driven conformance (`host/test/hil/test_conformance.py`)
+      covers the new module on `vdev` (`host-hil-vdev` in `host-win`/`host-linux`)
+      and on the bench (`python tools/hil.py run --suite bare --only test_conformance`).
+      In `host/test/hil/_conformance.py`:
+      - Register the type in the vdev, or list it in `EXPECTED_UNREGISTERED` for
+        that target with a reason. An unlisted unregistered type fails the run.
+      - Classify every 0-arg action without a blob in `ACTION_POLICY`: `Run`
+        with the refusals a disarmed bare board may return, or `Skip` with a
+        reason. An unclassified action fails the run.
+      - If it needs hardware or a peer that a bare bench lacks, add the type
+        with its reason to `BENCH_EXCLUSIONS`.
+
+      Add a dedicated HIL test under `host/test/hil/` when behavior needs more
+      than descriptor conformance. Map any new firmware component directory,
+      and any new smoke script under `host/test/`, in `AFFECTED_RULES` inside
+      `tools/hil.py`.
 - [ ] On a bare board, an instance can be added, configured, saved and
       reloaded, and a missing device fails cleanly (`InitFailed`, ARM refused).
 - [ ] Checks that need the real hardware get a script with a mock mode and a

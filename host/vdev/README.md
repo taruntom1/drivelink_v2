@@ -26,10 +26,24 @@ None of these options affect hardware firmware.
 
 - The real core services, generated mock definitions and loop threads, including the factory layout, safe mode, arming, heartbeat and command monitor, mock emergency force, capture, the per-loop test generator and core events. There is no host-specific module table.
 - `mod_mock` modules: `actuator.mock` and `feedback.mock` with plant parameters (deadband, saturation, optional one-tick delay, seeded encoder noise), `imu.mock` on the shared IMU state and calibration codec, `fusion.mock`, the real `controller.cascade_pid`, and `actuator.servo_pwm` over a simulated 8-channel / 4-timer LEDC backend. vdev does not register `imu.bno055`, `actuator.pwm_dir` or `feedback.quadrature`.
+- Aux controllers (see [Aux controllers](#aux-controllers)): `bus.sim`, `link.aux` and the aux raw-I/O types `actuator.aux_pwm_dir`, `feedback.aux_quadrature` and `actuator.aux_servo_pwm`.
 - The link settings, the trial, its timeout and LINK_CONFIRM, stored in the state directory like on a device.
 - Core v12, time v1, status and diag v3. CPU load reports 255 (unavailable). Diagnostics use fixed 254-slot identities and a bounded record queue; control loops never allocate them.
 - Time requests use the shared codecs, take RX time at dispatch, and patch TX time and CRC when their queued write begins. Malformed time requests are dropped and counted. See the [time contract](../../docs/protocol/time.md).
 - Native real-time guard violations in loop, controller and mock ticks are counted and reported on stderr. Safe mode starts no loop threads.
+
+## Aux controllers
+
+vdev registers `bus.sim`, the simulated aux bus ([mod_bus](../../firmware/components/mod_bus/README.md)): each `link.aux` node on it gets a simulated aux, the aux firmware's own common code on a built-in ESP32-S3-like board (GPIO 1..18). The node and the aux types (`actuator.aux_pwm_dir`, `feedback.aux_quadrature`, `actuator.aux_servo_pwm`; [mod_aux_link](../../firmware/components/mod_aux_link/README.md)) run as on a device. `bus.sim`'s `present_mask` makes an aux vanish and come back freshly booted, and `loss_permille` drops exchanges. Both sides report vdev's own firmware version, so the link comes up.
+
+A plant thread (`src/aux_plant.cpp`, 1 kHz) moves the encoders: on each simulated aux the k-th encoder channel follows the k-th motor channel, in channel order (the order the aux instances started, which is layout order; a channel the aux opened and then closed keeps its place), as a first-order motor of 2880 counts/s at full duty (2 rev/s at 1440 counts/rev) and a 0.1 s time constant. A count the plant did not write (a freshly booted aux) restarts it from that count, at rest. Servo pulses have no plant. The host suite's `host-aux` (`host/test/aux_smoke.py`) drives it end to end.
+
+`controller.aux_cascade_pid` uses a combined motor and encoder channel.
+Its encoder follows that channel's own motor and the aux's simulated
+control deadlines run between bus exchanges. This lets the same plant
+exercise the controller over a slower I2C connection.
+
+vdev links the shared motor logic for the aux types, so it also has `actuator.pwm_dir`'s and `feedback.quadrature`'s factories, which fail (`src/motor_hw_sim.cpp`); vdev does not register those two types.
 
 ## Transport
 
@@ -63,6 +77,7 @@ These are native test controls, not wire operations; without the options below v
 | `wires TX RX` | Move the simulated wires of a PTY to these GPIOs |
 | `loop-stall LOOP MS` | Stall one tick of a running loop for 1..10000 ms (the bench stall, without its wire gate), so its sources age |
 | `stats` | Write `PATH.stats`: received prefix/value command-frame counts, fast DISARM, REBOOT, ACTION RUN and LINK_CONFIRM request counts, configured command group IDs/loops/widths |
+| `aux-outputs NODE` | Write the PWM magnitude and driver enable of each of the first two open simulated aux channels to `PATH.stats`, one channel per line |
 
 The `stats` counters let GUI tests prove they sent no input value frames and did not adopt another owner's groups. The GUI scenario runner `host/gui/tests/scenarios.py` creates isolated temporary state and control files and never sends these injections to a supplied physical endpoint; see [GUI screenshots and backend checks](../gui/README.md).
 

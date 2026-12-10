@@ -9,7 +9,7 @@
 | `system.yaml` | the system items (type `0x00`) | `gen/types.hpp`, `gen/type_system.hpp`, [types/system.md](types/system.md) |
 | `<type>.yaml`, one per module type | the items a module type exposes | `gen/types.hpp`, `gen/type_<type>.hpp`, `types/<type>.md` |
 
-The definitions include system, loop, motor and IMU types, including four mock types. Native tests also generate separate fixture types.
+The definitions include system, loop, motor, IMU, bus and aux link types, including four mock types and `bus.sim` (registered only by native builds). Native tests also generate separate fixture types.
 
 The headers are in `protocol/include/drivelink/protocol/gen/`, namespace `drivelink::protocol::defs`. Never edit them by hand.
 
@@ -94,6 +94,12 @@ controller requires a user decision on safety.
 - `type`: snake_case segments joined by dots. The file must be named `<type>.yaml`.
 - `type_id`: `0x01–0xFE`, unique across types. `0x00` is the system.
 - `realtime`: `required`, `forbidden` or `any` (see "Loop requirements" below).
+- `emergency_stop` (optional, default `false`): `true` puts the type's
+  instances on the core's emergency-stop list, so the watchdog, loop-stall and
+  Shutdown paths call their `emergencyStop()`. Every `actuator.*` type is on it
+  implicitly, and setting the key there is an error; so is setting it on the
+  loop type. It is firmware-internal: it is not on the wire, and it enters the
+  descriptor hash only where it is set. The type's generated page says so.
 
 ### Items
 

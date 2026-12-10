@@ -5,7 +5,126 @@ Run these checks as the equipment becomes available. [Bench instructions](../doc
 - Record each run in the [hardware log](hardware-log.md) with the build, setup and check IDs. Cite one result for multiple IDs where it meets each criterion. Retire checks after they pass and their results are logged.
 - Add future deferred checks here with the command, equipment, verification and pass criteria. Dry-run the same script against vdev or the bare board with mock modules.
 - Before each powered motor procedure, put the wheels off the ground, use a current-limited supply and a low duty cap, and keep a hand on the power switch. For floor bring-up, lower the wheels at the script's prompt after verifying polarity. Restore layouts, settings and normal firmware as each procedure requires.
+- [HIL automation](hil_automation/status.md) is automating the checks that need no powered motor. As each one becomes automated, its entry gets an `Automated by:` line.
 - Follow the [Pi setup](https://drivelinkorg.github.io/drivelink_v2/pi/prepare/) and [ROS 2 setup](https://drivelinkorg.github.io/drivelink_v2/ros/install/) for released packages. Correct the guide if a physical run exposes a difference.
+
+## HIL Phase A1 bare-board regression
+
+On 2026-12-08, the bare-board CLI, capture, test generator, identity,
+mock motor and clock checks passed on COM3. The loop placement protocol
+checks also passed. The original disarmed loops-only layout and settings
+were verified after every run. A subsequent COM4 capture found at least
+1,600 B free in each of the eight baseline tasks. Stack observations
+with the two temporary affinity loops remain deferred because COM3 timed
+out during the COM4 follow-up. See the [hardware log](hardware-log.md).
+
+On 2026-12-08 (Phase A2), `pytest host/test/hil --target bench` passed all
+13 bare normal-image tests on COM3 without `--confirm-pins` and reported 32
+tests deferred (pin-driving checks awaiting approval, `bench` and `hil-app`
+image checks, COM4 `console`-tag bench affinity check, and OTA binary checks).
+
+Run the scripts from `host/test/` with `--cli <cli>`, using
+`--endpoint serial://COM3` unless noted. Verify the original layout and
+settings after each run and log the script's PASS output.
+
+| Deferred check | Equipment and pass criteria |
+|---|---|
+| `loop_affinity_smoke --console COM4` | Working COM3 protocol and native USB console. Every required task, including the two temporary loops, has more than 1 KiB free. |
+| `imu_smoke --modules real --missing-sensor --sda 8 --scl 9` | User approval and GPIO 8/9 disconnected. InitFailed appears and ARM is refused. |
+| `aux_bus_bench --confirm-bare-board` and `aux_hil_bench --case bare --confirm-bare-board --out <new-directory>` | User approval and GPIO 4–5 and 10–15 disconnected. Both buses detect and clear overload, LinkDown alone blocks ARM, and COM4 captures the required stacks. Use the [aux bare-board procedure](../docs/bench.md#auxiliary-controller-phase-7). |
+| `ota_smoke --baseline <baseline> --candidate <candidate>` | User approval, matching baseline and distinct candidate images, and the F9 partition table. Confirmation, rollback, NVS preservation and original firmware restoration pass. Use the [OTA procedure](../host/README.md#ota-f9). |
+
+## Phase A3 automated criteria
+
+| ID | Criterion | Automated by |
+|---|---|---|
+| HIL-AFFINITY | Unloaded loop placement, persistence and restoration | `test_loop_affinity.py::test_loop_affinity` |
+| HIL-STACK-NORMAL | COM4 stack marks on normal firmware during loop placement | `test_loop_affinity.py::test_loop_affinity_console` |
+| HIL-STACK-BENCH | COM4 stack marks and effective affinity on bench firmware | `test_loop_affinity.py::test_loop_affinity_bench` |
+| HIL-MOTOR-FUNCTION | Unloaded PWM and encoder firmware behavior | `test_motor.py::test_motor_real_no_motor` |
+| HIL-MOTOR-POOL | Unloaded actuator and encoder pool exhaustion | `test_motor.py::test_motor_pool` |
+| S5-1-FUNCTION | Unloaded servo firmware behavior | `test_servo.py::test_servo_real_no_servo` |
+| S5-1-POOL | Unloaded servo channel and timer pool exhaustion | `test_servo.py::test_servo_pool` |
+| HIL-AUX-BARE | Bare aux bus overload and ARM interlock | `test_aux.py::test_aux_bus_bench` |
+| HIL-CORE-SMOKE | Device discovery, benign diagnostics and normal-image bench refusal | `test_core.py::test_hardware_smoke` |
+| HIL-PROTOCOL | Production UART framing and protocol reply contracts | `test_core.py::test_smoke_protocol_firmware` |
+| HIL-CORE-LAYOUT | Mock layout, reboot persistence and cleanup | `test_core.py::test_smoke_core_firmware` |
+| HIL-SAFE-MODE | Bench safe-mode entry and persisted layout recovery | `test_core.py::test_smoke_core_safe_mode` |
+| HIL-SAFETY | Mock arm, mailbox, watchdog and disarm behaviors | `test_core.py::test_smoke_safety_firmware` |
+| HIL-SAFETY-BENCH | Bench crash behavior and recovery with mock outputs | `test_core.py::test_smoke_safety_bench` |
+| HIL-WATCHDOG | Bench watchdog panic and reboot recovery | `test_core.py::test_smoke_safety_wdt` |
+| HIL-SOURCES | Source references and binding validation with mock modules | `test_core.py::test_smoke_sources_firmware` |
+| HIL-CAPTURE-MOCK | Mock capture trigger and readback | `test_capture.py::test_capture_mock` |
+| HIL-TESTGEN-MOCK | Mock test generator command and signal behavior | `test_testgen.py::test_testgen_mock` |
+| HIL-CLOCK | Device clock fit and held-out timing residual | `test_time.py::test_time_sync` |
+| HIL-IDENTITY | Device identity and saved name restore | `test_identity.py::test_identity` |
+| HIL-LINK-RATE | UART baud trial and restoration on the existing pins | `test_link.py::test_link_rate_trial` |
+| HIL-MOTOR-MOCK | Mock motor control, watchdog and layout round trip | `test_motor.py::test_motor_mock` |
+| HIL-MOTOR-STALL | Bench mock-motor stall and watchdog recovery | `test_motor.py::test_motor_mock_stall` |
+| HIL-IMU-MOCK | Mock IMU signals and settings | `test_imu.py::test_imu_mock` |
+| HIL-OTA | Explicit production OTA baseline, rollback and restoration | `test_ota.py::test_ota_bench` |
+| HIL-IMU-MISSING | Missing-sensor behavior on unloaded I2C | `test_imu.py::test_imu_missing_sensor` |
+| HIL-UART-APP | All 22 standalone UART HIL app cases | `test_uart_comm.py` |
+| HIL-CONFORMANCE | Pinless descriptor-driven conformance across non-GPIO hostable module types | `test_conformance.py::test_conformance_pinless` |
+| HIL-CONFORMANCE-GPIO | Unconnected-pin descriptor-driven conformance across local GPIO module types | `test_conformance.py::test_conformance_gpio` |
+
+**A3 gate passed during B1.** On 8–9 December 2026 IST, COM3 and COM4
+enumerated on the verified unloaded board, and the user approved the GPIO
+campaign. Runs `20261208-181011-81c041f` and `20261208-182853-81c041f`
+each passed 27 cases in the first attempt. Only the explicit-image OTA
+case deferred. The COM4 minima from both runs seed the normal and bench
+references. Raising the normal `diag` reference by 1,024 B tripped the
+256 B regression check in `20261208-184449-81c041f`. The standalone UART
+HIL app passed all 22 cases in `20261208-184727-81c041f`. Each run verified
+normal firmware, the saved layout, disarm, and bench-command refusal. See
+the [hardware log](hardware-log.md).
+
+**B1 scheduled qualification pending.** The installed Windows service verified
+the busy skip with the shared lock held. The live dispatch passed 49 tests and
+verified normal restoration, the private artifact, and the public PR comment.
+Before closing B1, log three consecutive qualifying 04:17 IST scheduled runs.
+Each needs the required tests, including all 22 UART HIL cases, valid evidence,
+COM4 stack captures and verified normal restoration. Named GPIO pool and
+explicit OTA image deferrals are allowed. See the [B1 gate](hil_automation/phase-b1.md#gate).
+
+**A4 gate passed.** On 2026-12-08, after the #208 review fixes,
+`python tools/hil.py run --suite bare --only test_conformance` passed on COM3
+from a clean tree (`1cdbd446ff38`, `normal` image `0.3.2+g04187c9`, run
+`20261208-112614-04187c9`, `dirty: false`, verified by `hil.py review`) with
+zero reruns against an unloaded board (`unconnected = [39, 40, 41, 42, 47]`):
+- `HIL-CONFORMANCE` verified all 5 non-excluded pinless types:
+  `controller.cascade_pid`, `actuator.mock`, `feedback.mock`, `imu.mock` and
+  `fusion.mock`.
+- `HIL-CONFORMANCE-GPIO` verified all 5 local GPIO types:
+  `actuator.pwm_dir`, `feedback.quadrature`, `actuator.servo_pwm`, `bus.spi`
+  and `bus.i2c`. None was short of pins.
+- `check_accounting()` held: 6 peer/sensor types in `BENCH_EXCLUSIONS`, and
+  `bus.sim` the only unregistered type, as `EXPECTED_UNREGISTERED` lists.
+- Every action outcome matched `ACTION_POLICY`.
+- `hil.py` verified the normal image, the saved 1000/100 Hz loops-only
+  layout, the disarmed state and the `bench-crash` refusal after cleanup.
+
+The earlier run `20261208-100353-c2fb205` passed the same cases but ran a
+dirty tree. Both are in the [hardware log](hardware-log.md).
+
+The physical gate also settles these review questions (2026-12-08), each only
+checkable on the board:
+
+- The guarded flash's esptool session: settled on 2026-12-08 during
+  `hil.py recover 20261208-095728-c2fb205` after fixing `SlotFlash.program` in
+  `tools/bench_fw.py` to set `loader.sync_stub_detected = True` on the already
+  running `esptool` stub; `recovery-flash.log` verified stub reuse (`Stub is
+  already running. No upload is necessary.`), the `460800` baud change, flash
+  verification, the RTS hard reset, and port close before normal verification.
+- An interrupted app write followed by a reset: whether the bootloader falls
+  back to the other slot, and that `hil.py recover` then refuses and the manual
+  procedure in [bench.md](../docs/bench.md#hil-runner-and-recovery) restores the board.
+- The UART HIL app on COM3 passed its readiness check and all 22 tests on
+  the first attempt during B1 (`20261208-184727-81c041f`).
+- `smoke_safety_firmware.py --bench --wdt` finished inside the harness's
+  120 s timeout during both B1 qualification passes.
+- An interrupt during a layout-changing test: whether the 20 s grace before the
+  hard kill lets the layout restore finish, or the runner's layout repair does.
 
 ## Motor, encoder and scope
 
@@ -230,6 +349,131 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 - **Verify.** Confirm horn stays limp before ARM and on ARM before the first command; moves smoothly to center, limits, and under `max_speed` slew; `release` de-energizes the horn; `park` moves to `park_position`; watchdog timeout stops pulses in `stop_pwm` and holds `park_position` in `hold_park`.
 - **Pass.** Smooth, glitch-free mechanical motion matching polarity and limits; safe failsafe behavior verified in both `stop_pwm` and `hold_park`.
 
+## Aux bus bring-up (Phase 5c and 7)
+
+### SPI and I2C bare-board smoke (Phase 5c)
+
+- **Status.** Passed on 2026-12-06 with the bus pins isolated and DriveLink
+  on normal firmware. On the COM4 repeat, the main and both loop stacks
+  had at least 2,180 bytes free in each layout. The saved layout and loop
+  rates were restored. See the [hardware log](hardware-log.md).
+- **Run.** On normal Phase 5c firmware, after approval for SPI GPIO10–13,
+  I2C GPIO4–5 and BOOT0 GPIO14–15, use
+  `python host/test/aux_bus_bench.py --cli <cli> --endpoint serial://COM3 --confirm-bare-board --report <path>`.
+  Use a bare board with a clean saved loops-only layout and idle groups.
+  Collect stack high-water marks for main and both loops via the native USB
+  console when available. Each transport starts from the original layout.
+  If a failure leaves a recovery record, keep the pins disconnected,
+  recover protocol access with NVS preserved, and run the printed
+  `--restore <record>` command on that board.
+- **Pass.** On each bus, the master, node and its aux servo start
+  after SAVE/reboot. `LinkDown` is the sole active ARM blocker with the
+  aux absent. `BusOverloaded` raises at 2 kHz and clears after a second
+  of consecutive in-budget ticks at the baseline rate, and
+  `BusFault` stays clear with the bus idle. The original saved layout and
+  rates are restored, disarmed. Record loop timings and stack marks above
+  1 KiB free.
+
+### Two-devkit HIL (Phase 7)
+
+- **Status.** The two-devkit gate passed on 2026-12-06. SPI ran
+  10,350 clean exchanges at 10 MHz and 1 kHz. I2C ran 10,004 clean
+  exchanges at 100 kHz and 50 Hz. The 400 kHz jumper-only trial lost
+  1,627 of 10,268 exchanges. See the [hardware log](hardware-log.md)
+  for the protocol, output pad and unloaded ROS results.
+- **Run.** Use the [bench procedure](../docs/bench.md#auxiliary-controller-phase-7)
+  and retain the device reports, COM5 console logs and digital pad evidence.
+  Restore the original layout and settings after each case.
+
+| Check | Status | Pass evidence |
+|---|---|---|
+| Steady cyclic | Passed on both bare-board profiles. | Run at least 10,000 clean exchanges with zero unexpected losses and loop overruns. SPI node 0 uses 10 MHz / 1 kHz. I2C uses matching master and aux clock settings at 100 kHz / 50 Hz. Record aux service time and more than 1 KiB free on both aux stacks. |
+| Reset and CONFIGURE refusal | Passed on both buses | Disarmed reset recovers cyclic with different session IDs. Reserved pin refusal reports the rejected channel and reason and blocks ARM. Device-side ticks stay in budget against the matching HELLO baseline, with at most one record per code per second. |
+| Armed link loss, request interruption and watchdog | Protocol passed on both buses. The I2C armed aux-reset case passed at 100 kHz / 50 Hz. | Fault disarms DriveLink, LinkLost clears, fault acknowledgement succeeds, and LinkDown blocks ARM while the link is down. Verify the aux watchdog latch and record its reported automatic timeout. |
+| Unloaded output pins | SPI and matched-rate I2C servo pad checks passed. SPI motor-pad watchdog check passed. | Observe commanded pulses, servo stop and park after DISARM and watchdog, and SPI PWM and enable held low until explicit re-arm and a fresh command. |
+| I2C held SDA, held SCL and missing response | Protocol passed | Held lines report clear attempts; reopening after release returns to cyclic. The aux-in-reset test reports aborts and resumes without a bus clear or reopen. |
+| I2C straps and absent peer | Passed with both straps at 100 kHz / 50 Hz. | Repeat the single-aux baseline on the matched jumper-only profile at each strap. Require absent-address aborts, zero healthy-node losses in the window, zero reopens and a return to steady cyclic traffic. |
+| WSL agent and unloaded ROS | Agent passed on both buses. Unloaded SPI ROS passed. | Discovery and link state agree with the direct session. With all actuator pins unloaded, publish finite stationary joint state from the aux-backed cascade joint, exercise controller activation and a zero velocity command, and verify disarm on teardown. Return COM3 to Windows. |
+
+### Three-microcontroller digital fixture (Phase 12)
+
+Use the two S3 endpoints and the RP2350 HIL fixture (it replaced the
+STM32H723 on 2026-12-10). Qualify the fixture on
+clean baseline traffic at each chosen clock before using its timestamps
+or injected faults. Keep the raw digital traces and measured resolution.
+
+| Check | Pass evidence |
+|---|---|
+| Wire timing and watchdog | Decode cyclic and packed transfers on both buses, measure I2C HELLO duration, and time the last valid request to safe outputs and the watchdog flag. SPI may show one stale reply after the watchdog trip. |
+| PWM and reversal | Measure unloaded servo command, stop and park timing on both buses. On SPI, verify the aux missed the selected zero-duty frame, then capture at least one full PWM period at zero before DIR changes. Capture enable and the watchdog-forced interval through explicit re-arm. |
+| I2C recovery waveforms | Capture SDA held, SDA released during clear, SCL held, and an abort with both lines high. Verify bounded waits, at most nine clear clocks, STOP when the lines permit it, and resumed cyclic traffic. Record clear/reopen counts and recovery times. |
+| Malformed peer reply | With each strap, show a malformed completed reply and a healthy reply in the same recreation window. Verify the healthy reply suppresses reopens and retains cyclic traffic. |
+
+### Aux equipment-dependent follow-up
+
+These checks need equipment beyond the digital fixture. Preserve their
+original outcomes and criteria separately from the Phase 7 and 12 gates.
+
+| Check | Needs | Pass evidence |
+|---|---|---|
+| Nominal 400 kHz I2C | External pull-ups and the normal harness | At 400 kHz and 100 Hz, record 10,000 clean exchanges with zero overruns, a clean absent-peer window for each strap, and nominal armed reset and unloaded servo fallback. Rerun any timed fixture case whose result depends on the nominal rate. |
+| Powered motor and physical ROS | Motor, encoder, driver, current-limited supply and hardware cutoff | Check encoder polarity at low duty, then SPI cascade velocity tracking. Run the physical ROS command check for state, motion tracking and disarm on teardown. |
+| Powered servo | Servo and its supply | Verify physical stop and park response under power on both buses. |
+
+### Closed-loop disarmed follow-up (Phase 8c)
+
+The initial disarmed smoke passed on SPI and I2C on 2026-12-07. The
+follow-up requires 10,000 clean full-telemetry exchanges with no loop
+overruns on SPI at 10 MHz / 1 kHz and matched-rate I2C at 100 kHz / 50 Hz.
+Capture the loss counters around reconfiguration. On each transport
+capture COM4 stack marks at 4,096 and 3,072 configured bytes, with more
+than 1 KiB free on the link loop in each run. Capture COM5 aux timing
+and verify advancing control ticks with no new misses or timer errors
+in the steady window. Restore firmware, the saved layout and logging.
+
+### Powered closed-loop acceptance (Phase 12)
+
+Complete this gate before promotion. Use the motor, encoder, driver,
+current-limited supply and hardware cutoff. Start with a DriveLink loop
+stack of at least 4,096 bytes. Capture DriveLink stack high-water marks
+on COM4 and aux control timing on COM5 during every powered run. Repeat
+the powered procedure with the F411 target using its corresponding
+timing evidence.
+
+| Check | Pass evidence |
+|---|---|
+| Step and mode changes on SPI and I2C | Record both transports' closed-loop velocity and position responses and compare with the local cascade using the same motor and limits. Show bounded duty and a fresh command after each mode switch. |
+| Live gains, watchdog and link loss | Confirm a new run uses the acknowledged gains. Record PWM and driver enable going low after watchdog and link loss while moving, with outputs held off until explicit re-arm and a fresh command. |
+| Tune and ROS | Discover the controller by descriptor names, record a Tune run and commanded ROS tracking, then show disarmed teardown. |
+
 ## Board state
 
-The latest [Servo Phase 5 (`S5-1`) run](hardware-log.md) on 2026-11-29 left bare device `1cdbd446ff38` on normal firmware `0.2.1+ged14cd5.dirty` (ELF `bbb4c82f22f4831a`, core v12, descriptor hash `320486486`) with UART at 921600 on GPIO43/44, a clean saved loops-only layout (`control` at 1000 Hz realtime, `sensor` at 100 Hz non-realtime; previously saved `imu.bno055` removed with user approval), disarmed, zero overruns, no active errors, and `bench-stall` refused (`1/9`). Verify the running build and saved layout before testing. See [bench ports and traps](../docs/bench.md) for COM3, COM4 and lending the CH343 to WSL.
+Phase 7 on 2026-12-06 left COM3 (`1cdbd446ff38`) on normal DriveLink
+`0.3.1+gb9fdadc` (build `841ff1adbe3fddf5`, core v12), disarmed
+with the original loops-only layout, control at 1,000 Hz and sensor at
+100 Hz. COM4 enumerated as its native USB console. COM5
+(`1cdbd446eba8`) was returned to the production SPI build
+`1d831bd5` at node 0. Both bus harnesses are connected. Both
+devkits are bare. See the [hardware log](hardware-log.md) and
+[bench ports](../docs/bench.md) for the restore evidence and port mapping.
+
+Phase 8a restored both of those firmware images and the saved loops-only
+layout, with DriveLink disarmed. COM3 and COM5 enumerated and the native
+COM4 console was absent after the run. See the [hardware log](hardware-log.md).
+
+Phase 8b verified both original flash images after its two-bus regression.
+COM3 returned to the saved disarmed layout and COM5 to the original SPI
+image. See the [hardware log](hardware-log.md).
+
+Phase 8c verified both original flash images after the disarmed closed-loop
+smoke. COM3 returned to the saved disarmed loops-only layout at 1,000/100 Hz.
+COM5 returned to its original SPI image. The harness remained bare.
+
+On 2026-12-08 the Phase A1 normal image was written to the main board
+through its native USB port, COM4. Flash verification passed. The latest
+COM3 smoke campaign verified firmware `0.3.2+gec1f566.dirty`, build
+`2c0f9bdb8a8b9527`, and a disarmed loops-only layout at 1,000/100 Hz with
+idle groups after every run. COM3 and COM5 enumerated after the campaign.
+The Phase A2 pytest bench run on COM3 (`5B5E053328`) verified the same
+firmware and disarmed 1,000/100 Hz loops-only layout after cleanup; COM4 and
+COM5 were absent during the A2 run. See the [hardware log](hardware-log.md).

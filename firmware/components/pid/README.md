@@ -1,6 +1,6 @@
 # PID math
 
-[`pid_kernel.hpp`](include/pid_kernel.hpp) is header-only, pure and nonlogging, and allocates nothing. `pid::Kernel` is the PID used by `controller.cascade_pid` ([mod_motor](../mod_motor/README.md)): conditional integration under saturation (no windup), derivative on measurement (no setpoint kick) with an optional first-order cutoff, and `track` for a bumpless mode switch.
+[`pid_kernel.hpp`](include/pid_kernel.hpp) is header-only, pure and nonlogging, and allocates nothing. `pid::Kernel` is the PID of the [cascade](../cascade/README.md) library behind `controller.cascade_pid` ([mod_motor](../mod_motor/README.md)): conditional integration under saturation (no windup), derivative on measurement (no setpoint kick) with an optional first-order cutoff, and `track` for a bumpless mode switch.
 
 The gains (`kp`, `ki`, `kd`, `cutoff` in Hz) and all state are public fields of the `Kernel` value, which the caller owns. Each `compute(input, setpoint, dt, limit)` takes elapsed seconds and a symmetric output limit.
 

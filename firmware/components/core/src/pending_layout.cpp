@@ -204,8 +204,8 @@ Status PendingLayout::check(const std::vector<PendingEntry> &before, const std::
     }
 
     const CoreConfig config = configFor(m_system);
-    const size_t need = estimateRam(config, after_view);
-    if (need > ramLimit(config) && need > estimateRam(configFor(before_system), before_view)) {
+    const size_t need = estimateRam(config, after_view, &m_registry);
+    if (need > ramLimit(config) && need > estimateRam(configFor(before_system), before_view, &m_registry)) {
         return Status::fail(Result::NoMemory, Detail::NotEnoughMemory, kSystemKey);
     }
     return Status::success();

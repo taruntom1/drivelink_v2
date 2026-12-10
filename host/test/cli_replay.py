@@ -53,17 +53,19 @@ EVENTS = [
 ]
 
 
-def descriptor(action):
-    data = pack('HBBHBIII', 1, 3 if action else 1, 255 if action else 5, 0, 0, 0, 0, 0)
-    data += b''.join(string(s) for s in ('sample', 'rad', 'Replay item', ''))
-    data += pack('BBBB', 1 if action else 0, 3 if action else 0, 1 if action else 0, 1 if action else 0)
-    if action:
+def descriptor(action, readiness=False):
+    data = pack('HBBHBIII', 2 if readiness else 1, 3 if action else 1, 255 if action else 5, 0, 0, 0, 0, 0)
+    data += b''.join(string(s) for s in ('params_ready' if readiness else 'sample', 'rad', 'Replay item', ''))
+    data += pack('BBBB', int(action), 3 if action and not readiness else 0, int(action and not readiness), int(action))
+    if readiness:
+        data += pack('B', 0) + string('ready') + string('')
+    elif action:
         data += pack('B', 1) + string('argument') + string('')
         data += pack('B', 4) + string('result') + string('')
     return pack('HHB', 1, 65535, 1) + data
 
 
-def run_case(cli, command, json_mode):
+def run_case(cli, command, json_mode, interrupt_readiness=None):
     listener = socket.socket()
     listener.bind(('127.0.0.1', 0))
     listener.listen(1)
@@ -74,6 +76,7 @@ def run_case(cli, command, json_mode):
     disarmed = threading.Event()
 
     def serve():
+        readiness_calls = 0
         try:
             with listener.accept()[0] as peer:
                 peer.settimeout(10)
@@ -90,9 +93,23 @@ def run_case(cli, command, json_mode):
                     elif (family, op) == (6, 5):
                         body = pack('IHII', 0, 2, 0x3fc00000, 0xc0000000)
                     elif (family, op) == (3, 2):
-                        body = descriptor(command[0] == 'action')
+                        body = descriptor(command[0] == 'action' or interrupt_readiness is not None,
+                                          readiness=interrupt_readiness is not None)
                     elif (family, op) == (8, 1):
-                        body = pack('IIIIH', 0xffffffff, 0, 0, 0, 2) + b'\xab\xcd'
+                        if interrupt_readiness:
+                            assert data[4:8] == pack('BBH', 112, 0, 2), data.hex()
+                            readiness_calls += 1
+                            body = pack('IIIIH', int(readiness_calls == 1), 0, 0, 0, 0)
+                            if readiness_calls == 2 and interrupt_readiness == 'boot':
+                                # Boot invalidates the pending readiness request.
+                                peer.sendall(encode_frame(192, pack('BHBBQI', 3, 0, 4, 0, 0, 123)))
+                                continue
+                            if readiness_calls == 2 and interrupt_readiness == 'sigint':
+                                assert child_ready.wait(timeout=5)
+                                os.kill(process.pid, signal.SIGINT)
+                                time.sleep(.05)
+                        else:
+                            body = pack('IIIIH', 0xffffffff, 0, 0, 0, 2) + b'\xab\xcd'
                     elif (family, op) == (4, 1):
                         body = pack('BI', 1, 1000) if data[4] == 1 else pack('BIII', 3, 0 if command[0] == 'testgen-run' else 1,
                                                                                       1 if command[0] == 'testgen-run' else 0, 64)
@@ -106,6 +123,7 @@ def run_case(cli, command, json_mode):
                         if op == 3:
                             disarmed.set()
                     elif (family, op) == (7, 1):
+                        assert not interrupt_readiness, 'testgen started after cancellation'
                         # START is in flight, and no STATUS has been read.
                         child_ready.wait(timeout=5)
                         os.kill(process.pid, signal.SIGINT)
@@ -145,7 +163,7 @@ def run_case(cli, command, json_mode):
     assert not errors, errors
     if command[0] == 'testgen-run':
         assert disarmed.is_set(), 'interrupted START did not send DISARM'
-    assert result.returncode == 0, (command, result.stdout, result.stderr)
+    assert result.returncode == (6 if interrupt_readiness else 0), (command, result.stdout, result.stderr)
     output = [json.loads(line) for line in result.stdout.splitlines()] if json_mode else result.stdout
     return dict(command=command, json=json_mode, stdout=output, stderr=result.stderr, code=result.returncode)
 
@@ -168,11 +186,15 @@ def main():
         expected = json.loads(fixture.read_text(encoding='utf-8'))
         for before, after in zip(expected, actual, strict=True):
             assert before == after, (before, after)
+    run = ['testgen-run', '0', '100', '1000', '0', '112:0:1', 'step', '0', '.1', '0', '0', '1000', '1']
+    for interruption in (('boot',) if os.name == 'nt' else ('boot', 'sigint')):
+        result = run_case(args.cli, run, True, interrupt_readiness=interruption)
+        assert len(result['stdout']) == 1, result
+        assert result['stdout'][0]['error'] == 'testgen start cancelled while waiting for parameters', result
     if os.name != 'nt':
         # POSIX allows deterministic SIGINT to just this process. Assert the
         # established pre-refactor null-status contract and successful DISARM.
-        interrupted = run_case(args.cli, ['testgen-run', '0', '100', '1000', '0', '112:0:1',
-                                         'step', '0', '.1', '0', '0', '1000', '1'], True)
+        interrupted = run_case(args.cli, run, True)
         assert interrupted['stdout'] == [{'ok': True, 'data': {'status': None, 'interrupted': True}}], interrupted
     print(f'PASS {len(actual)} deterministic CLI replay outputs (events, action, capture, subscription and CSV)')
 

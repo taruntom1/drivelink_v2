@@ -1,0 +1,2 @@
+# The I2C devkit board (boards/devkit.hpp): add after sdkconfig.defaults.
+CONFIG_AUX_S3_BOARD_DEVKIT_I2C=y

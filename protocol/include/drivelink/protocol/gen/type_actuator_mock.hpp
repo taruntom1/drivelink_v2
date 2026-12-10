@@ -302,6 +302,7 @@ inline constexpr TypeDesc kDesc{
     .type_id = kTypeId,
     .loops = loopMask(LoopClass::Realtime),
     .items = kItems,
+    .emergency_stop = true,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of actuator.mock share an id");

@@ -40,11 +40,15 @@ import argparse
 import json
 import math
 from pathlib import Path
-import subprocess
 import sys
 import time
 
+from bench import Device, is_vdev, preflight, preserve_layout
+
 PID, MOCK_ACT, MOCK_FB, PWM_DIR, QUAD = 0x20, 112, 113, 0x21, 0x22
+MOCK_MOTOR_LAYOUT = ((MOCK_ACT, 'motor_smoke'), (MOCK_FB, 'encoder_smoke'), (PID, 'pid_smoke'))
+REAL_MOTOR_LAYOUT = ((PWM_DIR, 'motor_real'), (QUAD, 'encoder_real'), (PID, 'pid_real'))
+MOTOR_RESTORED = 'PASS motor smoke restored original layout and settings'
 # Bench pins for the extra pool-check instances. They avoid the strapping pins
 # (0, 3, 45, 46), the example IMU's I2C (8, 9), possible RGB LEDs (38, 48),
 # USB (19, 20), PSRAM (26-37) and the protocol UART (43, 44).
@@ -52,104 +56,6 @@ POOL_PINS = [1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 39, 40, 41, 42, 47]
 # One per MCPWM operator: the ends of the range, frequencies the default timer
 # divides exactly and one it rounds (33 kHz).
 PWM_FREQS = [5000, 10000, 20000, 33000, 50000, 100000]
-
-
-def retryable_rejection(command, result):
-    """Test harness only: these explicit rejections guarantee no effect.
-
-    A group publisher can lose its single atomic claim to the loop, and
-    `arm`/`ack-fault` can hit DisarmRaced from Core::monitor()'s disarmed
-    kStopping sweep or a settling disarm. Unknown outcomes/timeouts and opaque
-    module-action Busy responses are not retried.
-    """
-    if result.get('result') != 5:
-        return False
-    if result.get('detail') == 15:  # Withdrawn, before application
-        return True
-    if result.get('detail') == 42 and command[0] in ('arm', 'ack-fault'):
-        return True  # DisarmRaced: kStopping sweep or settling disarm, before application
-    return result.get('detail') == 14 and command[0] in (
-        'sub-config', 'sub-enable', 'sub-clear', 'cmd-config', 'cmd-clear')
-
-
-class Device:
-    def __init__(self, cli_path, endpoint):
-        self.cli_path, self.endpoint = cli_path, endpoint
-
-    def __call__(self, *command, code=0):
-        for attempt in range(10):
-            p = subprocess.run([str(self.cli_path), '--endpoint', self.endpoint, '--json', *map(str, command)],
-                               capture_output=True, text=True, timeout=20)
-            result = json.loads(p.stdout)
-            if code == 0 and p.returncode == 5 and retryable_rejection(command,result) and attempt < 9:
-                time.sleep(.02)
-                continue
-            break
-        assert p.returncode == code, (command, p.returncode, p.stdout, p.stderr)
-        assert result['ok'] == (code == 0), result
-        return result.get('data', result)
-
-    def frames(self, command, count):
-        """`command COUNT` (status, events): one JSON envelope per frame."""
-        p = subprocess.run([str(self.cli_path), '--endpoint', self.endpoint, '--json', command, str(count)],
-                           capture_output=True, text=True, timeout=20 + count)
-        assert p.returncode == 0, (command, p.returncode, p.stdout, p.stderr)
-        out = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
-        assert all(r['ok'] for r in out), out
-        return [r.get('data', r) for r in out]
-
-    def refused(self, *command):
-        """Run a command that may be refused (exit 5); True when it was."""
-        try:
-            self(*command)
-            return False
-        except AssertionError:
-            self(*command, code=5)
-            return True
-
-    def connect(self):
-        deadline = time.monotonic() + 15
-        while True:
-            try:
-                return self('info')
-            except (AssertionError, json.JSONDecodeError):
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(.3)
-
-    def reboot(self):
-        self('save'); self('reboot'); return self.connect()
-
-
-def preflight(cli, stall_ms=0):
-    info = cli.connect()
-    assert not info['flags'] & 11, 'pending edits, invalid layout or safe mode'
-    status = cli('status')
-    assert not status['flags'] & 8, 'unsaved params'
-    original = cli('instances')
-    assert all(x['type'] == 5 for x in original), 'requires an original loops-only layout'
-    assert all(not g['configured'] for g in cli('groups')['groups']), 'requires idle groups'
-    # Last, and only while disarmed: the monitor watches loops only while
-    # armed, so a disarmed 10 ms stall changes nothing.
-    if stall_ms:
-        assert status['arm_state'] == 0, 'requires a disarmed device'
-        if cli.refused('bench-stall', 0, 10):
-            sys.exit('motor_smoke.py: error: --stall needs the bench stall: a CONFIG_CORE_BENCH_CRASH=y '
-                     'firmware or a vdev with --allow-crash; no configuration was changed')
-    refs = [f"5:{loop['id']}:1" for loop in info['loops']] + ['0:0:4']
-    return info, original, refs, cli('get', *refs)['typed_values']
-
-
-def restore(cli, created, original, refs, settings):
-    cli('disarm')
-    cli('cmd-clear', 0); cli('sub-clear', 0)
-    for type_, instance in reversed(created):
-        cli('remove', type_, instance)
-    cli('set', *(f'{r}={v}' for r, v in zip(refs, settings)))
-    cli.reboot()
-    assert cli('instances') == original
-    assert cli('get', *refs)['typed_values'] == settings
-    print('PASS motor smoke restored original layout and settings')
 
 
 def set_rates(cli, info, loop_rate):
@@ -286,10 +192,11 @@ def stall_check(cli, io, values, stall_ms, loop_rate, real=False, motor=None):
 
 def run(cli_path, endpoint, loop_rate=50, report=None, stack_wait=0, stall_ms=0):
     cli = Device(cli_path, endpoint)
-    info, original, refs, settings = preflight(cli, stall_ms)
+    info, snapshot = preflight(cli, stall_ms=stall_ms)
+    snapshot.temporary = list(MOCK_MOTOR_LAYOUT)
     created, trace = [], []
-    try:
-        for type_, label in ((MOCK_ACT, 'motor_smoke'), (MOCK_FB, 'encoder_smoke'), (PID, 'pid_smoke')):
+    with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
+        for type_, label in snapshot.temporary:
             created.append((type_, cli('add', type_, label, 0)['instance']))
         motor, encoder, controller = [i for _, i in created]
         pid = f'{PID}:{controller}'
@@ -333,8 +240,11 @@ def run(cli_path, endpoint, loop_rate=50, report=None, stack_wait=0, stall_ms=0)
         assert abs(position[-1][1]) < .3, position[-5:]
         io.wait_watchdog()
         stopped = io.sample(); assert stopped[2] == 0 and stopped[5] == 0, stopped
-        # Position hold can correct residual motion after ARM. Start the
-        # mock at rest so any duty here would indicate a stale setpoint.
+        # Re-arm in position mode holds the measured position (no replay of
+        # the old target) until a fresh command. The 50 Hz mock plant can
+        # still creep across an encoder count after the watchdog stop, so
+        # reset the disarmed mock plant first: from rest, any duty here
+        # would mean a stale setpoint.
         cli('sub-enable', 0, 'false')
         cli('action', f'{MOCK_ACT}:{motor}:769')  # reset the disarmed mock plant
         cli('arm'); io.command()
@@ -346,8 +256,6 @@ def run(cli_path, endpoint, loop_rate=50, report=None, stack_wait=0, stall_ms=0)
         if stack_wait:
             time.sleep(stack_wait)
         print('PASS cascade velocity/position, mode freshness, persistence, watchdog and re-arm')
-    finally:
-        restore(cli, created, original, refs, settings)
     if report:
         Path(report).write_text(json.dumps({'pass': True, 'endpoint': endpoint, 'trace': trace}, indent=2))
 
@@ -355,10 +263,9 @@ def run(cli_path, endpoint, loop_rate=50, report=None, stack_wait=0, stall_ms=0)
 def setup_real(cli, a, created):
     """Add the real modules and a controller; set pins, scaling, limits and gains.
 
-    Each instance joins `created` as soon as it is added, so a later failure
-    (a pin the device refuses, say) still restores the original layout.
+    Record the runtime instance IDs for the caller's startup checks.
     """
-    for type_, label in ((PWM_DIR, 'motor_real'), (QUAD, 'encoder_real'), (PID, 'pid_real')):
+    for type_, label in REAL_MOTOR_LAYOUT:
         created.append((type_, cli('add', type_, label, 0)['instance']))
     motor, encoder, controller = [i for _, i in created]
     pid = f'{PID}:{controller}'
@@ -383,12 +290,13 @@ def run_real(cli_path, endpoint, a):
     # Read-only, before any change: a vdev (TCP or a serial PTY) has no pins
     # and does not register the hardware types. The type list cannot tell: it
     # describes every generated type, registered or not.
-    if cli.connect()['firmware_version'].endswith('-vdev'):
+    if is_vdev(cli.connect()):
         sys.exit('motor_smoke.py: error: the device is a vdev, which has no pins and no '
                  'actuator.pwm_dir/feedback.quadrature; no configuration was changed')
-    info, original, refs, settings = preflight(cli, a.stall_ms if a.stall else 0)
+    info, snapshot = preflight(cli, stall_ms=a.stall_ms if a.stall else 0)
+    snapshot.temporary = list(REAL_MOTOR_LAYOUT)
     created, trace = [], []
-    try:
+    with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
         motor, encoder, pid = setup_real(cli, a, created)
         set_rates(cli, info, a.loop_rate)
         cli.reboot()
@@ -427,8 +335,6 @@ def run_real(cli_path, endpoint, a):
         print(f'control loop at {a.loop_rate} Hz: longest tick {s[8]} us, {s[9]} overruns')
         if a.stack_wait:
             time.sleep(a.stack_wait)  # hold the real layout for console stack sampling
-    finally:
-        restore(cli, created, original, refs, settings)
     if a.pool_check:
         pool_check(cli, a)
     if a.freq_check:
@@ -478,20 +384,20 @@ def run_motor(cli, io, a, pid, bounded):
     assert abs(position[-1][0] - target) < a.position_tolerance, (target, position[-5:])
 
 
-def pool_check(cli, a):
+def pool_check(cli, a, *, pins=POOL_PINS):
     """A 5th encoder and a 7th actuator fail start, and ARM is refused for it.
 
     The real modules of the main run are removed by then, so every pool pin
     is free (7 actuators need 14 of them).
     """
+    assert len(pins) >= 14 and len(set(pins)) == len(pins), pins
     for type_, count, label, first_param in ((QUAD, 5, 'enc', 1), (PWM_DIR, 7, 'act', 1)):
-        info, original, refs, settings = preflight(cli)
-        created = []
-        try:
-            free = iter(POOL_PINS)
-            for n in range(count):
-                instance = cli('add', type_, f'{label}{n}', 0)['instance']
-                created.append((type_, instance))
+        info, snapshot = preflight(cli)
+        snapshot.temporary = [(type_, f'{label}{n}') for n in range(count)]
+        with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
+            free = iter(pins)
+            for n, (_, name) in enumerate(snapshot.temporary):
+                instance = cli('add', type_, name, 0)['instance']
                 cli('set', f'{type_}:{instance}:{first_param}={next(free)}', f'{type_}:{instance}:{first_param + 1}={next(free)}')
                 if type_ == PWM_DIR:
                     cli('set', f'{type_}:{instance}:5={PWM_FREQS[n % len(PWM_FREQS)]}')
@@ -506,8 +412,6 @@ def pool_check(cli, a):
             print(f'PASS pool limit: instance {count} of type {type_:#x} failed start and ARM was refused (StartFailed)')
             if a.stack_wait:
                 time.sleep(a.stack_wait)  # the start-failure path is the deepest boot on main's stack
-        finally:
-            restore(cli, created, original, refs, settings)
 
 
 def freq_check(cli, a, trace):
@@ -517,21 +421,26 @@ def freq_check(cli, a, trace):
     loop does not use. The signals show each actuator's gate and duty, not its
     pin: the frequency itself needs a scope or a counter on the pin.
     """
-    info, original, refs, settings = preflight(cli)
+    info, snapshot = preflight(cli)
+    encoder_label = 'freq_enc'
+    actuator_labels = [f'freq_act{n}' for n in range(len(PWM_FREQS))]
+    controller_labels = [f'freq_pid{n}' for n in range(len(PWM_FREQS))]
+    snapshot.temporary = [(QUAD, encoder_label), *((PWM_DIR, name) for name in actuator_labels),
+                          *((PID, name) for name in controller_labels)]
     created = []
-    try:
+    with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
         free = iter(pin for pin in POOL_PINS if pin not in (a.enc_a, a.enc_b))
-        encoder = cli('add', QUAD, 'freq_enc', 0)['instance']
+        encoder = cli('add', QUAD, encoder_label, 0)['instance']
         created.append((QUAD, encoder))
         cli('set', f'{QUAD}:{encoder}:1={a.enc_a}', f'{QUAD}:{encoder}:2={a.enc_b}')
         motors, pids = [], []
-        for n, freq in enumerate(PWM_FREQS):
-            motors.append(cli('add', PWM_DIR, f'freq_act{n}', 0)['instance'])
+        for name, freq in zip(actuator_labels, PWM_FREQS, strict=True):
+            motors.append(cli('add', PWM_DIR, name, 0)['instance'])
             created.append((PWM_DIR, motors[-1]))
             m = f'{PWM_DIR}:{motors[-1]}'
             cli('set', f'{m}:1={next(free)}', f'{m}:2={next(free)}', f'{m}:4={a.duty_cap}', f'{m}:5={freq}')
-        for n, motor in enumerate(motors):
-            pids.append(cli('add', PID, f'freq_pid{n}', 0)['instance'])
+        for name, motor in zip(controller_labels, motors, strict=True):
+            pids.append(cli('add', PID, name, 0)['instance'])
             created.append((PID, pids[-1]))
             p = f'{PID}:{pids[-1]}'
             cli('set', f'{p}:1={(PWM_DIR << 8) | motor}', f'{p}:2={(QUAD << 8) | encoder}', f'{p}:17={a.duty_cap}')
@@ -566,8 +475,6 @@ def freq_check(cli, a, trace):
               f'on the watchdog; {loop0_overruns(cli("status"))} overruns')
         if a.stack_wait:
             time.sleep(a.stack_wait)
-    finally:
-        restore(cli, created, original, refs, settings)
 
 
 def main():

@@ -1,7 +1,7 @@
 #include "mod_mock/modules.hpp"
 #include "core/instance.hpp"
 #include "mod_motor/interfaces.hpp"
-#include "mod_motor/velocity_estimator.hpp"
+#include "velocity_estimator.hpp"
 #include <bit>
 #include "core_os/diag_sink.hpp"
 #include "drivelink/protocol/gen/type_actuator_mock.hpp"
@@ -102,7 +102,7 @@ public:
             6.28318530717958647692 + offset), 4294967296.0);
         if (counts < 0) { counts += 4294967296.0; }
         m_measurement.count = std::bit_cast<int32_t>(static_cast<uint32_t>(counts));
-        m_measurement.position = mod_motor::countsToRadians(m_measurement.count, cpr, ratio);
+        m_measurement.position = velocity_estimator::countsToRadians(m_measurement.count, cpr, ratio);
         m_measurement.velocity = estimator.update(m_measurement.count, t.dt_s, cpr, ratio, cutoff);
     }
     void onArmTransition(bool) override { estimator.reset(); }
@@ -113,7 +113,7 @@ public:
     }
 private:
     mod_motor::Actuator *source = nullptr;
-    mod_motor::VelocityEstimator estimator;
+    velocity_estimator::VelocityEstimator estimator;
     uint32_t ref = 0, seed = 1, rng = 1, last_seed = 1, generation = 0;
     float cpr = 1440, ratio = 1, cutoff = 30, noise = 0;
 };

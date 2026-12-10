@@ -35,6 +35,8 @@ struct TickContext {
     int64_t now_us;   ///< core_os::nowUs() at the start of the tick
     float dt_s;       ///< elapsed × period, in seconds
     uint32_t elapsed; ///< periods since the previous tick (1 when on time)
+    uint32_t period_us = 0;         ///< the configured period
+    uint32_t before_end_us = 0;     ///< run time before endTick(); set only for endTick()
 };
 
 /// A param's change hook: `fn(instance, id)`. It runs in the loop, after the
@@ -82,6 +84,12 @@ public:
     // hardware force, never touch ordinary loop-owned storage from it.
     virtual void onArmTransition(bool armed) { (void)armed; }
     virtual void emergencyStop() {}
+    /// The end-of-tick hook, for an instance that opted in at start with
+    /// `InstanceContext::wantEndTick()`. It runs in the owning loop after
+    /// every instance of the loop has ticked (in tick order, with the same
+    /// `t`) and before the loop latches its groups; never on a paused tick.
+    /// The real-time rules apply as for tick().
+    virtual void endTick(const TickContext &t) { (void)t; }
     /// Optional C++ interfaces, queried once at startup. IDs are local API
     /// contracts, not wire values. Unknown IDs return nullptr; no RTTI.
     virtual void *queryInterface(uint32_t id) { (void)id; return nullptr; }
@@ -112,6 +120,11 @@ struct InstanceRecord {
     uint8_t loop = kNoLoop;
     char label[kLabelBytes + 1] = {};
     InstanceState state = InstanceState::Running;
+    /// Set by `InstanceContext::wantEndTick()`: the loop calls endTick().
+    bool end_tick = false;
+    /// Set by `InstanceContext::refusePauseWhileArmed()`: while armed, the
+    /// core refuses paused actions on this instance's loop.
+    bool refuse_pause_armed = false;
     /// Null unless `state` is Running.
     std::unique_ptr<Instance> object;
     /// One per item of `desc`, by index.
@@ -196,10 +209,19 @@ public:
     /// type it expects for the ref's category.
     Instance *ref(uint16_t id) const;
 
-    /// Record why `start()` failed. `stage` is the instance's own (below
-    /// 0x100) and goes into `core.InstanceStartFailed` arg1; `err` is its
-    /// esp_err. The first call wins.
-    void fail(uint32_t stage, int32_t err);
+    /// Opt in to `Instance::endTick()`. Start only.
+    void wantEndTick() { m_record.end_tick = true; }
+
+    /// While armed, refuse every paused action on this instance's loop, as
+    /// the core does on a real-time loop: a pause would stop something the
+    /// instance must run every tick (an aux link's frames). Start only; it
+    /// takes effect only if the instance starts.
+    void refusePauseWhileArmed() { m_record.refuse_pause_armed = true; }
+
+    /// Record why `start()` failed. A module's `InitFailed` receives stage
+    /// in arg0 and detail in arg1. The core fallback reports stage in arg1.
+    /// Module stages are below 0x100. The first call wins.
+    void fail(uint32_t stage, int32_t err, uint32_t detail = 0);
 
     uint8_t typeId() const { return m_record.type_id; }
     uint8_t instanceId() const { return m_record.instance; }
@@ -210,6 +232,7 @@ public:
     bool failed() const { return m_failed; }
     uint32_t failStage() const { return m_fail_stage; }
     int32_t failErr() const { return m_fail_err; }
+    uint32_t failDetail() const { return m_fail_detail; }
     /// The first rejected bind, or None.
     Detail bindError() const { return m_bind_error; }
 
@@ -222,6 +245,7 @@ private:
     bool m_failed = false;
     uint32_t m_fail_stage = 0;
     int32_t m_fail_err = 0;
+    uint32_t m_fail_detail = 0;
     Detail m_bind_error = Detail::None;
 };
 

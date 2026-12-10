@@ -14,6 +14,10 @@
 #include "drivelink/protocol/framing.hpp"
 #include "drivelink/protocol/time_codec.hpp"
 #include "drivelink/protocol/scanner.hpp"
+#include "aux_plant.hpp"
+#include "bus_sim.hpp"
+#include "mod_aux_link/module.hpp"
+#include "mod_aux_link/types.hpp"
 #include "mod_mock/modules.hpp"
 #include "mod_motor/modules.hpp"
 #include "mod_servo/modules.hpp"
@@ -286,9 +290,11 @@ struct Server
         core::CoreConfig config;
         if (link_trial_ms) { config.link_trial = {link_trial_ms, link_trial_ms}; }
         if (test_setting) { config.system_type = &testSystemType(); }
-        static const std::array<const core::ModuleType *, 6> types{
+        static const std::array<const core::ModuleType *, 12> types{
             mod_mock::kTypes[0], mod_mock::kTypes[1], mod_mock::kTypes[2], mod_mock::kTypes[3],
-            mod_motor::kTypes[0], &mod_servo::kServoPwmType};
+            mod_motor::kTypes[0], &mod_servo::kServoPwmType, &mod_bus::sim::kBusSimType,
+            &mod_aux_link::kAuxLinkType, mod_aux_link::kAuxTypes[0], mod_aux_link::kAuxTypes[1],
+            mod_aux_link::kAuxTypes[2], &mod_aux_link::kAuxCascadePidType};
         core = core::bringUp(store, config, types).core;
         if (!core || !core->start().ok())
         {
@@ -499,6 +505,18 @@ struct Server
         else if(action=="drop-confirm") {unsigned n=0;if(command>>n && n<=32) {drop_confirm=n;}}
         else if(action=="drop-confirm-reply") {unsigned n=0;if(command>>n && n<=32) {drop_confirm_reply=n;}}
         else if(action=="wires") {unsigned tx=0,rx=0;if(command>>tx>>rx && tx<64 && rx<64) {wire_tx=tx;wire_rx=rx;}}
+        else if (action == "aux-outputs") {
+            unsigned node = 0;
+            std::ofstream output(scenario_file.string() + ".stats", std::ios::trunc);
+            if (command >> node && node <= 255U) {
+                for (uint8_t channel = 0; channel < 2; ++channel) {
+                    mod_bus::sim::SimChannelState state;
+                    if (mod_bus::sim::simChannel(static_cast<uint8_t>(node), channel, state) && state.open) {
+                        output << state.motor_magnitude << ' ' << state.driver_enabled << '\n';
+                    }
+                }
+            }
+        }
         else if(action=="stats") {
             std::ofstream output(scenario_file.string()+".stats",std::ios::trunc);
             output<<"prefix "<<prefix_commands<<"\nvalues "<<value_commands<<'\n';
@@ -1216,6 +1234,8 @@ int main(int argc, char **argv)
             s.accept();
             std::cout << "READY tcp://127.0.0.1:" << s.acceptor.local_endpoint().port() << std::endl;
         }
+        // Moves the simulated auxes' encoders with their motors (bus.sim).
+        vdev::AuxPlant aux_plant;
         s.signals.async_wait(
             [&](auto ec, int)
             {

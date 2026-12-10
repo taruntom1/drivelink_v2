@@ -37,6 +37,8 @@ struct HarnessError : std::runtime_error
     using std::runtime_error::runtime_error;
 };
 
+enum class WheelLayout { Mock, RawAux, ClosedLoopAux };
+
 class Harness
 {
   public:
@@ -52,7 +54,12 @@ class Harness
     // reboot, so a reboot reaches the device's clients as a Boot event, not as
     // device loss. The CLI, the library and the agent (--device
     // robot=serial:///dev/pts/N) take the serial:// endpoint the same way.
-    static std::unique_ptr<Harness> start(bool pty = false);
+    //
+    // RawAux uses separate PWM/DIR and quadrature channels on link.aux.
+    // ClosedLoopAux places each cascade and its motor and encoder on one
+    // channel. Both use bus.sim with a 200 ms link timeout and keep the
+    // same controller labels and mapped item names.
+    static std::unique_ptr<Harness> start(bool pty = false, WheelLayout wheels = WheelLayout::Mock);
     ~Harness(); // SIGTERM to the agent, then the vdev; SIGKILL after 5 s; removes the temp dir
 
     Harness(const Harness &) = delete;
@@ -144,6 +151,7 @@ class Harness
     // a write of `<sequence> <action>` (e.g. `1 loop-stall 0 4000`) runs the
     // action once; the file is replaced atomically.
     void vdevScenario(unsigned sequence, const std::string &action);
+    bool auxOutputsOff(unsigned sequence);
 
     // The children's recent stderr and exit status, for failure messages.
     std::string diag() const;

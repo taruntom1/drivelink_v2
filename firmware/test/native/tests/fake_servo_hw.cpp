@@ -75,6 +75,14 @@ public:
 
     uint32_t resolutionBits() const override { return mod_servo::hw::kDutyResolutionBits; }
 
+    void setFallback(uint32_t duty_ticks) override
+    {
+        m_ch.fallback_ticks.store(duty_ticks);
+        m_ch.fallbacks.fetch_add(1U);
+    }
+
+    void poll() override { m_ch.polls.fetch_add(1U); }
+
 private:
     size_t m_index;
     Channel &m_ch;
@@ -96,6 +104,9 @@ void reset()
         ch.stops.store(0);
         ch.fail_write.store(false);
         ch.fail_stop.store(false);
+        ch.fallback_ticks.store(0);
+        ch.fallbacks.store(0);
+        ch.polls.store(0);
         ch.during_write.store(nullptr);
         ch.during_write_ctx.store(nullptr);
     }
@@ -188,6 +199,8 @@ std::unique_ptr<ServoOutput> openServoPwm(uint8_t pwm_pin, uint16_t pwm_freq_hz,
     ch.duty_ticks.store(0);
     ch.writes.store(0);
     ch.stops.store(0);
+    ch.fallback_ticks.store(0);
+    ch.fallbacks.store(0);
     ch.fail_write.store(false);
     ch.fail_stop.store(false);
     ch.during_write = nullptr;

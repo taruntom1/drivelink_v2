@@ -417,8 +417,9 @@ private slots:
         QVERIFY(waitFor([&]{return c.live()["note"].toString().contains("No free subscription slot");}));
         // Close clears exactly what this GUI owns; foreign groups stay.
         c.disconnectDevice();QVERIFY(waitFor([&]{return !c.closing() && !c.linked();}));
-        Session s(fixture.endpoint.toStdString());Client client(s);
-        const auto list=client.groups();
+        GroupList list;
+        try {list=fixture.groupsAfterDisconnect();}
+        catch(const Error &e) {QFAIL(e.what());}
         for(const auto &f:list.groups) {
             if(f.kind!=GroupKind::Subscription) {continue;}
             const bool theirs=std::find(foreign.begin(),foreign.end(),f.id)!=foreign.end();
@@ -891,6 +892,10 @@ private slots:
     // set back, REVERT (a board has a saved configuration), and close.
     void benchMonitor() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
+        }
         if(endpoint.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT to run on a device");}
         QTemporaryDir dir;LocalConnection c;c.setSettingsPath(dir.filePath("gui.ini"));c.connectTo(endpoint);
         QVERIFY2(waitFor([&]{return c.ready() && c.snapshot()->status.has_value();},30000),qPrintable(c.lastError()["message"].toString()));
@@ -1009,6 +1014,10 @@ private slots:
     // param), and disarms. Nothing is saved; the board keeps its layout.
     void benchCommand() {
         const auto endpoint=qEnvironmentVariable("DRIVELINK_GUI_BENCH_ENDPOINT");
+        if(!endpoint.isEmpty()) {
+            const auto contention=drivelink::gui::test::benchContention();
+            if(!contention.isEmpty()) QFAIL(qPrintable(contention)); // an operator-requested bench run must not pass unrun
+        }
         const auto inputKey=qEnvironmentVariable("DRIVELINK_GUI_BENCH_INPUT");
         if(endpoint.isEmpty() || inputKey.isEmpty()) {QSKIP("set DRIVELINK_GUI_BENCH_ENDPOINT and DRIVELINK_GUI_BENCH_INPUT to run on a device");}
         bool ok=false;const double target=qEnvironmentVariable("DRIVELINK_GUI_BENCH_VALUE","0.1").toDouble(&ok);

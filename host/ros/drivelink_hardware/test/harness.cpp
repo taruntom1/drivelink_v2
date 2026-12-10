@@ -393,7 +393,7 @@ struct Harness::Impl
         return std::stoi(m[1]);
     }
 
-    void layout()
+    void layout(WheelLayout wheels)
     {
         struct Lookup
         {
@@ -401,7 +401,14 @@ struct Harness::Impl
             std::map<int, std::map<std::string, int>> items;
             int rt_loop = -1, sensor_loop = -1;
         };
-        const std::vector<std::string> wanted{"controller.cascade_pid", "actuator.mock", "feedback.mock", "imu.mock"};
+        const bool aux = wheels != WheelLayout::Mock;
+        const bool closed_loop = wheels == WheelLayout::ClosedLoopAux;
+        const std::string act_name = aux ? "actuator.aux_pwm_dir" : "actuator.mock";
+        const std::string fb_name = aux ? "feedback.aux_quadrature" : "feedback.mock";
+        const std::string ctl_name = closed_loop ? "controller.aux_cascade_pid" : "controller.cascade_pid";
+        std::vector<std::string> wanted{ctl_name, "imu.mock"};
+        if (!closed_loop) { wanted.insert(wanted.end(), {act_name, fb_name}); }
+        if (aux) { wanted.insert(wanted.end(), {"bus.sim", "link.aux"}); }
         const Lookup look = readVdev("lookup", [&](drivelink::Client &c) {
             Lookup l;
             uint8_t imu_mask = 0, ctrl_mask = 0;
@@ -409,7 +416,7 @@ struct Harness::Impl
             {
                 l.types[t.name] = t.type;
                 if (t.name == "imu.mock") { imu_mask = t.loop_mask; }
-                if (t.name == "controller.cascade_pid") { ctrl_mask = t.loop_mask; }
+                if (t.name == ctl_name) { ctrl_mask = t.loop_mask; }
             }
             for (const auto &name : wanted)
             {
@@ -427,16 +434,25 @@ struct Harness::Impl
         });
         if (look.rt_loop < 0) { fail("layout", "the device has no realtime loop for the controllers"); }
         if (look.sensor_loop < 0) { fail("layout", "the device has no non-realtime loop for imu.mock"); }
-        const int act_t = look.types.at("actuator.mock"), fb_t = look.types.at("feedback.mock"),
-                  ctl_t = look.types.at("controller.cascade_pid"), imu_t = look.types.at("imu.mock");
+        const int act_t = closed_loop ? -1 : look.types.at(act_name);
+        const int fb_t = closed_loop ? -1 : look.types.at(fb_name);
+        const int ctl_t = look.types.at(ctl_name), imu_t = look.types.at("imu.mock");
 
         auto add = [&](int type, const std::string &label, int loop) {
             return instanceOf(cli({"add", std::to_string(type), label, std::to_string(loop)}), "add " + label);
         };
-        const int left_act = add(act_t, "left_act", look.rt_loop);
-        const int right_act = add(act_t, "right_act", look.rt_loop);
-        const int left_fb = add(fb_t, "left_fb", look.rt_loop);
-        const int right_fb = add(fb_t, "right_fb", look.rt_loop);
+        int bus = -1, node = -1;
+        if (aux)
+        {
+            bus = add(look.types.at("bus.sim"), "aux_bus", look.rt_loop);
+            node = add(look.types.at("link.aux"), "aux0", look.rt_loop);
+        }
+        // With aux: the node's channels are in this order (motors, then
+        // encoders), so the plant pairs left with left.
+        const int left_act = closed_loop ? -1 : add(act_t, "left_act", look.rt_loop);
+        const int right_act = closed_loop ? -1 : add(act_t, "right_act", look.rt_loop);
+        const int left_fb = closed_loop ? -1 : add(fb_t, "left_fb", look.rt_loop);
+        const int right_fb = closed_loop ? -1 : add(fb_t, "right_fb", look.rt_loop);
         const int left = add(ctl_t, "left", look.rt_loop);
         const int right = add(ctl_t, "right", look.rt_loop);
         add(imu_t, "imu", look.sensor_loop);
@@ -445,7 +461,6 @@ struct Harness::Impl
             return std::to_string(type) + ":" + std::to_string(instance) + ":" + std::to_string(item);
         };
         auto inst_ref = [](int type, int instance) { return std::to_string((type << 8) | instance); };
-        const auto &fb_items = look.items.at(fb_t);
         const auto &ctl_items = look.items.at(ctl_t);
         // H4b: gains so that velocity_sp and position_sp make the mock plant
         // (gain 10, tau 0.1 s, deadband 0.02) track: a 3 rad/s step settles
@@ -459,14 +474,60 @@ struct Harness::Impl
             return it->second;
         };
         std::vector<std::string> set{"set"};
-        for (const auto &[fb, act] : {std::pair{left_fb, left_act}, std::pair{right_fb, right_act}})
+        if (aux)
         {
-            set.push_back(ref(fb_t, fb, item(fb_items, "actuator")) + "=" + inst_ref(act_t, act));
+            const int bus_t = look.types.at("bus.sim"), link_t = look.types.at("link.aux");
+            const auto &link_items = look.items.at(link_t);
+            set.push_back(ref(link_t, node, item(link_items, "bus")) + "=" + inst_ref(bus_t, bus));
+            // Well above the automatic floor (about 8 ms at 1 kHz): scheduler
+            // delays on a busy host must not drop the link.
+            set.push_back(ref(link_t, node, item(link_items, "timeout_ms")) + "=200");
+            const std::string node_ref = inst_ref(link_t, node);
+            int pin = 1;
+            if (closed_loop)
+            {
+                for (const int ctl : {left, right})
+                {
+                    set.push_back(ref(ctl_t, ctl, item(ctl_items, "node")) + "=" + node_ref);
+                    for (const auto *name : {"pwm_pin", "dir_pin", "pin_a", "pin_b"})
+                    {
+                        set.push_back(ref(ctl_t, ctl, item(ctl_items, name)) + "=" + std::to_string(pin++));
+                    }
+                }
+            }
+            else
+            {
+                const auto &act_items = look.items.at(act_t);
+                const auto &fb_items = look.items.at(fb_t);
+                for (const int act : {left_act, right_act})
+                {
+                    set.push_back(ref(act_t, act, item(act_items, "node")) + "=" + node_ref);
+                    set.push_back(ref(act_t, act, item(act_items, "pwm_pin")) + "=" + std::to_string(pin++));
+                    set.push_back(ref(act_t, act, item(act_items, "dir_pin")) + "=" + std::to_string(pin++));
+                }
+                for (const int fb : {left_fb, right_fb})
+                {
+                    set.push_back(ref(fb_t, fb, item(fb_items, "node")) + "=" + node_ref);
+                    set.push_back(ref(fb_t, fb, item(fb_items, "pin_a")) + "=" + std::to_string(pin++));
+                    set.push_back(ref(fb_t, fb, item(fb_items, "pin_b")) + "=" + std::to_string(pin++));
+                }
+            }
+        }
+        else
+        {
+            const auto &fb_items = look.items.at(fb_t);
+            for (const auto &[fb, act] : {std::pair{left_fb, left_act}, std::pair{right_fb, right_act}})
+            {
+                set.push_back(ref(fb_t, fb, item(fb_items, "actuator")) + "=" + inst_ref(act_t, act));
+            }
         }
         for (const auto &[ctl, act, fb] : {std::tuple{left, left_act, left_fb}, std::tuple{right, right_act, right_fb}})
         {
-            set.push_back(ref(ctl_t, ctl, item(ctl_items, "actuator")) + "=" + inst_ref(act_t, act));
-            set.push_back(ref(ctl_t, ctl, item(ctl_items, "feedback")) + "=" + inst_ref(fb_t, fb));
+            if (!closed_loop)
+            {
+                set.push_back(ref(ctl_t, ctl, item(ctl_items, "actuator")) + "=" + inst_ref(act_t, act));
+                set.push_back(ref(ctl_t, ctl, item(ctl_items, "feedback")) + "=" + inst_ref(fb_t, fb));
+            }
             set.push_back(ref(ctl_t, ctl, item(ctl_items, "mode")) + "=velocity");
             for (const auto &[name, value] : gains) { set.push_back(ref(ctl_t, ctl, item(ctl_items, name)) + "=" + value); }
         }
@@ -474,8 +535,8 @@ struct Harness::Impl
         cli({"save"});
         cli({"reboot"});
 
-        // 2 loops + 7 instances, all running, no pending reboot or invalid layout.
-        const size_t expected = 2 + 7;
+        // Two loops, two controllers and IMU. Other instances depend on the wheel layout.
+        const size_t expected = 5U + (closed_loop ? 0U : 4U) + (aux ? 2U : 0U);
         const auto deadline = Clock::now() + 30s;
         std::string state;
         for (;;)
@@ -506,7 +567,7 @@ struct Harness::Impl
 
 Harness::Harness() : m_impl(std::make_unique<Impl>()) {}
 
-std::unique_ptr<Harness> Harness::start(bool pty)
+std::unique_ptr<Harness> Harness::start(bool pty, WheelLayout wheels)
 {
     std::unique_ptr<Harness> h(new Harness());
     auto &m = *h->m_impl;
@@ -525,7 +586,7 @@ std::unique_ptr<Harness> Harness::start(bool pty)
                                        (m.dir / "scenario").string()});
     m.vdev = std::make_unique<Child>("vdev", vdev_args);
     m.vdev_endpoint = m.vdev->waitLine("READY ", 20s).substr(6);
-    m.layout();
+    m.layout(wheels);
 
     m.token = randomToken();
     m.agent = std::make_unique<Child>(
@@ -589,6 +650,18 @@ void Harness::vdevScenario(unsigned sequence, const std::string &action)
     {
         m_impl->fail("vdev scenario '" + action + "'", std::string("the vdev did not run it: ") + e.what());
     }
+}
+
+bool Harness::auxOutputsOff(unsigned sequence)
+{
+    vdevScenario(sequence, "aux-outputs 0");
+    std::ifstream input(m_impl->dir / "scenario.stats");
+    unsigned left_duty = 0, left_enable = 0, right_duty = 0, right_enable = 0;
+    if (!(input >> left_duty >> left_enable >> right_duty >> right_enable))
+    {
+        m_impl->fail("aux outputs", "two open simulated motor channels are required");
+    }
+    return left_duty == 0 && left_enable == 0 && right_duty == 0 && right_enable == 0;
 }
 
 std::string Harness::diag() const { return m_impl->diag(); }
