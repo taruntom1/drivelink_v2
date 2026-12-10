@@ -1,0 +1,377 @@
+# Multi-controller support — Roadmap
+
+How the [design](design.md) gets built: phases M0 to M14, each one or more
+PRs into `main`. The v13 wire phase (M4) is the exception: its sub-phases
+are PRs into a short-lived `multi_controller-v13` branch, promoted into
+`main` once (D-56). Progress, handoffs and notes for later phases live in
+[status.md](status.md), and the decisions in [decisions.md](decisions.md).
+
+This file gives each phase its **scope**, **gate** and **dependencies**.
+When a phase starts, its detailed plan is made with the user and recorded
+in `phase-<id>.md` in this folder, linked from the phase's section below.
+
+---
+
+## Workflow
+
+The `/multi-phase` skill runs this workflow:
+[`.claude/skills/multi-phase/SKILL.md`](../../.claude/skills/multi-phase/SKILL.md)
+for Claude Code, with `.agents/skills/multi-phase/SKILL.md` a short stub
+for Codex and Antigravity.
+
+1. **Start.** Branch `multi_controller-phase-<id>` from the latest `main`.
+   An M4 sub-phase instead branches from `multi_controller-v13`: if `main`
+   has moved, first merge `origin/main` into `multi_controller-v13` in a
+   sync PR. Then read, in this order:
+   1. [status.md](status.md): the notes for this phase first, then the
+      handoffs it links.
+   2. The sections of the [design](design.md) the phase implements, and the
+      [decisions](decisions.md) they cite.
+   3. This phase's scope.
+   4. Every `CLAUDE.md` on the paths the phase touches.
+
+   A phase that needs an earlier phase's code starts only after that phase
+   is merged (into `main`, or into `multi_controller-v13` for M4b and M4c).
+   Nothing is stacked on an open branch.
+2. **Plan with the user.** Before any code, agree the phase's detailed plan,
+   a few questions at a time, each with options and a recommendation first.
+   Record it in `phase-<id>.md`:
+   - the files,
+   - the ordered steps as a checklist,
+   - the tests for each step,
+   - the gate,
+   - the bench runs,
+   - the exit criteria.
+
+   A phase over about 4000 changed lines (code, tests and docs; generated
+   outputs not counted) splits into sub-phases (`M2a`, `M2b`, …), each
+   with its own branch, PR and status row.
+3. **Build.** Implement step by step. Tests land with the code they test,
+   and pure logic gets native tests. New components get a README, and
+   affected READMEs and docs change in the same PR. The commit that finishes
+   a step ticks it and updates the `Next:` line of `phase-<id>.md`.
+4. **Check.** Run the phase's gate with zero warnings, plus its bench runs.
+   Bench work follows [docs/bench.md](../../docs/bench.md). Ask before
+   driving output pins, except under the standing approval for declared
+   unconnected pins (on the H723 only after M8's qualification). Missing
+   hardware makes a check deferred: record it in the
+   [hardware checklist](../hardware-checklist.md) with a named later phase.
+   Actual runs go in the [hardware log](../hardware-log.md).
+5. **Close.** Update [status.md](status.md): the phase state, its
+   **handoff note** and any notes for later phases. Open the PR, naming what
+   ran locally and what is left to CI. Stop for the user before the next
+   phase.
+
+Design changes found along the way are made in [design.md](design.md) in
+the same PR, logged in [decisions.md](decisions.md) and noted in status.
+Ask first before changing a safety rule or the wire, as the root `CLAUDE.md`
+requires. The v13 wire changes listed in design §6 are already agreed;
+their exact encodings are planned with the user in M4a–M4c.
+
+## Continuity
+
+- **Inside a phase.** `phase-<id>.md` has the checklist and a `Next:` line
+  at the top. A session that stops mid-step commits its work in progress
+  (never a stash) and says so in `Next:`.
+- **Across phases.** A handoff note in status tells later phases:
+  - what they can now use, with links to the READMEs,
+  - known limits,
+  - deviations from the design.
+
+  Notes for a specific later phase go under "Notes for later phases" and
+  name that phase. A phase that changes a later phase's scope edits it here
+  in its own PR. Deferred work always moves into a named later phase.
+- **Other lines.** Aux Phases 9–12 and HIL C1–E also branch from `main`.
+  A multi-controller phase that changes their assumptions edits their
+  scopes ([aux implementation plan](../aux_controller/implementation.md),
+  [HIL roadmap](../hil_automation/roadmap.md)) in its own PR.
+- **Bench state.** Each phase that touches the bench leaves the
+  [board state](../hardware-checklist.md#board-state) current.
+
+## Validation and CI
+
+- **Local gate.** The rows of the
+  [checks before a PR](../../docs/development.md#checks-before-a-pr) table
+  for the areas the PR touches, zero warnings, plus the phase's bench
+  runs. A PR that adds or changes a check, a toolchain or the CI workflow
+  runs `python tools/validate.py full`: M1, M5, M6, M9, and any phase that
+  adds a check. The table gains rows as the checks appear:
+
+  | What changes | Local checks besides `gen` and `native` |
+  |---|---|
+  | `hwcaps/`, its generators or board YAML | the `hwcaps` tests, `fw-s3`, `fw-h723` (once it exists), `host-win`, `aux-native` |
+  | `firmware/platforms/stm32/`, `firmware/targets/stm32h723/`, the Arm toolchain or `vendor/` | `fw-h723`, and `aux-f411` once it exists |
+  | `firmware/platforms/esp_idf/`, `firmware/targets/esp32s3/` | `fw-s3` (and `fw-s3-hil-app` for the link layer or its config), `aux-s3` for the shared HALs |
+
+- **CI.** Each new check gets its scoped inputs (so `--affected` picks it),
+  a `CI_JOBS` entry and a CI job. `CiJobsTest` fails when they disagree.
+  PRs into `multi_controller-v13` run what `--affected` picks, and the v13
+  promote PR into `main` runs everything.
+- **The PR names** which checks ran locally, at which commit, and which are
+  left to CI.
+
+---
+
+## Hardware on hand
+
+- The S3 bench: the main board (COM3/COM4) and the aux devkit (COM5), see
+  [docs/bench.md](../../docs/bench.md).
+- A WeAct MiniSTM32H723. On 2026-12-10 it enumerated in ROM DFU as
+  `0483:DF11`.
+- No SWD probe, spare USB-UART adapter or logic analyzer (D-30). The RP2350
+  (HIL fixture) arrives in a few days.
+
+---
+
+## M0 — Plans
+
+- **Scope:** findings, decisions, planning aid, this design, roadmap and
+  status, the `/multi-phase` skill, and edits to the aux Phase 9 and 10
+  scopes and a HIL note (D-60).
+- **Gate:** plans-only; `gen` if any `docs/` or skill text changes.
+- **Depends on:** nothing.
+
+## M1 — S3 project move and check names
+
+- **Scope:** move the IDF project from `firmware/` to
+  `firmware/targets/esp32s3/` (its `CMakeLists.txt`, `main/`,
+  `sdkconfig.defaults` and fragments, `partitions.csv`, project Kconfig).
+  `firmware/components/` and `firmware/test/` stay. Rename the checks to
+  `fw-s3`, `fw-s3-hil-app` and `fw-s3-package` (D-51). Follow the move in:
+  - `tools/` (`validate.py`, `dev.py`, `bench_fw.py`, `package_fw.py`,
+    `jtag.py`, `version.py`, `hil.py`);
+  - `.github/workflows/`, `CI_JOBS`, `.vscode/tasks.json`;
+  - the docs, the guide, `firmware/CLAUDE.md`, the root `CLAUDE.md`;
+  - `docs/bench.md` and the HIL harness paths;
+  - drivelink-hil-ops, with a matching PR there.
+
+  Behaviour-neutral: the built app must match the pre-move build apart from
+  paths in its build metadata.
+- **Gate:** `python tools/validate.py full`. The bare suite on the S3
+  (`tools/hil.py run --suite bare`) with the moved build.
+- **Depends on:** M0.
+
+## M2 — Platform layer on the S3 (behaviour-neutral)
+
+- **Scope:**
+  - Create `firmware/platforms/esp_idf/` and move into it the IDF backends:
+    `core_os/backend/idf`, `motor_hal`, `rotary_encoder_hal`, `servo_hal`,
+    the IDF parts of `mod_bus`, and each module's `src/idf/`.
+  - Add the shared FreeRTOS `core_os` backend (D-31).
+  - Split `uart_comm` into the pure link layer (`components/link/`) and
+    the IDF UART transport (D-32); `core_link.cpp` uses the seam.
+  - Add the SPI/I2C master seam, and a platform identity source (device id,
+    build id).
+  - Take IDF out of shared headers (`diag.hpp`, `rtos_util`, `core_os::Err`
+    users comparing with `ESP_OK`).
+  - Extend the components' CMake files to the three-build pattern.
+  - Update the aux S3 target's `EXTRA_COMPONENT_DIRS`.
+
+  No wire change: the error category waits for v13.
+- **Gate:** `fw-s3`, `fw-s3-hil-app`, `native` (new link-layer tests),
+  `host-win` (vdev builds the components), `aux-s3`, `aux-native`. The bare
+  suite on the S3 and the UART HIL campaign
+  (`--suite nightly --only test_uart_comm`).
+- **Depends on:** M1. Likely splits into M2a (`core_os` and the link layer)
+  and M2b (buses, HAL moves, header cleanup).
+
+## M3 — `hwcaps`
+
+- **Scope:**
+  - The `hwcaps/` library (D-17, D-21): types, the checker (§5), and the
+    registry of MCU kinds and board ids.
+  - The first `vendor/` entry, `STM32_open_pin_data`, with `vendor/MANIFEST`
+    and the fetch-and-verify tool (D-50). Confirm its licence.
+  - The MCU-table generator (D-26) and the board YAML generator (D-41),
+    with tests under `tools/`, outputs committed and checked in `gen`.
+  - Board files: the S3 main devkit, the aux devkit boards, the WeAct
+    MiniSTM32H723.
+  - The type-need annotations in `protocol/defs/` and their generated
+    `hwcaps` data (D-18, D-29).
+  - The CMake package and `package.xml` for the ROS build.
+  - Core checks pins with the S3 board's table in place of `gpio_policy`
+    (behaviour-neutral: same allowed pins), and the IMU bus's pin and port
+    limits go to the checker.
+- **Gate:** `gen`, `native` (or the `hwcaps` check, decided here), `fw-s3`,
+  `host-win`, `aux-native`, `ros` left to CI if WSL can't run it. The bare
+  suite on the S3 (pin refusals unchanged).
+- **Depends on:** M1. Independent of M2.
+
+## M4 — Wire v13 (on `multi_controller-v13`)
+
+Cut `multi_controller-v13` from `main` after M2 and M3 merge. Each
+sub-phase is a PR into it. Firmware, host, vdev, the Python HIL reference
+and `docs/protocol/` change together in each one. The protocol version is
+bumped once, in M4a.
+
+### M4a — Identity, errors and system commands
+
+- **Scope:** design §6 items 1 (GET_INFO identity, the length-prefixed
+  device id), 2 (registered types, per-target hash), 3 (loop core
+  validation), 5 (portable errors), 7 (reboot to loader, on the S3: ROM
+  download mode), 9 (link settings on USB). Host: CLI `info`, GUI identity
+  and pin names, agent, ROS, vdev `--board` (D-54).
+- **Gate:** `gen`, `native`, `fw-s3`, `fw-s3-hil-app`, `host-win`, `agent`
+  (WSL), `ros` and `host-linux` as the PC allows. The bare suite and UART
+  HIL on the S3. Reboot-to-loader on the S3 bench.
+
+### M4b — Explicit units, type needs and the device checker
+
+- **Scope:** design §6 item 4 and §5: `unit` params on peripheral types; the
+  `hwcaps` checker at layout validation with a detail per conflict; S3 pools
+  take units from the layout; the S3 factory layout gains units; item 11:
+  the aux HELLO with board id and hash, and the aux link bump (D-25, D-29),
+  `aux_common` on `hwcaps`. Decide here how saved v12 layouts meet v13
+  (design §18).
+- **Gate:** as M4a, plus `aux-native` and `aux-s3`. The bare suite on the
+  S3, and the Phase 7 two-devkit aux smoke (disarmed).
+
+### M4c — App descriptor, OTA identity and structured diagnostics
+
+- **Scope:** design §6 items 6 (app descriptor, platform-neutral OTA image
+  check, error body) and 8 (task stats, loop placement, crash record), and
+  10's diag code (USB link loss, used by M7). The A3 stack gate and the
+  loop-affinity smoke read the link, not COM4. `jtag.py` decodes the crash
+  record.
+- **Gate:** as M4a, plus `fw-s3-package` and `hil-unit`. On the S3: OTA
+  (including an interrupted update), the bench crash command and its
+  record, and the stack gate from the link.
+
+### M4 promote
+
+- **Scope:** merge `main` into `multi_controller-v13` (a last sync PR),
+  then a PR into `main`.
+- **Gate:** `python tools/validate.py full` and every CI job green. Bench
+  runs as in M4a–M4c, repeated on the promote's head if `main` changed
+  firmware since.
+
+## M5 — Retire the S3 console
+
+- **Scope:** no console text on the S3 (D-38): drop the console output and
+  `ESP_LOGx`/`DIAG_*` text, retire `fw-nolog`, and update the firmware
+  rules (`firmware/CLAUDE.md`, `components/CLAUDE.md`), `docs/bench.md`
+  (COM4) and the HIL inventory. Native USB keeps JTAG and esptool.
+- **Gate:** `python tools/validate.py full` (a check retires). The bare and
+  bare-bench suites on the S3 with no console capture.
+- **Depends on:** M4 promoted.
+
+## M6 — Arm toolchain, `vendor/` and the H723 skeleton
+
+- **Scope:**
+  - The pinned Arm GNU Toolchain (a `tools/setup_linux.sh` profile, a
+    version-checked Windows install), shared with `aux-f411` (D-6).
+  - In `vendor/`: CMSIS core, the CMSIS H7 device headers, the H7 LL/HAL
+    drivers, the FreeRTOS kernel, TinyUSB and littlefs, with notices
+    entries.
+  - The `firmware/platforms/stm32/` skeleton and
+    `firmware/targets/stm32h723/` (toolchain file, linker scripts for the
+    app and bootloader, startup, clocks, caches and MPU (D-46), and a
+    minimal app: LED blink code and crash record).
+  - The `fw-h723` check and its CI job.
+  - Verify the facts this phase relies on: RM0468 flash and RAM, the WeAct
+    schematic, the reset pin states (design §18).
+  - Add `docs/adding-a-target.md`.
+- **Gate:** `python tools/validate.py full`. On the bench: flash through
+  ROM DFU with the BOOT0 key, see the LED code, force a fault and read the
+  crash record's LED code after reset.
+- **Depends on:** M1, M3 (the `vendor/` manifest tool). Can run in parallel
+  with M2 and M4.
+
+## M7 — H723 core bring-up
+
+- **Scope:**
+  - The STM32 `core_os` backends (D-31): clock and `TaskTimer` on a pinless
+    timer and DWT (D-44), memory, atomics, boot info, the crash record.
+  - The USB CDC transport on TinyUSB with the detach-DISARM rule (D-35,
+    D-36) and the USB identity (D-52).
+  - Core and the mock types, the littlefs KV on the NOR (D-43), the IWDG
+    supervisor (D-45), the device identity (UID), the WeAct factory layout.
+  - Reboot-to-loader to ROM DFU.
+  - Agent discovery, and `bench_fw.py` DFU flashing.
+  - Measure time sync over CDC (design §7).
+  - Likely split into M7a (RTOS, `core_os`, crash record, USB link) and M7b
+    (KV, identity, factory layout, host tools).
+- **Gate:** `fw-h723`, `native`, `host-win`, `agent`. On the bench: the
+  device enumerates, the CLI reads `info`, layouts and params apply,
+  SAVE/REVERT survive a reboot, the conformance suite on mock types passes
+  by hand, a USB unplug while armed DISARMs, a starved loop trips the
+  watchdog with a crash record. If bring-up stalls without SWD, use the
+  `debugprobe` escalation (D-39).
+- **Depends on:** M4 promoted, M6.
+
+## M8 — Bench and HIL with two main boards
+
+- **Scope:**
+  - The inventory with several main boards (kind, flash method, ports,
+    declared unconnected pins), and one lock per board (D-53).
+  - Flashing per kind in the runner (esptool; reboot-to-loader plus DFU),
+    and the H723 in the bare suites and conformance.
+  - The nightly in drivelink-hil-ops for both boards.
+  - The H723's qualification for the standing pin approval, with the
+    wording in `docs/bench.md` and the root `CLAUDE.md` (D-55).
+  - The H723 in the hardware checklist's board state.
+- **Gate:** `hil-unit`, `host-win`, `gen`. Bare suites on both boards,
+  including one parallel run; the qualification runs under per-run
+  approval.
+- **Depends on:** M7.
+
+## M9 — H723 bootloader and OTA
+
+- **Scope:**
+  - The bootloader (D-42): install, rollback and boot counting, with its
+    pure part a shared library with native tests (also for aux Phase 10).
+  - The NOR staging and previous-image slots, and the bootloader state
+    records.
+  - The STM32 OTA backend, and `fw-h723-package` with `package_fw.py` per
+    target.
+  - The runner and `bench_fw.py` updating over OTA.
+- **Gate:** `python tools/validate.py full` (a new check). On the bench:
+  OTA, CONFIRM, rollback after an unconfirmed boot, an interrupted update,
+  and DFU recovery from an erased app.
+- **Depends on:** M7. Parallel with M8 if the bench allows.
+
+## M10 — STM32 TIM drivers and types on the H723
+
+- **Scope:** `firmware/platforms/stm32/tim/` (PWM, encoder mode, servo
+  pulses), written to also serve the F411 aux (D-6), and the `pwm_dir`,
+  `quadrature` and `servo_pwm` backends with explicit units.
+- **Gate:** `fw-h723`, `native`, and `aux-f411` if it exists. On the bench
+  (declared unconnected pins, unloaded): PWM and DIR levels and frequency
+  measured in firmware, encoder counts from a looped-back GPIO pattern,
+  servo pulses; an external scope check stays deferred (D-30).
+- **Depends on:** M8 (pin approval).
+
+## M11 — H723 buses
+
+- **Scope:** `bus.i2c`, `imu.bno055`, `bus.spi` and `link.aux` on the
+  H723, with an S3 aux devkit on SPI and I2C.
+- **Gate:** `fw-h723`, `native`, `aux-native`. On the bench: BNO055 reads if
+  wired, and the aux link cyclic on both buses with the S3 aux.
+- **Depends on:** M10.
+
+## M12 — Host allocation solver and `config plan`
+
+- **Scope:** the solver in `libdrivelink` on the `hwcaps` checker (D-20):
+  deterministic, minimal change, preferences, explanations. `pin: auto` and
+  `unit: auto` in the declarative config file and `config plan` (D-24),
+  offline against any shipped board (D-27).
+- **Gate:** `host-win`, `host-linux` as the PC allows, `native`. The solver
+  tests cover the S3 and WeAct boards.
+- **Depends on:** M4 promoted. Parallel with M6–M11.
+
+## M13 — GUI pin pickers and auto-assign
+
+- **Scope:** capability-filtered pin and unit pickers in the layout editor,
+  and auto-assign with fixed choices locked.
+- **Gate:** `host-win` (GUI tests and screenshots), `guide` if the guide
+  shows them.
+- **Depends on:** M12.
+
+## M14 — H723 UART host link
+
+- **Scope:** an STM32 UART transport on the link seam, the board YAML's
+  UART link option, the link settings applying on that board, and the Pi
+  UART deployment check.
+- **Gate:** `fw-h723`, `native`, `host-win`. On the bench: the link over a
+  USB-UART adapter (needs one; D-30).
+- **Depends on:** M7.

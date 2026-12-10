@@ -477,3 +477,9 @@ idle groups after every run. COM3 and COM5 enumerated after the campaign.
 The Phase A2 pytest bench run on COM3 (`5B5E053328`) verified the same
 firmware and disarmed 1,000/100 Hz loops-only layout after cleanup; COM4 and
 COM5 were absent during the A2 run. See the [hardware log](hardware-log.md).
+
+A WeAct MiniSTM32H723 (STM32H723VGT6) is on the bench for multi-controller
+support ([roadmap](multi_controller/roadmap.md)). On 2026-12-10 it was
+connected over USB and enumerated in ROM DFU as `0483:DF11` ("STM32
+Bootloader"). Nothing has been flashed to it for DriveLink and nothing is
+wired to it. The S3 boards were not attached at that moment.

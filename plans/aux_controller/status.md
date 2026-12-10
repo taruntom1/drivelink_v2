@@ -413,6 +413,19 @@ and its 4,096- and 3,072-byte stack checks remain
 
 ## Notes for later phases
 
+- **Multi-controller support (planned 2026-12-10,
+  [design](../multi_controller/design.md), [roadmap](../multi_controller/roadmap.md)).**
+  - The F411 builds on the shared `firmware/platforms/stm32/` and the Arm
+    toolchain and `vendor/` from whichever of Phase 9 and multi-controller
+    M6 lands first.
+  - Board data moves to `hwcaps/` (YAML, with generated MCU tables), and
+    `aux_common::Board` moves onto it (multi-controller M3 and M4b).
+  - The aux HELLO names the board id and table hash instead of a pin table,
+    with an aux link bump (M4b).
+  - The bootloader's pure part is shared with the H723 bootloader (M9).
+
+  Phases 9 and 10's scopes in the implementation plan say so.
+
 - **Early promote (2026-12-10).** The user promoted `aux_controller` into
   `main` after Phase 8, with HIL automation A1–B1 already merged into it, so
   that new work (multi-controller support) starts from one trunk. The
