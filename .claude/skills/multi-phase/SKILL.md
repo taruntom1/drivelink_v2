@@ -63,7 +63,7 @@ One session runs one phase or sub-phase. Every phase is planned with the user be
    - anything earlier status notes flagged.
 
    Show what the code tells you in the question itself.
-2. **Size it.** Estimate the changed lines: code, tests and docs, not generated outputs. If it is more than about 4000, propose a split into sub-phases (`M2a`, `M2b`, …) with a scope, gate and exit criteria each, and ask the user. Each sub-phase gets its own branch (`multi_controller-phase-<id>`), PR and status row; the first one's PR carries the phase plan.
+2. **Size it.** Estimate the changed lines: code, tests and docs, not generated outputs. If it is more than about 4000, propose a split into sub-phases (`M2a`, `M2b`, …) with a scope, gate and exit criteria each, and ask the user. Each sub-phase gets its own branch (`multi_controller-phase-<id>`), PR and status row; the first one's PR carries the phase plan. Re-rate the phase's difficulty and importance (the scale is in `status.md`) and give each sub-phase row its own ratings.
 3. Post a short plan summary: files, steps, tests, the gate, exit criteria and the size estimate. Start building only after the user agrees.
 4. Record the agreed plan in `plans/multi_controller/phase-<id>.md`, with a `Next:` line at the top naming the first step and the steps as a checklist (`- [ ]`) with their tests. Link it from the phase's section in `roadmap.md`. Add sub-phase rows to `status.md` if the phase is split, set the state to `in progress`, and commit that on the phase branch.
 

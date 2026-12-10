@@ -8,29 +8,54 @@ exception is the M4 sub-phases: they are PRs into the short-lived
 The `multi_controller` branch carried only the planning PR.
 
 States: planned, in progress, in review, merged. A phase split into
-sub-phases gets one row per sub-phase.
+sub-phases gets one row per sub-phase, each with its own ratings.
 
-| Phase | Scope | State | PR |
-|---|---|---|---|
-| M0 | Plans: decisions, design, roadmap, status, `/multi-phase` skill | in review | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
-| M1 | S3 project move and symmetric check names | planned | |
-| M2 | Platform layer on the S3 (behaviour-neutral) | planned | |
-| M3 | `hwcaps`: library, generators, boards | planned | |
-| M4a | v13: identity, errors, system commands | planned | |
-| M4b1 | v13: explicit units, type needs, device checker, S3 pools | planned | |
-| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | planned | |
-| M4c | v13: app descriptor, OTA identity, structured diagnostics | planned | |
-| M4 promote | `multi_controller-v13` → `main` | planned | |
-| M5 | Retire the S3 console | planned | |
-| M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | planned | |
-| M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | planned | |
-| M8 | Bench and HIL with two main boards | planned | |
-| M9 | H723 bootloader and OTA | planned | |
-| M10 | STM32 TIM drivers and types on the H723 | planned | |
-| M11 | H723 buses | planned | |
-| M12 | Host allocation solver and `config plan` | planned | |
-| M13 | GUI pin pickers and auto-assign | planned | |
-| M14 | H723 UART host link | planned | |
+Ratings (1–10) are planning estimates, to choose the agent and model for a
+phase. The phase's planning stage re-rates it.
+- **Difficulty (D):** how hard it is to get right. It weighs reasoning depth,
+  how subtle the failure modes are (concurrency, real time, wire layout,
+  power loss), how much is new to the repo, and whether bugs can only be
+  found on hardware without a debugger. Mechanical work rates low.
+- **Importance (I):** what rides on it. It weighs how many later phases
+  build on it, and the cost of a mistake that ships (safety, the wire, a
+  bricked board, a rewrite).
+
+| Phase | Scope | D | I | State | PR |
+|---|---|---|---|---|---|
+| M0 | Plans: decisions, design, roadmap, status, `/multi-phase` skill | 5 | 9 | in review | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
+| M1 | S3 project move and symmetric check names | 5 | 8 | planned | |
+| M2 | Platform layer on the S3 (behaviour-neutral) | 8 | 9 | planned | |
+| M3 | `hwcaps`: library, generators, boards | 7 | 9 | planned | |
+| M4a | v13: identity, errors, system commands | 6 | 8 | planned | |
+| M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | planned | |
+| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 6 | 7 | planned | |
+| M4c | v13: app descriptor, OTA identity, structured diagnostics | 7 | 8 | planned | |
+| M4 promote | `multi_controller-v13` → `main` | 3 | 8 | planned | |
+| M5 | Retire the S3 console | 4 | 4 | planned | |
+| M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | planned | |
+| M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | planned | |
+| M8 | Bench and HIL with two main boards | 5 | 7 | planned | |
+| M9 | H723 bootloader and OTA | 8 | 8 | planned | |
+| M10 | STM32 TIM drivers and types on the H723 | 7 | 9 | planned | |
+| M11 | H723 buses | 7 | 7 | planned | |
+| M12 | Host allocation solver and `config plan` | 7 | 7 | planned | |
+| M13 | GUI pin pickers and auto-assign | 5 | 5 | planned | |
+| M14 | H723 UART host link | 4 | 4 | planned | |
+
+Why the highest ratings:
+- **M7 (9, 10):** the first real firmware on the H723 with no debugger:
+  TinyUSB, the RTOS, littlefs, the watchdog and the detach-DISARM rule at
+  once. Every later H723 phase builds on it.
+- **M2, M4b1 (8, 9):** behaviour-neutral refactors of the link layer and
+  `core_os` under real-time rules (M2), and changing how every layout claims
+  hardware (M4b1). Subtle regressions are easy to miss.
+- **M6, M9 (8):** bare-metal startup, linker, clocks, caches and the loader
+  without a probe (M6); power-safe install and rollback (M9). A mistake can
+  leave the board needing the BOOT0 key.
+- **M3, M10 (I 9):** `hwcaps` is the data every checker and solver reads;
+  M10 carries the reworded force rule (D-67), a safety rule.
+- **M5, M14 (4):** mostly removal (M5) or a second transport on an existing
+  seam (M14).
 
 ## Decisions
 
