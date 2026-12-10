@@ -68,13 +68,12 @@ struct Device {
         reset(); // a power-on; put the reset cause back
         core_os::storeCrashCount(crashes);
         native::setResetWasCrash(crash);
-        core::BootPlan plan = core::prepareBoot(store);
+        core::BootPlan plan = core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit);
         for (; fail_uart > 0; --fail_uart) {
             CHECK(core::fallBackLink(plan.link, -5));
         }
         link = plan.link;
-        core::CoreConfig cfg;
-        cfg.gpio_allowed_mask = core::gpio_policy::kEsp32s3ModulePins;
+        core::CoreConfig cfg; // the S3 devkit board
         core::BringUp up = core::bringUp(std::move(plan), cfg, kTypes);
         REQUIRE(up.status.ok());
         core = std::move(up.core);
@@ -115,7 +114,7 @@ struct Device {
     {
         return read([&](std::span<const core::Ref> r, std::span<uint32_t> v) { return core->getPending(r, v); });
     }
-    linkstore::Records records() { return linkstore::load(store); }
+    linkstore::Records records() { return linkstore::load(store, drivelink::hwcaps::kBoardEsp32s3Devkit); }
 
 private:
     template <typename Get> LinkSettings read(Get get)

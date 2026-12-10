@@ -237,7 +237,7 @@ extern "C" void app_main(void)
     // Before anything a saved setting decides, the link included.
     const core::SafeModeDecision safe = core::countBoot();
     initNvs();
-    core::BootPlan plan = core::loadBoot(kvStore(), safe);
+    core::BootPlan plan = core::loadBoot(kvStore(), safe, *core::coreConfigFromKconfig().board);
 
     std::unique_ptr<drivelink::link::Link> uart_obj = openLink(plan.link);
     if (!uart_obj) {

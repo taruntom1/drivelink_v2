@@ -64,14 +64,13 @@ class InventoryTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     load_inventory(path)
 
-    def test_reserved_gpios_match_the_firmware_policy(self):
-        header = (ROOT / 'firmware/components/core/include/core/gpio_policy.hpp').read_text(encoding='utf-8')
-        pins = set()
-        for name in ('kEsp32s3Nonexistent', 'kEsp32s3Reserved', 'kEsp32s3Uart0'):
-            body = re.search(rf'{name} =([^;]*);', header).group(1)
-            pins.update(int(pin) for pin in re.findall(r'gpioBit\((\d+)\)', body))
-            for first, last in re.findall(r'gpioRange\((\d+), (\d+)\)', body):
-                pins.update(range(int(first), int(last) + 1))
+    def test_reserved_gpios_match_the_board_table(self):
+        # The generated pin table of the S3 devkit (tools/hwcaps/gen.py): every
+        # GPIO 0..48 that is absent or not a module pin.
+        doc = (ROOT / 'docs/boards/esp32s3_devkit.md').read_text(encoding='utf-8')
+        rows = dict(re.findall(r'^\| GPIO(\d+) \| 0x[0-9A-F]{2} \| ([a-z ]+) \|', doc, re.MULTILINE))
+        self.assertEqual(len(rows), 45)
+        pins = {pin for pin in range(49) if rows.get(str(pin), 'no') != 'yes'}
         self.assertEqual(RESERVED_GPIOS, pins)
 
 

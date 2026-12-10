@@ -2,10 +2,11 @@
 # CMakeLists in this exact order for cmake to work correctly
 cmake_minimum_required(VERSION 3.16)
 
-# Both the shared firmware components and the pure wire library live outside
-# this IDF project. Keep protocol first, as it was before the move.
+# The shared firmware components, the pure wire library and the pure hardware
+# capabilities library live outside this IDF project. Keep protocol first, as
+# it was before the move.
 get_filename_component(firmware_dir "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
-set(EXTRA_COMPONENT_DIRS "${firmware_dir}/../protocol" "${firmware_dir}/components"
+set(EXTRA_COMPONENT_DIRS "${firmware_dir}/../protocol" "${firmware_dir}/../hwcaps" "${firmware_dir}/components"
                          "${firmware_dir}/platforms/esp_idf/uart_comm"
                          "${firmware_dir}/platforms/esp_idf/bus_master_idf"
                          "${firmware_dir}/platforms/esp_idf/module_adapters_idf"

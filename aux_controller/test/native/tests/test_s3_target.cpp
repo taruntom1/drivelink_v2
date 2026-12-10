@@ -1,6 +1,6 @@
 // The S3 aux target's pure parts: its board files (against aux_common's
-// checks and DriveLink's own S3 pin policy), the identity helpers and the
-// exchange-start estimates of its slave drivers.
+// checks, the S3 devkit's hwcaps board and the generated aux devkit boards),
+// the identity helpers and the exchange-start estimates of its slave drivers.
 
 #include <algorithm>
 #include <array>
@@ -15,12 +15,12 @@
 #include "aux_test/fake_hal.hpp"
 #include "aux_test/test_boards.hpp"
 #include "boards/devkit.hpp"
-#include "core/gpio_policy.hpp"
 #include "drivelink/aux_common/link_slave.hpp"
+#include "drivelink/hwcaps/registry.hpp"
 
 using namespace aux_test;
 using aux_s3::S3Board;
-namespace gp = core::gpio_policy;
+namespace hw = drivelink::hwcaps;
 
 TEST_CASE("S3 control one-shot follows the earliest deadline and retries failed programming")
 {
@@ -62,27 +62,47 @@ TEST_CASE("S3 control one-shot follows the earliest deadline and retries failed 
 
 namespace {
 
-void checkS3Board(const S3Board &s)
+/// `s` against aux_common's checks, the S3 devkit's module pins and its
+/// generated hwcaps board `hb` (hwcaps/defs/boards/, which replaces the board
+/// file in M4b2): the same pin table, flags, transport, strap and enable pins.
+void checkS3Board(const S3Board &s, const hw::Board &hb, hw::LinkTransport transport)
 {
     CAPTURE(s.name);
     const Board &b = s.board;
+    const hw::Board &main = hw::kBoardEsp32s3Devkit;
     CHECK(checkBoard(b) == BoardError::None);
-    // Every pin the board names is one DriveLink's S3 policy lets a module use.
+    CHECK(hb.link_transport == transport);
+    // Every pin the board names is a module pin of the S3 devkit, and the
+    // hwcaps board's module pins are exactly the pin table.
+    size_t module_pins = 0;
+    for (const hw::PinDesc &p : hb.mcu->pins) {
+        module_pins += hw::isModulePinAllowed(hb, p.code) ? 1U : 0U;
+    }
+    CHECK(module_pins == b.pins.size());
     for (const link::PinEntry &p : b.pins) {
         CAPTURE(p.code);
-        CHECK((gp::gpioBit(p.code) & gp::kEsp32s3ModulePins) != 0U);
+        CHECK(hw::isModulePinAllowed(main, p.code));
+        CHECK(hw::isModulePinAllowed(hb, p.code));
         CHECK(p.code != 38); // RGB LED on some devkits
         CHECK(p.code != 48);
         const bool strapping = p.code == 0 || p.code == 3 || p.code == 45 || p.code == 46;
         CHECK(((p.flags & link::pin_flag::kUnsafeAtReset) != 0) == strapping);
+        CHECK(((hw::pinFlags(hb, p.code) & hw::pin_flag::kUnsafeAtReset) != 0) == strapping);
     }
     for (uint8_t pin : b.transport_pins) {
-        CHECK((gp::gpioBit(pin) & gp::kEsp32s3ModulePins) != 0U);
+        CAPTURE(pin);
+        CHECK(hw::isModulePinAllowed(main, pin));
+        CHECK((hw::pinFlags(hb, pin) & hw::pin_flag::kLinkOnly) != 0U);
     }
     for (uint8_t pin : b.strap_pins) {
-        CHECK((gp::gpioBit(pin) & gp::kEsp32s3ModulePins) != 0U);
+        CHECK(hw::isModulePinAllowed(main, pin));
+        CHECK((hw::pinFlags(hb, pin) & hw::pin_flag::kReserved) != 0U);
     }
-    CHECK((gp::gpioBit(b.driver_enable_pin) & gp::kEsp32s3ModulePins) != 0U);
+    CHECK(hw::isModulePinAllowed(main, b.driver_enable_pin));
+    CHECK((hw::pinFlags(hb, b.driver_enable_pin) & hw::pin_flag::kReserved) != 0U);
+    for (uint8_t pin : aux_s3::devkit::kI2cStraps) {
+        CHECK((hw::pinFlags(hb, pin) & hw::pin_flag::kReserved) != 0U);
+    }
     // Neither bus's pins are offered, so one devkit can sit on both buses.
     for (uint8_t pin : {aux_s3::devkit::kSpiPins[0], aux_s3::devkit::kSpiPins[1], aux_s3::devkit::kSpiPins[2],
                         aux_s3::devkit::kSpiPins[3], aux_s3::devkit::kI2cPins[0], aux_s3::devkit::kI2cPins[1]}) {
@@ -100,10 +120,10 @@ void checkS3Board(const S3Board &s)
 
 } // namespace
 
-TEST_CASE("s3 boards: both devkit boards pass the board checks and the S3 pin policy")
+TEST_CASE("s3 boards: both devkit boards pass the board checks and match their hwcaps boards")
 {
-    checkS3Board(aux_s3::devkit::devkitSpi());
-    checkS3Board(aux_s3::devkit::devkitI2c());
+    checkS3Board(aux_s3::devkit::devkitSpi(), hw::kBoardEsp32s3AuxDevkitSpi, hw::LinkTransport::SpiSlave);
+    checkS3Board(aux_s3::devkit::devkitI2c(), hw::kBoardEsp32s3AuxDevkitI2c, hw::LinkTransport::I2cSlave);
 }
 
 TEST_CASE("s3 control scheduler: mixed rates stay on their deadlines across clock wrap")

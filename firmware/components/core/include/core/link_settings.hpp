@@ -3,9 +3,11 @@
 #include <cstdint>
 #include <span>
 
+#include "core/pin_set.hpp"
 #include "core/status.hpp"
 #include "core_os/kv_store.hpp"
 #include "core_os/types.hpp"
+#include "drivelink/hwcaps/board.hpp"
 #include "drivelink/protocol/defs.hpp"
 
 namespace core {
@@ -22,15 +24,15 @@ struct LinkSettings {
     bool operator==(const LinkSettings &) const = default;
     uint32_t rate() const; ///< bits per second
     bool samePins(const LinkSettings &o) const { return tx_pin == o.tx_pin && rx_pin == o.rx_pin; }
-    uint64_t pinMask() const;
+    PinSet pins() const;
     uint32_t diagArg() const; ///< arg0 of `core.LinkReverted`
 };
 
 /// The defaults of the settings (protocol/defs/system.yaml).
 LinkSettings factoryLink();
 
-/// True for a rate the enum has and two different pins inside `pin_mask`.
-bool linkValid(const LinkSettings &link, uint64_t pin_mask);
+/// True for a rate the enum has and two different link pins of `board`.
+bool linkValid(const LinkSettings &link, const drivelink::hwcaps::Board &board);
 
 /// True for a system item that belongs to the link.
 bool isLinkItem(uint16_t id);
@@ -66,7 +68,8 @@ struct Records {
     LinkSettings trial; ///< meaningful unless `state` is None
 };
 
-Records load(core_os::KvStore &store);
+/// A record whose link is not valid on `board` reads as missing.
+Records load(core_os::KvStore &store, const drivelink::hwcaps::Board &board);
 
 /// Write the trial record, and note it in `records` on success.
 core_os::Err writeTrial(core_os::KvStore &store, Records &records, TrialState state, const LinkSettings &trial);
@@ -98,7 +101,7 @@ struct LinkBoot {
 /// returns, so before the UART opens on it: whatever ends it, the boot after it
 /// uses the confirmed link. `hold` defers a saved trial. Reports
 /// `core.LinkReverted` for a trial that an earlier boot did not confirm.
-LinkBoot bootLink(core_os::KvStore &store, bool hold);
+LinkBoot bootLink(core_os::KvStore &store, bool hold, const drivelink::hwcaps::Board &board);
 
 /// The UART failed to open on `link.running`: go to the link to try next
 /// (a trial's confirmed link, then the factory one) and report it.

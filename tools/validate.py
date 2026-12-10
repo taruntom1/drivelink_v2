@@ -852,7 +852,7 @@ CHECKS = [
     Check('aux-native', 'aux firmware native tests (aux_controller/test/native)', plan_aux_native,
           inputs=('aux_controller', 'protocol', 'firmware/test/native/third_party/doctest',
                   *AUX_MOTOR_INPUTS,
-                  'firmware/components/core/include/core/gpio_policy.hpp',
+                  'hwcaps', 'tools/hwcaps',
                   'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/setup_linux.sh', 'tools/validate.py')),
     Check('host-win', 'host build and tests, Qt MinGW', plan_host_win, windows_only=True,
           inputs=('host', ':(exclude)host/ros', ':(exclude)host/agent', 'protocol', 'firmware/components',

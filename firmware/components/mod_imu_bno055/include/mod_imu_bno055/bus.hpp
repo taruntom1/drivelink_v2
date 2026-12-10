@@ -1,5 +1,6 @@
 #pragma once
 #include "core_os/types.hpp"
+#include "drivelink/hwcaps/board.hpp"
 #include <memory>
 #include <span>
 
@@ -9,13 +10,17 @@ struct BusConfig {
     uint32_t hz = 400000;
     uint16_t timeout_ms = 10;
 };
-// A 54-byte sample is about 5.1 ms at 100 kHz before stretching/scheduling.
-// Restrict the supported clocks to sustain the factory 100 Hz usage.
-constexpr bool validBusConfig(const BusConfig &c) {
-    return c.port <= 1 && c.sda <= 48 && c.scl <= 48 && c.sda != c.scl &&
-        c.address >= 0x28 && c.address <= 0x29 && c.hz >= 100000 && c.hz <= 400000 &&
+// The settings the module supports. A 54-byte sample is about 5.1 ms at
+// 100 kHz before stretching/scheduling: the clocks are restricted to sustain
+// the factory 100 Hz usage.
+constexpr bool validTiming(const BusConfig &c) {
+    return c.address >= 0x28 && c.address <= 0x29 && c.hz >= 100000 && c.hz <= 400000 &&
         c.timeout_ms >= 10 && c.timeout_ms <= 20;
 }
+// validTiming(), and the hardware on `board`: SDA and SCL are two module pins
+// of the board, and the port is an I2C unit of its MCU that serves them (a
+// pool unit on a GPIO-matrix MCU, else a unit both pins have the function on).
+bool validBusConfig(const BusConfig &c, const drivelink::hwcaps::Board &board);
 // Blocking interface; only a non-real-time module's boot, tick and paused
 // action may use it. Driver waits use a bounded tick-rounded timeout; see
 // the backend (10..20 ms requested becomes 20..30 ms per wait at 100 Hz).

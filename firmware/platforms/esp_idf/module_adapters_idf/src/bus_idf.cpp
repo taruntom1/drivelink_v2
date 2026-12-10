@@ -16,10 +16,7 @@ class IdfBus final : public Bus {
 public:
     explicit IdfBus(const BusConfig &config) : m_config(config) {}
     core_os::Err init(uint8_t instance, uint16_t &conflict) {
-        if (!validBusConfig(m_config)) { return ESP_ERR_INVALID_ARG; }
-        const auto allowed = core::coreConfigFromKconfig().gpio_allowed_mask;
-        if (!(allowed & core::gpio_policy::gpioBit(m_config.sda)) ||
-            !(allowed & core::gpio_policy::gpioBit(m_config.scl))) { return ESP_ERR_INVALID_ARG; }
+        if (!validBusConfig(m_config, *core::coreConfigFromKconfig().board)) { return ESP_ERR_INVALID_ARG; }
         const uint16_t owner = mod_bus::i2cOwner(core::defs::imu_bno055::kDesc.type_id, instance);
         if (!m_claim.acquire(mod_bus::sharedI2cPorts(), m_config.port, owner, conflict)) {
             return ESP_ERR_NOT_FOUND;

@@ -8,6 +8,7 @@
 
 #include "core/instance.hpp"
 #include "core/loop.hpp"
+#include "drivelink/hwcaps/board.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
 #include "drivelink/protocol/gen/registry.hpp"
 
@@ -35,11 +36,11 @@ Status invalid(Detail detail)
 }
 
 /// The pins of entry `e` (each `gpio` param other than kNoGpio): checks them
-/// against the policy and each other, and against `claimed`. Adds them to
-/// `mine` as a mask.
-Status checkPins(const LayoutEntry &e, const ValidationConfig &config, uint64_t claimed, uint64_t &mine)
+/// against the board and the closed pins, each other, and `claimed`. Adds
+/// them to `mine`.
+Status checkPins(const LayoutEntry &e, const ValidationConfig &config, const PinSet &claimed, PinSet &mine)
 {
-    mine = 0;
+    mine = PinSet{};
     for (size_t k = 0; k < e.desc->items.size(); ++k) {
         const defs::ItemDesc &item = e.desc->items[k];
         if (item.kind != defs::ItemKind::Param || !defs::hasFlag(item, defs::ItemFlag::Gpio)) {
@@ -49,14 +50,16 @@ Status checkPins(const LayoutEntry &e, const ValidationConfig &config, uint64_t 
         if (pin == defs::kNoGpio) {
             continue;
         }
-        const uint64_t bit = (pin < 64U) ? (uint64_t{1} << pin) : 0U;
-        if (bit == 0U || (config.gpio_allowed_mask & bit) == 0U) {
+        // A u8 param: past 0xFE it is kNoGpio above, or out of range.
+        const auto code = static_cast<uint8_t>(pin);
+        if (pin > 0xFFU || !drivelink::hwcaps::isModulePinAllowed(*config.board, code) ||
+            config.closed_pins.contains(code)) {
             return invalid(Detail::GpioNotAllowed);
         }
-        if (((mine | claimed) & bit) != 0U) {
+        if (mine.contains(code) || claimed.contains(code)) {
             return invalid(Detail::GpioConflict);
         }
-        mine |= bit;
+        mine.insert(code);
     }
     return Status::success();
 }
@@ -111,7 +114,7 @@ bool reaches(const std::vector<std::vector<size_t>> &edges, size_t from, size_t 
 ValidationConfig validationConfig(const CoreConfig &config)
 {
     const CoreConfig c = normalizedConfig(config);
-    return ValidationConfig{c.gpio_allowed_mask, c.max_instances, c.max_loops, c.link_values};
+    return ValidationConfig{c.board, c.closed_pins, c.max_instances, c.max_loops, c.link_values};
 }
 
 size_t findEntry(std::span<const LayoutEntry> entries, uint8_t type_id, uint8_t instance)
@@ -172,7 +175,7 @@ std::vector<RefLink> refLinks(std::span<const LayoutEntry> entries, size_t i)
 size_t validateLayout(std::span<const LayoutEntry> entries, const ValidationConfig &config, std::span<Status> out)
 {
     const size_t n = entries.size();
-    uint64_t claimed = 0;
+    PinSet claimed;
     size_t loops = 0, modules = 0;
 
     // 1. Each entry on its own and against the earlier ones.
@@ -216,7 +219,7 @@ size_t validateLayout(std::span<const LayoutEntry> entries, const ValidationConf
                 }
             }
         }
-        uint64_t mine = 0;
+        PinSet mine;
         if (st.ok()) {
             st = checkPins(e, config, claimed, mine);
         }

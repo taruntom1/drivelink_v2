@@ -50,7 +50,7 @@ struct Fixture {
     void reboot() {
         c.reset();
         c = std::make_unique<core::Core>(core::CoreConfig{});
-        REQUIRE(c->init(types).ok()); REQUIRE(c->boot(core::prepareBoot(store)).ok()); REQUIRE(c->start().ok());
+        REQUIRE(c->init(types).ok()); REQUIRE(c->boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok()); REQUIRE(c->start().ok());
     }
     void tick() { c->loop(1).runTick(1); }
     uint32_t get(uint16_t id) {
@@ -382,12 +382,37 @@ TEST_CASE("IMU initialization health errors gate ARM and readiness waits are bou
 }
 
 TEST_CASE("IMU supported bus settings fit the bounded transfer policy") {
-    BusConfig c{.sda=8,.scl=9}; CHECK(validBusConfig(c));
+    const auto &s3 = drivelink::hwcaps::kBoardEsp32s3Devkit;
+    BusConfig c{.sda=8,.scl=9}; CHECK(validBusConfig(c, s3));
     for (auto hz : {100000U,400000U}) {
-        for (auto timeout : {10U,20U}) { c.hz=hz; c.timeout_ms=timeout; CHECK(validBusConfig(c)); }
+        for (auto timeout : {10U,20U}) { c.hz=hz; c.timeout_ms=timeout; CHECK(validBusConfig(c, s3)); }
     }
-    c.hz=10000; CHECK_FALSE(validBusConfig(c)); c.hz=400001; CHECK_FALSE(validBusConfig(c)); c.hz=400000;
-    for (auto timeout : {0U,1U,9U,21U}) { c.timeout_ms=timeout; CHECK_FALSE(validBusConfig(c)); }
+    c.hz=10000; CHECK_FALSE(validBusConfig(c, s3)); c.hz=400001; CHECK_FALSE(validBusConfig(c, s3)); c.hz=400000;
+    for (auto timeout : {0U,1U,9U,21U}) { c.timeout_ms=timeout; CHECK_FALSE(validBusConfig(c, s3)); }
+}
+
+TEST_CASE("IMU bus pins and port come from the board") {
+    namespace hw = drivelink::hwcaps;
+    const auto &s3 = hw::kBoardEsp32s3Devkit;
+    BusConfig c{.sda=8,.scl=9};
+    c.port = 1; CHECK(validBusConfig(c, s3));
+    c.port = 2; CHECK_FALSE(validBusConfig(c, s3)); // the S3 has I2C0 and I2C1
+    c.port = 0;
+    for (uint8_t pin : {19, 20, 22, 30, 43, 44, 49, 255}) { // USB, absent, flash, link only, past the MCU, none
+        CAPTURE(pin);
+        c.sda = pin; CHECK_FALSE(validBusConfig(c, s3));
+        c.sda = 8; c.scl = pin; CHECK_FALSE(validBusConfig(c, s3));
+        c.scl = 9;
+    }
+    c.scl = 8; CHECK_FALSE(validBusConfig(c, s3));
+
+    // A fixed-function MCU: the port must be an I2C unit both pins serve.
+    const auto &h7 = hw::kBoardWeactMiniStm32h723;
+    BusConfig f{.port=1, .sda=hw::stm32Pin('B', 7), .scl=hw::stm32Pin('B', 6)};
+    CHECK_FALSE(validBusConfig(f, h7)); // PB6 is the OSPI flash's chip select
+    f.sda = hw::stm32Pin('B', 9); f.scl = hw::stm32Pin('B', 8);
+    CHECK(validBusConfig(f, h7)); // I2C1 on PB8/PB9 (the camera header)
+    f.port = 2; CHECK_FALSE(validBusConfig(f, h7));
 }
 
 TEST_CASE("IMU reset and internal errors retain sample count and recover on healthy data") {
