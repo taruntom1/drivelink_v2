@@ -1,6 +1,6 @@
 # M2a — Shared FreeRTOS backend, host link and identity
 
-Next: Wire the shared link into the standalone UART HIL app and verify it.
+Next: Run the Windows validation gate and the two bench campaigns.
 
 M1 merged in [#225](https://github.com/drivelinkorg/drivelink_v2/pull/225).
 M2a prepares the S3 firmware to support another target with the same OS
@@ -26,13 +26,13 @@ and unchanged moves. Difficulty 8, importance 9. M2b is estimated at
   `firmware/platforms/esp_idf/`. Preserve task affinity, stack sizing and
   reporting in bytes, timer fences, watchdog and bounded waits. Verify the
   native `core_os` suite and main and aux S3 builds.
-- [ ] Add `firmware/components/link/` and the IDF UART transport. Keep the
+- [x] Add `firmware/components/link/` and the IDF UART transport. Keep the
   link's RTOS and clock dependency below the diagnostic sink and give the
   standalone HIL app the same link code. Use native fake transport tests
   for partial frames, callback unregister and self-removal, command pool
   and stream backpressure, timestamps, drain and partial startup cleanup.
   Build `fw-s3-hil-app` as soon as the adapter is wired.
-- [ ] Update `CoreLink`, the diagnostic reporter and S3 startup. Move the
+- [x] Update `CoreLink`, the diagnostic reporter and S3 startup. Move the
   MAC and build ID reads behind a platform source. Check fast DISARM,
   descriptor and identity output, wait-for-drain before OTA reboot, and
   the TX timestamp immediately before writing. Build `fw-s3` and `fw-nolog`.
@@ -59,3 +59,7 @@ and unchanged moves. Difficulty 8, importance 9. M2b is estimated at
 
 - Windows `native`, `fw-s3` and `aux-s3` passed for the FreeRTOS backend
   extraction. The native suite checks fixed FIFO order and full-queue refusal.
+- The standalone UART HIL app built against the shared link. Normal and
+  no-log S3 builds passed after migrating the firmware. The native link
+  tests passed with partial-frame recovery, callback lifecycle, TX priority
+  and backpressure, transmit drain, timestamp CRC and startup failure coverage.

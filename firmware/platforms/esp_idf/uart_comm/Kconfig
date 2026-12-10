@@ -16,7 +16,7 @@ menu "UART Comm Configuration"
             Largest payload this firmware sends or accepts per frame. The
             protocol limit is 1024 (drivelink::protocol::kMaxPayload); a
             build may use a smaller receive limit, never a larger one.
-            Sizes RxFrame (and every queue of RxFrames), the command buffer
+            Sizes the receive frame buffers and queues, the command buffer
             pool and the scanner window.
 
     config UART_COMM_RX_BUF_SIZE

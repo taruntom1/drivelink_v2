@@ -36,7 +36,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mod_imu_bno055/modules.hpp"
-#include "uart_comm.hpp"
+#include "uart_transport.hpp"
 
 static const char *const TAG = "main";
 
@@ -123,15 +123,15 @@ void initNvs()
 /// Open the UART on this boot's link: a trial, else the confirmed link, else the
 /// factory one (`core.LinkReverted` for each link that failed). nullptr when none
 /// opens.
-std::unique_ptr<uart_comm::UartComm> openLink(core::LinkBoot &link)
+std::unique_ptr<drivelink::link::Link> openLink(core::LinkBoot &link)
 {
     do {
         uart_comm::UartCommConfig cfg{};
         cfg.tx_pin = link.running.tx_pin;
         cfg.rx_pin = link.running.rx_pin;
         cfg.baud_rate = static_cast<int>(link.running.rate());
-        auto uart = std::make_unique<uart_comm::UartComm>(cfg);
-        if (uart->isValid()) {
+        auto uart = uart_comm::openLink(cfg);
+        if (uart) {
             return uart;
         }
         ESP_LOGE(TAG, "UartComm failed to start (port=%d tx=%d rx=%d baud=%d)", cfg.port_num, cfg.tx_pin, cfg.rx_pin,
@@ -239,13 +239,13 @@ extern "C" void app_main(void)
     initNvs();
     core::BootPlan plan = core::loadBoot(kvStore(), safe);
 
-    std::unique_ptr<uart_comm::UartComm> uart_obj = openLink(plan.link);
+    std::unique_ptr<drivelink::link::Link> uart_obj = openLink(plan.link);
     if (!uart_obj) {
         // There is no link to report on. Stay alive so the console stays usable.
         ESP_LOGE(TAG, "No serial link; nothing can be reported to the host");
         idleForever();
     }
-    uart_comm::UartComm &uart = *uart_obj;
+    drivelink::link::Link &uart = *uart_obj;
     const bool trial = plan.link.trial;
 
     // Core owns every protocol-facing service.

@@ -8,8 +8,8 @@
 #include "freertos/FreeRTOS.h"
 #include "sdkconfig.h"
 
-namespace uart_comm {
-class UartComm;
+namespace drivelink::link {
+class Link;
 }
 
 namespace diag {
@@ -30,7 +30,7 @@ struct ReporterConfig {
 /// Owns one task that, in order: sends the Boot event once, sends queued
 /// records and Cleared events, answers queries, and every
 /// `diag.counter_period_ms` sends CounterDelta events for changed
-/// counters (after folding in UartComm::getErrorCounters()). When the
+/// counters (after folding in Link::getErrorCounters()). When the
 /// UART TX queue is full, events stay queued and are retried; nothing is
 /// lost except query responses (counted as diag.EventTxDropped).
 ///
@@ -38,10 +38,10 @@ struct ReporterConfig {
 ///
 /// Construct it after the core (so Boot carries the final
 /// instance counts); records reported before then wait in the queue.
-/// Must not outlive the UartComm. Calls diag::init() itself.
+/// Must not outlive the link. Calls diag::init() itself.
 class Reporter {
 public:
-    Reporter(uart_comm::UartComm &uart, const ReporterConfig &config = {});
+    Reporter(drivelink::link::Link &uart, const ReporterConfig &config = {});
     ~Reporter();
 
     Reporter(const Reporter &) = delete;

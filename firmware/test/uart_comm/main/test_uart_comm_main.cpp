@@ -26,7 +26,7 @@
  *  0x04  CMD_SENDCMD_STREAM Payload: any      → ESP calls sendCommand(0x80, payload, len)
  *                               and reports:
  *                               RSP_SENDCMD_RESULT (0x45), 1 byte:
- *                                 0x01 = got ESP_ERR_INVALID_ARG (expected)
+ *                                 0x01 = got Result::InvalidArgument (expected)
  *                                 0x00 = any other result (unexpected)
  *  0x05  CMD_TRIGGER_STREAM Payload: N bytes  → ESP calls sendData(0x80, payload, len)
  *                               RSP_TRIGGER_ACK (0x46), 1 byte: 0x01
@@ -36,7 +36,7 @@
  *                               Used to confirm the link is alive after baud-rate change.
  *  0x07  CMD_SEND_INVALID   Payload: empty    → RSP_SEND_INVALID (0x48), 1 byte bitmask.
  *                               The ESP makes four invalid TX calls; bit n is set
- *                               when call n returned ESP_ERR_INVALID_ARG:
+ *                               when call n returned Result::InvalidArgument:
  *                                 bit0 sendCommand(0x00, ...)    reserved MSG_TYPE
  *                                 bit1 sendCommand(0xFF, ...)    reserved MSG_TYPE
  *                                 bit2 sendCommand(0x41, nullptr, 3)
@@ -64,11 +64,11 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
-#include "uart_comm.hpp"
+#include "uart_transport.hpp"
 
 static const char *const TAG = "uc_test";
 
-using namespace uart_comm;
+using namespace drivelink::link;
 
 // ── The link: UART0's own pins at the firmware's default rate ────────────────
 static constexpr int LINK_TX_PIN = 43;
@@ -103,7 +103,7 @@ static volatile uint16_t g_stream_len     = 0;
 
 // Frame buffers are static, not on the main task's stack: with 1024-byte
 // payloads each is about 1 KB.
-static RxFrame g_frame{};
+static FrameBuffer<CONFIG_UART_COMM_MAX_PAYLOAD> g_frame{};
 static uint8_t g_reply[CONFIG_UART_COMM_MAX_PAYLOAD];
 
 extern "C" void app_main(void)
@@ -116,20 +116,21 @@ extern "C" void app_main(void)
     ESP_LOGI(TAG, "Connect the board UART0 port to PC and run pytest_uart_comm.py");
 
     // ── Initialise uart_comm: the port comes from Kconfig ────────────────────
-    UartCommConfig cfg{};
+    uart_comm::UartCommConfig cfg{};
     cfg.tx_pin = LINK_TX_PIN;
     cfg.rx_pin = LINK_RX_PIN;
     cfg.baud_rate = LINK_BAUD;
-    UartComm comm(cfg);
+    auto uart = uart_comm::openLink(cfg);
 
-    if (!comm.isValid()) {
+    if (!uart) {
         ESP_LOGE(TAG, "UartComm initialisation failed – halt");
         return;
     }
+    Link& comm = *uart;
     ESP_LOGI(TAG, "UartComm ready");
 
     // sendData() needs its channel opened once, at setup.
-    if (comm.openStream(STREAM_TEST, CONFIG_UART_COMM_MAX_PAYLOAD) != ESP_OK) {
+    if (comm.openStream(STREAM_TEST, CONFIG_UART_COMM_MAX_PAYLOAD) != Result::Ok) {
         ESP_LOGE(TAG, "openStream failed – halt");
         return;
     }
@@ -137,7 +138,7 @@ extern "C" void app_main(void)
     // ── Register callback for the stream test channel (0x80) ─────────────────
     // Frames arriving on 0x80 are NOT pushed to the RX queue; they go here.
     // stream_cb must be destroyed before comm; declaring it after comm ensures that.
-    uart_comm::CallbackRegistration stream_cb;
+    CallbackRegistration stream_cb;
     comm.registerCallback(STREAM_TEST, [](const RxFrame& f) {
         g_stream_len = f.len;
         std::memcpy(g_stream_payload, f.payload, f.len);
@@ -145,23 +146,23 @@ extern "C" void app_main(void)
     }, stream_cb);
 
     // ── Main dispatch loop ────────────────────────────────────────────────────
-    RxFrame& frame = g_frame;
+    auto& frame = g_frame;
     while (true) {
-        esp_err_t ret = comm.receive(frame, pdMS_TO_TICKS(15000));
-        if (ret == ESP_ERR_TIMEOUT) {
+        const auto ret = comm.receive(frame, 15000);
+        if (ret == Result::Timeout) {
             const StackHighWater hw = comm.stackHighWater();
             ESP_LOGI(TAG, "Idle – waiting for test commands on UART0 (stack free: rx=%u tx=%u bytes)",
                      static_cast<unsigned>(hw.rx_free), static_cast<unsigned>(hw.tx_free));
             continue;
         }
 
-        switch (frame.msg_type) {
+        switch (frame.header.msg_type) {
 
         // ── 0x01  CMD_ECHO ────────────────────────────────────────────────────
         case CMD_ECHO: {
                 ESP_LOGI(TAG, "Test: CMD_ECHO started");
-            ESP_LOGD(TAG, "CMD_ECHO len=%u", frame.len);
-            comm.sendCommand(RSP_ECHO, frame.payload, frame.len);
+            ESP_LOGD(TAG, "CMD_ECHO len=%u", frame.header.len);
+            comm.sendCommand(RSP_ECHO, frame.payload.data(), frame.header.len);
             break;
         }
 
@@ -209,8 +210,8 @@ extern "C" void app_main(void)
         // Verifies that sendCommand() with a stream MSG_TYPE is rejected.
         case CMD_SENDCMD_STREAM: {
                 ESP_LOGI(TAG, "Test: CMD_SENDCMD_STREAM started");
-            esp_err_t result = comm.sendCommand(STREAM_TEST, frame.payload, frame.len);
-            uint8_t ok = (result == ESP_ERR_INVALID_ARG) ? 0x01 : 0x00;
+            const auto result = comm.sendCommand(STREAM_TEST, frame.payload.data(), frame.header.len);
+            uint8_t ok = (result == Result::InvalidArgument) ? 0x01 : 0x00;
             comm.sendCommand(RSP_SENDCMD_RESULT, &ok, 1);
             break;
         }
@@ -220,7 +221,7 @@ extern "C" void app_main(void)
         // PC should read two frames: RSP_TRIGGER_ACK and the stream frame (0x80).
         case CMD_TRIGGER_STREAM: {
                 ESP_LOGI(TAG, "Test: CMD_TRIGGER_STREAM started");
-            comm.sendData(STREAM_TEST, frame.payload, frame.len);
+            comm.sendData(STREAM_TEST, frame.payload.data(), frame.header.len);
             uint8_t ok = 0x01;
             comm.sendCommand(RSP_TRIGGER_ACK, &ok, 1);
             break;
@@ -240,16 +241,16 @@ extern "C" void app_main(void)
             ESP_LOGI(TAG, "Test: CMD_SEND_INVALID started");
             const uint8_t dummy[3] = {0x01, 0x02, 0x03};
             uint8_t mask = 0;
-            if (comm.sendCommand(0x00, dummy, sizeof(dummy)) == ESP_ERR_INVALID_ARG) {
+            if (comm.sendCommand(0x00, dummy, sizeof(dummy)) == Result::InvalidArgument) {
                 mask |= 0x01;
             }
-            if (comm.sendCommand(0xFF, dummy, sizeof(dummy)) == ESP_ERR_INVALID_ARG) {
+            if (comm.sendCommand(0xFF, dummy, sizeof(dummy)) == Result::InvalidArgument) {
                 mask |= 0x02;
             }
-            if (comm.sendCommand(RSP_ECHO, nullptr, 3) == ESP_ERR_INVALID_ARG) {
+            if (comm.sendCommand(RSP_ECHO, nullptr, 3) == Result::InvalidArgument) {
                 mask |= 0x04;
             }
-            if (comm.sendData(STREAM_TEST, nullptr, 3) == ESP_ERR_INVALID_ARG) {
+            if (comm.sendData(STREAM_TEST, nullptr, 3) == Result::InvalidArgument) {
                 mask |= 0x08;
             }
             comm.sendCommand(RSP_SEND_INVALID, &mask, 1);
@@ -257,7 +258,7 @@ extern "C" void app_main(void)
         }
 
         default:
-            ESP_LOGW(TAG, "Unknown test command 0x%02X – ignoring", frame.msg_type);
+            ESP_LOGW(TAG, "Unknown test command 0x%02X – ignoring", frame.header.msg_type);
             break;
         }
     }

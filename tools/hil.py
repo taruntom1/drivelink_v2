@@ -44,9 +44,11 @@ AFFECTED_IGNORED = ('*.md', 'firmware/test/native/', 'host/test/hil/tests/', 'ho
 # A pattern ending in / is a prefix; * matches within one path segment.
 AFFECTED_RULES = (
     (('host/test/hil/test_uart_comm.py', 'host/test/bench/uart_hil.py'), 'nightly', ('test_uart_comm',)),
-    (('firmware/components/uart_comm/', 'firmware/test/uart_comm/'), 'nightly', None),
+    (('firmware/components/link/', 'firmware/platforms/esp_idf/uart_comm/',
+      'firmware/test/uart_comm/'), 'nightly', None),
     (('firmware/components/core/', 'firmware/components/core_os/', 'firmware/components/diag/',
-      'firmware/components/rtos_util/', f'{validate.FW_S3}/main/', f'{validate.FW_S3}/CMakeLists.txt',
+      'firmware/components/rtos_util/', 'firmware/platforms/esp_idf/core_os/',
+      'firmware/platforms/esp_idf/rtos_util/', f'{validate.FW_S3}/main/', f'{validate.FW_S3}/CMakeLists.txt',
       f'{validate.FW_S3}/partitions.csv', f'{validate.FW_S3}/sdkconfig*', 'protocol/', 'host/test/hil/', 'host/test/bench/',
       'tools/hil.py', 'tools/bench_fw.py', 'host/test/aux_bus_bench.py'), 'bare-bench', None),
     # Smoke modules the HIL tests wrap; motor_smoke is also imported by four other smokes.

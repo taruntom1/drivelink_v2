@@ -913,6 +913,8 @@ CHECKS = [
     Check('fw-s3-hil-app', 'ESP32-S3 HIL test app build, zero warnings', idf_build('firmware/test/uart_comm'),
           build_dir=ROOT / 'firmware/test/uart_comm/build',
           inputs=('firmware/test/uart_comm', 'firmware/components', 'protocol',
+                  'firmware/platforms/esp_idf/uart_comm', 'firmware/platforms/esp_idf/rtos_util',
+                  'firmware/platforms/esp_idf/core_os/src/clock.cpp',
                   'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
     Check('aux-s3', 'ESP32-S3 aux target builds (SPI and I2C board), zero warnings', plan_aux_s3,
           build_dir=ROOT / 'aux_controller/targets/esp32s3/build',
