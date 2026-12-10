@@ -1,6 +1,6 @@
 # M3a — `hwcaps` Core Library, Checker, `vendor/` Tool & MCU Generator
 
-Next: Done. M3a is in review.
+Next: Done. M3a is in review in [#228](https://github.com/drivelinkorg/drivelink_v2/pull/228).
 
 M3 splits into M3a and M3b (~5,300–7,200 non-generated lines combined; above the ~4,000-line split threshold in [roadmap.md](roadmap.md)). M3a builds the shared pure C++20 `hwcaps` library, resource checker, registry, `vendor/` manifest/fetch tool with `STM32_open_pin_data`, and the MCU-table generator. Estimate: ~3,000–3,800 non-generated lines. Difficulty 7, importance 9.
 
