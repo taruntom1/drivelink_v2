@@ -1,6 +1,6 @@
 # motor_hal
 
-A move-only wrapper for one PWM+DIR DC motor driver on the ESP32-S3 MCPWM. `actuator.pwm_dir` ([mod_motor](../mod_motor/README.md)) uses it through `mod_motor/hardware.hpp`; no other code drives motors.
+A move-only wrapper for one PWM+DIR DC motor driver on the ESP32-S3 MCPWM. `actuator.pwm_dir` ([mod_motor](../../../components/mod_motor/README.md)) uses it through `mod_motor/hardware.hpp`; no other code drives motors.
 
 ## API ([`esp_motor.hpp`](include/esp_motor.hpp))
 
@@ -10,7 +10,7 @@ A move-only wrapper for one PWM+DIR DC motor driver on the ESP32-S3 MCPWM. `actu
 | `isValid()`, `initError()` | `initError()` returns `ESP_OK` when valid, `ESP_ERR_INVALID_ARG` for bad pins or a frequency the timer cannot make, `ESP_ERR_NOT_FOUND` when the pool is full, `ESP_ERR_INVALID_STATE` for a moved-from object, or the driver error. |
 | `write(speed)` | Speed in [-1, 1], clamped; a non-finite speed writes 0. A write with a nonzero compare value sets DIR (high for negative speed) at once, then the compare value, which takes effect at the next PWM period. A zero compare value, including a speed below one timer step, leaves DIR unchanged. No lock or allocation. |
 | `forceLow()` | Holds the PWM output low regardless of `write()`. Idempotent register writes with no lock, allocation or log; callable from any task, concurrently with `write()`. |
-| `releaseForce()` | Removes the force set by `forceLow()` or `start_forced`. Idempotent. It is not serialized against `forceLow()` on the same motor: the caller must keep a racing release from undoing a stop, as [`actuator.pwm_dir`](../mod_motor/README.md#actuatorpwm_dir) does with its stop epoch. |
+| `releaseForce()` | Removes the force set by `forceLow()` or `start_forced`. Idempotent. It is not serialized against `forceLow()` on the same motor: the caller must keep a racing release from undoing a stop, as [`actuator.pwm_dir`](../../../components/mod_motor/README.md#actuatorpwm_dir) does with its stop epoch. |
 | Destructor | Forces the output low before freeing the operator and timer. |
 
 Calls on an invalid or moved-from object return `ESP_ERR_INVALID_STATE`.
@@ -23,7 +23,7 @@ Calls on an invalid or moved-from object return `ESP_ERR_INVALID_STATE`.
 
 ## Kconfig
 
-"Motor HAL Configuration" in [Kconfig](Kconfig) sets `MOTOR_HAL_TIMER_RESOLUTION_HZ` (default 10 MHz). The PWM frequency is a setting of each motor: `pwm_freq_hz` of [`actuator.pwm_dir`](../../../docs/protocol/types/actuator.pwm_dir.md).
+"Motor HAL Configuration" in [Kconfig](Kconfig) sets `MOTOR_HAL_TIMER_RESOLUTION_HZ` (default 10 MHz). The PWM frequency is a setting of each motor: `pwm_freq_hz` of [`actuator.pwm_dir`](../../../../docs/protocol/types/actuator.pwm_dir.md).
 
 A PWM period is `resolution / frequency` ticks, and duty has that many steps. At the default resolution:
 
@@ -40,4 +40,4 @@ A duty below one step writes zero. The step count is rounded to a whole number, 
 ## Rules
 
 - It returns `esp_err_t` or `bool` and never reports through `diag`; the calling module reports.
-- It has not run on a real motor yet; see [Deferred hardware checks](../../../plans/hardware-checklist.md).
+- It has not run on a real motor yet; see [Deferred hardware checks](../../../../plans/hardware-checklist.md).

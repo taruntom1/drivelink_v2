@@ -1,8 +1,12 @@
-# mod_aux_link: the link.aux node and the aux raw-I/O types. The engine, the
-# instance, the aux backends and types are pure and also build natively
-# (firmware/test/native, host/vdev), with src/native/ for the NRST seam; the
-# device's NRST seam is src/idf/.
-idf_component_register(SRCS "src/engine.cpp" "src/module.cpp" "src/backends.cpp" "src/aux_types.cpp" "src/aux_controller.cpp"
-                            "src/idf/reset_line_idf.cpp"
-    INCLUDE_DIRS "include" REQUIRES core core_os protocol mod_bus mod_motor mod_servo
-    PRIV_REQUIRES esp_driver_gpio log)
+set(aux_link_sources
+    "src/engine.cpp" "src/module.cpp" "src/backends.cpp" "src/aux_types.cpp" "src/aux_controller.cpp")
+
+if(ESP_PLATFORM)
+    idf_component_register(SRCS ${aux_link_sources} INCLUDE_DIRS "include"
+        REQUIRES core core_os protocol mod_bus mod_motor mod_servo)
+else()
+    add_library(drivelink_mod_aux_link STATIC ${aux_link_sources})
+    target_include_directories(drivelink_mod_aux_link PUBLIC "include")
+    target_link_libraries(drivelink_mod_aux_link PUBLIC
+        drivelink_core drivelink_mod_bus drivelink_mod_motor drivelink_mod_servo)
+endif()

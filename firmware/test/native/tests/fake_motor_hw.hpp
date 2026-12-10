@@ -1,7 +1,7 @@
 #pragma once
 
 // A fake driver backend for mod_motor/hardware.hpp. The native tests link it
-// in place of src/idf/motor_hw_idf.cpp. Fixed storage, atomics only: the
+// in place of module_adapters_idf/src/motor_hw_idf.cpp. Fixed storage, atomics only: the
 // modules call write/forceLow/releaseForce/read inside real-time ticks and
 // from a monitor thread, so nothing here may allocate or block.
 

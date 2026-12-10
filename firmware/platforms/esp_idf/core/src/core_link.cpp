@@ -13,6 +13,7 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "diag.hpp"
+#include "sdkconfig.h"
 
 static const char *const TAG="core_link";
 namespace core {

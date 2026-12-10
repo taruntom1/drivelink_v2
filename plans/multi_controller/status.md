@@ -25,7 +25,7 @@ phase. The phase's planning stage re-rates it.
 | M0 | Plans: decisions, design, roadmap, status, `/multi-phase` skill | 5 | 9 | merged | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
 | M1 | S3 project move and symmetric check names | 5 | 8 | merged | [#225](https://github.com/drivelinkorg/drivelink_v2/pull/225) |
 | M2a | Shared FreeRTOS backend, host link and identity | 8 | 9 | merged | [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226) |
-| M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | planned | |
+| M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | in review | [#227](https://github.com/drivelinkorg/drivelink_v2/pull/227) |
 | M3a | `hwcaps`: core library, checker, `vendor/` tool, MCU generator | 7 | 9 | in review | [#228](https://github.com/drivelinkorg/drivelink_v2/pull/228) |
 | M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 7 | 9 | planned | |
 | M4a | v13: identity, errors, system commands | 6 | 8 | planned | |
@@ -62,7 +62,7 @@ Why the highest ratings:
 ## Decisions
 
 Every decision is logged with its id in [decisions.md](decisions.md) (D-0a
-to D-79, 2026-12-10). D-65 to D-77 settle an independent review's open
+to D-80, 2026-12-10). D-65 to D-77 settle an independent review's open
 points. The most consequential:
 
 - **No release from `main` until this line is done; correctness and
@@ -120,6 +120,16 @@ CoreLink still has S3 build config, CPU load and bench crash glue.
 M2b owns the bus and HAL moves and remaining header and CMake work.
 Both S3 campaigns passed with the board restored. See the
 [hardware log](../hardware-log.md).
+
+**M2b (platform drivers).** The auxiliary bus and BNO055 use the same
+[I2C master](../../firmware/components/bus_master/README.md). SPI has a
+separate master interface for DMA and chip-select timing. The main image
+links [ESP-IDF module adapters](../../firmware/platforms/esp_idf/module_adapters_idf/README.md),
+and both S3 projects use the relocated HAL components. Shared module builds
+use the same source lists. M3 still owns the S3 GPIO allowlist replacement,
+M4 the portable error category on the wire, and M11 the STM32 bus backends.
+All Windows gates and both S3 bench campaigns passed at `bc05c43`. See the
+[checklist](phase-m2b.md) and [hardware log](../hardware-log.md).
 
 **M3a (`hwcaps` core, `vendor/`, MCU generator).** Adds the pure C++20
 `drivelink::hwcaps` static library (`hwcaps/`), the registry (`McuKind`,
@@ -277,5 +287,5 @@ Deviation from design: enum string helpers are named `nameOf(...)` rather than
   writes it.
 - **M10.** Aux Phase 9's F411 timers use the same TIM driver (D-6);
   whichever phase comes first writes it. The force contract to keep is in
-  `motor_hal/include/esp_motor.hpp` (`forceLow()` holds whatever `write()`
+  `firmware/platforms/esp_idf/motor_hal/include/esp_motor.hpp` (`forceLow()` holds whatever `write()`
   does, register writes only, no lock), now with shared timers (D-67).

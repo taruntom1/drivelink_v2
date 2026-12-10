@@ -1,6 +1,20 @@
-# core_os: thin OS adapters for the pure core. The API headers in include/
-# are shared; the backend is picked by include dir and sources, never by
-# #ifdef. The native backend is built by firmware/test/native/CMakeLists.txt.
+# Select a backend by source and include directory.
+if(NOT ESP_PLATFORM)
+    add_library(drivelink_core_os STATIC
+        "backend/native/src/core_os_native.cpp"
+        "backend/native/src/kv_store_native.cpp"
+        "backend/native/src/native_file.cpp"
+        "backend/native/src/ota_native.cpp"
+        "backend/native/src/periodic_timer_native.cpp"
+        "backend/native/src/realtime_native.cpp")
+    target_include_directories(drivelink_core_os PUBLIC "include" "backend/native/include"
+        PRIVATE "../diag/priv_include")
+    find_package(Threads REQUIRED)
+    target_link_libraries(drivelink_core_os PUBLIC drivelink::protocol Threads::Threads PRIVATE drivelink_diag)
+    target_compile_features(drivelink_core_os PUBLIC cxx_std_23)
+    return()
+endif()
+
 set(idf_backend "../../platforms/esp_idf/core_os")
 idf_component_register(
     SRCS "${idf_backend}/src/core_os_idf.cpp"

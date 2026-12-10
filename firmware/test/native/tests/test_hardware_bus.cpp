@@ -1,20 +1,86 @@
 #include "doctest.h"
 
+#include <algorithm>
 #include <array>
+#include <cstdio>
+#include <utility>
 #include <vector>
 
+#include "bus_master/spi_transfer.hpp"
+#include "core/core.hpp"
+#include "core/persistence.hpp"
 #include "core/ram_estimate.hpp"
 #include "core/registry.hpp"
+#include "core_os/clock.hpp"
+#include "core_os/native_boot.hpp"
+#include "core_os/native_diag.hpp"
+#include "drivelink/protocol/gen/diag_codes.hpp"
 #include "drivelink/protocol/gen/type_bus_i2c.hpp"
 #include "drivelink/protocol/gen/type_bus_spi.hpp"
 #include "drivelink/protocol/gen/type_link_aux.hpp"
+#include "drivelink/protocol/gen/type_loop.hpp"
+#include "fake_bus_master.hpp"
 #include "hardware_bus_logic.hpp"
 #include "i2c_recovery.hpp"
 #include "mod_aux_link/module.hpp"
 #include "mod_bus/i2c_ports.hpp"
+#include "mod_bus/modules.hpp"
 #include "mod_imu_bno055/bus.hpp"
 
 namespace {
+
+namespace defs = drivelink::protocol::defs;
+namespace codes = defs::diag::codes;
+using mod_bus::ExchangeStatus;
+
+constexpr std::array<uint8_t, 4> kRequest{1, 2, 3, 4};
+
+// Boot the real module from a saved layout. Its owning loop stays gated so
+// tests can drive exchanges and recovery with an explicit tick time.
+struct BusFixture {
+    core_os::KvStore store;
+    core::Core controller{core::CoreConfig{}};
+    core::Instance *instance = nullptr;
+    mod_bus::Bus *bus = nullptr;
+
+    BusFixture(const core::ModuleType &type, bool realtime, std::vector<core::ParamPair> pins)
+    {
+        core_os::native::resetBootInfo();
+        core_os::native::resetRecordedDiag();
+        fake_bus_master::spi = {};
+        fake_bus_master::i2c = {};
+
+        std::array<core::persist::StoredInstance, 2> layout{};
+        layout[0].type_id = defs::loop::kTypeId;
+        layout[0].loop = core::kNoLoop;
+        std::snprintf(layout[0].label, sizeof(layout[0].label), "loop");
+        layout[0].pairs = {{defs::loop::kRateHz, 100}, {defs::loop::kRealtime, realtime ? 1U : 0U}};
+        layout[1].type_id = type.desc.type_id;
+        std::snprintf(layout[1].label, sizeof(layout[1].label), "bus");
+        layout[1].pairs = std::move(pins);
+        const std::array types{&type};
+        REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
+        REQUIRE(controller.init(types).ok());
+        REQUIRE(controller.boot(core::prepareBoot(store)).ok());
+        const auto *record = controller.findRecord(type.desc.type_id, 0);
+        REQUIRE(record != nullptr);
+        REQUIRE(record->object != nullptr);
+        instance = record->object.get();
+        bus = static_cast<mod_bus::Bus *>(instance->queryInterface(mod_bus::kBusInterface));
+        REQUIRE(bus != nullptr);
+    }
+
+    void tick(int64_t now_us)
+    {
+        const core::TickContext tick{.now_us = now_us, .dt_s = .01F, .elapsed = 1, .period_us = 10'000};
+        instance->tick(tick);
+        instance->endTick(tick);
+    }
+};
+
+struct I2cFixture : BusFixture {
+    I2cFixture() : BusFixture(mod_bus::kI2cType, false, {{defs::bus_i2c::kSda, 4}, {defs::bus_i2c::kScl, 5}}) {}
+};
 
 struct FakeI2c {
     uint8_t low = 0;
@@ -63,6 +129,109 @@ struct FakeClearPins {
 };
 
 } // namespace
+
+TEST_CASE("The SPI bus retains a pending exchange across node reattachment")
+{
+    using namespace fake_bus_master;
+    {
+        namespace d = defs::bus_spi;
+        BusFixture fixture(mod_bus::kSpiType, true, {{d::kSclk, 10}, {d::kMosi, 11}, {d::kMiso, 12}, {d::kCs0, 13}});
+        auto &bus = *fixture.bus;
+        REQUIRE(bus.attach(0));
+        REQUIRE(bus.start(0, kRequest, kRequest.size()));
+        CHECK(bus.poll(0).status == ExchangeStatus::Pending);
+
+        bus.detach(0);
+        CHECK(bus.poll(0).status == ExchangeStatus::Idle);
+        CHECK(spi.polls == 1);
+        REQUIRE(bus.attach(0));
+        CHECK_FALSE(bus.start(0, kRequest, kRequest.size()));
+        spi.ready = true;
+        spi.edge_us = 1'234;
+        const auto done = bus.poll(0);
+        CHECK(done.status == ExchangeStatus::Done);
+        CHECK(std::ranges::equal(done.rx, kSpiReply));
+        CHECK(done.have_start);
+        CHECK(done.start_us == 1'234);
+        bus.detach(0);
+        REQUIRE(bus.attach(0));
+        CHECK(bus.poll(0).start_us == done.start_us);
+        CHECK(spi.polls == 2);
+
+        REQUIRE(bus.start(0, kRequest, kRequest.size()));
+        spi.close_errors = 2;
+    }
+    CHECK(spi.closed_pending);
+    CHECK(core_os::native::counterTotal(codes::bus_spi::kDriverErrors, 0) == 2);
+}
+
+TEST_CASE("The I2C bus counts aborts and timeouts without reopening for absent replies")
+{
+    using namespace fake_bus_master;
+    I2cFixture fixture;
+    auto &bus = *fixture.bus;
+    REQUIRE(bus.attach(0x28));
+    i2c.calls.clear();
+
+    i2c.transfer_error = kAborted;
+    REQUIRE(bus.start(0x28, kRequest, 2));
+    CHECK(bus.poll(0x28).status == ExchangeStatus::Failed);
+    CHECK(core_os::native::counterTotal(codes::bus_i2c::kTransferAborted, 0) == 1);
+    fixture.tick(core_os::nowUs() + 500'000);
+
+    i2c.transfer_error = kTimeout;
+    REQUIRE(bus.start(0x28, kRequest, 2));
+    CHECK(bus.poll(0x28).status == ExchangeStatus::Failed);
+    CHECK(core_os::native::counterTotal(codes::bus_i2c::kTimeouts, 0) == 1);
+    CHECK(core_os::native::counterTotal(codes::bus_i2c::kDriverErrors, 0) == 0);
+    fixture.tick(core_os::nowUs() + 1'000'000);
+    CHECK(i2c.calls.empty());
+}
+
+TEST_CASE("The I2C bus clears held lines before reopening and restores only attached peers")
+{
+    using namespace fake_bus_master;
+    using enum I2cOperation;
+    I2cFixture fixture;
+    auto &bus = *fixture.bus;
+    REQUIRE(bus.attach(0x28));
+    REQUIRE(bus.attach(0x29));
+    REQUIRE(bus.attach(0x30));
+    bus.detach(0x29);
+    i2c.calls.clear();
+
+    std::vector<I2cCall> expected{{Remove, 0x28}, {Remove, 0x30}, {Close}};
+    unsigned clears = 0;
+    SUBCASE("A driver failure on released lines only reopens") {}
+    SUBCASE("A line held after the transfer takes priority over reopening") {
+        i2c.low_after_transfer = bus_master::kSdaLow;
+        expected.push_back({Clear});
+        clears = 1;
+    }
+    expected.insert(expected.end(), {{Open}, {Add, 0x28}, {Add, 0x30}});
+
+    i2c.transfer_error = kDriverError;
+    REQUIRE(bus.start(0x28, kRequest, 2));
+    CHECK(bus.poll(0x28).status == ExchangeStatus::Failed);
+    CHECK_FALSE(bus.start(0x30, kRequest, 2));
+    CHECK(core_os::native::counterTotal(codes::bus_i2c::kDriverErrors, 0) == 1);
+    fixture.tick(core_os::nowUs());
+    CHECK(i2c.calls == expected);
+    CHECK(core_os::native::counterTotal(codes::bus_i2c::kRecoveries, 0) == clears);
+    CHECK(core_os::native::counterTotal(codes::bus_i2c::kBusRecreated, 0) == 1);
+
+    i2c.transfer_error = core_os::kOk;
+    i2c.low_after_transfer = 0;
+    CHECK_FALSE(bus.start(0x29, kRequest, 2));
+    for (const uint8_t address : {0x28, 0x30}) {
+        REQUIRE(bus.start(address, kRequest, 2));
+        const auto result = bus.poll(address);
+        CHECK(result.status == ExchangeStatus::Done);
+        CHECK(std::ranges::equal(result.rx, std::array{kI2cReplyByte, kI2cReplyByte}));
+        CHECK(result.have_start);
+        CHECK(result.start_us == kI2cCallUs + 33);
+    }
+}
 
 TEST_CASE("Hardware bus estimates use packed SPI lengths and I2C wire overhead")
 {
@@ -116,12 +285,12 @@ TEST_CASE("The bus overload latch clears only after consecutive in-budget ticks"
 TEST_CASE("SPI CS timestamps require one in-transaction edge, including across wrap")
 {
     constexpr int64_t wrap = int64_t{1} << 32U;
-    CHECK(mod_bus::spiEdgeTime(11, 12, 110, 100, 130) == 110);
-    CHECK_FALSE(mod_bus::spiEdgeTime(11, 11, 110, 100, 130));
-    CHECK_FALSE(mod_bus::spiEdgeTime(11, 13, 110, 100, 130));
-    CHECK_FALSE(mod_bus::spiEdgeTime(11, 12, 99, 100, 130));
-    CHECK_FALSE(mod_bus::spiEdgeTime(11, 12, 1, 0, wrap + 5));
-    CHECK(mod_bus::spiEdgeTime(UINT32_MAX, 0, UINT32_MAX - 2, wrap - 8, wrap + 9) == wrap - 3);
+    CHECK(bus_master::spiEdgeTime(11, 12, 110, 100, 130) == 110);
+    CHECK_FALSE(bus_master::spiEdgeTime(11, 11, 110, 100, 130));
+    CHECK_FALSE(bus_master::spiEdgeTime(11, 13, 110, 100, 130));
+    CHECK_FALSE(bus_master::spiEdgeTime(11, 12, 99, 100, 130));
+    CHECK_FALSE(bus_master::spiEdgeTime(11, 12, 1, 0, wrap + 5));
+    CHECK(bus_master::spiEdgeTime(UINT32_MAX, 0, UINT32_MAX - 2, wrap - 8, wrap + 9) == wrap - 3);
 }
 
 TEST_CASE("SPI teardown retains DMA storage until the driver relinquishes it")
@@ -133,12 +302,12 @@ TEST_CASE("SPI teardown retains DMA storage until the driver relinquishes it")
     Slot *owned_by_driver = slot.get();
     unsigned removals = 0;
     const auto remove = [&] { ++removals; return true; };
-    CHECK_FALSE(mod_bus::retireSpiDevice(slot, true, [] { return false; }, remove));
+    CHECK_FALSE(bus_master::retireSpiDevice(slot, true, [] { return false; }, remove));
     CHECK_FALSE(slot);
     CHECK(removals == 0);
     slot.reset(owned_by_driver); // the fake driver eventually relinquishes it
     CHECK(slot->dma[0] == 7);
-    CHECK(mod_bus::retireSpiDevice(slot, true, [] { return true; }, remove));
+    CHECK(bus_master::retireSpiDevice(slot, true, [] { return true; }, remove));
     CHECK(slot);
     CHECK(removals == 1);
 }
@@ -176,12 +345,12 @@ TEST_CASE("I2C recovery owns the clear and re-open sequence across retries")
 {
     mod_bus::I2cRecovery recovery;
     FakeI2c driver;
-    recovery.requestClear(mod_bus::kSdaLow);
-    driver.clear = {-1, mod_bus::kSdaLow};
+    recovery.requestClear(bus_master::kSdaLow);
+    driver.clear = {-1, bus_master::kSdaLow};
     const auto held = recovery.service(10, 1000, driver);
     CHECK(held.clocked);
-    CHECK(held.before == mod_bus::kSdaLow);
-    CHECK(held.clear.low == mod_bus::kSdaLow);
+    CHECK(held.before == bus_master::kSdaLow);
+    CHECK(held.clear.low == bus_master::kSdaLow);
     CHECK_FALSE(held.reopened);
     CHECK(recovery.blocked());
     CHECK_FALSE(recovery.service(11, 1000, driver).clocked);
@@ -204,19 +373,19 @@ TEST_CASE("Open-drain clear clocks a target free and bounds either held line")
 {
     FakeClearPins pins;
     SUBCASE("target releases SDA") {
-        CHECK(mod_bus::clockI2cClear(pins));
+        CHECK(bus_master::clockI2cClear(pins));
         CHECK(pins.pulses == 3);
         CHECK(pins.stops == 1);
     }
     SUBCASE("SDA stays low") {
         pins.release_after = 10;
-        CHECK_FALSE(mod_bus::clockI2cClear(pins));
+        CHECK_FALSE(bus_master::clockI2cClear(pins));
         CHECK(pins.pulses == 9);
         CHECK(pins.stops == 0);
     }
     SUBCASE("SCL stays low") {
         pins.hold_scl = true;
-        CHECK_FALSE(mod_bus::clockI2cClear(pins));
+        CHECK_FALSE(bus_master::clockI2cClear(pins));
         CHECK(pins.waited_us == 100);
         CHECK(pins.stops == 0);
     }

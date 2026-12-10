@@ -13,7 +13,7 @@
 ///   DIAG_CLEAR(code)                                    latched: real-time safe; records: task only
 ///
 /// The macros check the code's kind and severity at compile time, so the
-/// code must be a constant. DIAG_ERROR / DIAG_WARN log with the file's `TAG`.
+/// code must be a constant. The platform supplies DIAG_ERROR / DIAG_WARN.
 /// With CONFIG_DIAG_CONSOLE_LOG off, the text part compiles to nothing: no
 /// format string in the binary, and the log arguments are not evaluated.
 ///
@@ -23,9 +23,6 @@
 #include <cstdint>
 
 #include "diag_codes.hpp"
-#include "esp_err.h"
-#include "esp_log.h"
-#include "sdkconfig.h"
 
 namespace diag {
 
@@ -37,7 +34,7 @@ void init();
 /// Latch a record and queue it for the host. Use DIAG_ERROR / DIAG_WARN.
 /// Task context only: it reads the wall clock and posts to a queue (no
 /// waiting). Not for ISRs, critical sections, or while holding m_mutex.
-void report(Code code, esp_err_t err, uint32_t arg0, uint32_t arg1, uint8_t instance = 255);
+void report(Code code, int32_t err, uint32_t arg0, uint32_t arg1, uint8_t instance = 255);
 
 /// Add `n` to a counter code. Use DIAG_COUNT / DIAG_COUNT_N.
 /// Real-time safe: two relaxed atomic operations, from any context.
@@ -63,60 +60,10 @@ uint32_t counterPeriodMs();
 uint32_t pollMs();
 uint32_t stackLogPeriodS();
 
-namespace detail {
-
-/// Type-checks a log format string and its arguments; never called.
-#if defined(__GNUC__)
-__attribute__((format(printf, 1, 2)))
-#endif
-inline void checkLogFormat(const char *fmt, ...)
-{
-    (void)fmt;
-}
-
-} // namespace detail
-
 } // namespace diag
 
 #define DIAG_RAISE(code) do { static_assert((code).kind == ::diag::CodeKind::Latched); ::diag::raise(code); } while (false)
 #define DIAG_RAISE_INSTANCE(code, instance) do { static_assert((code).kind == ::diag::CodeKind::Latched); ::diag::raise(code, instance); } while (false)
-
-#if CONFIG_DIAG_CONSOLE_LOG
-#define DIAG_DETAIL_LOG_ERROR(fmt, ...) ESP_LOGE(TAG, fmt, ##__VA_ARGS__)
-#define DIAG_DETAIL_LOG_WARN(fmt, ...) ESP_LOGW(TAG, fmt, ##__VA_ARGS__)
-#else
-// `if (false)`: the format is still checked and the arguments still count as
-// used (no unused-variable warnings), but nothing is evaluated or emitted.
-#define DIAG_DETAIL_LOG_OFF(fmt, ...)                                                                \
-    do {                                                                                             \
-        if (false) {                                                                                 \
-            (void)TAG;                                                                               \
-            ::diag::detail::checkLogFormat(fmt, ##__VA_ARGS__);                                      \
-        }                                                                                            \
-    } while (0)
-#define DIAG_DETAIL_LOG_ERROR(fmt, ...) DIAG_DETAIL_LOG_OFF(fmt, ##__VA_ARGS__)
-#define DIAG_DETAIL_LOG_WARN(fmt, ...) DIAG_DETAIL_LOG_OFF(fmt, ##__VA_ARGS__)
-#endif
-
-/// Report an error-severity record code: console line + queued record.
-#define DIAG_ERROR(code, err, arg0, arg1, fmt, ...)                                                  \
-    do {                                                                                             \
-        static_assert((code).kind == ::diag::CodeKind::Record &&                                    \
-                          (code).severity == ::diag::Severity::Error,                               \
-                      "DIAG_ERROR needs an error-severity record code");                             \
-        DIAG_DETAIL_LOG_ERROR(fmt, ##__VA_ARGS__);                                                   \
-        ::diag::report((code), (err), static_cast<uint32_t>(arg0), static_cast<uint32_t>(arg1));    \
-    } while (0)
-
-/// Report a warning-severity record code: console line + queued record.
-#define DIAG_WARN(code, err, arg0, arg1, fmt, ...)                                                   \
-    do {                                                                                             \
-        static_assert((code).kind == ::diag::CodeKind::Record &&                                    \
-                          (code).severity == ::diag::Severity::Warning,                             \
-                      "DIAG_WARN needs a warning-severity record code");                             \
-        DIAG_DETAIL_LOG_WARN(fmt, ##__VA_ARGS__);                                                    \
-        ::diag::report((code), (err), static_cast<uint32_t>(arg0), static_cast<uint32_t>(arg1));    \
-    } while (0)
 
 /// Count one occurrence of a counter code. Real-time safe; no log.
 #define DIAG_COUNT(code) DIAG_COUNT_N(code, 1U)

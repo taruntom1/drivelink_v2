@@ -196,6 +196,8 @@ their exact encodings are planned with the user in M4a–M4c.
 
 ### M2b — Buses, HAL and module backends, header and build cleanup
 
+[Implementation checklist](phase-m2b.md).
+
 - **Scope:** add the SPI/I2C master seam. Move `motor_hal`,
   `rotary_encoder_hal`, `servo_hal`, the IDF parts of `mod_bus` and the
   remaining module `src/idf/` backends into `firmware/platforms/esp_idf/`.

@@ -1254,6 +1254,9 @@ class GitHubSummaryTest(unittest.TestCase):
 
 class AffectedTest(unittest.TestCase):
     """--affected: the real CHECKS, CI_JOBS, and CI_MATRICES against a scratch repo."""
+    AUX_MOTOR_FILES = ('firmware/components/cascade/src/cascade.cpp',
+                       'firmware/components/pid/include/pid_kernel.hpp',
+                       'firmware/components/velocity_estimator/src/velocity_estimator.cpp')
     FILES = ('firmware/targets/esp32s3/main/app.cpp', 'firmware/components/core/core.cpp', 'protocol/frame.h',
              'firmware/targets/esp32s3/notices/notices.json', 'firmware/targets/esp32s3/partitions.csv',
              'firmware/test/uart_comm/main/test_uart_comm_main.cpp',
@@ -1264,8 +1267,8 @@ class AffectedTest(unittest.TestCase):
              'README.md', 'host/test/installed_packages_smoke.py',
              'aux_controller/common/src/channel_bank.cpp', 'aux_controller/test/native/test_x.cpp',
              'aux_controller/test/support/src/fake_bus.cpp', 'aux_controller/targets/esp32s3/main/app_main.cpp',
-             'firmware/components/motor_hal/src/esp_motor.cpp', 'firmware/components/core/src/core.cpp',
-             'hwcaps/src/checker.cpp')
+             'firmware/platforms/esp_idf/motor_hal/src/esp_motor.cpp', 'firmware/components/core/src/core.cpp',
+             'firmware/components/core_os/include/core_os/clock.hpp', 'hwcaps/src/checker.cpp', *AUX_MOTOR_FILES)
     EVERYTHING = [check.name for check in validate.CHECKS]
 
     def setUp(self):
@@ -1361,9 +1364,25 @@ class AffectedTest(unittest.TestCase):
         self.assertEqual(self.running(jobs), {'native-tests', 'aux-s3'})
 
     def test_firmware_hals_select_the_aux_s3_build(self):
-        checks, _, _ = self.change('firmware/components/motor_hal/src/esp_motor.cpp')
+        checks, _, _ = self.change('firmware/platforms/esp_idf/motor_hal/src/esp_motor.cpp')
         self.assertIn('aux-s3', checks)
         self.assertIn('fw-s3', checks)
+
+    def test_motor_control_dependencies_select_both_aux_checks(self):
+        for path in self.AUX_MOTOR_FILES:
+            with self.subTest(path=path):
+                self.git('switch', '--detach', 'base')
+                checks, jobs, _ = self.change(path)
+                self.assertIn('aux-native', checks)
+                self.assertIn('aux-s3', checks)
+                self.assertTrue(jobs['native-tests'])
+                self.assertTrue(jobs['aux-s3'])
+
+    def test_clock_header_selects_the_aux_s3_build(self):
+        checks, jobs, _ = self.change('firmware/components/core_os/include/core_os/clock.hpp')
+        self.assertIn('aux-s3', checks)
+        self.assertNotIn('aux-native', checks)
+        self.assertTrue(jobs['aux-s3'])
 
     def test_other_firmware_components_skip_the_aux_s3_build(self):
         checks, _, _ = self.change('firmware/components/core/src/core.cpp')

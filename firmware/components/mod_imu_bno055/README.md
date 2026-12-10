@@ -5,7 +5,7 @@
 | [Module lifecycle](src/module.cpp) | Binds instance storage, restores calibration, publishes samples and dispatches paused actions. |
 | [Register driver](src/driver.cpp) | Implements sensor initialization, mode transitions, burst reads and calibration over the [bus interface](include/mod_imu_bno055/bus.hpp). |
 | [Sample state and calibration codec](src/state.cpp) | Shared by the physical module and the virtual device’s [mock IMU](../mod_mock/src/modules.cpp). |
-| [ESP-IDF bus](src/idf/bus_idf.cpp) | Owns master-I²C handles, port claims, transfer timeouts and settling delays. Native module tests substitute a [fake bus](../../test/native/tests/fake_imu_bus.cpp). |
+| [ESP-IDF bus](../../platforms/esp_idf/module_adapters_idf/src/bus_idf.cpp) | Claims the port and adapts sensor transfers and delays to the [shared I²C master](../bus_master/README.md). Native module tests substitute a [fake bus](../../test/native/tests/fake_imu_bus.cpp). |
 
 ## Bus ownership and timing
 

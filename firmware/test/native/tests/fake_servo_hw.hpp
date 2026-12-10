@@ -1,7 +1,7 @@
 #pragma once
 
 // A fake LEDC driver backend for mod_servo/hardware.hpp. The native tests link
-// it in place of src/idf/servo_hw_idf.cpp. Models ESP32-S3's 8 LEDC channels
+// it in place of module_adapters_idf/src/servo_hw_idf.cpp. Models ESP32-S3's 8 LEDC channels
 // sharing 4 reference-counted frequency timers.
 //
 // Fixed storage, atomics only on real-time paths: the module calls writeDuty()

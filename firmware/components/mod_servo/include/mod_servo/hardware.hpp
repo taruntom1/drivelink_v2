@@ -6,7 +6,7 @@
 #include <memory>
 
 /// The driver seam of `actuator.servo_pwm`. The module logic (`src/servo_pwm.cpp`)
-/// is pure; the device backend (`src/idf/servo_hw_idf.cpp`) implements this over
+/// is pure; the device backend (`module_adapters_idf/src/servo_hw_idf.cpp`) implements this over
 /// `servo_hal` (ESP32-S3 LEDC), `host/vdev` links a simulator, and the native
 /// tests link a fake. Nothing here logs.
 namespace mod_servo::hw {
