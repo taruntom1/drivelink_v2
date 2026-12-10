@@ -1,0 +1,12 @@
+name: stm32h723vgtx
+kind: stm32h723
+part: STM32H723VGT6
+source: stm32_open_pin_data
+mcu_xml: mcu/STM32H723VGTx.xml
+cores: 1
+flash_kb: 1024
+ram_kb: 564
+gpio_matrix: false
+# RM0468: TIM1/TIM8 (advanced) and TIM2/TIM3/TIM4/TIM5/TIM23/TIM24 (GP) support
+# hardware quadrature encoder interface mode on CH1 & CH2. TIM12..TIM17 do not.
+encoder_timers: [1, 2, 3, 4, 5, 8, 23, 24]

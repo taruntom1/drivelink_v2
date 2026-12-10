@@ -1,0 +1,1 @@
+"""hwcaps generator package."""

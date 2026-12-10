@@ -1,0 +1,12 @@
+name: stm32f411ceux
+kind: stm32f411
+part: STM32F411CEU6
+source: stm32_open_pin_data
+mcu_xml: mcu/STM32F411C(C-E)Ux.xml
+cores: 1
+flash_kb: 512
+ram_kb: 128
+gpio_matrix: false
+# RM0383: TIM1 (advanced) and TIM2/TIM3/TIM4/TIM5 (GP) support hardware
+# quadrature encoder interface mode on CH1 & CH2. TIM9..TIM11 do not.
+encoder_timers: [1, 2, 3, 4, 5]

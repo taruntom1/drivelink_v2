@@ -1,0 +1,18 @@
+name: esp32s3
+kind: esp32s3
+part: ESP32-S3
+source: manual
+cores: 2
+flash_kb: 16384
+ram_kb: 512
+gpio_matrix: true
+pin_ranges:
+  - {first: 0, last: 21}
+  - {first: 26, last: 48}
+pools:
+  - {peripheral: mcpwm, first_unit: 0, unit_count: 6, exclusive: true}
+  - {peripheral: pcnt, first_unit: 0, unit_count: 4, exclusive: true}
+  - {peripheral: ledc, first_unit: 0, unit_count: 8, freq_first_unit: 0, freq_unit_count: 4, exclusive: true}
+  - {peripheral: i2c, first_unit: 0, unit_count: 2, exclusive: true}
+  - {peripheral: spi, first_unit: 2, unit_count: 2, exclusive: true}
+  - {peripheral: uart, first_unit: 0, unit_count: 3, exclusive: true}
