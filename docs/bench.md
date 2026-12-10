@@ -237,7 +237,8 @@ Dispatch `hil.yml` from the control repo default branch and put the DriveLink
 branch name and reviewed full SHA into the `ref` and `sha` inputs. Keep
 `HIL_NIGHTLY_ENABLED` unset until the [B1 qualification](../plans/hil_automation/phase-b1.md)
 and dispatch checks pass. Once enabled, scheduled runs resolve the protected
-`hil_automation` tip at 04:17 IST. The private Actions run stores the
+`main` tip at 04:17 IST (`hil_automation` until it was promoted with
+`aux_controller` on 2026-12-10). The private Actions run stores the
 evidence. A matching public PR gets the SHA, counts, reruns and restore status.
 
 ## Smoke scripts
@@ -331,7 +332,7 @@ covers the remaining motion tests.
 
 ### Auxiliary controller Phase 12 and equipment follow-up
 
-Use the [STM32H723 fixture checklist](../plans/hardware-checklist.md#three-microcontroller-digital-fixture-phase-12)
+Use the [RP2350 fixture checklist](../plans/hardware-checklist.md#three-microcontroller-digital-fixture-phase-12)
 for raw capture and controlled faults after Phase 11. Capture cyclic and
 packed frames and the complete I2C HELLO, safe output and watchdog timing,
 the lost-zero reversal, clear clocks and STOP under each I2C fault, and

@@ -1,7 +1,10 @@
 # Auxiliary controller — Status
 
-[Design](design.md) · [Implementation plan](implementation.md). Feature branch
-`aux_controller`; each phase is a PR from `aux_controller-phase-<N>`.
+[Design](design.md) · [Implementation plan](implementation.md). Phases 0–8
+were PRs into the `aux_controller` feature branch, which was promoted into
+`main` early on 2026-12-10 (user decision) and retired. Phases 9–12 wait for
+the STM32F411; each is now a PR into `main` from `aux_controller-phase-<N>`,
+branched from `main`.
 
 States: planned, in progress, in review, merged. A phase split into
 sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
@@ -22,12 +25,12 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 8a | Closed-loop wire codecs | merged | [#188](https://github.com/taruntom1/drivelink_v2/pull/188) |
 | 8b | Closed-loop aux runtime and S3 timing | merged | [#190](https://github.com/taruntom1/drivelink_v2/pull/190) |
 | 8c | DriveLink and host integration | merged | [#193](https://github.com/taruntom1/drivelink_v2/pull/193) |
-| 8c follow-up | Review fixes and disarmed stack checks | in review | [#197](https://github.com/taruntom1/drivelink_v2/pull/197) |
-| 9 | STM32F411 target | planned | |
-| 10 | Aux bootloader and updates (the next core version) | planned | |
-| 11 | ROM recovery | planned | |
-| 12 | Three-microcontroller HIL and powered closed-loop acceptance | planned | |
-| Promote | `aux_controller` → `main` | planned | |
+| 8c follow-up | Review fixes and disarmed stack checks | merged | [#197](https://github.com/taruntom1/drivelink_v2/pull/197) |
+| 9 | STM32F411 target | paused (no F411 yet) | |
+| 10 | Aux bootloader and updates (the next core version) | paused (no F411 yet) | |
+| 11 | ROM recovery | paused (no F411 yet) | |
+| 12 | Three-microcontroller HIL and powered closed-loop acceptance | paused (no F411 or RP2350 yet) | |
+| Promote | `aux_controller` → `main`, early, after Phase 8 | in review | |
 
 ## Handoffs
 
@@ -410,6 +413,23 @@ and its 4,096- and 3,072-byte stack checks remain
 
 ## Notes for later phases
 
+- **Early promote (2026-12-10).** The user promoted `aux_controller` into
+  `main` after Phase 8, with HIL automation A1–B1 already merged into it, so
+  that new work (multi-controller support) starts from one trunk. The
+  promote PR merged `main` (the declarative-config CLI, #219) first. What
+  changed for the remaining phases:
+  - Phases 9–12 branch from `main` and open their PRs into `main`. There is
+    no sync step. The `aux-phase` skill and the implementation plan's
+    workflow say so.
+  - The Phase 0 path filter is permanent on `main` (`--affected`, `ci:full`),
+    so the promote scope's "remove the filter" no longer applies.
+  - The promote happened before Phases 9–12 and their bench gates. `main`
+    carries the S3 aux; the F411 target, the aux bootloader, ROM recovery and
+    the Phase 12 powered acceptance are still to come.
+  - Phase 12's capture and fault-injection fixture is the RP2350 of HIL
+    automation, not the STM32H723 (user decision, 2026-12-10). The H723 is
+    freed for other work.
+
 - Nothing in the repo may be named `aux` (with or without an extension):
   Windows reserves the name and Git for Windows refuses the path.
 - Phases 8b and 8c: for one closed-loop channel at 100 kHz, the I2C budget
@@ -512,7 +532,9 @@ and its 4,096- and 3,072-byte stack checks remain
   (the 50 Hz mock plant can still cross an encoder count after the watchdog
   stop, so the hold drives a tiny duty). It now checks
   `waiting_for_command`, |duty| below the mock's 0.02 deadband and no
-  applied duty.
+  applied duty. Superseded at the 2026-12-10 sync with `main`, which fixed
+  the same flake differently: the check now resets the disarmed mock plant
+  before ARM and asks for exactly zero duty.
 - Phase 4b: the session drives `ChannelBank`: `feed()` for every valid
   command (configured or empty image), then `apply()` only for one with the
   configured layout and epoch; `poll()` on every exchange and from a timer

@@ -7,11 +7,11 @@ description: Run the next implementation phase of the DriveLink auxiliary contro
 
 This file lives in the repo at `.claude/skills/aux-phase/SKILL.md` (Claude Code). `.agents/skills/aux-phase/SKILL.md` is a stub that sends Codex and Antigravity here; edit only this file (and the stub's frontmatter if the name or description changes).
 
-The work is planned in `plans/aux_controller/`: `design.md` (what), `implementation.md` (the phases, their scope and the workflow) and `status.md` (progress and notes for later phases). One session runs one phase or sub-phase. Every phase is planned with the user before any code, ends in a PR into the `aux_controller` feature branch, and then stops. Follow these stages in order and don't skip the approval points.
+The work is planned in `plans/aux_controller/`: `design.md` (what), `implementation.md` (the phases, their scope and the workflow) and `status.md` (progress and notes for later phases). One session runs one phase or sub-phase. Every phase is planned with the user before any code, ends in a PR into `main`, and then stops. (Phases 0–8 went into the `aux_controller` feature branch, which was promoted into `main` and retired on 2026-12-10.) Follow these stages in order and don't skip the approval points.
 
 ## Hard rules
 
-- PRs go into `aux_controller`, never `main`. Never merge a PR, and never push to `aux_controller` directly (plan and status changes travel in the phase PR).
+- PRs go into `main`. Never merge a PR, and never push to `main` directly (plan and status changes travel in the phase PR).
 - Decisions are the user's. Ask with options and a recommendation (the agent's question tool where it has one, such as AskUserQuestion in Claude Code, otherwise in chat; recommended option first, at most 4 questions per round, each question standing on its own). Record every answer in the phase's section of `implementation.md`.
 - Ask before changing the wire protocol or a safety rule, and before driving output pins on a board (root `CLAUDE.md`).
 - Read each `CLAUDE.md` along the path of every file before editing it, and follow the repo rules over this skill where they differ.
@@ -24,17 +24,16 @@ The work is planned in `plans/aux_controller/`: `design.md` (what), `implementat
 1. Git:
    - `git fetch origin`.
    - If the session sits on a branch with unrelated uncommitted work, stop and tell the user.
-2. Read `plans/aux_controller/status.md` in full on `origin/aux_controller` (`git show origin/aux_controller:plans/aux_controller/status.md`), then the workflow in `implementation.md`.
+2. Read `plans/aux_controller/status.md` in full on `origin/main` (`git show origin/main:plans/aux_controller/status.md`), then the workflow in `implementation.md`.
 3. Pick the work:
    - the argument, if one was given (`3`, `3b`);
    - otherwise the first phase or sub-phase that is not `merged`.
-   - If an earlier one is `in review`, check its PR with `gh pr view <n> --json state,mergedAt`. Merged: it is marked `merged` in this phase's status update. Still open: if the picked one needs its code, stop and tell the user it must wait for that merge (never stack on an open branch); if it doesn't, it may start from `aux_controller` as it is.
+   - If an earlier one is `in review`, check its PR with `gh pr view <n> --json state,mergedAt`. Merged: it is marked `merged` in this phase's status update. Still open: if the picked one needs its code, stop and tell the user it must wait for that merge (never stack on an open branch); if it doesn't, it may start from `main` as it is.
    - If the picked one is `in progress` and its branch exists on origin, resume it: read its section in `implementation.md` (its step checklist and `Next:` line) and check them against the branch's commits, then tell the user where it stands and continue from `Next:`.
-4. Sync, at the start of a new phase (not when resuming): if `origin/main` has commits that `origin/aux_controller` lacks (`git log --oneline origin/aux_controller..origin/main`), tell the user and, on their go, open a sync PR merging `main` into `aux_controller` (a merge on a branch `aux_controller-sync-<date>`, never a rebase of `aux_controller`), with the checks-before-a-PR rows for what main changed. The phase branch is cut only after the sync PR is merged.
-5. Branch:
+4. Branch (no sync step: phases branch from `main`):
    - If `aux_controller-phase-<id>` exists on origin, switch to it and pull.
-   - Otherwise create it from `origin/aux_controller` and say so.
-6. Read for the phase:
+   - Otherwise create it from `origin/main` and say so.
+5. Read for the phase:
    - its section in `implementation.md`, the Continuity and the Validation and CI sections, and every status note addressed to it or to "later phases";
    - the handoff notes in `status.md` of the phases it builds on, and the component READMEs they link;
    - the sections of `design.md` it implements;
@@ -59,12 +58,12 @@ The work is planned in `plans/aux_controller/`: `design.md` (what), `implementat
 
 ## 4. Check
 
-1. Run the phase's local gate, as "Validation and CI" in `implementation.md` defines it: the rows of the [checks before a PR](../../../docs/development.md#checks-before-a-pr) table for the areas the PR touches (the aux rows included), with `python tools/validate.py --only ...`, zero warnings; `full` when the PR adds or changes a check, a toolchain or the CI workflow. Read `build/validate/summary.json` for the result. Fix failures; never claim a check passed without its result. Name in the PR what the PC couldn't run and left to CI. On PRs into `aux_controller`, CI runs only the jobs `--affected` picks (once Phase 0 is merged); every job that runs must pass.
+1. Run the phase's local gate, as "Validation and CI" in `implementation.md` defines it: the rows of the [checks before a PR](../../../docs/development.md#checks-before-a-pr) table for the areas the PR touches (the aux rows included), with `python tools/validate.py --only ...`, zero warnings; `full` when the PR adds or changes a check, a toolchain or the CI workflow. Read `build/validate/summary.json` for the result. Fix failures; never claim a check passed without its result. Name in the PR what the PC couldn't run and left to CI. On PRs, CI runs only the jobs `--affected` picks; every job that runs must pass.
 2. Bench work: follow `docs/bench.md`, ask before driving outputs, restore the configuration. Phases 2, 8, 9 and 11 require their bench checks before the PR. Phase 7 requires its two-devkit gate, and Phase 12 requires its third-board fixture gate. If a required check is blocked, report the blocker. Record deferred checks and their pass criteria in `plans/hardware-checklist.md`, with the named later phase or equipment-dependent follow-up. Log actual runs in `plans/hardware-log.md`.
 
 ## 5. Record and finish
 
 1. Update `plans/aux_controller/status.md`: this phase `in review` (and the earlier phase `merged` if found merged in step 1); its **handoff note** under Handoffs (what later phases can now use, with links to the component READMEs that define it, known limits, deviations from the design); and notes for later phases: measurements, findings, anything the next phase must know, and which later scopes this PR edited. Keep it short.
 2. Update this phase's section in `implementation.md` with any deviation from the agreed plan; every step is ticked and `Next:` says the phase is done.
-3. Commit with messages that say what changed and why, push the branch, and open a PR into `aux_controller` with `gh pr create --base aux_controller`. The body: a summary, the plan section link, what ran locally (from `build/validate/summary.txt`) and what is left to CI, bench results or deferred checks, and the attribution line the session asks for. Put the PR link in the status row and push that too.
+3. Commit with messages that say what changed and why, push the branch, and open a PR into `main` with `gh pr create --base main`. The body: a summary, the plan section link, what ran locally (from `build/validate/summary.txt`) and what is left to CI, bench results or deferred checks, and the attribution line the session asks for. Put the PR link in the status row and push that too.
 4. Tell the user what was built, the PR link, what to review, and what is open. Then stop: the next phase starts when the user runs `/aux-phase` again or says go.

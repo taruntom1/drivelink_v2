@@ -397,7 +397,8 @@ Use a bare ESP32-S3 board for `S5-1` and `S5-2` (ask before driving output pins;
 
 ### Three-microcontroller digital fixture (Phase 12)
 
-Use the two S3 endpoints and an STM32H723 fixture. Qualify the fixture on
+Use the two S3 endpoints and the RP2350 HIL fixture (it replaced the
+STM32H723 on 2026-12-10). Qualify the fixture on
 clean baseline traffic at each chosen clock before using its timestamps
 or injected faults. Keep the raw digital traces and measured resolution.
 

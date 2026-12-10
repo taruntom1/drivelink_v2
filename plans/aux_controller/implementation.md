@@ -9,6 +9,12 @@ This file gives each phase its **scope** only. The detailed plan of a phase is
 made when the phase starts (see the workflow below) and recorded in that
 phase's section here, in the phase's own PR.
 
+**Promoted early, 2026-12-10.** `aux_controller` was promoted into `main`
+after Phase 8 and retired (user decision; see [status.md](status.md#notes-for-later-phases)).
+From Phase 9 on, read "the `aux_controller` feature branch" below as `main`:
+a phase branches `aux_controller-phase-<N>` from `main` and opens its PR into
+`main`, with no sync PR first.
+
 Replanned 2026-12-02 for the transport-agnostic design (SPI and I2C together)
 and closed-loop aux motors. The PR #150 review decisions (2026-12-03) are in
 the scopes below and in the [design](design.md).
@@ -17,10 +23,9 @@ the scopes below and in the [design](design.md).
 
 ## Workflow
 
-1. **Start.** If `main` has moved since `aux_controller` last took it, first
-   open a **sync PR** merging `main` into `aux_controller` (see Validation and
-   CI). Then branch `aux_controller-phase-<N>` from the latest
-   `aux_controller`. The `aux-phase` skill runs this workflow:
+1. **Start.** Branch `aux_controller-phase-<N>` from the latest `main`
+   (until the 2026-12-10 promote: from `aux_controller`, after a sync PR
+   merging `main` into it). The `aux-phase` skill runs this workflow:
    [`.claude/skills/aux-phase/SKILL.md`](../../.claude/skills/aux-phase/SKILL.md)
    for Claude Code, with `.agents/skills/aux-phase/SKILL.md` a short stub
    that points Codex and Antigravity to it (a symlink would arrive as a text
@@ -60,8 +65,8 @@ the scopes below and in the [design](design.md).
    [hardware log](../hardware-log.md).
 5. **Close.** Update [status.md](status.md): the phase state, its **handoff
    note**, and notes for later phases (findings, measurements, deviations from
-   the design). Open a PR into `aux_controller` naming what ran locally and
-   what is left to CI. Stop and wait for the user before starting the next
+   the design). Open a PR into `main` naming what ran locally and what is
+   left to CI. Stop and wait for the user before starting the next
    phase.
 
 Design changes found along the way are made in [design.md](design.md) in the
@@ -80,8 +85,8 @@ lives in the repo and travels with the phase's PR.
   `Next:`. A new session reads the section, checks it against the branch's
   commits, and continues from `Next:`.
 - **Between sub-phases and phases.** One that needs an earlier one's code
-  waits until that one is merged into `aux_controller`; it is never stacked on
-  an open branch. One that doesn't may start from `aux_controller` as it is.
+  waits until that one is merged into `main`; it is never stacked on an open
+  branch. One that doesn't may start from `main` as it is.
 - **Handoff.** Interfaces and their rules live in the README of the component
   that owns them (the link library, the transport and HAL interfaces, the bus
   API, the shared libraries). Each phase's closing status note adds a short
@@ -2091,7 +2096,9 @@ closed-loop disarmed checks pending.
 ### Phase 12 — Three-microcontroller HIL
 
 - **Scope:** Run after Phase 11. Use the two S3 devkits as endpoints and
-  the STM32H723 as a temporary digital capture and fault-injection fixture.
+  the RP2350 HIL fixture ([HIL automation](../hil_automation/design.md),
+  Phase E) for digital capture and fault injection. It replaced the
+  STM32H723 named here before (user decision, 2026-12-10).
   Confirm the actual board's pin access and capture timing, and compare
   clean baseline runs with and without the fixture before fault trials.
   Keep the fixture firmware and repeatable host commands with the reports.

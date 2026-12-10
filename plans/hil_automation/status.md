@@ -1,8 +1,11 @@
 # HIL automation — Status
 
-[Design](design.md) · [Roadmap](roadmap.md). Feature branch `hil_automation`,
-cut from `aux_controller` at `d4b85be` on 2026-12-07. Each phase or
-sub-phase is a PR from `hil_automation-phase-<id>` into `hil_automation`.
+[Design](design.md) · [Roadmap](roadmap.md). Phases A1–B1 were PRs into the
+`hil_automation` feature branch (cut from `aux_controller` at `d4b85be` on
+2026-12-07), which merged into `aux_controller` (#220) and reached `main`
+with the early aux promote on 2026-12-10; the branch is retired. Phases C1–E
+wait for the RP2350; each is now a PR into `main` from
+`hil_automation-phase-<id>`, branched from `main`.
 
 States: planned, in progress, in review, merged. A phase split into
 sub-phases gets one row per sub-phase.
@@ -14,12 +17,12 @@ sub-phases gets one row per sub-phase.
 | A2 | pytest harness, inventory and lock ([plan](phase-a2.md)) | merged | [#202](https://github.com/taruntom1/drivelink_v2/pull/202) |
 | A3 | Runner, evidence, stack gate, safety rule text ([plan](phase-a3.md)) | merged | [#204](https://github.com/taruntom1/drivelink_v2/pull/204) |
 | A4 | Conformance suite, affected selection ([plan](phase-a4.md)) | merged | [#208](https://github.com/drivelinkorg/drivelink_v2/pull/208) |
-| B1 | Nightly and dispatched runs ([plan](phase-b1.md)) | in review | [#209](https://github.com/drivelinkorg/drivelink_v2/pull/209) |
-| C1 | Fixture firmware skeleton, protocol, reset lines, harness v1 | planned | |
-| C2 | Capture, GPIO, quadrature, fixture tests | planned | |
-| D | Plant, BNO055 and UART emulators | planned | |
-| E | Aux bus tap and fault injection | planned | |
-| Promote | `hil_automation` → `aux_controller` or `main` | planned | |
+| B1 | Nightly and dispatched runs ([plan](phase-b1.md)) | merged | [#209](https://github.com/drivelinkorg/drivelink_v2/pull/209) |
+| C1 | Fixture firmware skeleton, protocol, reset lines, harness v1 | paused (no RP2350 yet) | |
+| C2 | Capture, GPIO, quadrature, fixture tests | paused (no RP2350 yet) | |
+| D | Plant, BNO055 and UART emulators | paused (no RP2350 yet) | |
+| E | Aux bus tap and fault injection | paused (no RP2350 yet) | |
+| Promote | `hil_automation` → `aux_controller` (#220), then `main` with the aux promote | in review | |
 
 ## Decisions
 
@@ -37,7 +40,14 @@ Decided with the user on 2026-12-07 during the brainstorm.
   the loopback. The fixture keeps a self-qualification loop, and the S3↔S3
   aux harness stays (design §11).
 - **Branching.** `hil_automation` comes from `aux_controller`. Each phase
-  is a PR into it. The planning documents live in `plans/hil_automation/`.
+  is a PR into it. Superseded on 2026-12-10: the remaining phases branch
+  from `main` and open their PRs into `main`.
+
+Decided with the user on 2026-12-10.
+
+- **Fixture for all HIL work.** The RP2350 is the only HIL fixture. It
+  replaces the STM32H723 that aux Phase 12 named (roadmap, Phase E; design
+  §12.5), so the H723 is free for other work. The planning documents live in `plans/hil_automation/`.
 
 ## Handoffs
 
@@ -128,15 +138,17 @@ passed again from a clean tree: run `20261208-112614-04187c9` (`dirty: false`).
 
 ## Notes for later phases
 
-- **CI.** `main`'s permanent PR path filter (`--affected` + `ci:full` + prebuilt
-  GHCR images + `ccache` / `FetchContent` caches) is now synced into
-  `hil_automation`, and `push.branches` is `[main]`. A3 added the
-  `hil-unit` check and CI job. Pushes to `hil_automation` still run no CI,
-  so each phase PR is its gate.
-- **Sync.** `aux_controller` is still active (Phases 9–12 are planned).
-  Sync it into `hil_automation` before each phase (roadmap, Workflow 1).
-  Expect conflicts in `host/test/aux_*` and `docs/bench.md`, because aux
-  phases edit them too.
+- **Promoted early (2026-12-10).** The work so far reached `main` through
+  the `aux_controller` promote; `hil_automation` and its CI push trigger are
+  retired. Remaining phases branch from `main`, with no sync step. Aux
+  Phases 9–12 also go into `main`, so expect conflicts in `host/test/aux_*`
+  and `docs/bench.md` between open PRs of both lines.
+- **Nightly.** The private control repo's `hil.yml` still resolves the
+  `hil_automation` tip for scheduled runs. Point it at `main`
+  (`docs/bench.md` now says `main`). The roadmap's promote list asked for
+  this.
+- **CI.** A3 added the `hil-unit` check and CI job. Each phase PR into
+  `main` is its gate.
 - **A2.** pytest 9.2.0 is available on the Windows bench PC and pytest 9.0.2
   in Ubuntu 26.04 WSL. The host workflow and `tools/setup_linux.sh` do not
   explicitly provision pytest. Ensure CI installs it when the new harness
@@ -170,9 +182,8 @@ passed again from a clean tree: run `20261208-112614-04187c9` (`dirty: false`).
   uses 14 and 15 as `boot0`. Design §12.5 has the tentative harness v1
   plan. Check it against the [board state](../hardware-checklist.md#board-state)
   before wiring, and ask before driving anything new.
-- **E.** The aux Phase 12 plan names an STM32H723 fixture
-  (`plans/aux_controller/implementation.md`, Phase 12). No H723 code
-  exists. Decide there whether the RP2350 replaces it.
+- **E.** Decided early (2026-12-10): the RP2350 replaces the STM32H723 in
+  aux Phase 12. Phase E's fixture covers the aux Phase 12 digital checks.
 - A `hil-phase` skill like `.claude/skills/aux-phase/` would run the
   roadmap's workflow. Add it when a phase starts if the user wants it.
 - Nothing in the repo may be named `aux`, with or without an extension:

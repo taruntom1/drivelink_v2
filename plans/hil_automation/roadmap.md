@@ -2,6 +2,9 @@
 
 How the [design](design.md) gets built: phases A to E, each built as one or
 more PRs into the `hil_automation` feature branch, then one promote PR.
+A1–B1 reached `main` with the early `aux_controller` promote on 2026-12-10;
+from C1 on, read "`hil_automation`" below as `main` (branch from it, PR into
+it, no sync PR).
 Progress, handoffs and notes for later phases live in [status.md](status.md).
 
 This file gives each phase its **scope**, **gate** and **dependencies**.
@@ -227,8 +230,8 @@ Expected to split into C1 (firmware skeleton) and C2 (capabilities).
 - The four Phase 12 digital-fixture checklist rows become automated tests.
   `aux_hil_bench` checkpoints become fixture actions where the harness
   allows.
-- Decide whether the RP2350 replaces the STM32H723 in the aux Phase 12 plan,
-  and record the decision in both plans (design §12.5).
+- The RP2350 replaces the STM32H723 in the aux Phase 12 plan (decided
+  2026-12-10, recorded in both plans and design §12.5).
 - Gate: fixture qualification at 10 MHz SPI and 100/400 kHz I2C, the four
   rows passing in the nightly, and a log entry.
 
@@ -244,4 +247,6 @@ Merge `hil_automation` into `aux_controller`, or into `main` if
 - Update `docs/development.md` and `docs/bench.md`.
 - Run the full gate.
 
-Which branch it goes into is decided at promote time.
+Done early on 2026-12-10: `hil_automation` merged into `aux_controller`
+(#220), which was promoted into `main`. The private workflow update is
+still open (status, Notes).

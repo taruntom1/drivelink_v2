@@ -1,7 +1,8 @@
 # HIL automation — Design
 
 [Roadmap](roadmap.md) · [Status](status.md). Feature branch `hil_automation`,
-cut from `aux_controller` on 2026-12-07.
+cut from `aux_controller` on 2026-12-07, promoted to `main` with
+`aux_controller` on 2026-12-10.
 
 The goal is to run every hardware check that needs no powered motor
 unattended: with one command, every night, and with structured evidence
@@ -465,7 +466,7 @@ fallback. The reasons:
 - It is 3.3 V, like the S3, and costs little.
 - USB CDC to the host.
 
-The STM32H723 planned for aux Phase 12 is revisited at Phase E (§12.5).
+The RP2350 also replaces the STM32H723 planned for aux Phase 12 (§12.5).
 
 ### 12.1 Firmware — `fixture/`
 
@@ -536,10 +537,10 @@ aux I2C pins. 10–13 are aux SPI, and 14/15 are the buses' `boot0` lines in
   run.
 - The final pinout and photos go in `docs/bench.md`.
 
-At Phase E, either the RP2350's PIO captures and injects faults on 10 MHz
-SPI and 100–400 kHz I2C, so the H723 is dropped from the aux Phase 12 plan,
-or the H723 stays for the aux bus only. Whichever it is gets recorded in
-both plans.
+Decided on 2026-12-10: the RP2350 is the only fixture. Its PIO captures
+and injects faults on 10 MHz SPI and 100–400 kHz I2C, and the H723 is
+dropped from the aux Phase 12 plan. Phase E qualifies the RP2350 at those
+rates.
 
 ## 13. Self-hosted runner (Phase B1)
 
