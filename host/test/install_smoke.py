@@ -23,7 +23,7 @@ find_package(drivelink REQUIRED)
 add_executable(consumer main.cpp)
 target_link_libraries(consumer PRIVATE drivelink::drivelink)
 ''')
-        (source / 'main.cpp').write_text('''#include <drivelink/model.hpp>
+        (source / 'main.cpp').write_text('''#include <drivelink/config.hpp>
 #include <expected>
 #if __cplusplus <= 202002L
 #error drivelink must propagate its C++23 requirement to consumers
@@ -31,6 +31,9 @@ target_link_libraries(consumer PRIVATE drivelink::drivelink)
 int main() {
     std::expected<int, int> value = 42;
     if (value.value() != 42) { return 4; }
+    const auto config = drivelink::exportConfig({});
+    if (!config || !drivelink::planConfig({}, *config)) { return 6; }
+    if (!drivelink::verifyConfig({}, *config).ok()) { return 7; }
     const auto descriptor=drivelink::ValueType::U8;
     if(drivelink::parseValue(descriptor,"42")!=42) { return 1; }
     try {
@@ -38,6 +41,7 @@ int main() {
         drivelink::Client client(session);
         drivelink::DeviceModel model(client);
         model.reload();
+        if (!drivelink::applyConfig(client, model.snapshot(), *config).ok()) { return 8; }
         if(model.snapshot().types.empty()) { return 5; }
         return 2;
     } catch(const drivelink::Error &error) {

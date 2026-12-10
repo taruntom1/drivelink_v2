@@ -386,8 +386,10 @@ class CcacheEnvTest(unittest.TestCase):
             cmake_dir.mkdir(parents=True)
             deps = cmake_dir / 'Dependencies.cmake'
             json_cmake = cmake_dir / 'Json.cmake'
+            yaml_cmake = cmake_dir / 'Yaml.cmake'
             deps.write_text('asio v1', encoding='utf-8')
             json_cmake.write_text('json v1', encoding='utf-8')
+            yaml_cmake.write_text('rapidyaml v1', encoding='utf-8')
             with mock.patch.object(validate, 'ROOT', root):
                 k1 = validate.deps_cache_key()
                 self.assertRegex(k1, r'^[0-9a-f]{12}$')
@@ -397,6 +399,9 @@ class CcacheEnvTest(unittest.TestCase):
                 json_cmake.write_text('json v2', encoding='utf-8')
                 k3 = validate.deps_cache_key()
                 self.assertNotEqual(k2, k3)
+                yaml_cmake.write_text('rapidyaml v2', encoding='utf-8')
+                k4 = validate.deps_cache_key()
+                self.assertNotEqual(k3, k4)
 
             out_dir = root / 'out'
             stdout = ReportTest.Output()
@@ -405,7 +410,7 @@ class CcacheEnvTest(unittest.TestCase):
                     mock.patch('sys.stdout', stdout):
                 code = validate.main(['--deps-key'])
             self.assertEqual(code, 0)
-            self.assertEqual(stdout.getvalue().strip(), k3)
+            self.assertEqual(stdout.getvalue().strip(), k4)
             self.assertFalse((out_dir / 'summary.json').exists())
 
     def test_installer_and_deb_plans_propagate_ccache_env(self):

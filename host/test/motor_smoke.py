@@ -242,14 +242,16 @@ def run(cli_path, endpoint, loop_rate=50, report=None, stack_wait=0, stall_ms=0)
         stopped = io.sample(); assert stopped[2] == 0 and stopped[5] == 0, stopped
         # Re-arm in position mode holds the measured position (no replay of
         # the old target) until a fresh command. The 50 Hz mock plant can
-        # still creep across an encoder count after the watchdog stop, so the
-        # hold's duty is near zero, not exactly zero: inside the mock's 0.02
-        # deadband, and the plant gets none. A residual under 0.02 (such as an
-        # integrator not cleared at arm) is the native cascade test's to catch
-        # ("re-arming clears both integrators"), which can be exact.
-        cli('arm'); io.command(); rearmed = io.sample()
-        assert rearmed[4] is True and abs(rearmed[2]) < .02 and rearmed[5] == 0, \
-            ('re-arm holds without replaying the old target', rearmed)
+        # still creep across an encoder count after the watchdog stop, so
+        # reset the disarmed mock plant first: from rest, any duty here
+        # would mean a stale setpoint.
+        cli('sub-enable', 0, 'false')
+        cli('action', f'{MOCK_ACT}:{motor}:769')  # reset the disarmed mock plant
+        cli('arm'); io.command()
+        cli('sub-enable', 0, 'true')  # a new subscription epoch after ARM
+        rearmed = io.sample()
+        assert rearmed[2] == 0 and rearmed[5] == 0 and rearmed[4] is True, (
+            're-arm at rest with only a keepalive', rearmed)
         cli('disarm')
         if stack_wait:
             time.sleep(stack_wait)

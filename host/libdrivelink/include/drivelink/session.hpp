@@ -156,6 +156,9 @@ class Session
     void setMaxPayload(uint16_t cap);
     void close(); // cancels pending requests; idempotent; never waits on a peer
   private:
+    friend class Client;
+    Frame waitForStatusFrame(std::chrono::milliseconds timeout);
+    Reply requestInGeneration(uint8_t family, uint8_t op, std::span<const uint8_t> body, uint64_t generation);
     struct Impl;
     std::unique_ptr<Impl> m_impl;
     void enqueueService(const std::shared_ptr<detail::Cancellation> &state, Task task);

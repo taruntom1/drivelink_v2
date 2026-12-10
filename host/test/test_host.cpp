@@ -5,6 +5,7 @@
 #include "doctest.h"
 #include "test_options.hpp"
 #include "drivelink/client.hpp"
+#include "drivelink/config.hpp"
 #include "drivelink/protocol/framing.hpp"
 #include "drivelink/protocol/core_codec.hpp"
 #include "drivelink/protocol/time_codec.hpp"
@@ -97,6 +98,141 @@ TEST_CASE("device refusal metadata survives value-based error propagation") {
         CHECK(completion.error().family==1);CHECK(completion.error().op==5);
     }
 }
+
+TEST_CASE("fresh status ignores a queued frame and leaves the event queue intact")
+{
+    FakeDevice device([](Socket &socket) {
+        const auto request = readFrame(socket);
+        Bytes status(19, 0);
+        status.front() = protocol::core_wire::kVersion;
+        sendFrame(socket, 0x80, status);
+        answer(socket, request);
+        std::array<uint8_t, 1> byte{};
+        asio::error_code error;
+        CHECK(socket.read_some(asio::buffer(byte), error) == 0);
+    });
+    Session session(device.endpoint(), testOptions());
+    Client client(session);
+    session.request(1, 5); // The preceding status frame is now queued.
+    try
+    {
+        client.waitForFreshStatus(std::chrono::milliseconds(30));
+        FAIL("accepted an old status frame");
+    }
+    catch (const Error &error) { CHECK(error.kind == ErrorKind::Timeout); }
+    Frame queued{};
+    REQUIRE(session.nextEvent(queued, std::chrono::milliseconds::zero()));
+    CHECK(queued.type == 0x80);
+}
+
+TEST_CASE("status wait at the device rate allows a late fresh frame")
+{
+    bool send_status = true;
+    SUBCASE("a late frame is accepted") { send_status = true; }
+    SUBCASE("a missing frame still times out") { send_status = false; }
+    FakeDevice device([send_status](Socket &socket) {
+        const auto request = readFrame(socket);
+        answer(socket, request, {1, 100, 0, 0, 0}); // One value, status rate 100 Hz.
+        if (send_status)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(70));
+            Bytes status(19, 0);
+            status.front() = protocol::core_wire::kVersion;
+            sendFrame(socket, 0x80, status);
+        }
+        std::array<uint8_t, 1> byte{};
+        asio::error_code error;
+        CHECK(socket.read_some(asio::buffer(byte), error) == 0);
+    });
+    Session session(device.endpoint(), testOptions());
+    Client client(session);
+    if (send_status) { CHECK(client.waitForFreshStatusAtDeviceRate().arm_state == 0); }
+    else
+    {
+        try
+        {
+            client.waitForFreshStatusAtDeviceRate();
+            FAIL("accepted an absent status frame");
+        }
+        catch (const Error &error) { CHECK(error.kind == ErrorKind::Timeout); }
+    }
+}
+
+TEST_CASE("config apply splits SET at the payload cap and stops on an uncertain reply")
+{
+    bool malformed = false;
+    bool rebooted = false;
+    SUBCASE("timeout") { malformed = false; }
+    SUBCASE("malformed success") { malformed = true; }
+    SUBCASE("boot during write") { rebooted = true; }
+    constexpr uint16_t max_payload = 32;
+    FakeDevice device([malformed, rebooted](Socket &socket) {
+        auto request = readFrame(socket);
+        REQUIRE(request.size() == 4);
+        CHECK(request[2] == 1);
+        CHECK(request[3] == 1);
+        Bytes info(29, 0);
+        info.front() = protocol::core_wire::kVersion;
+        info[13] = max_payload;
+        answer(socket, request, info);
+        for (uint8_t count : {3, 2})
+        {
+            request = readFrame(socket);
+            REQUIRE(request.size() == size_t{5} + 8 * count);
+            CHECK(request[2] == 4);
+            CHECK(request[3] == 2);
+            CHECK(request[4] == count);
+            Bytes applied{count};
+            for (size_t i = 9; i < request.size(); i += 8)
+            {
+                applied.insert(applied.end(), request.begin() + i, request.begin() + i + 4);
+            }
+            if (count == 3) { answer(socket, request, applied); }
+            else if (malformed) { answer(socket, request); }
+            else if (rebooted)
+            {
+                Bytes boot(17, 0);
+                boot[0] = 3;
+                boot[3] = 4;
+                sendFrame(socket, protocol::defs::msg::kDiagEvent, boot);
+            }
+        }
+        std::array<uint8_t, 1> byte{};
+        asio::error_code error;
+        CHECK(socket.read_some(asio::buffer(byte), error) == 0); // No retry, SAVE or rollback.
+    });
+    auto options = testOptions();
+    options.timeout = std::chrono::milliseconds(80);
+    Session session(device.endpoint(), options);
+    Client client(session);
+    DeviceSnapshot snapshot;
+    snapshot.generation = session.generation();
+    DeviceConfig config;
+    config.version = 1;
+    config.system.emplace();
+    auto &system = snapshot.types[0];
+    for (uint16_t id = 1; id <= 5; ++id)
+    {
+        auto &descriptor = system.items[id].descriptor;
+        descriptor.id = id;
+        descriptor.name = "test." + std::to_string(id);
+        descriptor.kind = ItemKind::Param;
+        descriptor.value_type = ValueType::U8;
+        snapshot.system_params[id] = uint8_t{0};
+        config.system->emplace(descriptor.name, ConfigValue{uint64_t{id}, {}});
+    }
+    const auto result = applyConfig(client, snapshot, config, {.patch = true}, {.skip_state_guards_for_tests = true});
+    REQUIRE(result.error);
+    CHECK(result.error->kind == (malformed || rebooted ? ErrorKind::Protocol : ErrorKind::Timeout));
+    CHECK(result.error->outcome_unknown);
+    CHECK(result.error->boot_changed == rebooted);
+    CHECK(result.failed_stage == ConfigApplyStage::Operations);
+    CHECK(result.completed_operations == 3);
+    CHECK(result.rollback == ConfigRollbackState::SkippedUncertain);
+    CHECK_FALSE(result.saved);
+    CHECK_FALSE(result.pending_reboot.has_value());
+}
+
 TEST_CASE("an incompatible peer reports its wire version") {
     FakeDevice device([](Socket &socket) {
         const auto request=readFrame(socket);

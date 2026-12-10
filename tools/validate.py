@@ -381,7 +381,7 @@ def ctest_jobs(jobs, cap=4):
 def deps_cache_key():
     """Short hash of pinned FetchContent specs so shared caches rotate on updates."""
     digest = hashlib.sha256()
-    for rel in ('host/cmake/Dependencies.cmake', 'host/cmake/Json.cmake'):
+    for rel in ('host/cmake/Dependencies.cmake', 'host/cmake/Json.cmake', 'host/cmake/Yaml.cmake'):
         file = ROOT / rel
         digest.update(file.read_bytes() if file.is_file() else b'missing')
     return digest.hexdigest()[:12]
@@ -817,7 +817,7 @@ def plan_aux_s3(jobs):
 
 # Per-check input pathspecs so unchanged subsystems reuse their last pass.
 HOST_COMMON_INPUTS = (
-    'host/superbuild', 'host/cmake', 'host/libdrivelink', 'host/vdev', 'host/cli', 'host/test',
+    'host/superbuild', 'host/cmake', 'host/libdrivelink', 'host/config_yaml', 'host/vdev', 'host/cli', 'host/test',
     'protocol', 'firmware/components', 'aux_controller/common', 'firmware/test/uart_comm/protocol.py',
     'firmware/test/native/third_party/doctest', 'cmake', 'VERSION', 'LICENSE', 'NOTICE', 'tools/validate.py',
 )

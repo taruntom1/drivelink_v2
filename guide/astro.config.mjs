@@ -65,6 +65,7 @@ export default defineConfig({
             { label: 'Wire the bench', slug: 'pc/wire' },
             { label: 'Build the layout', slug: 'pc/layout' },
             { label: 'Device settings', slug: 'pc/settings' },
+            { label: 'Configure from a file', slug: 'pc/config' },
             { label: 'First spin', slug: 'pc/first-spin' },
             { label: 'Monitor', slug: 'pc/monitor' },
             { label: 'Tune and identify', slug: 'pc/tune' },
