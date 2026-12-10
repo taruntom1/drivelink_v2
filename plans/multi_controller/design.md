@@ -257,8 +257,8 @@ reference and `docs/protocol/` change in the same promote.
 5. **Portable errors** (D-33). The diag record's `esp_err i32` becomes an
    error category (`u8`: ok, fail, no_mem, invalid_arg, invalid_state,
    timeout, busy, not_found, not_supported, io, defined in `protocol/defs/`)
-   plus the raw platform code (`i32`): diag wire v4. `imu.md` follows. The
-   OTA error body changes the same way.
+   plus the raw platform code (`i32`): diag wire v4. `imu.md` follows. M4c
+   applies the same categories to the OTA error body (D-85).
 6. **App descriptor and OTA identity** (D-48). See §8.1. OTA stops assuming
    the ESP image: the running hash is the descriptor's ELF SHA-256, the
    slot capacity is reported per target, and an image whose MCU or board
