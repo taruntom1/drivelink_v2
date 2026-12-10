@@ -1,6 +1,6 @@
 # M2b — ESP32-S3 platform split
 
-Next: Relocate the HALs and remaining module backends.
+Next: Finish shared headers and CMake source selection.
 
 M2a merged in [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226).
 M2b keeps v12 wire behavior, ESP32-S3 timing, diagnostics and safety rules.
@@ -23,9 +23,9 @@ moves. Difficulty 7, importance 9.
   SDK calls into the ESP-IDF platform and migrate the BNO055 adapter. Preserve
   port claims, diagnostics, bounded I2C recovery and SPI DMA retirement.
   Native bus and IMU regressions and `fw-s3` passed on Windows.
-- [ ] Relocate the three HALs and module backends into `platforms/esp_idf`,
+- [x] Relocate the three HALs and module backends into `platforms/esp_idf`,
   preserving component names. Update main and aux project discovery and
-  build both aux board variants.
+  build both aux board variants. `fw-s3` and both `aux-s3` variants passed.
 - [ ] Remove ESP-IDF dependencies from shared headers, preserve v12 diagnostic
   codes and console settings, share CMake source lists across the IDF,
   native and vdev builds, and update validation paths and READMEs.

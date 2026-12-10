@@ -1,6 +1,6 @@
 # rotary_encoder_hal
 
-A move-only quadrature encoder counter on the ESP32-S3 PCNT. It only counts; `feedback.quadrature` ([mod_motor](../mod_motor/README.md)) turns counts into position and velocity with the [velocity estimator](../velocity_estimator/README.md), sampled at the loop rate.
+A move-only quadrature encoder counter on the ESP32-S3 PCNT. It only counts; `feedback.quadrature` ([mod_motor](../../../components/mod_motor/README.md)) turns counts into position and velocity with the [velocity estimator](../../../components/velocity_estimator/README.md), sampled at the loop rate.
 
 ## API ([`encoder.hpp`](include/encoder.hpp))
 
@@ -17,9 +17,9 @@ The ESP32-S3 has four PCNT units, so at most four encoders run at once. A FreeRT
 
 ## Kconfig
 
-"Rotary Encoder HAL Configuration" in [Kconfig](Kconfig) sets the PCNT high and low limits (default the full 16-bit range, so overflow interrupts are rare). The glitch filter is a setting of each encoder: `glitch_ns` of [`feedback.quadrature`](../../../docs/protocol/types/feedback.quadrature.md).
+"Rotary Encoder HAL Configuration" in [Kconfig](Kconfig) sets the PCNT high and low limits (default the full 16-bit range, so overflow interrupts are rare). The glitch filter is a setting of each encoder: `glitch_ns` of [`feedback.quadrature`](../../../../docs/protocol/types/feedback.quadrature.md).
 
 ## Rules
 
 - It returns `esp_err_t` or `bool` and never reports through `diag`; the calling module reports.
-- It has not run on a real encoder yet; see [Deferred hardware checks](../../../plans/hardware-checklist.md).
+- It has not run on a real encoder yet; see [Deferred hardware checks](../../../../plans/hardware-checklist.md).

@@ -1264,7 +1264,7 @@ class AffectedTest(unittest.TestCase):
              'README.md', 'host/test/installed_packages_smoke.py',
              'aux_controller/common/src/channel_bank.cpp', 'aux_controller/test/native/test_x.cpp',
              'aux_controller/test/support/src/fake_bus.cpp', 'aux_controller/targets/esp32s3/main/app_main.cpp',
-             'firmware/components/motor_hal/src/esp_motor.cpp', 'firmware/components/core/src/core.cpp')
+             'firmware/platforms/esp_idf/motor_hal/src/esp_motor.cpp', 'firmware/components/core/src/core.cpp')
     EVERYTHING = [check.name for check in validate.CHECKS]
 
     def setUp(self):
@@ -1355,7 +1355,7 @@ class AffectedTest(unittest.TestCase):
         self.assertEqual(self.running(jobs), {'native-tests', 'aux-s3'})
 
     def test_firmware_hals_select_the_aux_s3_build(self):
-        checks, _, _ = self.change('firmware/components/motor_hal/src/esp_motor.cpp')
+        checks, _, _ = self.change('firmware/platforms/esp_idf/motor_hal/src/esp_motor.cpp')
         self.assertIn('aux-s3', checks)
         self.assertIn('fw-s3', checks)
 

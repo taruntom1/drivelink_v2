@@ -1,6 +1,6 @@
 # servo_hal
 
-A move-only wrapper for one positional RC PWM servo output on the ESP32-S3 LEDC peripheral. `actuator.servo_pwm` ([mod_servo](../mod_servo/README.md)) uses it through `mod_servo/hardware.hpp`; no other code drives LEDC servos.
+A move-only wrapper for one positional RC PWM servo output on the ESP32-S3 LEDC peripheral. `actuator.servo_pwm` ([mod_servo](../../../components/mod_servo/README.md)) uses it through `mod_servo/hardware.hpp`; no other code drives LEDC servos.
 
 ## API ([`esp_servo.hpp`](include/esp_servo.hpp))
 
@@ -41,6 +41,6 @@ All timers run at 14-bit resolution (`16384` counts per period) clocked from `LE
 
 ## Rules
 
-- No Kconfig options: `pwm_pin` and `pwm_freq_hz` are module parameters of [`actuator.servo_pwm`](../../../docs/protocol/types/actuator.servo_pwm.md).
+- No Kconfig options: `pwm_pin` and `pwm_freq_hz` are module parameters of [`actuator.servo_pwm`](../../../../docs/protocol/types/actuator.servo_pwm.md).
 - Never reports through `diag` and never uses `ESP_ERROR_CHECK`; returns `esp_err_t` so the calling module reports failures.
-- Physical servo and oscilloscope verification are tracked in [Deferred hardware checks](../../../plans/hardware-checklist.md).
+- Physical servo and oscilloscope verification are tracked in [Deferred hardware checks](../../../../plans/hardware-checklist.md).

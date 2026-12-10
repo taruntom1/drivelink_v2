@@ -6,7 +6,7 @@
 
 /// The driver seam of the real motor modules. The module logic
 /// (`actuator.pwm_dir`, `feedback.quadrature`) is pure; the device backend
-/// (`src/idf/motor_hw_idf.cpp`) implements these over motor_hal and
+/// (`module_adapters_idf/src/motor_hw_idf.cpp`) implements these over motor_hal and
 /// rotary_encoder_hal, and the native tests link a fake. Nothing here logs.
 namespace mod_motor::hw {
 
