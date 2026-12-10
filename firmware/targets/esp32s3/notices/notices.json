@@ -6,7 +6,7 @@
       "license": "Apache-2.0",
       "copyright": "Copyright (C) 2015-2025 Espressif Systems (Shanghai) CO LTD",
       "url": "https://github.com/espressif/esp-idf/tree/v5.5.2",
-      "license_files": ["../../host/gui/notices/licenses/Apache-2.0.txt"],
+      "license_files": ["../../../../host/gui/notices/licenses/Apache-2.0.txt"],
       "note": "The firmware and its second-stage bootloader are built with ESP-IDF; the IDF components they link (drivers, HAL, system, partition, OTA, NVS, log and others) are Apache-2.0. The third-party code inside them that is linked into this firmware is listed below. ESP-IDF's docs/en/COPYRIGHT.rst at v5.5.2 lists every third-party part of ESP-IDF.",
       "dll_patterns": []
     },
@@ -16,7 +16,7 @@
       "license": "MIT",
       "copyright": "Copyright (C) 2021 Amazon.com, Inc. or its affiliates. All Rights Reserved.\nModifications Copyright (C) 2015-2025 Espressif Systems (Shanghai) CO LTD",
       "url": "https://github.com/espressif/esp-idf/tree/v5.5.2/components/freertos",
-      "license_files": ["../../host/gui/notices/licenses/MIT.txt"],
+      "license_files": ["../../../../host/gui/notices/licenses/MIT.txt"],
       "dll_patterns": []
     },
     {
@@ -25,7 +25,7 @@
       "license": "Apache-2.0",
       "copyright": "Copyright The Mbed TLS Contributors",
       "url": "https://github.com/espressif/mbedtls",
-      "license_files": ["../../host/gui/notices/licenses/Apache-2.0.txt"],
+      "license_files": ["../../../../host/gui/notices/licenses/Apache-2.0.txt"],
       "note": "Dual-licensed Apache-2.0 or GPL-2.0-or-later; used under Apache-2.0.",
       "dll_patterns": []
     },
@@ -44,7 +44,7 @@
       "license": "BSD-3-Clause",
       "copyright": "Copyright (c) 2006-2016 Matthew Conte",
       "url": "https://github.com/espressif/tlsf",
-      "license_files": ["../../host/gui/notices/licenses/BSD-3-Clause.txt"],
+      "license_files": ["../../../../host/gui/notices/licenses/BSD-3-Clause.txt"],
       "dll_patterns": []
     },
     {
@@ -62,7 +62,7 @@
       "license": "MIT",
       "copyright": "Copyright (c) 2001-2013 Tensilica Inc.",
       "url": "https://github.com/espressif/esp-idf/tree/v5.5.2/components/xtensa",
-      "license_files": ["../../host/gui/notices/licenses/MIT.txt"],
+      "license_files": ["../../../../host/gui/notices/licenses/MIT.txt"],
       "dll_patterns": []
     },
     {
@@ -71,8 +71,8 @@
       "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
       "copyright": "Copyright (C) Free Software Foundation, Inc.",
       "url": "https://github.com/espressif/crosstool-NG",
-      "license_files": ["../../host/gui/notices/licenses/GPL-3.0-only.txt",
-                        "../../host/gui/notices/licenses/GCC-exception-3.1.txt"],
+      "license_files": ["../../../../host/gui/notices/licenses/GPL-3.0-only.txt",
+                        "../../../../host/gui/notices/licenses/GCC-exception-3.1.txt"],
       "note": "Compiler runtime of the Xtensa toolchain, linked into the firmware. The GCC Runtime Library Exception permits distribution with software under other licenses.",
       "dll_patterns": []
     }
