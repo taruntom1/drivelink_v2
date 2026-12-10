@@ -22,7 +22,7 @@ sub-phases gets one row per sub-phase.
 | C2 | Capture, GPIO, quadrature, fixture tests | paused (no RP2350 yet) | |
 | D | Plant, BNO055 and UART emulators | paused (no RP2350 yet) | |
 | E | Aux bus tap and fault injection | paused (no RP2350 yet) | |
-| Promote | `hil_automation` → `aux_controller` (#220), then `main` with the aux promote | in review | |
+| Promote | `hil_automation` → `aux_controller` (#220), then `main` with the aux promote | merged | [#221](https://github.com/drivelinkorg/drivelink_v2/pull/221) |
 
 ## Decisions
 
@@ -143,10 +143,9 @@ passed again from a clean tree: run `20261208-112614-04187c9` (`dirty: false`).
   retired. Remaining phases branch from `main`, with no sync step. Aux
   Phases 9–12 also go into `main`, so expect conflicts in `host/test/aux_*`
   and `docs/bench.md` between open PRs of both lines.
-- **Nightly.** The private control repo's `hil.yml` still resolves the
-  `hil_automation` tip for scheduled runs. Point it at `main`
-  (`docs/bench.md` now says `main`). The roadmap's promote list asked for
-  this.
+- **Nightly.** The private control repo now resolves `main` for scheduled
+  runs and comments on PRs whose base is `main`
+  ([drivelink-hil-ops#1](https://github.com/drivelinkorg/drivelink-hil-ops/pull/1)).
 - **CI.** A3 added the `hil-unit` check and CI job. Each phase PR into
   `main` is its gate.
 - **A2.** pytest 9.2.0 is available on the Windows bench PC and pytest 9.0.2
