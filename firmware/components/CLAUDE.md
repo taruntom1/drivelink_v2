@@ -10,9 +10,9 @@ New modules follow [the checklist](../../docs/adding-a-module.md).
 - Public headers go in `include/`, internal headers in `priv_include/`, code in
   `src/`; public headers must not include private ones. Explicitly list sources
   and IDF dependencies in CMake; public dependencies use `REQUIRES`.
-- `core_os` backends use `backend/idf/` and `backend/native/`, selected by
-  sources/include dirs, never `#ifdef`. Native-only filesystem helpers stay
-  in the native backend.
+- `core_os` backends use `backend/freertos/`, `backend/native/` and
+  `firmware/platforms/esp_idf/core_os/`. Select sources and include dirs
+  in CMake. Keep native-only filesystem helpers in the native backend.
 - Core and pure module logic must build natively and may reuse platform-independent
   components. Keep hardware access, IDF/RTOS headers, `sdkconfig.h`, `CONFIG_*`
   and `esp_err_t` in the platform layer. Pass Kconfig settings to core through

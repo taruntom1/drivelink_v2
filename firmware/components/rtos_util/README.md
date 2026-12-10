@@ -1,6 +1,6 @@
 # rtos_util
 
-Small FreeRTOS helpers for firmware tasks: a stoppable task, a timer that wakes it, and tick rounding. The rules for using them are in [firmware/CLAUDE.md](../../CLAUDE.md).
+Tasks and synchronization for the shared firmware. The [FreeRTOS backend](../core_os/backend/freertos/) uses statically backed queues and semaphores. The native build uses desktop threads for link tests. The rules for using them are in [firmware/CLAUDE.md](../../CLAUDE.md).
 
 ## StoppableTask ([`stoppable_task.hpp`](include/stoppable_task.hpp))
 
@@ -15,7 +15,7 @@ Owns one task with a cooperative stop and a real join, so a task is never delete
 | `sleepFor(ticks)`, `sleepUntil(last_wake, period)` | Body only. Return false early on a stop request. `sleepUntil` has `vTaskDelayUntil` semantics and treats a period of 0 as one tick, so it cannot spin. |
 | `notify()`, `stackHighWaterMark()` | Wake the task (`xTaskNotifyGive`; no-op when not running) and report its minimum free stack in bytes (0 when not running). Do not call either concurrently with `stop()`. |
 
-## TaskTimer ([`task_timer.hpp`](include/task_timer.hpp))
+## TaskTimer ([`task_timer.hpp`](../../platforms/esp_idf/rtos_util/include/task_timer.hpp))
 
 An `esp_timer` with task dispatch and `skip_unhandled_events` whose callback only notifies a `StoppableTask`. A periodic timer wakes the task repeatedly. A one-shot timer schedules a wake for a deadline the task owns. The destructor calls `destroy()`.
 

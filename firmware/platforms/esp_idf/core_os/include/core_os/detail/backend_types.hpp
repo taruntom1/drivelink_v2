@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "core_os/types.hpp"
+#include "core_os/detail/freertos_sync.hpp"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -15,16 +16,6 @@
 #include "task_timer.hpp"
 
 namespace core_os::detail {
-
-struct MutexState {
-    StaticSemaphore_t storage;
-    SemaphoreHandle_t handle;
-};
-
-struct EventState {
-    StaticSemaphore_t storage;
-    SemaphoreHandle_t handle;
-};
 
 struct PeriodicTaskState {
     rtos_util::StoppableTask task;

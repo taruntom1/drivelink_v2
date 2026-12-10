@@ -823,7 +823,8 @@ HOST_COMMON_INPUTS = (
     'firmware/test/native/third_party/doctest', 'cmake', 'VERSION', 'LICENSE', 'NOTICE', 'tools/validate.py',
 )
 FW_PROJECT_INPUTS = (
-    FW_S3, 'firmware/components', 'protocol', 'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py',
+    FW_S3, 'firmware/components', 'firmware/platforms/esp_idf', 'protocol',
+    'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py',
 )
 FW_APP_INPUTS = (*FW_PROJECT_INPUTS, f':(exclude){FW_S3}/notices')
 
@@ -918,6 +919,8 @@ CHECKS = [
           inputs=('aux_controller/targets/esp32s3', 'aux_controller/common', 'protocol',
                   'firmware/components/motor_hal', 'firmware/components/rotary_encoder_hal',
                   'firmware/components/servo_hal', 'firmware/components/rtos_util',
+                  'firmware/components/core_os/backend/freertos', 'firmware/platforms/esp_idf/rtos_util',
+                  'firmware/platforms/esp_idf/core_os/src/clock.cpp',
                   'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
     Check('fw-s3-package', 'ESP32-S3 release package (merged image, parts, OTA app, notices)',
           plan_fw_package,

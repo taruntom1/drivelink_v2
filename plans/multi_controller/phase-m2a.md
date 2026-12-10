@@ -1,6 +1,6 @@
 # M2a — Shared FreeRTOS backend, host link and identity
 
-Next: Extract the FreeRTOS backend and verify the S3 builds.
+Next: Wire the shared link into the standalone UART HIL app and verify it.
 
 M1 merged in [#225](https://github.com/drivelinkorg/drivelink_v2/pull/225).
 M2a prepares the S3 firmware to support another target with the same OS
@@ -21,7 +21,7 @@ and unchanged moves. Difficulty 8, importance 9. M2b is estimated at
 
 ## Checklist
 
-- [ ] Extract the shared FreeRTOS tasks, mutex, event and queue code under
+- [x] Extract the shared FreeRTOS tasks, mutex, event and queue code under
   `firmware/components/core_os/`. Move IDF-specific OS backends under
   `firmware/platforms/esp_idf/`. Preserve task affinity, stack sizing and
   reporting in bytes, timer fences, watchdog and bounded waits. Verify the
@@ -54,3 +54,8 @@ and unchanged moves. Difficulty 8, importance 9. M2b is estimated at
 - The S3 UART event queue carries wake and error events. TX drain uses the
   driver's `uart_wait_tx_done` after all command buffers have been returned.
   [ESP-IDF 5.5.2 UART reference](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/api-reference/peripherals/uart.html)
+
+## Evidence
+
+- Windows `native`, `fw-s3` and `aux-s3` passed for the FreeRTOS backend
+  extraction. The native suite checks fixed FIFO order and full-queue refusal.

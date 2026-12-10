@@ -2,9 +2,7 @@
 
 #include <utility>
 
-#include "esp_log.h"
-
-static const char* const TAG = "stoppable_task";
+#include "task_platform.hpp"
 
 namespace rtos_util {
 
@@ -13,33 +11,24 @@ constexpr TickType_t kJoinWarnInterval = pdMS_TO_TICKS(1000);
 } // namespace
 
 StoppableTask::StoppableTask()
-    : m_body(),
-      m_handle(nullptr),
-      m_stop_requested(false),
-      m_done_storage(),
-      m_done(xSemaphoreCreateBinaryStatic(&m_done_storage)),
-      m_name("")
 {
+    m_state.done = xSemaphoreCreateBinaryStatic(&m_state.done_storage);
 }
 
 StoppableTask::~StoppableTask()
 {
     stop();
-    vSemaphoreDelete(m_done);
+    vSemaphoreDelete(m_state.done);
 }
 
-esp_err_t StoppableTask::start(const char* name, uint32_t stack_size, UBaseType_t priority, Body body,
-                                BaseType_t core_id)
+int32_t StoppableTask::start(const char* name, uint32_t stack_bytes, uint32_t priority, Body body,
+                             int32_t core_id)
 {
     if (isRunning()) {
-        return ESP_ERR_INVALID_STATE;
+        return task_platform::alreadyRunning();
     }
     if (!body) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (core_id != tskNO_AFFINITY && (core_id < 0 || core_id >= portNUM_PROCESSORS)) {
-        ESP_LOGE(TAG, "%s: invalid core_id %d", (name != nullptr) ? name : "", static_cast<int>(core_id));
-        return ESP_ERR_INVALID_ARG;
+        return task_platform::invalidArgument();
     }
 
     m_body = std::move(body);
@@ -47,13 +36,14 @@ esp_err_t StoppableTask::start(const char* name, uint32_t stack_size, UBaseType_
     m_stop_requested.store(false, std::memory_order_release);
 
     TaskHandle_t handle = nullptr;
-    if (xTaskCreatePinnedToCore(&StoppableTask::entry, m_name, stack_size, this, priority, &handle,
-                                core_id) != pdPASS) {
+    const auto err = task_platform::create(&StoppableTask::entry, m_name, stack_bytes, this,
+                                           priority, &handle, core_id);
+    if (err != 0) {
         m_body = nullptr;
-        return ESP_ERR_NO_MEM;
+        return err;
     }
-    m_handle.store(handle, std::memory_order_release);
-    return ESP_OK;
+    m_state.handle.store(handle, std::memory_order_release);
+    return 0;
 }
 
 void StoppableTask::requestStop()
@@ -66,31 +56,31 @@ void StoppableTask::requestStop()
 
 void StoppableTask::stop()
 {
-    TaskHandle_t handle = m_handle.load(std::memory_order_acquire);
+    TaskHandle_t handle = m_state.handle.load(std::memory_order_acquire);
     if (handle == nullptr) {
         return;
     }
     if (handle == xTaskGetCurrentTaskHandle()) {
-        ESP_LOGE(TAG, "%s: stop() called from the task itself; ignoring", m_name);
+        task_platform::logSelfStop(m_name);
         return;
     }
 
     requestStop();
 
-    while (xSemaphoreTake(m_done, kJoinWarnInterval) != pdTRUE) {
-        ESP_LOGW(TAG, "%s: still waiting for task to stop", m_name);
+    while (xSemaphoreTake(m_state.done, kJoinWarnInterval) != pdTRUE) {
+        task_platform::logJoinWait(m_name);
         notify();
     }
 
     // The body has returned and holds nothing; the task is parked in entry().
     vTaskDelete(handle);
-    m_handle.store(nullptr, std::memory_order_release);
+    m_state.handle.store(nullptr, std::memory_order_release);
     m_body = nullptr;
 }
 
 bool StoppableTask::isRunning() const
 {
-    return m_handle.load(std::memory_order_acquire) != nullptr;
+    return m_state.handle.load(std::memory_order_acquire) != nullptr;
 }
 
 bool StoppableTask::stopRequested() const
@@ -100,7 +90,7 @@ bool StoppableTask::stopRequested() const
 
 void StoppableTask::notify()
 {
-    TaskHandle_t handle = m_handle.load(std::memory_order_acquire);
+    TaskHandle_t handle = m_state.handle.load(std::memory_order_acquire);
     if (handle != nullptr) {
         xTaskNotifyGive(handle);
     }
@@ -108,17 +98,22 @@ void StoppableTask::notify()
 
 uint32_t StoppableTask::stackHighWaterMark() const
 {
-    TaskHandle_t handle = m_handle.load(std::memory_order_acquire);
-    return (handle != nullptr) ? static_cast<uint32_t>(uxTaskGetStackHighWaterMark(handle)) : 0U;
+    TaskHandle_t handle = m_state.handle.load(std::memory_order_acquire);
+    return handle != nullptr ? task_platform::stackFreeBytes(handle) : 0U;
 }
 
-bool StoppableTask::sleepFor(TickType_t ticks)
+void StoppableTask::waitForNotification(Tick timeout)
 {
-    TickType_t last_wake = xTaskGetTickCount();
+    (void)ulTaskNotifyTake(pdTRUE, timeout);
+}
+
+bool StoppableTask::sleepFor(Tick ticks)
+{
+    Tick last_wake = xTaskGetTickCount();
     return sleepUntil(last_wake, ticks);
 }
 
-bool StoppableTask::sleepUntil(TickType_t& last_wake, TickType_t period)
+bool StoppableTask::sleepUntil(Tick& last_wake, Tick period)
 {
     // A period that rounded down to 0 ticks (pdMS_TO_TICKS of a value below
     // one tick) would return immediately every time and spin the caller.
@@ -127,12 +122,12 @@ bool StoppableTask::sleepUntil(TickType_t& last_wake, TickType_t period)
     }
     while (!stopRequested()) {
         // Unsigned arithmetic handles tick-count wrap-around.
-        const TickType_t elapsed = xTaskGetTickCount() - last_wake;
+        const Tick elapsed = xTaskGetTickCount() - last_wake;
         if (elapsed >= period) {
             last_wake += period;
             return true;
         }
-        (void)ulTaskNotifyTake(pdTRUE, period - elapsed);
+        waitForNotification(period - elapsed);
     }
     return false;
 }
@@ -141,7 +136,7 @@ void StoppableTask::entry(void* arg)
 {
     auto* self = static_cast<StoppableTask*>(arg);
     self->m_body();
-    xSemaphoreGive(self->m_done);
+    xSemaphoreGive(self->m_state.done);
     // Do not touch `self` past this point: the owner may destroy it as soon
     // as it sees the semaphore. Park until the owner deletes this task.
     for (;;) {
