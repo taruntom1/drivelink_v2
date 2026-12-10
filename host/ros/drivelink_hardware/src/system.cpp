@@ -961,14 +961,15 @@ hardware_interface::CallbackReturn DriveLinkSystem::on_activate(const rclcpp_lif
             const auto &state = m.resolved.states[s];
             m.runs[state.group].copies.push_back({m.handles[s], state.slot, state.type});
         }
-        // The first sample of every group, so read() starts fresh.
+        // The first sample of every group, so read() and every state interface start fresh.
         const auto deadline = std::chrono::steady_clock::now() + m.config.timeout;
         for (size_t i = 0; i < m.runs.size(); ++i)
         {
             auto &run = m.runs[i];
             const auto period = std::chrono::microseconds(uint64_t(1e6 / m.resolved.groups[i].rate_hz));
             const auto group_deadline = deadline + 3 * period;
-            while (!run.buffer->latest(m.sample))
+            bool got_sample = false;
+            while (!(got_sample = run.buffer->latest(m.sample)))
             {
                 if (std::chrono::steady_clock::now() > group_deadline)
                 {
@@ -978,8 +979,13 @@ hardware_interface::CallbackReturn DriveLinkSystem::on_activate(const rclcpp_lif
                 if (m.watch->fault.load() != Fault::None) { break; }
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
+            if (!got_sample) { break; }
             run.counter = m.sample.counter;
             run.seen_us = drivelink::monotonicUs();
+            for (const auto &copy : run.copies)
+            {
+                std::ignore = set_state(copy.handle, toDouble(copy.type, m.sample.values[copy.slot]), true);
+            }
         }
         // H4b: one command group per loop with a command input, without
         // keepalives: only write() feeds the device watchdog, so a stalled

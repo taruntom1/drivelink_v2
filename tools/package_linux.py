@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build the Linux release and wrap it in the DriveLink .deb packages.
 
-    python3 tools/package_linux.py [--skip-build] [--build-dir DIR] [--out DIR] [--jobs N]
+    python3 tools/package_linux.py [--skip-build] [--stage-only | --smoke-only | --pack-only]
+                                   [--build-dir DIR] [--out DIR] [--jobs N]
 
 Packages (H3c), each for the Ubuntu release and architecture it is built on:
   drivelink-cli    drivelink-cli and drivelink-vdev (no Qt)
@@ -47,7 +48,7 @@ SUPERBUILD = ROOT / 'host/superbuild'
 DEPLOY = ROOT / 'host/agent/deploy'
 GUI_FLOOR = (26, 4)  # the first Ubuntu release whose Qt (6.10) meets the GUI's API floor
 MAINTAINER = 'DriveLink maintainers <taruntom1@users.noreply.github.com>'  # package.xml's
-HOMEPAGE = 'https://github.com/taruntom1/drivelink_v2'
+HOMEPAGE = 'https://github.com/drivelinkorg/drivelink_v2'
 TOOLS_NEEDED = ['cmake', 'ninja', 'g++', 'strip', 'dpkg-deb', 'dpkg-shlibdeps', 'dpkg']
 # Runtime QML modules the GUI imports; dpkg-shlibdeps cannot see them.
 QML_PACKAGES = ['qml6-module-qtqml', 'qml6-module-qtqml-models', 'qml6-module-qtqml-workerscript',
@@ -232,12 +233,14 @@ def check_tools(profile):
 
 def build(preset, build_dir, out, jobs):
     log = out / 'build.log'
-    configure = ['cmake', '--preset', preset, '-B', build_dir]
+    source_root = os.environ.get('DRIVELINK_SOURCE_DIR')
+    superbuild = Path(source_root) / 'host/superbuild' if source_root else SUPERBUILD
+    configure = ['cmake', '--preset', preset, '-S', str(superbuild), '-B', build_dir]
     deps_cache = os.environ.get('DRIVELINK_DEPS_CACHE')
     if deps_cache:
         configure.append(f'-DFETCHCONTENT_BASE_DIR={deps_cache}')
     for argv in (configure, ['cmake', '--build', build_dir, '--parallel', str(jobs)]):
-        run_logged(argv, log, cwd=SUPERBUILD)
+        run_logged(argv, log, cwd=superbuild)
     say(f'build: {preset} ok')
 
 
@@ -263,11 +266,13 @@ def stage(package, build_dir, pkg_version):
     # The licence and notices live in /usr/share/<package>: minimised systems
     # (Ubuntu's container images) drop /usr/share/doc except `copyright`.
     licence = lf((ROOT / 'LICENSE').read_text(encoding='utf-8'))
+    notice = lf((ROOT / 'NOTICE').read_text(encoding='utf-8'))
     data = root / f'usr/share/{package.name}'
     write(data / 'LICENSE.txt', licence, 0o644)
+    write(data / 'NOTICE.txt', notice, 0o644)
     write(data / 'THIRD_PARTY_NOTICES.txt', lf(package.notices.read_text(encoding='utf-8')), 0o644)
     write(root / f'usr/share/doc/{package.name}/copyright',
-          f'DriveLink\n\n{licence.rstrip()}\n\nThird-party software: see '
+          f'{notice.rstrip()}\n\n{licence.rstrip()}\n\nThird-party software: see '
           f'/usr/share/{package.name}/THIRD_PARTY_NOTICES.txt. Qt and the C++ runtime are '
           'not bundled; they come from the Ubuntu packages this package depends on.\n', 0o644)
     for target, (source, mode) in package.files.items():
@@ -409,9 +414,24 @@ def smoke_agent(agent_root, cli_root, env):
         say('smoke: agent brought the staged vdev online')
 
 
+def existing_stages(packages, build_dir):
+    """Return {package.name: stage_root} for an existing staged tree, failing if any is missing."""
+    roots = {}
+    for p in packages:
+        root = build_dir / 'deb' / p.name
+        if not root.is_dir():
+            raise Failure(f'missing stage directory {root}; stage first (omit --smoke-only/--pack-only)')
+        roots[p.name] = root
+    return roots
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--skip-build', action='store_true', help='reuse the existing release build')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--stage-only', action='store_true', help='build, stage and verify notices only')
+    mode.add_argument('--smoke-only', action='store_true', help='only smoke the existing stage directories')
+    mode.add_argument('--pack-only', action='store_true', help='only create .deb packages from the existing stage directories')
     parser.add_argument('--build-dir', type=Path, help='default: host/superbuild/build/<preset>')
     parser.add_argument('--out', type=Path, default=ROOT / 'build/deb')
     parser.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
@@ -427,9 +447,29 @@ def main(argv=None):
         pkg_version = package_version(full, distro, release)
         arch = run(['dpkg', '--print-architecture']).stdout.strip()
         packages = packages_for(distro, release)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('QT_', 'QML', 'LD_'))}
+        if args.smoke_only:
+            roots = existing_stages(packages, build_dir)
+            with tempfile.TemporaryDirectory(prefix='drivelink-smoke-bin-') as scratch:
+                # The staged programs side by side, as installed in /usr/bin.
+                for root in roots.values():
+                    for program in (root / 'usr/bin').iterdir():
+                        os.symlink(program, Path(scratch) / program.name)
+                smoke(scratch, dict(env, QT_QPA_PLATFORM='offscreen'), gui=gui)
+            smoke_agent(roots['drivelink-agent'], roots['drivelink-cli'], env)
+            return 0
+        if args.pack_only:
+            roots = existing_stages(packages, build_dir)
+            out.mkdir(parents=True, exist_ok=True)
+            for stale in out.glob('*.deb'):
+                stale.unlink()
+            for package in packages:
+                make_deb(package, roots[package.name], out, pkg_version, arch)
+            return 0
         out.mkdir(parents=True, exist_ok=True)
-        for stale in out.glob('*.deb'):
-            stale.unlink()
+        if not args.stage_only:
+            for stale in out.glob('*.deb'):
+                stale.unlink()
         names = ', '.join(p.name for p in packages)
         note = '' if gui else f' (no GUI: the Qt of Ubuntu {release} is below 6.10)'
         say(f'DriveLink {full}: {names} {pkg_version} {arch}{note}')
@@ -437,7 +477,8 @@ def main(argv=None):
             build(preset, build_dir, out, args.jobs)
         roots = {p.name: stage(p, build_dir, pkg_version) for p in packages}
         check_bundled(roots.values())
-        env = {k: v for k, v in os.environ.items() if not k.startswith(('QT_', 'QML', 'LD_'))}
+        if args.stage_only:
+            return 0
         with tempfile.TemporaryDirectory(prefix='drivelink-smoke-bin-') as scratch:
             # The staged programs side by side, as installed in /usr/bin.
             for root in roots.values():

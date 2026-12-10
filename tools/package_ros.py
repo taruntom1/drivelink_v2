@@ -142,7 +142,9 @@ def configure_debian(package, logical, distro, pkg_version, dependencies, deps, 
         # The two archives contain no dynamic links for dh_shlibdeps to inspect.
         control_text = control_text.replace('${shlibs:Depends}, ', '')
     control.write_text(control_text, encoding='utf-8')
-    shutil.copy2(ROOT / 'LICENSE', debian / 'copyright')
+    notice = (ROOT / 'NOTICE').read_text(encoding='utf-8').replace('\r\n', '\n')
+    licence = (ROOT / 'LICENSE').read_text(encoding='utf-8').replace('\r\n', '\n')
+    (debian / 'copyright').write_text(f'{notice}\n{licence}', encoding='utf-8', newline='\n')
 
     if logical != 'drivelink_protocol':
         # Asio code is linked into all three of these packages.
@@ -225,7 +227,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, default=ROOT / 'build/ros-debs')
     parser.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
-    parser.add_argument('--deps-dir', type=Path, default=os.environ.get('DRIVELINK_DEPS_CACHE'))
+    parser.add_argument('--deps-dir', type=Path, default=os.environ.get('DRIVELINK_DEPS_CACHE') or None)
     args = parser.parse_args()
     try:
         build_packages(args.out.resolve(), args.jobs,

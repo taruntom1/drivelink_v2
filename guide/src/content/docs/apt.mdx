@@ -67,3 +67,12 @@ apt list --installed PACKAGE
 ```
 
 When you update the agent, the running service keeps its current version until it restarts. Choose a time when the robot can safely stop.
+
+## Move an older setup to the new address
+
+The repository moved from `taruntom1.github.io` to `drivelinkorg.github.io` in December 2026. If you added the repository before then, `apt update` can't reach DriveLink. Point the package source at the new address. The signing key stays the same. You should see `apt` read package information from DriveLink again.
+
+```sh
+sudo sed -i 's#taruntom1.github.io#drivelinkorg.github.io#' /etc/apt/sources.list.d/drivelink.sources
+sudo apt update
+```

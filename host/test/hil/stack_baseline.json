@@ -1,0 +1,26 @@
+{
+  "normal": {
+    "core_cfg": 3972,
+    "core_loop_0": 3172,
+    "core_loop_1": 3240,
+    "core_loop_2": 3168,
+    "core_loop_3": 3172,
+    "diag": 1604,
+    "esp_timer": 3352,
+    "main": 3288,
+    "uart_rx": 3060,
+    "uart_tx": 3056
+  },
+  "bench": {
+    "core_cfg": 3924,
+    "core_loop_0": 3172,
+    "core_loop_1": 3240,
+    "core_loop_2": 3168,
+    "core_loop_3": 3172,
+    "diag": 1604,
+    "esp_timer": 3352,
+    "main": 3288,
+    "uart_rx": 2996,
+    "uart_tx": 3068
+  }
+}

@@ -10,7 +10,8 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 import aux_hil_bench as bench
-from test_aux_bus_bench import BenchCli
+from bench.lock import LOCK_ENV
+from bench.tests.fakes import BenchCli
 
 
 class HilCli(BenchCli):
@@ -93,6 +94,11 @@ class EvidenceTest(unittest.TestCase):
 
 
 class RecoveryTest(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        lock_path = Path(directory).resolve() / 'bench.lock'
+        self.enterContext(patch.dict('os.environ', {LOCK_ENV: str(lock_path)}))
+
     def test_drive_sends_values_before_prefix_only_keepalives(self):
         cli = Mock()
         args = SimpleNamespace(transport='spi', case='motor')

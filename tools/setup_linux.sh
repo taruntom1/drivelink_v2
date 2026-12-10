@@ -6,12 +6,12 @@
 #   sudo sh tools/setup_linux.sh [base|agent|host|ros|ros-deb|guide] (default: host)
 #   sh tools/setup_linux.sh --check [base|agent|host|ros|ros-deb|guide] report missing packages
 #
-#   base  compilers, CMake, Ninja, Python 3 and PyYAML: the generator and
+#   base  compilers, CMake, Ninja, ccache, Python 3 and PyYAML: the generator and
 #         firmware native tests (CI job native-tests)
 #   agent the same package list as base, named for what it builds: the host
 #         superbuild without the GUI, so drivelink-agent and its tests
 #         (validate.py agent, CI job agent) and the 24.04 packages (deb)
-#   host  base plus Ubuntu's Qt 6 (6.10, the GUI's API floor) for the host
+#   host  base plus pytest and Ubuntu's Qt 6 (6.10, the GUI's API floor) for the host
 #         superbuild with the GUI and its offscreen Qt Quick tests
 #         (validate.py host-linux, CI job host-linux)
 #   ros   base plus ROS 2 for drivelink_hardware (validate.py ros and
@@ -24,7 +24,8 @@
 #         then run: npm --prefix guide ci).
 #
 # Packages already installed are skipped; nothing is removed or upgraded.
-# ci.yml holds no package list.
+# ci.yml holds no package list; tools/ci.Dockerfile and tools/ros.Dockerfile
+# hash this file to tag prebuilt GHCR CI images.
 set -eu
 
 check=0
@@ -34,7 +35,7 @@ if [ "${1:-}" = "--check" ]; then
 fi
 profile=${1:-host}
 
-base="build-essential cmake ninja-build python3 python3-yaml git ca-certificates gnupg"
+base="build-essential cmake ninja-build ccache python3 python3-yaml git ca-certificates gnupg"
 qt="qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
 qt6-svg-dev qt6-qpa-plugins libgl-dev \
 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates \
@@ -53,7 +54,7 @@ ros_distro() {
 
 case "$profile" in
     base|agent) wanted="$base" ;;
-    host) wanted="$base $qt" ;;
+    host) wanted="$base $qt python3-pytest" ;;
     ros)
         distro=$(ros_distro)
         # ros-base: rclcpp, ament and launch; ros2-control/-controllers: the

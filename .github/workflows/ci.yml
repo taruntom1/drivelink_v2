@@ -2,49 +2,191 @@ name: CI
 
 on:
   push:
-    # aux_controller: every job on each merged phase PR (temporary, see changes).
-    branches: [main, aux_controller]
+    branches: [main, hil_automation]
     # A v<VERSION> tag also publishes a GitHub Release (job release).
     tags: ['v*']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    # Monthly prebuilt CI image refresh (1st of each month, 03:00 UTC).
+    - cron: '0 3 1 * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'ci:full' && format('ci-noop-{0}', github.run_id) || format('ci-{0}', github.ref) }}
   cancel-in-progress: true
 
 # The commands of every check are in tools/validate.py, which is also what
 # runs locally. A job here only provides the toolchain and names its checks.
 jobs:
-  # Temporary, for the aux controller: on a pull request into aux_controller,
-  # each job runs only when the PR's commits touch one of its checks' inputs
-  # or a running job needs it (tools/validate.py --affected and its CI_JOBS
-  # table); a skipped job counts as passing. Every other event runs every
-  # job. The promote PR of aux_controller into main removes this job.
+  # On every pull request, each job runs only when the PR's commits touch one
+  # of its checks' inputs or a running job needs it (tools/validate.py
+  # --affected); PRs run amd64 matrix cells unless labelled `ci:full`. Pushes to
+  # main, tags, and workflow_dispatch run every job on every architecture.
   changes:
     name: Select the jobs to run
+    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
     outputs:
       run: ${{ steps.select.outputs.run }}
+      deps_key: ${{ steps.select.outputs.deps_key }}
+      image-base: ${{ steps.select.outputs.image-base }}
+      image-host: ${{ steps.select.outputs.image-host }}
+      image-agent-2604: ${{ steps.select.outputs.image-agent-2604 }}
+      image-agent-2404: ${{ steps.select.outputs.image-agent-2404 }}
+      image-ros-lyrical: ${{ steps.select.outputs.image-ros-lyrical }}
+      image-ros-jazzy: ${{ steps.select.outputs.image-ros-jazzy }}
+      image-ros-deb-lyrical: ${{ steps.select.outputs.image-ros-deb-lyrical }}
+      image-ros-deb-jazzy: ${{ steps.select.outputs.image-ros-deb-jazzy }}
+      build_images: ${{ steps.select.outputs.build_images }}
+      missing_image_builds: ${{ steps.select.outputs.missing_image_builds }}
+      missing_image_manifests: ${{ steps.select.outputs.missing_image_manifests }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Affected checks and jobs (PRs into aux_controller), or every job
+      - name: Affected checks, jobs, matrices and prebuilt CI images
         id: select
         env:
-          BASE_REF: ${{ github.base_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          GHCR_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$BASE_REF" = aux_controller ]; then
-            run=$(python3 tools/validate.py --affected "$BASE_SHA")
+          if [ "$GITHUB_EVENT_NAME:$GITHUB_REF" = push:refs/heads/hil_automation ]; then
+            # PRs run HIL validation. A protected-branch push warms the images for future PRs.
+            run='{"jobs":{}}'
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            if [ "$CI_FULL" = true ]; then
+              run=$(python3 tools/validate.py --affected "$BASE_SHA" --all-arches)
+            else
+              run=$(python3 tools/validate.py --affected "$BASE_SHA")
+            fi
           else
             run=$(python3 tools/validate.py --affected)
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "deps_key=$(python3 tools/validate.py --deps-key)" >> "$GITHUB_OUTPUT"
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/heads/hil_automation)
+              images=$(python3 tools/validate.py --ci-images --owner "$REPO_OWNER" --check-ghcr --allow-push)
+              ;;
+            *:refs/tags/v*)
+              images=$(python3 tools/validate.py --ci-images --owner "$REPO_OWNER" --stock)
+              ;;
+            pull_request:*)
+              images=$(python3 tools/validate.py --ci-images --owner "$REPO_OWNER" --jobs-json "$run" --check-ghcr)
+              ;;
+            *)
+              images=$(python3 tools/validate.py --ci-images --owner "$REPO_OWNER" --jobs-json "$run" --check-ghcr --allow-push)
+              ;;
+          esac
+          IMAGE_JSON="$images" python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          data = json.loads(os.environ['IMAGE_JSON'])
+          for key, ref in data['images'].items():
+              print(f'{key}={ref}')
+          print('build_images=' + ('true' if data['build_images'] else 'false'))
+          print('missing_image_builds=' + json.dumps(data['missing_builds'], separators=(',', ':')))
+          print('missing_image_manifests=' + json.dumps(data['missing_manifests'], separators=(',', ':')))
+          PY
+
+  images-build:
+    name: Build CI image (${{ matrix.key }}, ${{ matrix.arch }})
+    needs: changes
+    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.build_images == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.missing_image_builds) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push ${{ matrix.key }} (${{ matrix.arch }})
+        env:
+          IMAGE_REF: ${{ matrix.ref }}
+          IMAGE_ARCH: ${{ matrix.arch }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          BUILD_ARGS_JSON: ${{ toJSON(matrix.build_args) }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          ref = os.environ['IMAGE_REF']
+          arch_ref = f"{ref}-{os.environ['IMAGE_ARCH']}"
+          for target in (ref, arch_ref):
+              if subprocess.run(['docker', 'buildx', 'imagetools', 'inspect', target],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                  raise SystemExit(f'Refusing to overwrite existing GHCR tag {target}')
+          argv = [
+              'docker', 'buildx', 'build', '--push', '--provenance=false', '--sbom=false',
+              '--label', f"org.opencontainers.image.source=https://github.com/{os.environ['REPO']}",
+              '-f', os.environ['DOCKERFILE'],
+              '-t', arch_ref,
+          ]
+          for arg in json.loads(os.environ['BUILD_ARGS_JSON']):
+              argv.extend(['--build-arg', arg])
+          argv.append('tools')
+          print('+', ' '.join(argv), flush=True)
+          subprocess.run(argv, check=True)
+          PY
+
+  images:
+    name: Publish CI image manifests
+    needs: [changes, images-build]
+    if: ${{ always() && !cancelled() && github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v') && needs.changes.result == 'success' && needs.changes.outputs.build_images == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check that every missing image architecture built
+        if: needs.images-build.result != 'success'
+        run: |
+          echo "images-build did not succeed (${{ needs.images-build.result }})" >&2
+          exit 1
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Publish image manifests
+        env:
+          MANIFESTS_JSON: ${{ needs.changes.outputs.missing_image_manifests }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          for item in json.loads(os.environ['MANIFESTS_JSON']):
+              ref = item['ref']
+              if subprocess.run(['docker', 'buildx', 'imagetools', 'inspect', ref],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                  raise SystemExit(f'Refusing to overwrite existing GHCR manifest {ref}')
+              sources = [f"{ref}-{arch}" for arch in item['arches']]
+              argv = ['docker', 'buildx', 'imagetools', 'create', '-t', ref, *sources]
+              print('+', ' '.join(argv), flush=True)
+              subprocess.run(argv, check=True)
+          PY
 
   # Tests and packages are separate jobs: a test failure does not hide the
   # package's result, and each finishes sooner.
@@ -53,6 +195,7 @@ jobs:
     needs: changes
     if: fromJSON(needs.changes.outputs.run).jobs['host-windows-tests']
     runs-on: windows-2025
+    timeout-minutes: 55
     env:
       CMAKE_PREFIX_PATH: C:/Qt/6.12.0/mingw_64
     defaults:
@@ -61,8 +204,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/windows-qt
+      - name: Install pytest for host-hil-vdev
+        run: python -m pip install --disable-pip-version-check pytest==9.0.2
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: host-windows-tests
+          os: windows-2025
+          arch: amd64
+          toolchain: qt-mingw-debug
+          toolchain-file: .github/actions/windows-qt/action.yml
+          max-size: 600M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-windows-2025-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Build (warnings are errors), test (GUI offscreen), check the installed packages
         timeout-minutes: 45
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: python tools/validate.py --only host-win
       - name: Upload validation diagnostics
         if: always()
@@ -70,12 +234,37 @@ jobs:
         with:
           name: host-windows-tests-validation
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          if ($env:DRIVELINK_CCACHE_BIN -and (Test-Path $env:DRIVELINK_CCACHE_BIN)) {
+            & $env:DRIVELINK_CCACHE_BIN -c
+            $stats = & $env:DRIVELINK_CCACHE_BIN -s
+            $stats | ForEach-Object { Write-Host $_ }
+            if ($env:GITHUB_STEP_SUMMARY) {
+              @('### Compiler cache (`ccache -s`)', '', '```', ($stats -join "`n"), '```', '') |
+                Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
+          }
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-windows-2025-amd64-${{ needs.changes.outputs.deps_key }}
 
   host-windows-package:
     name: Host Windows package (installer)
     needs: changes
     if: fromJSON(needs.changes.outputs.run).jobs['host-windows-package']
     runs-on: windows-2025
+    timeout-minutes: 35
     env:
       CMAKE_PREFIX_PATH: C:/Qt/6.12.0/mingw_64
     defaults:
@@ -84,6 +273,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/windows-qt
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: host-windows-package
+          os: windows-2025
+          arch: amd64
+          toolchain: qt-mingw-release
+          toolchain-file: .github/actions/windows-qt/action.yml
+          max-size: 500M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-windows-2025-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Install Inno Setup 6 when the runner lacks it
         run: |
           $ErrorActionPreference = 'Stop'
@@ -92,6 +298,8 @@ jobs:
           }
       - name: Release build, staged smoke with Qt off PATH, Inno Setup installer
         timeout-minutes: 30
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: python tools/validate.py --only installer
       - name: Upload the installer
         uses: actions/upload-artifact@v4
@@ -105,22 +313,70 @@ jobs:
         with:
           name: host-windows-package-validation
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          if ($env:DRIVELINK_CCACHE_BIN -and (Test-Path $env:DRIVELINK_CCACHE_BIN)) {
+            & $env:DRIVELINK_CCACHE_BIN -c
+            $stats = & $env:DRIVELINK_CCACHE_BIN -s
+            $stats | ForEach-Object { Write-Host $_ }
+            if ($env:GITHUB_STEP_SUMMARY) {
+              @('### Compiler cache (`ccache -s`)', '', '```', ($stats -join "`n"), '```', '') |
+                Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
+          }
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-windows-2025-amd64-${{ needs.changes.outputs.deps_key }}
 
   host-linux-tests:
     name: Host Linux tests (Ubuntu 26.04)
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['host-linux-tests']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['host-linux-tests']
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container: ${{ needs.changes.outputs.image-host }}
+    timeout-minutes: 35
     steps:
-      # actions/checkout needs git to keep a repository; every other package
-      # comes from tools/setup_linux.sh.
       - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+        if: ${{ !startsWith(needs.changes.outputs.image-host, 'ghcr.io/') }}
+        run: command -v git >/dev/null || (apt-get update && apt-get install -y --no-install-recommends git ca-certificates)
       - uses: actions/checkout@v4
-      - name: Install the host packages (compilers, CMake, Ninja, Qt 6.10)
-        run: sh tools/setup_linux.sh host
+      - name: Verify or install host packages
+        run: |
+          if [ "${{ startsWith(needs.changes.outputs.image-host, 'ghcr.io/') }}" = true ]; then
+            sh tools/setup_linux.sh --check host
+          else
+            sh tools/setup_linux.sh host
+          fi
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: host-linux-tests
+          os: ubuntu-26.04
+          arch: amd64
+          toolchain: host-debug
+          toolchain-file: tools/setup_linux.sh
+          max-size: 600M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-26.04-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Build (warnings are errors), test against TCP and PTY vdev and the GUI offscreen, check the installed packages
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: python3 tools/validate.py --only host-linux
       - name: Render guide screenshots
         run: |
@@ -140,20 +396,77 @@ jobs:
           name: guide-screenshots
           path: build/guide-screenshots/
           if-no-files-found: error
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-26.04-amd64-${{ needs.changes.outputs.deps_key }}
 
   agent:
     name: drivelink-agent build and tests (Ubuntu 26.04)
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['agent']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['agent']
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container: ${{ needs.changes.outputs.image-agent-2604 }}
+    timeout-minutes: 15
     steps:
       - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+        if: ${{ !startsWith(needs.changes.outputs.image-agent-2604, 'ghcr.io/') }}
+        run: command -v git >/dev/null || (apt-get update && apt-get install -y --no-install-recommends git ca-certificates)
       - uses: actions/checkout@v4
-      - name: Install the agent packages (compilers, CMake, Ninja, Python 3)
-        run: sh tools/setup_linux.sh agent
+      - name: Verify or install agent packages
+        run: |
+          if [ "${{ startsWith(needs.changes.outputs.image-agent-2604, 'ghcr.io/') }}" = true ]; then
+            sh tools/setup_linux.sh --check agent
+          else
+            sh tools/setup_linux.sh agent
+          fi
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: agent
+          os: ubuntu-26.04
+          arch: amd64
+          toolchain: agent-debug
+          toolchain-file: tools/setup_linux.sh
+          max-size: 400M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-26.04-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Build without the GUI (warnings are errors), unit and integration tests
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: python3 tools/validate.py --only agent
       - name: Upload validation diagnostics
         if: always()
@@ -161,6 +474,37 @@ jobs:
         with:
           name: agent-validation
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-26.04-amd64-${{ needs.changes.outputs.deps_key }}
 
   # H4a: drivelink_hardware with colcon on both ROS distributions. The images
   # carry ROS and its apt source; setup_linux.sh ros adds ros2_control,
@@ -168,21 +512,47 @@ jobs:
   # `ros-jazzy` the jazzy image through Docker; here both run `ros`.
   ros:
     name: ROS 2 ${{ matrix.distro }} (drivelink_hardware)
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['ros']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['ros']
     runs-on: ubuntu-latest
-    container: ros:${{ matrix.distro }}
+    container: ${{ needs.changes.outputs[format('image-ros-{0}', matrix.distro)] }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         distro: [lyrical, jazzy]
     steps:
       - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+        if: ${{ !startsWith(needs.changes.outputs[format('image-ros-{0}', matrix.distro)], 'ghcr.io/') }}
+        run: command -v git >/dev/null || (apt-get update && apt-get install -y --no-install-recommends git ca-certificates)
       - uses: actions/checkout@v4
-      - name: Install the ROS packages (ros2_control, ros2_controllers, colcon)
-        run: sh tools/setup_linux.sh ros
+      - name: Verify or install ROS packages
+        run: |
+          if [ "${{ startsWith(needs.changes.outputs[format('image-ros-{0}', matrix.distro)], 'ghcr.io/') }}" = true ]; then
+            sh tools/setup_linux.sh --check ros
+          else
+            sh tools/setup_linux.sh ros
+          fi
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: ros-${{ matrix.distro }}
+          os: ros-${{ matrix.distro }}
+          arch: amd64
+          toolchain: ros-relwithdebinfo
+          toolchain-file: tools/setup_linux.sh
+          max-size: 500M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ros-${{ matrix.distro }}-amd64-${{ needs.changes.outputs.deps_key }}
       - name: Superbuild programs, colcon build (warnings are errors) and tests
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: python3 tools/validate.py --only ros
       - name: Upload validation diagnostics
         if: always()
@@ -190,31 +560,83 @@ jobs:
         with:
           name: ros-${{ matrix.distro }}-validation
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ros-${{ matrix.distro }}-amd64-${{ needs.changes.outputs.deps_key }}
 
   # H3c: drivelink-cli and drivelink-agent for Ubuntu 26.04 and 24.04, the
   # GUI's drivelink for 26.04 only (24.04's Qt 6.4 is below the 6.10 floor),
   # each on its own architecture's runner. 24.04 also holds the GCC 13 floor.
   linux-package:
     name: Linux packages (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['linux-package']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['linux-package']
     runs-on: ${{ matrix.runner }}
-    container: ubuntu:${{ matrix.release }}
+    container: ${{ needs.changes.outputs[matrix.image_key] }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {release: '26.04', arch: amd64, runner: ubuntu-latest, profile: host}
-          - {release: '26.04', arch: arm64, runner: ubuntu-24.04-arm, profile: host}
-          - {release: '24.04', arch: amd64, runner: ubuntu-latest, profile: agent}
-          - {release: '24.04', arch: arm64, runner: ubuntu-24.04-arm, profile: agent}
+      matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['linux-package'] }}
     steps:
       - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+        if: ${{ !startsWith(needs.changes.outputs[matrix.image_key], 'ghcr.io/') }}
+        run: command -v git >/dev/null || (apt-get update && apt-get install -y --no-install-recommends git ca-certificates)
       - uses: actions/checkout@v4
-      - name: Install the build packages (Qt 6.10 only where the GUI is built)
-        run: sh tools/setup_linux.sh ${{ matrix.profile }}
+      - name: Verify or install Linux package packages
+        run: |
+          if [ "${{ startsWith(needs.changes.outputs[matrix.image_key], 'ghcr.io/') }}" = true ]; then
+            sh tools/setup_linux.sh --check ${{ matrix.profile }}
+          else
+            sh tools/setup_linux.sh ${{ matrix.profile }}
+          fi
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: linux-package-${{ matrix.release }}
+          os: ubuntu-${{ matrix.release }}
+          arch: ${{ matrix.arch }}
+          toolchain: ${{ matrix.profile }}-release
+          toolchain-file: tools/setup_linux.sh
+          max-size: 500M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-${{ matrix.release }}-${{ matrix.arch }}-${{ needs.changes.outputs.deps_key }}
       - name: Release build, staged smoke, .deb packages
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: |
           # The checkout belongs to another user than the container's; the
           # version (VERSION+g<sha>) needs git.
@@ -232,21 +654,48 @@ jobs:
         with:
           name: linux-package-validation-${{ matrix.release }}-${{ matrix.arch }}
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ubuntu-${{ matrix.release }}-${{ matrix.arch }}-${{ needs.changes.outputs.deps_key }}
 
   linux-install:
     name: Linux packages installed in a clean container (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
     needs: [changes, linux-package]
-    if: fromJSON(needs.changes.outputs.run).jobs['linux-install']
+    if: always() && !failure() && !cancelled() && needs.changes.result == 'success' && needs.linux-package.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['linux-install']
     runs-on: ${{ matrix.runner }}
     container: ubuntu:${{ matrix.release }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {release: '26.04', arch: amd64, runner: ubuntu-latest}
-          - {release: '26.04', arch: arm64, runner: ubuntu-24.04-arm}
-          - {release: '24.04', arch: amd64, runner: ubuntu-latest}
-          - {release: '24.04', arch: arm64, runner: ubuntu-24.04-arm}
+      matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['linux-install'] }}
     steps:
       # Only git and Python: the packages' Depends must bring everything else.
       - name: Bootstrap git and Python
@@ -271,25 +720,46 @@ jobs:
 
   ros-deb:
     name: ROS packages (${{ matrix.distro }}, ${{ matrix.arch }})
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['ros-deb']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['ros-deb']
     runs-on: ${{ matrix.runner }}
-    container: ros:${{ matrix.distro }}
+    container: ${{ needs.changes.outputs[format('image-ros-deb-{0}', matrix.distro)] }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {distro: lyrical, arch: amd64, runner: ubuntu-latest}
-          - {distro: lyrical, arch: arm64, runner: ubuntu-24.04-arm}
-          - {distro: jazzy, arch: amd64, runner: ubuntu-latest}
-          - {distro: jazzy, arch: arm64, runner: ubuntu-24.04-arm}
+      matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['ros-deb'] }}
     steps:
       - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+        if: ${{ !startsWith(needs.changes.outputs[format('image-ros-deb-{0}', matrix.distro)], 'ghcr.io/') }}
+        run: command -v git >/dev/null || (apt-get update && apt-get install -y --no-install-recommends git ca-certificates)
       - uses: actions/checkout@v4
-      - name: Install the Bloom toolchain
-        run: sh tools/setup_linux.sh ros-deb
+      - name: Verify or install ROS deb packages
+        run: |
+          if [ "${{ startsWith(needs.changes.outputs[format('image-ros-deb-{0}', matrix.distro)], 'ghcr.io/') }}" = true ]; then
+            sh tools/setup_linux.sh --check ros-deb
+          else
+            sh tools/setup_linux.sh ros-deb
+          fi
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: ros-deb-${{ matrix.distro }}
+          os: ros-${{ matrix.distro }}
+          arch: ${{ matrix.arch }}
+          toolchain: ros-deb-release
+          toolchain-file: tools/setup_linux.sh
+          max-size: 400M
+      - name: Restore FetchContent cache
+        id: deps-cache
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ros-deb-${{ needs.changes.outputs.deps_key }}
       - name: Build the ROS packages
+        env:
+          DRIVELINK_DEPS_CACHE: ${{ !startsWith(github.ref, 'refs/tags/v') && format('{0}/drivelink-deps', runner.temp) || '' }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           python3 tools/validate.py --only ros-deb
@@ -304,30 +774,69 @@ jobs:
         with:
           name: ros-deb-${{ matrix.distro }}-${{ matrix.arch }}-validation
           path: build/validate/
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+      - name: Save FetchContent cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/drivelink-deps
+          key: deps-ros-deb-${{ needs.changes.outputs.deps_key }}
 
   # The apt repository from every release's packages, signed with a
   # throwaway key and checked by apt; apt-install installs from it in clean
   # containers. Only apt-publish, on a tag, signs with the real key.
   apt-repo:
     name: apt repository (throwaway key)
-    needs: [changes, linux-package, ros-deb]
-    if: fromJSON(needs.changes.outputs.run).jobs['apt-repo']
+    needs: [changes, images, linux-package, ros-deb]
+    if: always() && !failure() && !cancelled() && needs.changes.result == 'success' && needs.linux-package.result == 'success' && needs.ros-deb.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['apt-repo']
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container: ${{ needs.changes.outputs.image-base }}
+    timeout-minutes: 10
     steps:
       - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+        if: ${{ !startsWith(needs.changes.outputs.image-base, 'ghcr.io/') }}
+        run: command -v git >/dev/null || (apt-get update && apt-get install -y --no-install-recommends git ca-certificates)
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: drivelink-debs-*
           merge-multiple: true
           path: debs
-      - name: Install Python and gpg
-        run: sh tools/setup_linux.sh base
+      - name: Verify or install base packages
+        run: |
+          if [ "${{ startsWith(needs.changes.outputs.image-base, 'ghcr.io/') }}" = true ]; then
+            sh tools/setup_linux.sh --check base
+          else
+            sh tools/setup_linux.sh base
+          fi
       - name: Build the repository and check it with apt
         env:
           DRIVELINK_APT_DEBS: debs
+          DRIVELINK_APT_ARCHES: ${{ join(fromJSON(needs.changes.outputs.run).arches, ',') }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           python3 tools/validate.py --only apt-repo
@@ -350,17 +859,13 @@ jobs:
   apt-install:
     name: apt install from the repository (Ubuntu ${{ matrix.release }}, ${{ matrix.arch }})
     needs: [changes, apt-repo]
-    if: fromJSON(needs.changes.outputs.run).jobs['apt-install']
+    if: always() && !failure() && !cancelled() && needs.changes.result == 'success' && needs.apt-repo.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['apt-install']
     runs-on: ${{ matrix.runner }}
     container: ros:${{ matrix.distro }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {release: '26.04', distro: lyrical, arch: amd64, runner: ubuntu-latest}
-          - {release: '26.04', distro: lyrical, arch: arm64, runner: ubuntu-24.04-arm}
-          - {release: '24.04', distro: jazzy, arch: amd64, runner: ubuntu-latest}
-          - {release: '24.04', distro: jazzy, arch: arm64, runner: ubuntu-24.04-arm}
+      matrix: ${{ fromJSON(needs.changes.outputs.run).matrices['apt-install'] }}
     steps:
       # gpg signs the refused copy; the packages' Depends bring the rest.
       - name: Bootstrap git, Python and gpg
@@ -385,18 +890,27 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).jobs['firmware']
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.2
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: firmware
-            check: fw
           - name: firmware, console logs off
             check: fw-nolog
           - name: firmware/test/uart_comm
             check: fw-hil-app
     steps:
       - uses: actions/checkout@v4
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: firmware-${{ matrix.check }}
+          os: idf-v5.5.2
+          arch: amd64
+          toolchain: idf-v5.5.2-${{ matrix.check }}
+          max-size: 500M
+          idf: 'true'
 
       - name: Build (zero warnings)
         shell: bash
@@ -407,6 +921,31 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . "$IDF_PATH/export.sh"
           python3 tools/validate.py --only ${{ matrix.check }}
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
 
   aux-s3:
     name: idf.py build (ESP32-S3 aux, SPI and I2C boards)
@@ -414,8 +953,19 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).jobs['aux-s3']
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.2
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: aux-s3
+          os: idf-v5.5.2
+          arch: amd64
+          toolchain: idf-v5.5.2-aux-s3
+          max-size: 500M
+          idf: 'true'
 
       - name: Build (zero warnings)
         shell: bash
@@ -426,6 +976,31 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . "$IDF_PATH/export.sh"
           python3 tools/validate.py --only aux-s3
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
 
   firmware-package:
     name: Firmware package (ESP32-S3)
@@ -433,8 +1008,19 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).jobs['firmware-package']
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.2
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: firmware-package
+          os: idf-v5.5.2
+          arch: amd64
+          toolchain: idf-v5.5.2-fw-package
+          max-size: 500M
+          idf: 'true'
       - name: Reconfigure, build (zero warnings), package
         shell: bash
         run: |
@@ -450,12 +1036,38 @@ jobs:
           name: drivelink-firmware
           path: build/firmware/drivelink-firmware-*/
           if-no-files-found: error
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
 
   guide-preview:
     name: User guide preview and apt repository
     needs: [changes, host-linux-tests, firmware-package, apt-repo]
-    if: fromJSON(needs.changes.outputs.run).jobs['guide-preview']
+    if: always() && !failure() && !cancelled() && needs.changes.result == 'success' && needs.host-linux-tests.result == 'success' && needs.firmware-package.result == 'success' && needs.apt-repo.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['guide-preview']
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -502,10 +1114,11 @@ jobs:
   # Release with the firmware, the Windows installer and the Linux .deb.
   release:
     name: GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [host-windows-tests, host-windows-package, host-linux-tests, agent, linux-package,
-            linux-install, apt-install, firmware, firmware-package, native-tests, guide-preview, aux-s3]
+    if: always() && !failure() && !cancelled() && needs.host-windows-tests.result == 'success' && needs.host-windows-package.result == 'success' && needs.host-linux-tests.result == 'success' && needs.agent.result == 'success' && needs.ros.result == 'success' && needs.linux-package.result == 'success' && needs.linux-install.result == 'success' && needs.apt-install.result == 'success' && needs.firmware.result == 'success' && needs.aux-s3.result == 'success' && needs.firmware-package.result == 'success' && needs.native-tests.result == 'success' && needs.guide-preview.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    needs: [host-windows-tests, host-windows-package, host-linux-tests, agent, ros, linux-package,
+            linux-install, apt-install, firmware, aux-s3, firmware-package, native-tests, guide-preview]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -548,9 +1161,10 @@ jobs:
   # The apt-repo environment admits tags, and only the signing step reads its key.
   apt-publish:
     name: Assemble the release guide and signed apt repository
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && !failure() && !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v')
     needs: release
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     environment: apt-repo
     outputs:
       artifact_name: ${{ steps.pages-artifact.outputs.name }}
@@ -618,9 +1232,10 @@ jobs:
 
   guide-deploy:
     name: Deploy the release guide and apt repository
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && !failure() && !cancelled() && needs.apt-publish.result == 'success' && startsWith(github.ref, 'refs/tags/v')
     needs: apt-publish
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write
@@ -634,18 +1249,74 @@ jobs:
         with:
           artifact_name: ${{ needs.apt-publish.outputs.artifact_name }}
 
+  hil-unit:
+    name: HIL offline unit tests
+    needs: [changes]
+    if: fromJSON(needs.changes.outputs.run).jobs['hil-unit']
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest==9.0.2
+      - run: python tools/validate.py --only hil-unit
+
   native-tests:
     name: Native unit tests
-    needs: changes
-    if: fromJSON(needs.changes.outputs.run).jobs['native-tests']
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['native-tests']
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container: ${{ needs.changes.outputs.image-base }}
+    timeout-minutes: 10
     steps:
       - name: Bootstrap git for the checkout
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+        if: ${{ !startsWith(needs.changes.outputs.image-base, 'ghcr.io/') }}
+        run: command -v git >/dev/null || (apt-get update && apt-get install -y --no-install-recommends git ca-certificates)
       - uses: actions/checkout@v4
-      - name: Install the native toolchain and PyYAML
-        run: sh tools/setup_linux.sh base
+      - name: Verify or install base packages
+        run: |
+          if [ "${{ startsWith(needs.changes.outputs.image-base, 'ghcr.io/') }}" = true ]; then
+            sh tools/setup_linux.sh --check base
+          else
+            sh tools/setup_linux.sh base
+          fi
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: native-tests
+          os: ubuntu-26.04
+          arch: amd64
+          toolchain: base-native
+          toolchain-file: tools/setup_linux.sh
+          max-size: 400M
 
       - name: Generated files, generator tests, Python frame reference, native and aux native tests
         run: python3 tools/validate.py --only gen native aux-native
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}

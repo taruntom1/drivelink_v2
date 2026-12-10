@@ -5,7 +5,126 @@ Run these checks as the equipment becomes available. [Bench instructions](../doc
 - Record each run in the [hardware log](hardware-log.md) with the build, setup and check IDs. Cite one result for multiple IDs where it meets each criterion. Retire checks after they pass and their results are logged.
 - Add future deferred checks here with the command, equipment, verification and pass criteria. Dry-run the same script against vdev or the bare board with mock modules.
 - Before each powered motor procedure, put the wheels off the ground, use a current-limited supply and a low duty cap, and keep a hand on the power switch. For floor bring-up, lower the wheels at the script's prompt after verifying polarity. Restore layouts, settings and normal firmware as each procedure requires.
-- Follow the [Pi setup](https://taruntom1.github.io/drivelink_v2/pi/prepare/) and [ROS 2 setup](https://taruntom1.github.io/drivelink_v2/ros/install/) for released packages. Correct the guide if a physical run exposes a difference.
+- [HIL automation](hil_automation/status.md) is automating the checks that need no powered motor. As each one becomes automated, its entry gets an `Automated by:` line.
+- Follow the [Pi setup](https://drivelinkorg.github.io/drivelink_v2/pi/prepare/) and [ROS 2 setup](https://drivelinkorg.github.io/drivelink_v2/ros/install/) for released packages. Correct the guide if a physical run exposes a difference.
+
+## HIL Phase A1 bare-board regression
+
+On 2026-12-08, the bare-board CLI, capture, test generator, identity,
+mock motor and clock checks passed on COM3. The loop placement protocol
+checks also passed. The original disarmed loops-only layout and settings
+were verified after every run. A subsequent COM4 capture found at least
+1,600 B free in each of the eight baseline tasks. Stack observations
+with the two temporary affinity loops remain deferred because COM3 timed
+out during the COM4 follow-up. See the [hardware log](hardware-log.md).
+
+On 2026-12-08 (Phase A2), `pytest host/test/hil --target bench` passed all
+13 bare normal-image tests on COM3 without `--confirm-pins` and reported 32
+tests deferred (pin-driving checks awaiting approval, `bench` and `hil-app`
+image checks, COM4 `console`-tag bench affinity check, and OTA binary checks).
+
+Run the scripts from `host/test/` with `--cli <cli>`, using
+`--endpoint serial://COM3` unless noted. Verify the original layout and
+settings after each run and log the script's PASS output.
+
+| Deferred check | Equipment and pass criteria |
+|---|---|
+| `loop_affinity_smoke --console COM4` | Working COM3 protocol and native USB console. Every required task, including the two temporary loops, has more than 1 KiB free. |
+| `imu_smoke --modules real --missing-sensor --sda 8 --scl 9` | User approval and GPIO 8/9 disconnected. InitFailed appears and ARM is refused. |
+| `aux_bus_bench --confirm-bare-board` and `aux_hil_bench --case bare --confirm-bare-board --out <new-directory>` | User approval and GPIO 4–5 and 10–15 disconnected. Both buses detect and clear overload, LinkDown alone blocks ARM, and COM4 captures the required stacks. Use the [aux bare-board procedure](../docs/bench.md#auxiliary-controller-phase-7). |
+| `ota_smoke --baseline <baseline> --candidate <candidate>` | User approval, matching baseline and distinct candidate images, and the F9 partition table. Confirmation, rollback, NVS preservation and original firmware restoration pass. Use the [OTA procedure](../host/README.md#ota-f9). |
+
+## Phase A3 automated criteria
+
+| ID | Criterion | Automated by |
+|---|---|---|
+| HIL-AFFINITY | Unloaded loop placement, persistence and restoration | `test_loop_affinity.py::test_loop_affinity` |
+| HIL-STACK-NORMAL | COM4 stack marks on normal firmware during loop placement | `test_loop_affinity.py::test_loop_affinity_console` |
+| HIL-STACK-BENCH | COM4 stack marks and effective affinity on bench firmware | `test_loop_affinity.py::test_loop_affinity_bench` |
+| HIL-MOTOR-FUNCTION | Unloaded PWM and encoder firmware behavior | `test_motor.py::test_motor_real_no_motor` |
+| HIL-MOTOR-POOL | Unloaded actuator and encoder pool exhaustion | `test_motor.py::test_motor_pool` |
+| S5-1-FUNCTION | Unloaded servo firmware behavior | `test_servo.py::test_servo_real_no_servo` |
+| S5-1-POOL | Unloaded servo channel and timer pool exhaustion | `test_servo.py::test_servo_pool` |
+| HIL-AUX-BARE | Bare aux bus overload and ARM interlock | `test_aux.py::test_aux_bus_bench` |
+| HIL-CORE-SMOKE | Device discovery, benign diagnostics and normal-image bench refusal | `test_core.py::test_hardware_smoke` |
+| HIL-PROTOCOL | Production UART framing and protocol reply contracts | `test_core.py::test_smoke_protocol_firmware` |
+| HIL-CORE-LAYOUT | Mock layout, reboot persistence and cleanup | `test_core.py::test_smoke_core_firmware` |
+| HIL-SAFE-MODE | Bench safe-mode entry and persisted layout recovery | `test_core.py::test_smoke_core_safe_mode` |
+| HIL-SAFETY | Mock arm, mailbox, watchdog and disarm behaviors | `test_core.py::test_smoke_safety_firmware` |
+| HIL-SAFETY-BENCH | Bench crash behavior and recovery with mock outputs | `test_core.py::test_smoke_safety_bench` |
+| HIL-WATCHDOG | Bench watchdog panic and reboot recovery | `test_core.py::test_smoke_safety_wdt` |
+| HIL-SOURCES | Source references and binding validation with mock modules | `test_core.py::test_smoke_sources_firmware` |
+| HIL-CAPTURE-MOCK | Mock capture trigger and readback | `test_capture.py::test_capture_mock` |
+| HIL-TESTGEN-MOCK | Mock test generator command and signal behavior | `test_testgen.py::test_testgen_mock` |
+| HIL-CLOCK | Device clock fit and held-out timing residual | `test_time.py::test_time_sync` |
+| HIL-IDENTITY | Device identity and saved name restore | `test_identity.py::test_identity` |
+| HIL-LINK-RATE | UART baud trial and restoration on the existing pins | `test_link.py::test_link_rate_trial` |
+| HIL-MOTOR-MOCK | Mock motor control, watchdog and layout round trip | `test_motor.py::test_motor_mock` |
+| HIL-MOTOR-STALL | Bench mock-motor stall and watchdog recovery | `test_motor.py::test_motor_mock_stall` |
+| HIL-IMU-MOCK | Mock IMU signals and settings | `test_imu.py::test_imu_mock` |
+| HIL-OTA | Explicit production OTA baseline, rollback and restoration | `test_ota.py::test_ota_bench` |
+| HIL-IMU-MISSING | Missing-sensor behavior on unloaded I2C | `test_imu.py::test_imu_missing_sensor` |
+| HIL-UART-APP | All 22 standalone UART HIL app cases | `test_uart_comm.py` |
+| HIL-CONFORMANCE | Pinless descriptor-driven conformance across non-GPIO hostable module types | `test_conformance.py::test_conformance_pinless` |
+| HIL-CONFORMANCE-GPIO | Unconnected-pin descriptor-driven conformance across local GPIO module types | `test_conformance.py::test_conformance_gpio` |
+
+**A3 gate passed during B1.** On 8–9 December 2026 IST, COM3 and COM4
+enumerated on the verified unloaded board, and the user approved the GPIO
+campaign. Runs `20261208-181011-81c041f` and `20261208-182853-81c041f`
+each passed 27 cases in the first attempt. Only the explicit-image OTA
+case deferred. The COM4 minima from both runs seed the normal and bench
+references. Raising the normal `diag` reference by 1,024 B tripped the
+256 B regression check in `20261208-184449-81c041f`. The standalone UART
+HIL app passed all 22 cases in `20261208-184727-81c041f`. Each run verified
+normal firmware, the saved layout, disarm, and bench-command refusal. See
+the [hardware log](hardware-log.md).
+
+**B1 scheduled qualification pending.** The installed Windows service verified
+the busy skip with the shared lock held. The live dispatch passed 49 tests and
+verified normal restoration, the private artifact, and the public PR comment.
+Before closing B1, log three consecutive qualifying 04:17 IST scheduled runs.
+Each needs the required tests, including all 22 UART HIL cases, valid evidence,
+COM4 stack captures and verified normal restoration. Named GPIO pool and
+explicit OTA image deferrals are allowed. See the [B1 gate](hil_automation/phase-b1.md#gate).
+
+**A4 gate passed.** On 2026-12-08, after the #208 review fixes,
+`python tools/hil.py run --suite bare --only test_conformance` passed on COM3
+from a clean tree (`1cdbd446ff38`, `normal` image `0.3.2+g04187c9`, run
+`20261208-112614-04187c9`, `dirty: false`, verified by `hil.py review`) with
+zero reruns against an unloaded board (`unconnected = [39, 40, 41, 42, 47]`):
+- `HIL-CONFORMANCE` verified all 5 non-excluded pinless types:
+  `controller.cascade_pid`, `actuator.mock`, `feedback.mock`, `imu.mock` and
+  `fusion.mock`.
+- `HIL-CONFORMANCE-GPIO` verified all 5 local GPIO types:
+  `actuator.pwm_dir`, `feedback.quadrature`, `actuator.servo_pwm`, `bus.spi`
+  and `bus.i2c`. None was short of pins.
+- `check_accounting()` held: 6 peer/sensor types in `BENCH_EXCLUSIONS`, and
+  `bus.sim` the only unregistered type, as `EXPECTED_UNREGISTERED` lists.
+- Every action outcome matched `ACTION_POLICY`.
+- `hil.py` verified the normal image, the saved 1000/100 Hz loops-only
+  layout, the disarmed state and the `bench-crash` refusal after cleanup.
+
+The earlier run `20261208-100353-c2fb205` passed the same cases but ran a
+dirty tree. Both are in the [hardware log](hardware-log.md).
+
+The physical gate also settles these review questions (2026-12-08), each only
+checkable on the board:
+
+- The guarded flash's esptool session: settled on 2026-12-08 during
+  `hil.py recover 20261208-095728-c2fb205` after fixing `SlotFlash.program` in
+  `tools/bench_fw.py` to set `loader.sync_stub_detected = True` on the already
+  running `esptool` stub; `recovery-flash.log` verified stub reuse (`Stub is
+  already running. No upload is necessary.`), the `460800` baud change, flash
+  verification, the RTS hard reset, and port close before normal verification.
+- An interrupted app write followed by a reset: whether the bootloader falls
+  back to the other slot, and that `hil.py recover` then refuses and the manual
+  procedure in [bench.md](../docs/bench.md#hil-runner-and-recovery) restores the board.
+- The UART HIL app on COM3 passed its readiness check and all 22 tests on
+  the first attempt during B1 (`20261208-184727-81c041f`).
+- `smoke_safety_firmware.py --bench --wdt` finished inside the harness's
+  120 s timeout during both B1 qualification passes.
+- An interrupt during a layout-changing test: whether the 20 s grace before the
+  hard kill lets the layout restore finish, or the runner's layout repair does.
 
 ## Motor, encoder and scope
 
@@ -162,7 +281,7 @@ Use the same Pi 5 and ESP wiring for the UART checks. Connect 3.3 V TX and RX cr
 
 ### Published apt install and upgrade (H3d)
 
-- **Run.** On the Pi 5 (Ubuntu 26.04 arm64) with DriveLink packages absent, run `sudo python3 host/test/apt_repo_smoke.py --url https://taruntom1.github.io/drivelink_v2 --phase install`. Keep that installation and, once a newer release is published, repeat with `--phase upgrade`. The install dry run passed on WSL against a locally signed repository. The upgrade phase needs two published versions. H3c tested the service-PID invariant during a local package upgrade.
+- **Run.** On the Pi 5 (Ubuntu 26.04 arm64) with DriveLink packages absent, run `sudo python3 host/test/apt_repo_smoke.py --url https://drivelinkorg.github.io/drivelink_v2 --phase install`. Keep that installation and, once a newer release is published, repeat with `--phase upgrade`. The install dry run passed on WSL against a locally signed repository. The upgrade phase needs two published versions. H3c tested the service-PID invariant during a local package upgrade.
 - **Needs.** Pi 5 with internet access. The upgrade needs a second published release.
 - **Verify.** Check the HTTPS key download and printed fingerprint, the deb822 source for the Pi's codename, and `apt install` of the release's arm64 agent and CLI. Check service state after installation and continuity during `apt upgrade`.
 - **Pass.** Every install step prints PASS. The fingerprint matches `packaging/apt/FINGERPRINT` and `systemctl is-active drivelink-agent` reports active. During upgrade, both versions increase, MainPID is unchanged and the restart notice prints.
@@ -198,7 +317,7 @@ Use the same Pi and installed agent. Start with read-only state on stands, then 
 
 ### Robot bring-up from the published packages (H4c / H4d)
 
-- **Install.** Use a release with the arm64 Lyrical packages and follow the [ROS apt setup](https://taruntom1.github.io/drivelink_v2/ros/install/). Install `ros-lyrical-ros-base ros-lyrical-drivelink-bringup` with apt. Source `/opt/ros/lyrical/setup.bash` in a fresh terminal. Verify that all four DriveLink ROS packages are at the release's arm64 version and that `ros2 pkg prefix drivelink_bringup` prints `/opt/ros/lyrical`.
+- **Install.** Use a release with the arm64 Lyrical packages and follow the [ROS apt setup](https://drivelinkorg.github.io/drivelink_v2/ros/install/). Install `ros-lyrical-ros-base ros-lyrical-drivelink-bringup` with apt. Source `/opt/ros/lyrical/setup.bash` in a fresh terminal. Verify that all four DriveLink ROS packages are at the release's arm64 version and that `ros2 pkg prefix drivelink_bringup` prints `/opt/ros/lyrical`.
 - **Run.** `python3 host/test/ros_bringup_check.py --device <alias> --token-file /etc/drivelink/token --left-label <left label> --right-label <right label> --imu-label <imu label> --controllers-file <robot YAML> --report ros-bringup-check.json` from an interactive terminal. The ROS user must be in the `drivelink` group
 - **Needs.** Pi, ESP, drive motors and encoders, calibrated IMU, GUI client, clear floor and stands
 - **Verify.** Confirm wheels off the floor, current-limited supply, duty cap and power switch. Check forward polarity, then floor travel, IMU yaw, a deliberate DISARM that raises component ERROR, explicit recovery and a GUI Take
@@ -348,3 +467,12 @@ image. See the [hardware log](hardware-log.md).
 Phase 8c verified both original flash images after the disarmed closed-loop
 smoke. COM3 returned to the saved disarmed loops-only layout at 1,000/100 Hz.
 COM5 returned to its original SPI image. The harness remained bare.
+
+On 2026-12-08 the Phase A1 normal image was written to the main board
+through its native USB port, COM4. Flash verification passed. The latest
+COM3 smoke campaign verified firmware `0.3.2+gec1f566.dirty`, build
+`2c0f9bdb8a8b9527`, and a disarmed loops-only layout at 1,000/100 Hz with
+idle groups after every run. COM3 and COM5 enumerated after the campaign.
+The Phase A2 pytest bench run on COM3 (`5B5E053328`) verified the same
+firmware and disarmed 1,000/100 Hz loops-only layout after cleanup; COM4 and
+COM5 were absent during the A2 run. See the [hardware log](hardware-log.md).

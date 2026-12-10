@@ -13,7 +13,9 @@ import argparse
 import math
 import sys
 import time
-from motor_smoke import Device, preflight, restore, set_rates
+
+from bench import Device, is_serial, is_vdev, preflight, preserve_layout, wait_until
+from motor_smoke import MOTOR_RESTORED, set_rates
 
 ACTUATOR = 112
 DUTY, APPLIED, VELOCITY, POSITION = 512, 258, 256, 257
@@ -23,31 +25,27 @@ WRONG_STATE = 46
 
 def run(cli_path, endpoint, loop_rate=1000, expect_psram=False, stack_wait=0):
     cli = Device(cli_path, endpoint)
-    info, original, refs, settings = preflight(cli)
-    serial = endpoint.startswith('serial://') and not info['firmware_version'].endswith('-vdev')
+    info, snapshot = preflight(cli)
+    serial = is_serial(endpoint) and not is_vdev(info)
     capacity = info['capture_capacity']
     assert capacity >= 32768, info
     if expect_psram:
         assert capacity > 32768, ('no PSRAM capture ring', capacity)
     limit = cli('get', '0:0:0x16')['values'][0]
     assert limit >= 16, limit
-    created = []
-    try:
-        for i in range(3):
-            created.append((ACTUATOR, cli('add', ACTUATOR, f'cap{i}', 0)['instance']))
+    snapshot.temporary = [(ACTUATOR, f'cap{i}') for i in range(3)]
+    with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED, abort_capture=True):
+        created = [cli('add', kind, label, 0)['instance'] for kind, label in snapshot.temporary]
         set_rates(cli, info, loop_rate)
         cli.reboot()
-        a = [f'{ACTUATOR}:{inst}' for _, inst in created]
+        a = [f'{ACTUATOR}:{inst}' for inst in created]
         loop = lambda item: f'5:0:{item}'
         status = cli('capture-status')
         assert status['state'] == 'idle' and not status['configured'], status
 
         def wait_recorded(n):
             # The pre-trigger history fills at the loop's real tick rate.
-            deadline = time.monotonic() + 10
-            while cli('capture-status')['recorded'] < n:
-                assert time.monotonic() < deadline, 'pre-trigger history did not fill'
-                time.sleep(.05)
+            wait_until(lambda: cli('capture-status')['recorded'] >= n, 'pre-trigger history', timeout=10)
         assert cli('capture-arm', code=5)['detail'] == WRONG_STATE
 
         # 1. Step response: threshold trigger on the commanded duty input.
@@ -120,9 +118,6 @@ def run(cli_path, endpoint, loop_rate=1000, expect_psram=False, stack_wait=0):
             cli('capture-arm')
             time.sleep(stack_wait)
             cli('capture-abort')
-    finally:
-        cli('capture-abort')
-        restore(cli, created, original, refs, settings)
 
 
 if __name__ == '__main__':

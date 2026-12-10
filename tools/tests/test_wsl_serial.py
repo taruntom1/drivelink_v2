@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -77,6 +78,13 @@ class World:
 
 class ToolTest(unittest.TestCase):
     def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        configured = mock.patch.dict(wsl_serial.os.environ, {
+            'DRIVELINK_BENCH_LOCK': str(Path(directory.name) / 'bench.lock'),
+        })
+        configured.start()
+        self.addCleanup(configured.stop)
         self.world = World(raw('1-6'))
         patches = [mock.patch.object(wsl_serial, 'capture', side_effect=lambda *a, **k: self.world.capture(*a, **k)),
                    mock.patch.object(wsl_serial, 'time', FakeClock())]
@@ -331,7 +339,10 @@ class RunTest(ToolTest):
         command, env = self.child
         self.assertEqual(command, ['wsl.exe', '-e', 'agent'])
         self.assertEqual(env['DRIVELINK_WSL_TTY'], '/dev/ttyACM0')
-        self.assertEqual(env['WSLENV'], 'FOO/p:DRIVELINK_WSL_TTY')
+        # The lend's lock token and lock path reach WSL for bench scripts it runs.
+        self.assertEqual(env['WSLENV'], 'FOO/p:DRIVELINK_WSL_TTY:DRIVELINK_HIL_OWNER:DRIVELINK_BENCH_LOCK/p')
+        self.assertTrue(env['DRIVELINK_HIL_OWNER'])
+        self.assertNotIn('DRIVELINK_HIL_OWNER', wsl_serial.os.environ)  # only for the lend
         self.assert_detached()
 
     def test_cmd_failure_returns_its_code_and_detaches(self):

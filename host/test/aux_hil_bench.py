@@ -13,11 +13,11 @@ import sys
 from threading import Event
 import time
 
-from aux_bus_bench import (I2C, SPI, assignments, recovery_instruction,
-                           restore_layout, run as bare_board, save_recovery)
+from aux_bus_bench import I2C, SPI, assignments, run as bare_board
 from aux_smoke import (AUX_PID, BLOCKS_ARM, CYCLIC, ENCODER, LINK, LINK_DOWN, LINK_LOST, MOTOR,
-                       PID, SERVO, wait, wiring)
-from motor_smoke import Device, preflight
+                       PID, SERVO, wiring)
+from bench import Device, capture, is_vdev, read_json, run_json, stacks, wait_until, write_json
+from bench.layout import RECOVERY_SCRIPT, Snapshot, preflight, preserve_layout, recovery_instruction, restore
 
 
 TRANSPORTS = {
@@ -39,7 +39,6 @@ FAULTS = {
     'scl-held': 'hold SCL low through an entire clear attempt, then release',
     'i2c-abort': 'abort a transfer, leaving both lines released at the end of the abort',
 }
-STACK_MIN = 1024
 STACK_LOG_PERIOD = '0:0:34'
 CYCLE_COUNT = 10_000
 DUTY_LIMIT = 0.2
@@ -70,20 +69,6 @@ def checkpoint(message):
         raise Pending(message)
 
 
-def write_json(path, data):
-    temporary = path.with_suffix('.tmp')
-    temporary.write_text(json.dumps(data, indent=2, allow_nan=False) + '\n', encoding='utf-8')
-    temporary.replace(path)
-
-
-def read_json(path):
-    return json.loads(path.read_text(encoding='utf-8'))
-
-
-def cli_args(cli, *command):
-    return [str(cli.cli_path), '--endpoint', cli.endpoint, '--json', *map(str, command)]
-
-
 def read_events(path):
     events = []
     for line in path.read_text(encoding='utf-8').splitlines(keepends=True):
@@ -95,20 +80,13 @@ def read_events(path):
     return events
 
 
-def watch_samples(cli, *command):
-    result = subprocess.run(cli_args(cli, *command), check=True, capture_output=True, text=True, timeout=10)
-    samples = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
-    require(samples and all(sample['ok'] for sample in samples), f'no valid samples from {command}')
-    return [sample['data'] for sample in samples]
-
-
 @contextmanager
 def event_stream(cli, path):
     """The watcher owns COM3 during an operator-only stimulus."""
     with path.open('x', encoding='utf-8') as output, path.with_suffix('.err').open('x') as errors:
-        process = subprocess.Popen(cli_args(cli, 'events', 1_000_000), stdout=output, stderr=errors)
+        process = subprocess.Popen(cli.argv('events', 1_000_000), stdout=output, stderr=errors)
         try:
-            wait(lambda: path.stat().st_size or process.poll() is not None, 'event stream ready')
+            wait_until(lambda: path.stat().st_size or process.poll() is not None, 'event stream ready')
             require(process.poll() is None, 'CLI event stream exited before the stimulus')
             yield
             require(process.poll() is None, 'CLI event stream exited during the stimulus')
@@ -118,31 +96,15 @@ def event_stream(cli, path):
             process.wait(timeout=5)
 
 
-def capture_console(port, path, seconds=None, stop=None):
-    """Open the console with the spike's inactive DTR and RTS settings."""
-    import serial
-
-    console = serial.Serial(baudrate=115200, timeout=.2)
-    console.port = port
-    console.dtr = False
-    console.rts = False
-    with path.open('xb') as output, console:
-        deadline = time.monotonic() + seconds if seconds is not None else math.inf
-        while time.monotonic() < deadline and (stop is None or not stop.is_set()):
-            output.write(console.read(max(1, console.in_waiting)))
-            output.flush()
-    return path.read_text(encoding='utf-8', errors='replace')
-
-
 @contextmanager
 def closed_loop_consoles(args):
     stop = Event()
     logs = {'main': args.out / 'main-console.log', 'aux': args.out / 'aux-console.log'}
     with ThreadPoolExecutor(max_workers=2) as threads:
-        captures = [threads.submit(capture_console, port, logs[name], stop=stop)
+        captures = [threads.submit(capture, port, path=logs[name], stop=stop)
                     for name, port in (('main', args.main_console), ('aux', args.aux_console))]
         try:
-            wait(lambda: all(path.exists() for path in logs.values()) or any(f.done() for f in captures),
+            wait_until(lambda: all(path.exists() for path in logs.values()) or any(f.done() for f in captures),
                  'stack and timing consoles to open')
             for capture in captures:
                 if capture.done():
@@ -155,7 +117,7 @@ def closed_loop_consoles(args):
 
 
 def console_sample(port, path):
-    return parse_console(capture_console(port, path, 12))
+    return parse_console(capture(port, seconds=12, path=path))
 
 
 def parse_console(raw):
@@ -176,7 +138,7 @@ def parse_console(raw):
     if not stats['link'] or not stats['driver']:
         raise Pending('COM5 capture lacks complete aux link and driver samples')
     for row in stats['driver']:
-        require(min(row['link'], row['stats']) > STACK_MIN, f'aux stack below gate: {row}')
+        require(min(row['link'], row['stats']) > stacks.STACK_MIN, f'aux stack below gate: {row}')
     return stats
 
 
@@ -195,14 +157,15 @@ def motor_settings(path):
 
 
 def parse_main_stacks(raw, loops):
-    stacks = {}
-    for name, value in re.findall(r'Stack high-water:\s+(\S+)\s+(\d+) bytes free', raw):
-        stacks[name] = min(stacks.get(name, int(value)), int(value))
+    free = stacks.parse(raw)
     expected = {'main', *loops}
-    if missing := expected - stacks.keys():
+    if missing := expected - free.keys():
         raise Pending(f'COM4 capture lacks stack marks for {sorted(missing)}')
-    require(all(stacks[name] > STACK_MIN for name in expected), f'DriveLink stack below gate: {stacks}')
-    return stacks
+    try:
+        stacks.require_free(free, expected)
+    except AssertionError as error:
+        raise RuntimeError(f'DriveLink stack below gate: {free}') from error
+    return free
 
 
 def record_tick_runtime(capture, timestamp):
@@ -233,38 +196,24 @@ def compare_baseline(args, current, aux):
 @contextmanager
 def saved_layout(cli, path, audit, temporary, device_id, extra_refs=(), pending_refs=()):
     if path.exists():
-        raise RuntimeError(recovery_instruction(cli, path))
-    info, original, refs, values = preflight(cli)
+        raise RuntimeError(recovery_instruction(RECOVERY_SCRIPT, cli, path))
+    info, snapshot = preflight(cli, extra_refs=extra_refs)
     require(info['device_id'] == device_id, f'expected board {device_id}, found {info["device_id"]}')
-    require(not info['firmware_version'].endswith('-vdev'), 'hardware firmware required')
+    require(not is_vdev(info), 'hardware firmware required')
     require(cli('status')['arm_state'] == 0, 'start disarmed')
     capture = cli('capture-status')
     require(capture['state'] == 'idle' and not capture['configured'], 'start with no configured capture')
-    extra = [ref for ref in extra_refs if ref not in refs]
-    if extra:
-        refs += extra
-        values += cli('get', *extra)['typed_values']
-    snapshot = dict(device_id=info['device_id'], instances=original, refs=refs, values=values, temporary=temporary)
-    if pending_refs:
-        snapshot['pending_refs'] = pending_refs
-    save_recovery(path, snapshot)
-    audit['original'] = snapshot
+    snapshot.temporary = list(temporary)
+    snapshot.pending_refs = list(pending_refs)
+    audit['original'] = snapshot.to_json()
     audit['firmware'] = info
+    started = False
     try:
-        yield info
+        with preserve_layout(cli, info, snapshot, recovery_file=path):
+            started = True
+            yield info
     finally:
-        failure = sys.exception()
-        try:
-            restore_layout(cli, snapshot)
-        except BaseException as cleanup:
-            audit['restored'] = False
-            print(recovery_instruction(cli, path), file=sys.stderr, flush=True)
-            if failure is None:
-                raise
-            failure.add_note(f'Cleanup also failed: {cleanup}. See {path.resolve()}.')
-        else:
-            path.unlink()
-            audit['restored'] = True
+        audit['restored'] = started and not path.exists()
 
 
 def modules(transport, case):
@@ -374,7 +323,7 @@ class Bench:
             state = self.link()
             return state if state['state'] == CYCLIC else None
 
-        state = wait(ready, 'cyclic link', timeout=15)
+        state = wait_until(ready, 'cyclic link', timeout=15)
         transport = 1 if self.args.transport == 'spi' else 2
         require(state['mcu'] == 1 and state['transport'] == transport and state['program'] == 0,
                 f'unexpected aux HELLO: {state}')
@@ -410,7 +359,7 @@ class Bench:
             return state if (state['good_cycles'] - before['good_cycles'] >= cycles and
                              time.monotonic() - started >= min_seconds) else None
 
-        after = wait(enough, f'{cycles:,} steady-state exchanges', timeout=cycles / self.rate + 20)
+        after = wait_until(enough, f'{cycles:,} steady-state exchanges', timeout=cycles / self.rate + 20)
         end_loop = self.loop_stats()
         self.report['window'] = dict(before=before, after=after, before_status=before_status,
                                      after_status=self.cli('status'), start_loop=start_loop, end_loop=end_loop,
@@ -427,10 +376,10 @@ class Bench:
         cli = self.cli
         ready = self.ref('hil_closed', self.closed_items['params_ready'])
         require(cli('status')['arm_state'] == 0, 'the closed-loop smoke requires disarm')
-        wait(lambda: cli('action', ready)['values'][0] == 1, 'initial gain acknowledgement', timeout=10)
+        wait_until(lambda: cli('action', ready)['values'][0] == 1, 'initial gain acknowledgement', timeout=10)
         self.report['before_reconfigure'] = dict(link=self.link(), diagnostics=self.diagnostics())
         cli('set', *self.assign('hil_closed', telemetry=1, control_hz=1000, **{'vel.kp': 0.25}))
-        wait(lambda: cli('action', ready)['values'][0] == 1, 'reconfiguration and live gains', timeout=20)
+        wait_until(lambda: cli('action', ready)['values'][0] == 1, 'reconfiguration and live gains', timeout=20)
         self.cycle()
         sample = cli('sub-stream', 0)['typed_values'][13:17]
         self.report['closed_loop_state'] = dict(zip(('duty', 'waiting', 'params_pending', 'state_age_us'),
@@ -534,7 +483,7 @@ class Bench:
         cli('set', *self.assign('hil_pid', mode=1))
         cli('sub-config', 1, self.loop, 10, self.ref('hil_encoder', 256), self.ref('hil_motor', 256))
         self.drive([self.ref('hil_pid', 512)], [1.0], 4)
-        samples = watch_samples(cli, 'sub-stream', 1, 5)
+        samples = [row['data'] for row in run_json(cli.cli_path, cli.endpoint, 'sub-stream', 1, 5, timeout=10)]
         cli('disarm')
         velocities = [sample['typed_values'][0] for sample in samples]
         self.report['motor'] = dict(start_count=start, end_count=end, samples=samples, target_rad_s=1.0)
@@ -557,9 +506,9 @@ class Bench:
         cli('cmd-send', 0, 0, *values)
         print('GO: apply the prepared cut during the six-second command window', flush=True)
         cli('keepalive', 0, 20, 300)
-        status = wait(self.fault_status, 'DriveLink fault')
-        wait(lambda: not self.active('hil_node', LINK_LOST), 'LinkLost clear after disarm')
-        wait(lambda: self.active('hil_node', LINK_DOWN), 'LinkDown while the cut remains')
+        status = wait_until(self.fault_status, 'DriveLink fault')
+        wait_until(lambda: not self.active('hil_node', LINK_LOST), 'LinkLost clear after disarm')
+        wait_until(lambda: self.active('hil_node', LINK_DOWN), 'LinkDown while the cut remains')
         after = self.link()
         require(after['lost_cycles'] > before['lost_cycles'], 'expected lost cycles during cut')
         seq_after = self.count('hil_node', 13)
@@ -804,7 +753,7 @@ def run(args, report):
             checkpoint('Confirm COM3 GPIO4–5 and GPIO10–15 are disconnected and motor power is off')
 
         def stack_evidence(transport, loops):
-            raw = capture_console(args.main_console, args.out / f'{transport}-main.log', 35)
+            raw = capture(args.main_console, seconds=35, path=args.out / f'{transport}-main.log')
             return parse_main_stacks(raw, loops)
 
         bare_board(cli, args.out / 'bare.json', args.recovery_file, observe_stacks=stack_evidence)
@@ -948,7 +897,7 @@ def main(argv=None):
         return 0
     if args.restore:
         cli = Device(args.cli, args.endpoint)
-        restore_layout(cli, read_json(args.restore), allow_safe_mode=True)
+        restore(cli, Snapshot.from_json(read_json(args.restore)), allow_safe_mode=True)
         args.restore.unlink()
         return 0
     args.out.mkdir(parents=True, exist_ok=False)

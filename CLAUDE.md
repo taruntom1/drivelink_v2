@@ -19,6 +19,7 @@ the repository root through the file's containing directory.
 | Definitions / generator | [docs/protocol/definitions.md](docs/protocol/definitions.md) |
 | New module type | [docs/adding-a-module.md](docs/adding-a-module.md) |
 | Build, validation, bench commands | [docs/development.md](docs/development.md) |
+| HIL automation (bench harness, runner, fixture) | [status](plans/hil_automation/status.md), [design](plans/hil_automation/design.md), [roadmap](plans/hil_automation/roadmap.md) |
 
 ## Cross-area constraints
 
@@ -30,11 +31,14 @@ the repository root through the file's containing directory.
   installer, `.deb`); `tools/version.py --check` enforces it.
 - Before a PR, the [checks for the areas it touches](docs/development.md#checks-before-a-pr)
   must pass with zero-warning builds, and the bare-board checks if firmware
-  behavior on the device changes. CI runs every check: all its jobs must pass
-  before a PR is merged. Until the aux controller's promote PR, a PR into
-  `aux_controller` runs only the jobs its changes touch (the path filter in
-  [CI](docs/development.md#ci-githubworkflowsciyml)); a skipped job counts as
-  passing. Name in the PR what ran locally and what is left to CI.
+  behavior on the device changes. On every pull request, CI runs only the jobs
+  whose inputs its changes touch (`tools/validate.py --affected`) and builds
+  `amd64` package/ROS cells unless labelled `ci:full` (which adds `arm64`);
+  a skipped job counts as passing. Pushes to `main`, `v*` tags,
+  and `workflow_dispatch` run every job on both architectures (see
+  [CI](docs/development.md#ci-githubworkflowsciyml-and-githubworkflowsdocsyml)).
+  Every selected job must pass before a PR is merged. Name in the PR what ran
+  locally and what is left to CI.
   While iterating, use `--only` for the affected checks (for example,
   `python tools/validate.py --only guide`) or `quick` for broader feedback.
   Update affected API/Kconfig READMEs in the same PR;
@@ -49,7 +53,11 @@ the repository root through the file's containing directory.
 - Follow the [bench instructions](docs/bench.md) for bare-board checks. A PR runs
   the ones for the affected area when firmware behavior on the device changes
   (not for comments, docs or a new descriptor hash alone). Ask before driving
-  output pins, and restore the configuration. If the
+  output pins and restore the configuration. The A3 runner has standing
+  approval only for GPIOs explicitly declared unconnected in its inventory,
+  with the shared lock held, the matching board clean and disarmed, and an
+  unloaded bench with motor and driver supply off. Direct tests still ask
+  per run. Wired harnesses need Phase C qualification. If the
   port is missing or the board is unresponsive, stop hardware-dependent work,
   report the blocker and pending checks, and continue independent work. A
   missing board, motor or sensor does not block a PR: the check becomes deferred.

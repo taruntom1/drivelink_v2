@@ -1,0 +1,198 @@
+name: Compiler cache (ccache)
+description: Install pinned Windows ccache when missing, export CCACHE_* settings, restore from actions/cache, and print stats.
+inputs:
+  job:
+    description: Job identifier for the cache key
+    required: true
+  os:
+    description: OS or container identifier for the cache key
+    required: true
+  arch:
+    description: Runner architecture (amd64 or arm64)
+    required: true
+  toolchain:
+    description: Toolchain/config tag distinguishing Debug vs Release and build variants
+    required: true
+  toolchain-file:
+    description: Optional repo-relative file path hashed into the toolchain key
+    required: false
+    default: ''
+  max-size:
+    description: CCACHE_MAXSIZE limit
+    required: false
+    default: 500M
+  idf:
+    description: Set to 'true' to export IDF_CCACHE_ENABLE=1 for ESP-IDF builds
+    required: false
+    default: 'false'
+outputs:
+  key:
+    description: Exact cache key for this run
+    value: ${{ steps.config-win.outputs.key || steps.config-unix.outputs.key }}
+  dir:
+    description: Path to CCACHE_DIR
+    value: ${{ steps.config-win.outputs.dir || steps.config-unix.outputs.dir }}
+  bin:
+    description: Path to the ccache executable
+    value: ${{ steps.config-win.outputs.bin || steps.config-unix.outputs.bin }}
+  cache-hit:
+    description: Whether an exact-key ccache restore hit occurred
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - name: Disable ccache on release tag builds (Windows)
+      if: ${{ startsWith(github.ref, 'refs/tags/v') && runner.os == 'Windows' }}
+      shell: pwsh
+      run: |
+        'CCACHE_DISABLE=1' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        Write-Host 'Tag build: ccache disabled to build from clean'
+
+    - name: Disable ccache on release tag builds (Linux)
+      if: ${{ startsWith(github.ref, 'refs/tags/v') && runner.os != 'Windows' }}
+      shell: bash
+      run: |
+        echo 'CCACHE_DISABLE=1' >> "$GITHUB_ENV"
+        echo 'Tag build: ccache disabled to build from clean'
+
+    - name: Install pinned Windows ccache
+      if: ${{ !startsWith(github.ref, 'refs/tags/v') && runner.os == 'Windows' }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        python tools/setup_windows.py ccache
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Configure ccache environment and cache key (Windows)
+      id: config-win
+      if: ${{ !startsWith(github.ref, 'refs/tags/v') && runner.os == 'Windows' }}
+      shell: pwsh
+      env:
+        INPUT_JOB: ${{ inputs.job }}
+        INPUT_OS: ${{ inputs.os }}
+        INPUT_ARCH: ${{ inputs.arch }}
+        INPUT_TOOLCHAIN: ${{ inputs.toolchain }}
+        INPUT_TOOLCHAIN_FILE: ${{ inputs.toolchain-file }}
+        INPUT_MAX_SIZE: ${{ inputs.max-size }}
+        INPUT_IDF: ${{ inputs.idf }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        @'
+        import hashlib, os, pathlib, sys
+        sys.path.insert(0, os.path.join(os.environ['GITHUB_WORKSPACE'], 'tools'))
+        import validate
+        job = os.environ['INPUT_JOB']
+        os_name = os.environ['INPUT_OS']
+        arch = os.environ['INPUT_ARCH']
+        toolchain = os.environ['INPUT_TOOLCHAIN']
+        tf = os.environ.get('INPUT_TOOLCHAIN_FILE', '')
+        max_size = os.environ.get('INPUT_MAX_SIZE') or '500M'
+        idf = os.environ.get('INPUT_IDF') == 'true'
+        digest = hashlib.sha256(f'{toolchain}\n'.encode())
+        if tf:
+            digest.update((pathlib.Path(os.environ['GITHUB_WORKSPACE']) / tf).read_bytes())
+        thash = digest.hexdigest()[:12]
+        prefix = f'ccache-{job}-{os_name}-{arch}-{thash}-'
+        key = f"{prefix}{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+        cache_dir = (pathlib.Path(os.environ['RUNNER_TEMP']) / 'ccache').as_posix()
+        pathlib.Path(cache_dir).mkdir(parents=True, exist_ok=True)
+        exe = validate.windows_ccache_exe()
+        if exe is None or not exe.is_file():
+            raise SystemExit(f'Pinned Windows ccache not found at {exe}')
+        ccache_bin = exe.as_posix()
+        with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as f:
+            for k, v in (
+                ('CCACHE_DIR', cache_dir),
+                ('CCACHE_BASEDIR', os.environ['GITHUB_WORKSPACE']),
+                ('CCACHE_NOHASHDIR', '1'),
+                ('CCACHE_COMPILERCHECK', 'content'),
+                ('CCACHE_MAXSIZE', max_size),
+                ('DRIVELINK_CCACHE_BIN', ccache_bin),
+            ):
+                f.write(f'{k}={v}\n')
+            if idf:
+                f.write('IDF_CCACHE_ENABLE=1\n')
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+            for k, v in (('key', key), ('prefix', prefix), ('dir', cache_dir), ('bin', ccache_bin)):
+                f.write(f'{k}={v}\n')
+        '@ | python -
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Configure ccache environment and cache key (Linux)
+      id: config-unix
+      if: ${{ !startsWith(github.ref, 'refs/tags/v') && runner.os != 'Windows' }}
+      shell: bash
+      env:
+        INPUT_JOB: ${{ inputs.job }}
+        INPUT_OS: ${{ inputs.os }}
+        INPUT_ARCH: ${{ inputs.arch }}
+        INPUT_TOOLCHAIN: ${{ inputs.toolchain }}
+        INPUT_TOOLCHAIN_FILE: ${{ inputs.toolchain-file }}
+        INPUT_MAX_SIZE: ${{ inputs.max-size }}
+        INPUT_IDF: ${{ inputs.idf }}
+      run: |
+        set -eu
+        python3 - <<'PY'
+        import hashlib, os, pathlib, shutil
+        job = os.environ['INPUT_JOB']
+        os_name = os.environ['INPUT_OS']
+        arch = os.environ['INPUT_ARCH']
+        toolchain = os.environ['INPUT_TOOLCHAIN']
+        tf = os.environ.get('INPUT_TOOLCHAIN_FILE', '')
+        max_size = os.environ.get('INPUT_MAX_SIZE') or '500M'
+        idf = os.environ.get('INPUT_IDF') == 'true'
+        digest = hashlib.sha256(f'{toolchain}\n'.encode())
+        if tf:
+            digest.update((pathlib.Path(os.environ['GITHUB_WORKSPACE']) / tf).read_bytes())
+        thash = digest.hexdigest()[:12]
+        prefix = f'ccache-{job}-{os_name}-{arch}-{thash}-'
+        key = f"{prefix}{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+        cache_dir = (pathlib.Path(os.environ['RUNNER_TEMP']) / 'ccache').as_posix()
+        pathlib.Path(cache_dir).mkdir(parents=True, exist_ok=True)
+        ccache_bin = shutil.which('ccache')
+        if not ccache_bin:
+            raise SystemExit('ccache not found on PATH')
+        with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as f:
+            for k, v in (
+                ('CCACHE_DIR', cache_dir),
+                ('CCACHE_BASEDIR', os.environ['GITHUB_WORKSPACE']),
+                ('CCACHE_NOHASHDIR', '1'),
+                ('CCACHE_COMPILERCHECK', 'content'),
+                ('CCACHE_MAXSIZE', max_size),
+                ('DRIVELINK_CCACHE_BIN', ccache_bin),
+            ):
+                f.write(f'{k}={v}\n')
+            if idf:
+                f.write('IDF_CCACHE_ENABLE=1\n')
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+            for k, v in (('key', key), ('prefix', prefix), ('dir', cache_dir), ('bin', ccache_bin)):
+                f.write(f'{k}={v}\n')
+        PY
+
+    - name: Restore ccache
+      id: restore
+      if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.config-win.outputs.dir || steps.config-unix.outputs.dir }}
+        key: ${{ steps.config-win.outputs.key || steps.config-unix.outputs.key }}
+        restore-keys: |
+          ${{ steps.config-win.outputs.prefix || steps.config-unix.outputs.prefix }}
+
+    - name: Print restored ccache stats and zero counters (Windows)
+      if: ${{ !startsWith(github.ref, 'refs/tags/v') && runner.os == 'Windows' }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        & $env:DRIVELINK_CCACHE_BIN -s
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        & $env:DRIVELINK_CCACHE_BIN -z
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Print restored ccache stats and zero counters (Linux)
+      if: ${{ !startsWith(github.ref, 'refs/tags/v') && runner.os != 'Windows' }}
+      shell: bash
+      run: |
+        set -eu
+        "$DRIVELINK_CCACHE_BIN" -s
+        "$DRIVELINK_CCACHE_BIN" -z

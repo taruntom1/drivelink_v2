@@ -96,3 +96,7 @@ add_test(NAME gui-screenshots COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOUR
   --gui $<TARGET_FILE:drivelink-gui> --vdev $<TARGET_FILE:drivelink-vdev>
   --out ${CMAKE_CURRENT_BINARY_DIR}/screenshots --smoke)
 set_tests_properties(gui-screenshots PROPERTIES TIMEOUT 120 ENVIRONMENT_MODIFICATION "${gui_test_env}")
+
+foreach(target IN ITEMS gui_backend_tests gui_monitor_tests gui_tune_tests gui_panel_tests)
+  target_compile_definitions(${target} PRIVATE BENCH_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../../..")
+endforeach()

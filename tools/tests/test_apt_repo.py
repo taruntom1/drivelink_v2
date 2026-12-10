@@ -5,6 +5,7 @@ import locale
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import apt_repo
@@ -48,6 +49,55 @@ class CompleteReleaseTest(unittest.TestCase):
         wrong = make_deb('ros-jazzy-drivelink-bringup', '0.1.0~ubuntu26.04', 'arm64')
         with self.assertRaisesRegex(RepoError, 'resolute arm64: missing .*lyrical.*unexpected .*jazzy'):
             apt_repo.check_complete([*self.debs[:-1], wrong])
+
+    def test_complete_amd64_only_includes_13_assets(self):
+        amd64 = [deb for deb in self.debs if deb.arch == 'amd64']
+        self.assertEqual(len(amd64), 13)
+        apt_repo.check_complete(amd64, arches=('amd64',))
+
+    def test_complete_amd64_only_fails_when_missing_package(self):
+        amd64 = [deb for deb in self.debs if deb.arch == 'amd64']
+        with self.assertRaisesRegex(RepoError, 'missing'):
+            apt_repo.check_complete(amd64[:-1], arches=('amd64',))
+
+    def test_complete_amd64_only_rejects_unexpected_arm64(self):
+        with self.assertRaisesRegex(RepoError, 'arm64.*unexpected architecture'):
+            apt_repo.check_complete(self.debs, arches=('amd64',))
+
+    def test_complete_rejects_empty_or_unknown_arches(self):
+        for bad in ((), ('i386',)):
+            with self.subTest(bad=bad), self.assertRaises(RepoError):
+                apt_repo.check_complete(self.debs, arches=bad)
+
+    def test_parse_arches(self):
+        self.assertEqual(apt_repo.parse_arches([]), ('amd64', 'arm64'))
+        self.assertEqual(apt_repo.parse_arches(['amd64']), ('amd64',))
+        self.assertEqual(apt_repo.parse_arches(['amd64,arm64']), ('amd64', 'arm64'))
+        self.assertEqual(apt_repo.parse_arches(['amd64', 'arm64']), ('amd64', 'arm64'))
+        self.assertEqual(apt_repo.parse_arches(['amd64', 'amd64']), ('amd64',))
+        for bad in (['i386'], [''], ['amd64,']):
+            with self.subTest(bad=bad), self.assertRaises(RepoError):
+                apt_repo.parse_arches(bad)
+
+    def test_cli_complete_flag_parsing(self):
+        cases = (
+            (['--complete'], []),
+            (['--complete', 'amd64'], ['amd64']),
+            (['--complete', 'amd64,arm64'], ['amd64,arm64']),
+            (['--complete', 'amd64', 'arm64'], ['amd64', 'arm64']),
+            (['--complete', '--key-env', 'K', '--expect-fingerprint', 'fp'], []),
+        )
+        for extra, expected in cases:
+            with self.subTest(extra=extra), mock.patch.object(apt_repo, 'run_build') as run_build:
+                argv = ['build', '--debs', 'debs', '--out', 'out']
+                if '--key-env' not in extra:
+                    argv.append('--throwaway-key')
+                argv.extend(extra)
+                self.assertEqual(apt_repo.main(argv), 0)
+                self.assertEqual(run_build.call_args.args[0].complete, expected)
+        with mock.patch.object(apt_repo, 'run_build') as run_build:
+            self.assertEqual(apt_repo.main(['build', '--debs', 'debs', '--out', 'out', '--throwaway-key']), 0)
+            self.assertIsNone(run_build.call_args.args[0].complete)
 
 
 class VersionTest(unittest.TestCase):

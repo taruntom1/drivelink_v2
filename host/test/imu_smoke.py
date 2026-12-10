@@ -11,19 +11,20 @@ import math
 import struct
 import sys
 import time
-from motor_smoke import Device, preflight
+
+from bench import Device, is_serial, is_vdev, preflight, preserve_layout, wait_until
 
 
 def run(cli_path, endpoint, modules='mock', missing_sensor=False, sda=8, scl=9, address=0x28, stack_wait=0, calibration_wait=0, skip_calibration=False):
     cli = Device(cli_path, endpoint)
-    info, original, refs, settings = preflight(cli)
-    if modules == 'real' and info['firmware_version'].endswith('-vdev'):
+    info, snapshot = preflight(cli)
+    if modules == 'real' and is_vdev(info):
         raise RuntimeError('vdev has no physical IMU bus; no configuration was changed')
     type_ = 48 if modules == 'real' else 114
     types = cli('types')
     if not any(t['type'] == type_ for t in types):
         raise RuntimeError(f'IMU type {type_} unavailable; no configuration was changed')
-    if modules == 'real' and not endpoint.startswith('serial://'):
+    if modules == 'real' and not is_serial(endpoint):
         raise RuntimeError('real modules require UART; no configuration was changed')
     if missing_sensor and modules != 'real':
         raise RuntimeError('--missing-sensor requires --modules real; no configuration was changed')
@@ -45,15 +46,16 @@ def run(cli_path, endpoint, modules='mock', missing_sensor=False, sda=8, scl=9, 
         # A new subscription epoch yields a device-time boundary after the
         # action/reboot. Discard queued status older than that sample.
         boundary = stream_frame(['actual_mode'])['timestamp_us']
-        deadline = time.monotonic()+15
-        last = None
-        while time.monotonic() < deadline:
-            last = cli('status')
-            if last['timestamp_us'] >= boundary and bool(last['flags'] & 8) == expected:
-                return
-            time.sleep(.05)
-        raise AssertionError(('dirty status did not reach expected state',expected,boundary,last))
-    try:
+        def status_matches():
+            status = cli('status')
+            return status['timestamp_us'] >= boundary and bool(status['flags'] & 8) == expected
+
+        wait_until(status_matches, ('IMU dirty status', expected, boundary), timeout=15)
+
+    snapshot.temporary = [(type_, 'imu_smoke')]
+    # Calibration refs belong to this new instance. Removing it restores the
+    # original loops-only layout and drops the temporary calibration settings.
+    with preserve_layout(cli, info, snapshot, message='PASS IMU smoke restored original layout and settings'):
         instance = cli('add', type_, 'imu_smoke', sensor['id'])['instance']
         if modules == 'real':
             cli('set', f'{ref("sda_pin")}={sda}', f'{ref("scl_pin")}={scl}', f'{ref("address")}={address}')
@@ -123,15 +125,6 @@ def run(cli_path, endpoint, modules='mock', missing_sensor=False, sda=8, scl=9, 
         assert stream(['valid','actual_mode'])[0:2] == [True, 12]
         print('PASS IMU signals, paused calibration, rejection, SAVE/reboot restore and modes')
         if stack_wait: time.sleep(stack_wait)
-    finally:
-        if instance is not None:
-            cli('disarm'); cli('sub-clear', 0); cli('cmd-clear', 0)
-            cli('remove', type_, instance)
-            cli('set', *(f'{r}={v}' for r,v in zip(refs, settings)))
-            cli.reboot()
-            assert cli('instances') == original
-            assert cli('get', *refs)['typed_values'] == settings
-            print('PASS IMU smoke restored original layout and settings')
 
 
 if __name__ == '__main__':

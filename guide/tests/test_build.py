@@ -228,7 +228,7 @@ class GuideTest(unittest.TestCase):
         )
         self.page(
             '',
-            '<link rel="canonical" href="https://taruntom1.github.io/drivelink_v2/">'
+            '<link rel="canonical" href="https://drivelinkorg.github.io/drivelink_v2/">'
             '<link rel="stylesheet" href="/drivelink_v2/_astro/app.css">'
             '<a href="/drivelink_v2/downloads/#files">Valid</a>'
             '<a href="https://example.com/">External link</a>'

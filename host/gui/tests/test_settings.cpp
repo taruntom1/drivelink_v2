@@ -138,7 +138,10 @@ private slots:
         QVERIFY2(QRegularExpression("^\\d+\\.\\d+\\.\\d+(\\+g[0-9a-f]{7}(\\.dirty)?)?$").match(s.version()).hasMatch(),qPrintable(s.version()));
         QCOMPARE(s.qtVersion(),QString::fromLatin1(qVersion()));
         QVERIFY(!s.compiler().isEmpty());
-        QVERIFY(s.licence().contains("All rights reserved"));
+        QVERIFY(s.licence().contains("Apache License"));
+        QVERIFY(s.licence().contains("Version 2.0"));
+        QVERIFY(s.notice().contains("Copyright 2026 Tarun Tom"));
+        QVERIFY(!s.notice().contains(QLatin1Char('\r')));
         QVERIFY(s.notices().size()>0);
         // LF only, whatever the checkout's line endings (Qt's TextArea drops CR).
         QVERIFY(!s.notices().contains(QLatin1Char('\r')));
@@ -208,7 +211,7 @@ private slots:
         QCOMPARE(notices->property("textFormat").toInt(),int(Qt::PlainText));
         QVERIFY(notices->property("readOnly").toBool());
         QVERIFY(h.item("noticesFrame")->height()>=360);
-        QVERIFY(h.item("licenceText")->property("text").toString().contains("All rights reserved"));
+        QVERIFY(h.item("licenceText")->property("text").toString().contains("Copyright 2026 Tarun Tom"));
         QVERIFY(h.click("copyNotices"));
         QCOMPARE(QGuiApplication::clipboard()->text(),h.settings.notices());
         QVERIFY(h.click("copyVersion"));

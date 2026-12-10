@@ -8,8 +8,8 @@ model snapshots are retained in --report for independent inspection.
 import argparse
 import json
 from pathlib import Path
-import subprocess
-from motor_smoke import Device, preflight
+
+from bench import Device, preflight, run_json
 
 
 def percentile(values, fraction=.95):
@@ -30,11 +30,7 @@ def run(args):
             cli('sub-enable', 0, 'true')
             cli('capture-config', 0, 1, 1024, 512, 'manual', '5:0:256', '5:0:257', '5:0:259')
             cli('capture-arm')
-        result = subprocess.run([args.cli, '--endpoint', args.endpoint, '--json', 'time-sync', str(args.duration)],
-                                capture_output=True, text=True, timeout=args.duration+30)
-        assert result.returncode == 0, (result.returncode, result.stdout[-2000:], result.stderr[-1000:])
-        envelope = json.loads(result.stdout)
-        assert envelope['ok'], envelope
+        envelope, = run_json(args.cli, args.endpoint, 'time-sync', args.duration, timeout=args.duration + 30)
         data = envelope['data']
         Path(args.report).parent.mkdir(parents=True, exist_ok=True)
         Path(args.report).write_text(json.dumps(data, indent=2)+'\n')
@@ -84,7 +80,7 @@ def run(args):
     finally:
         if args.traffic:
             cli('capture-abort');cli('sub-clear',0)
-            cli('reboot');cli.connect()  # clears volatile capture; no saved edits
+            cli.reboot(save=False)  # clears volatile capture; no saved edits
 
 
 if __name__ == '__main__':

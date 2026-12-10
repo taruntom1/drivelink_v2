@@ -75,9 +75,10 @@ WINDOWS = sys.platform == 'win32'
 EXE = '.exe' if WINDOWS else ''
 DEB_FILES = ['/usr/bin/drivelink-gui', '/usr/bin/drivelink-cli', '/usr/bin/drivelink-vdev',
              '/usr/share/doc/drivelink/copyright', '/usr/share/drivelink/THIRD_PARTY_NOTICES.txt',
-             '/usr/share/drivelink/LICENSE.txt', '/usr/share/applications/drivelink.desktop',
+             '/usr/share/drivelink/LICENSE.txt', '/usr/share/drivelink/NOTICE.txt',
+             '/usr/share/applications/drivelink.desktop',
              '/usr/share/doc/drivelink-cli/copyright', '/usr/share/drivelink-cli/THIRD_PARTY_NOTICES.txt',
-             '/usr/share/drivelink-cli/LICENSE.txt']
+             '/usr/share/drivelink-cli/LICENSE.txt', '/usr/share/drivelink-cli/NOTICE.txt']
 
 
 def clean_env():
@@ -98,7 +99,7 @@ def install(setup, directory, log):
                     f'/DIR={directory}', f'/LOG={log}'], check=True, timeout=300)
     gui = directory / 'drivelink-gui.exe'
     for name in ('drivelink-gui.exe', 'drivelink-cli.exe', 'drivelink-vdev.exe',
-                 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt'):
+                 'LICENSE.txt', 'NOTICE.txt', 'THIRD_PARTY_NOTICES.txt'):
         assert (directory / name).is_file(), f'{name} missing after install'
     return gui
 

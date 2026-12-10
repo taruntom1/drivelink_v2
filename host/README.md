@@ -23,11 +23,17 @@ ctest --preset linux
 
 For headless Linux, configure with `cmake --preset linux-no-gui` in the superbuild and build with `cmake --build build/linux-no-gui --parallel`.
 
-Preset binaries are under `host/superbuild/build/<preset>/` in component directories such as `cli/`, `vdev/` and `gui/`. For a manual WSL build, choose a persistent Linux-filesystem build directory to avoid dependency extraction locks on mounted Windows volumes. See the [development guide](../docs/development.md#commands) for toolchain setup, the [validation matrix](../docs/development.md#validation-toolsvalidatepy) for host and installation checks, and the [released package guide](https://taruntom1.github.io/drivelink_v2/reference/packages/) for installation.
+Preset binaries are under `host/superbuild/build/<preset>/` in component directories such as `cli/`, `vdev/` and `gui/`. For a manual WSL build, choose a persistent Linux-filesystem build directory to avoid dependency extraction locks on mounted Windows volumes. See the [development guide](../docs/development.md#commands) for toolchain setup, the [validation matrix](../docs/development.md#validation-toolsvalidatepy) for host and installation checks, and the [released package guide](https://drivelinkorg.github.io/drivelink_v2/reference/packages/) for installation.
 
 ## Verification
 
 The automated host checks exercise discovery, identity, concurrency and transport through vdev. See the [library checks](../docs/development.md#library-checks) for probe commands and serial prerequisites. The read-only `model_probe ENDPOINT` loads and reloads the device snapshot. For integration failures, run `ctest --preset linux -V -R '^host-integration$' --no-tests=error` from the superbuild, substituting the Windows preset as needed.
+
+New smoke scripts use the [bench library](test/bench/README.md) for CLI calls, readiness polling, vdev processes, layout recovery, console capture and evidence. The offline `host-bench-lib` CTest covers the shared helpers.
+
+### HIL pytest harness (`host/test/hil/`)
+
+The [HIL harness](test/hil/README.md) runs the bare-board and virtual-device suite with one set of tests across both targets (`pytest --target vdev|bench`). CTest runs the offline harness checks as `host-hil-harness-unit` and the virtual-device suite as `host-hil-vdev`. For physical bench runs, copy [bench.example.toml](../docs/bench.example.toml) to `bench.local.toml` at the repository root (gitignored); `build/hil/bench.lock` prevents concurrent board access, and tests missing equipment tags, active image mode or pin approvals are reported as deferred rather than silently skipped.
 
 Run the following physical checks from the repository root. Port examples refer to the [bench configuration](../docs/bench.md). For the identity check, use a disarmed device on normal firmware with saved settings and idle groups. The script creates a temporary mock actuator and restores name, layout and settings.
 

@@ -450,7 +450,7 @@
       "id": "check",
       "type": "pickString",
       "description": "Check (docs/development.md, \"Validation\")",
-      "options": ["gen", "guide", "native", "aux-native", "host-win", "installer", "host-linux", "agent", "deb", "apt-repo",
+      "options": ["gen", "hil-unit", "guide", "native", "aux-native", "host-win", "installer", "host-linux", "agent", "deb", "apt-repo",
         "ros", "ros-jazzy", "ros-deb", "ros-deb-install",
         "fw", "fw-nolog", "fw-hil-app", "aux-s3", "fw-package"]
     },

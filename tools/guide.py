@@ -23,9 +23,9 @@ import version
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / 'guide'
 OUT = ROOT / 'build/guide'
-PROJECT = 'https://github.com/taruntom1/drivelink_v2'
+PROJECT = 'https://github.com/drivelinkorg/drivelink_v2'
 BASE = '/drivelink_v2/'
-PAGES_URL = 'https://taruntom1.github.io' + BASE.rstrip('/')
+PAGES_URL = 'https://drivelinkorg.github.io' + BASE.rstrip('/')
 KEY = 'drivelink-archive-keyring.asc'
 FINGERPRINT = ROOT / 'packaging/apt/FINGERPRINT'
 APT_PATHS = {'dists', 'pool', KEY}
