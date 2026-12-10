@@ -38,11 +38,11 @@ class CompleteReleaseTest(unittest.TestCase):
         self.debs = tag_release_debs()
         for release, distro in (('24.04', 'jazzy'), ('26.04', 'lyrical')):
             for arch in ('amd64', 'arm64'):
-                for suffix in ('', '-protocol', '-hardware', '-bringup'):
+                for suffix in ('', '-protocol', '-hwcaps', '-hardware', '-bringup'):
                     self.debs.append(make_deb(f'ros-{distro}-drivelink{suffix}', f'0.1.0~ubuntu{release}', arch))
 
-    def test_complete_release_includes_all_26_assets(self):
-        self.assertEqual(len(self.debs), 26)
+    def test_complete_release_includes_all_30_assets(self):
+        self.assertEqual(len(self.debs), 30)
         apt_repo.check_complete(self.debs)
 
     def test_correct_count_cannot_mask_a_wrong_distro(self):
@@ -50,9 +50,9 @@ class CompleteReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(RepoError, 'resolute arm64: missing .*lyrical.*unexpected .*jazzy'):
             apt_repo.check_complete([*self.debs[:-1], wrong])
 
-    def test_complete_amd64_only_includes_13_assets(self):
+    def test_complete_amd64_only_includes_15_assets(self):
         amd64 = [deb for deb in self.debs if deb.arch == 'amd64']
-        self.assertEqual(len(amd64), 13)
+        self.assertEqual(len(amd64), 15)
         apt_repo.check_complete(amd64, arches=('amd64',))
 
     def test_complete_amd64_only_fails_when_missing_package(self):

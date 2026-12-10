@@ -47,3 +47,25 @@ shared by firmware, the host (`libdrivelink` solver), `vdev`, and aux targets.
 python tools/hwcaps/gen.py            # regenerate registry, MCU and board tables and docs/boards/
 python tools/hwcaps/gen.py --check    # verify generated files are current (runs in `gen`)
 ```
+
+`gen/type_needs.hpp` (the pin function each `gpio` param of a module type
+needs, its peripheral groups and its frequency param) comes from
+`protocol/defs/` through `tools/gen/gen.py`, so hwcaps needs no protocol
+dependency.
+
+## Consumers and packaging
+
+- Firmware core: `CoreConfig::board` (the S3 devkit on the ESP32-S3 target)
+  decides which pins a layout and the serial link may use
+  (`isModulePinAllowed`, `isLinkPinAllowed`); the BNO055 bus checks its port
+  and pins on it. IDF builds it as the `hwcaps` component
+  (`EXTRA_COMPONENT_DIRS`); native builds add it through
+  `firmware/components/native.cmake` unless the caller already did.
+- `libdrivelink` links it PUBLIC (`find_dependency(drivelink_hwcaps)` in its
+  package config); the host superbuild adds it beside `protocol/`.
+- `aux_controller/test/native` builds it with `-Werror -pedantic-errors` and
+  checks the aux devkit board files against the generated aux boards.
+- ROS: the `drivelink_hwcaps` package ([package.xml](package.xml)), built
+  before `drivelink` by `tools/ros_check.sh` and `tools/package_ros.py`.
+- The STM32 tables derive from STM32_open_pin_data (BSD-3-Clause), listed in
+  the firmware, host and GUI third-party notices.

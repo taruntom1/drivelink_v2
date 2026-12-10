@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>drivelink_hwcaps</name><version>0.3.2</version>
+  <description>DriveLink hardware capabilities: MCU and board pin tables and the resource checker.</description>
+  <maintainer email="taruntom1@users.noreply.github.com">DriveLink maintainers</maintainer>
+  <license>Apache-2.0</license><buildtool_depend>cmake</buildtool_depend>
+  <export><build_type>cmake</build_type></export>
+</package>

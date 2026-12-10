@@ -22,6 +22,7 @@ TLSF allocator (ESP-IDF heap)                ESP-IDF v5.5.2                 BSD-
 SD/MMC driver (ESP-IDF sdmmc, from OpenBSD)  ESP-IDF v5.5.2                 ISC
 Xtensa HAL and headers                       ESP-IDF v5.5.2                 MIT
 GCC runtime (libgcc, libstdc++)              14.2.0 (esp-14.2.0_20251107)   GPL-3.0-or-later WITH GCC-exception-3.1
+STM32_open_pin_data                          STM32CubeMX-DB.6.0.190         BSD-3-Clause
 
 
 Components
@@ -90,6 +91,16 @@ Components
    Compiler runtime of the Xtensa toolchain, linked into the firmware. The GCC
    Runtime Library Exception permits distribution with software under other
    licenses.
+
+9. STM32_open_pin_data STM32CubeMX-DB.6.0.190
+   License: BSD-3-Clause
+   Copyright: Copyright (c) 2020, STMicroelectronics
+   Source: https://github.com/STMicroelectronics/STM32_open_pin_data/tree/45c04599e2e0a788c5ed9b6218dc5a28a36041f7
+   License text: [BSD-3-Clause] in the appendix
+
+   The STM32 pin and alternate-function tables of the hwcaps library, linked
+   into this firmware, are generated from its XML files
+   (vendor/stm32_open_pin_data).
 
 
 Appendix: license texts

@@ -148,6 +148,29 @@ Deviation from design: enum string helpers are named `nameOf(...)` rather than
 `toString(...)` to avoid doctest ADL collisions, and `STM32H723VGTx`
 `_C`-suffixed pins (`PC2_C`, `PC3_C`) normalize to `PC2`/`PC3`.
 
+**M3b (`hwcaps` boards, type needs, S3 switch-over, packaging).** Board YAML
+in `hwcaps/defs/boards/` for the S3 devkit, the two aux devkits and the WeAct
+MiniSTM32H723, generated into `hwcaps/boards/`, `gen/boards.hpp`
+(`kAllBoards`, `findBoard()`) and the pin tables in
+[docs/boards/](../../docs/boards/README.md). `Board` gained the LED polarity
+and the external flash. `protocol/defs/` gpio params carry a pin `function`
+(and `group`, and a `frequency` param per type), emitted into
+`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp` (`findTypeNeeds()`); they
+enter the descriptor hash (now `0x0EC34DF7`) and stay off the wire. The S3
+core checks pins on `CoreConfig::board` (`isModulePinAllowed`,
+`isLinkPinAllowed`, a 256-bit `PinSet` of link pins) and `gpio_policy.hpp`
+is gone; the BNO055 bus checks its pins and port on the board. `libdrivelink`
+links `drivelink::hwcaps` PUBLIC, `aux-native` builds it strictly, and the
+`drivelink_hwcaps` ROS package and the STM32_open_pin_data notices ship. See
+the [hwcaps README](../../hwcaps/README.md), the
+[definitions keys](../../docs/protocol/definitions.md) and the
+[checklist](phase-m3b.md). Known limits: only `kReserved` and `kLinkOnly`
+refuse pins; `kStrap`, `kUnsafeAtReset`, functions, units and frequencies are
+not checked on the device yet (M4b1). Deviations: the board YAML lives in
+`hwcaps/defs/boards/` (beside `defs/mcus/`), the type pages show a "Pin
+needs" table rather than a column, and the bench inventory reads the
+generated `docs/boards/esp32s3_devkit.md` table.
+
 ## Notes for later phases
 
 - **All phases.** Nothing in the repo may be named `aux`, with or without
@@ -201,20 +224,6 @@ Deviation from design: enum string helpers are named `nameOf(...)` rather than
   `firmware/components/motor_hal`, `rotary_encoder_hal`, `servo_hal`,
   `rtos_util`, `pid`, `cascade` and `velocity_estimator`. Moved paths must
   be updated there, and `aux-s3` is in the gate.
-- **M3b.** The ESP32-S3 pins today: GPIO 0–48, none at 22–25; reserved 19/20
-  (USB) and 26–37 (flash and PSRAM); UART0 on 43/44 is never a module pin
-  (`core/gpio_policy.hpp`). The S3 board's YAML must reproduce exactly this
-  allowed set, or M3b stops being behaviour-neutral.
-- **M3b.** Agreed WeAct MiniSTM32H723 board overlay: reserve only
-  soldered/system pins (HSE `PH0`/`PH1`, LSE `PC14`/`PC15`, SWD `PA13`/`PA14`,
-  USB `PA11`/`PA12`, SPI1 flash `PB3`/`PB4`/`PD6`/`PD7`, OSPI1 flash
-  `PB2`/`PB6`/`PD11`–`PD13`/`PE2`, LED `PE3`, User Key `PC13`); keep TFT LCD
-  (`PE10`–`PE14`), MicroSD (`PC8`–`PC12`, `PD2`), and 14 DCMI header pins usable
-  with `BoardUsed` + labels, and flag `PA15` `UnsafeAtReset`. Add
-  `STM32_open_pin_data` (BSD-3-Clause) to `firmware/targets/esp32s3/notices/notices.json`,
-  `host/notices/notices.json`, and `host/gui/notices/notices.json` when S3 and
-  host link `hwcaps`, and build `hwcaps` under strict C++20 without extensions
-  in `aux-native`.
 - **M3, M4b2.** The aux model being replaced:
   - `aux_common::Board` (`aux_controller/common/include/drivelink/aux_common/board.hpp`)
     with `checkBoard()` and `checkConfigure()`;
@@ -227,9 +236,9 @@ Deviation from design: enum string helpers are named `nameOf(...)` rather than
   - describe walks the whole `defs::kTypeTable` in
     `core/src/command_service.cpp`, and `tools/gen/descriptor_hash.py`
     gives one hash for every build;
-  - pins are checked through a `uint64_t` mask in
-    `core/src/layout_validation.cpp` (`checkPins`), and the gpio flag rules
-    are in `tools/gen/model.py` (`GPIO_NONE = 0xFF`);
+  - pins are checked on `CoreConfig::board` in
+    `core/src/layout_validation.cpp` (`checkPins`, M3b), and the gpio flag
+    rules are in `tools/gen/model.py` (`GPIO_NONE = 0xFF`);
   - the loop `core` enum is in `protocol/defs/loop.yaml` and
     `core/include/core/loop_instance.hpp` (`LoopCore`);
   - the default link pins 43/44 appear in `protocol/defs/system.yaml` and
@@ -260,6 +269,17 @@ Deviation from design: enum string helpers are named `nameOf(...)` rather than
   (`protocol/include/drivelink/protocol/aux_link/channels.hpp`, the aux
   devkit board files, `configure_check.cpp`): in M4b1 that planner passes
   its pick to the pools, and M4b2 removes it.
+- **M4b1.** From M3b: the device checks only `kReserved` and `kLinkOnly`.
+  The checker must start refusing outputs on `kUnsafeAtReset` pins (S3 straps
+  0, 3, 45 and 46; WeAct `PA15`) and check `type_needs.hpp` functions, groups
+  and frequencies; that changes S3 behaviour, so the S3 bench pin tests and
+  `test_core_layout`'s refusal cases need review. `validBusConfig()`
+  (`mod_imu_bno055/src/bus.cpp`) already resolves the I2C unit from the
+  board. The S3 default layout goes into `esp32s3_devkit.yaml` (D-83).
+- **M4b2.** The aux devkit boards exist as hwcaps YAML
+  (`esp32s3_aux_devkit_{spi,i2c}.yaml`) and `aux-native` checks them against
+  the board files (`test_s3_target.cpp`); M4b2 replaces the board files with
+  them. The `aux_*` pin types still lack `function` keys.
 - **M4c, M5.** The A3 stack gate reads stack marks from COM4 with
   `diag.stack_log_s` at 1 s (`docs/bench.md`, `host/test/bench/console.py`),
   and `test_loop_affinity.py` reads placement from the console. Both move to

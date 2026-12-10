@@ -5,7 +5,7 @@
     python tools/release.py 0.2.2 --validate full
     python tools/release.py 0.2.2 --dry-run
 
-Updates VERSION and the four package.xml files, checks version consistency,
+Updates VERSION and the five package.xml files, checks version consistency,
 runs the selected local validation (gen by default), commits, creates the
 annotated tag v<version>, and pushes main and the tag to origin. CI then runs
 every check on the tag and publishes the GitHub Release, apt repository, and

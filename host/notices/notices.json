@@ -83,6 +83,18 @@
       ],
       "note": "Header-only; finds and advertises agents on the local network (compiled into libdrivelink, so into drivelink-cli, and into drivelink-agent).",
       "dll_patterns": []
+    },
+    {
+      "name": "STM32_open_pin_data",
+      "version": "STM32CubeMX-DB.6.0.190",
+      "license": "BSD-3-Clause",
+      "copyright": "Copyright (c) 2020, STMicroelectronics",
+      "url": "https://github.com/STMicroelectronics/STM32_open_pin_data/tree/45c04599e2e0a788c5ed9b6218dc5a28a36041f7",
+      "license_files": [
+        "../gui/notices/licenses/BSD-3-Clause.txt"
+      ],
+      "note": "The STM32 pin and alternate-function tables of the hwcaps library are generated from its XML files (vendor/stm32_open_pin_data); compiled into libdrivelink and so into drivelink-cli, drivelink-vdev, drivelink-agent and drivelink-gui.",
+      "dll_patterns": []
     }
   ]
 }

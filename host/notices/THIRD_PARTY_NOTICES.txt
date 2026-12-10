@@ -13,14 +13,15 @@ and NOTICE.txt). Third-party components keep their own licenses.
 Summary
 -------
 
-Component      Version                        License
-Asio           1.30.2                         BSL-1.0
-nlohmann JSON  3.11.3                         MIT
-rapidyaml      0.16.0                         MIT
-c4core         0.6.0                          MIT
-fast_float     8.2.10                         MIT
-debugbreak     bundled with rapidyaml 0.16.0  BSD-2-Clause
-mjansson/mdns  1.4.3                          Unlicense
+Component            Version                        License
+Asio                 1.30.2                         BSL-1.0
+nlohmann JSON        3.11.3                         MIT
+rapidyaml            0.16.0                         MIT
+c4core               0.6.0                          MIT
+fast_float           8.2.10                         MIT
+debugbreak           bundled with rapidyaml 0.16.0  BSD-2-Clause
+mjansson/mdns        1.4.3                          Unlicense
+STM32_open_pin_data  STM32CubeMX-DB.6.0.190         BSD-3-Clause
 
 
 Components
@@ -84,6 +85,17 @@ Components
 
    Header-only; finds and advertises agents on the local network (compiled into
    libdrivelink, so into drivelink-cli, and into drivelink-agent).
+
+8. STM32_open_pin_data STM32CubeMX-DB.6.0.190
+   License: BSD-3-Clause
+   Copyright: Copyright (c) 2020, STMicroelectronics
+   Source: https://github.com/STMicroelectronics/STM32_open_pin_data/tree/45c04599e2e0a788c5ed9b6218dc5a28a36041f7
+   License text: [BSD-3-Clause] in the appendix
+
+   The STM32 pin and alternate-function tables of the hwcaps library are
+   generated from its XML files (vendor/stm32_open_pin_data); compiled into
+   libdrivelink and so into drivelink-cli, drivelink-vdev, drivelink-agent and
+   drivelink-gui.
 
 
 Appendix: license texts
@@ -256,3 +268,19 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 
 For more information, please refer to <http://unlicense.org>
+
+
+[BSD-3-Clause]
+==============
+
+Copyright (c) <year> <owner>.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
