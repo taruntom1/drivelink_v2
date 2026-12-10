@@ -1,6 +1,6 @@
 # M2a — Shared FreeRTOS backend, host link and identity
 
-Next: Open the draft PR into `main` and link it from status.
+Next: Done. M2a is in review in [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226).
 
 M1 merged in [#225](https://github.com/drivelinkorg/drivelink_v2/pull/225).
 M2a prepares the S3 firmware to support another target with the same OS
@@ -43,7 +43,7 @@ and unchanged moves. Difficulty 8, importance 9. M2b is estimated at
   under the shared bench lock. Follow the [bench rules](../../docs/bench.md)
   for any pin work. Verify the normal image, restored layout and disarm.
   Log results or record the blocker, pass criteria and later phase.
-- [ ] Record the handoff and open a draft PR into `main`. CI is the merge
+- [x] Record the handoff and open a draft PR into `main`. CI is the merge
   gate. Include local Windows and bench evidence in the PR.
 
 ## References verified during planning
