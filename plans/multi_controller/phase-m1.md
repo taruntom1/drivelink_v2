@@ -1,6 +1,6 @@
 # M1 — ESP32-S3 project move
 
-Next: Finish validation of affected-path selection and the private nightly interface.
+Next: Run the bare ESP32-S3 suite with the relocated build.
 
 M0 and the CI-gate PR are merged. M1 is a behavior-neutral move under D-5,
 D-51 and D-76. Estimated size is 400–700 edited lines, excluding unchanged
@@ -20,7 +20,7 @@ moves. Difficulty 5, importance 8.
 - [x] Move the project, make its CMake dependencies explicit and update
   validation, packaging, developer, version and debugger entry points. Run
   the normal, no-log, UART HIL app and package checks on Windows.
-- [ ] Update affected-path selection, VS Code and the current instructions.
+- [x] Update affected-path selection, VS Code and the current instructions.
   Verify the relocated target, shared components, UART HIL app and private
   nightly entry point with `gen`, `hil-unit` and the selection tests.
 - [ ] Compare clean normal images at the same app version and ESP-IDF release.
@@ -42,3 +42,7 @@ moves. Difficulty 5, importance 8.
   data and relocation differences came from two ESP-IDF build descriptors
   and three HAL assertion source paths. The longer strings shifted linked
   read-only data and its address references.
+- Windows `gen` and `hil-unit` passed. The affected-path tests cover the
+  moved startup, partition and config files, shared components, UART HIL
+  app and notices. The HIL test exercises the private nightly command and
+  its busy receipt without opening the bench ports.
