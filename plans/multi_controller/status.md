@@ -12,7 +12,7 @@ sub-phases gets one row per sub-phase.
 
 | Phase | Scope | State | PR |
 |---|---|---|---|
-| M0 | Plans: findings, decisions, design, roadmap, status, `/multi-phase` skill | in review | |
+| M0 | Plans: findings, decisions, design, roadmap, status, `/multi-phase` skill | in review | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
 | M1 | S3 project move and symmetric check names | planned | |
 | M2 | Platform layer on the S3 (behaviour-neutral) | planned | |
 | M3 | `hwcaps`: library, generators, boards | planned | |
