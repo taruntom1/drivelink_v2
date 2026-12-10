@@ -20,3 +20,19 @@ ESP32-S3 SPI master for aux links. Each node claims one configured CS slot.
 | 0x0008 | `boot0` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | Optional shared BOOT0 output, held low. |
 | 0x0009 | `spi_mode` | u8 |  | 0 .. 3 | 0 | reboot_required, persist |  |
 | 0x000A | `clock_hz` | u32 | Hz | 1000000 .. 60000000 | 10000000 | reboot_required, persist |  |
+
+## Pin needs
+
+What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
+Pins of one group share one peripheral unit.
+
+| Param | Function | Group |
+|---|---|---|
+| `sclk` | `spi_sclk` | bus |
+| `mosi` | `spi_mosi` | bus |
+| `miso` | `spi_miso` | bus |
+| `cs0` | `gpio_out` |  |
+| `cs1` | `gpio_out` |  |
+| `cs2` | `gpio_out` |  |
+| `cs3` | `gpio_out` |  |
+| `boot0` | `gpio_out` |  |

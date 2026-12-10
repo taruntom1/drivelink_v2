@@ -14,9 +14,9 @@ KNOWN_TAGS = frozenset({'bare', 'console', 'aux-pair', 'fixture', 'imu', 'motor'
 DEFAULT_INVENTORY_PATH = Path('bench.local.toml')
 _DEVICE_ID_RE = re.compile(r'^[0-9a-fA-F]{12}$')
 _MAX_GPIO = 48
-# Mirrors firmware/components/core/include/core/gpio_policy.hpp: pins no module
-# may claim (nonexistent 22-25, USB 19-20, flash/PSRAM 26-37, UART0 43-44).
-# A unit test keeps the two in step.
+# Mirrors the S3 devkit's board table (hwcaps/defs/boards/esp32s3_devkit.yaml,
+# docs/boards/esp32s3_devkit.md): pins no module may claim (nonexistent 22-25,
+# USB 19-20, flash/PSRAM 26-37, UART0 43-44). A unit test keeps the two in step.
 RESERVED_GPIOS = frozenset({19, 20, *range(22, 38), 43, 44})
 
 
@@ -140,7 +140,7 @@ def _require_gpio(value: object, ctx: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= _MAX_GPIO:
         raise ValueError(f'{ctx}: expected GPIO integer 0..{_MAX_GPIO}')
     if value in RESERVED_GPIOS:
-        raise ValueError(f'{ctx}: GPIO {value} is reserved by the firmware GPIO policy (core/gpio_policy.hpp)')
+        raise ValueError(f'{ctx}: GPIO {value} is not a module pin of the S3 devkit (docs/boards/esp32s3_devkit.md)')
     return value
 
 

@@ -1346,10 +1346,16 @@ class AffectedTest(unittest.TestCase):
         self.assertEqual(checks, ['gen', 'aux-native'])
         self.assertEqual(self.running(jobs), {'native-tests'})
 
-    def test_hwcaps_changes_select_native(self):
-        checks, jobs, _ = self.change('hwcaps/src/checker.cpp')
-        self.assertEqual(checks, ['gen', 'native'])
-        self.assertEqual(self.running(jobs), {'native-tests'})
+    def test_hwcaps_changes_reach_everything_that_links_it(self):
+        # Core checks pins on the hwcaps board, libdrivelink links it and the
+        # ROS packages ship it; the aux native tests build it strictly.
+        checks, _, _ = self.change('hwcaps/src/checker.cpp')
+        for name in ('native', 'aux-native', 'host-win', 'host-linux', 'agent', 'deb', 'ros', 'ros-deb',
+                     'ros-deb-install', 'fw-s3', 'fw-nolog'):
+            self.assertIn(name, checks)
+        self.assertNotIn('guide', checks)
+        self.assertNotIn('fw-s3-hil-app', checks)
+        self.assertNotIn('aux-s3', checks)
 
     def test_aux_test_support_also_selects_native(self):
         # DriveLink's aux link node is tested against the aux test harness in

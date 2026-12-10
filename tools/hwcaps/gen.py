@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate hwcaps C++ registry and MCU tables from hwcaps/defs/ and vendor/.
+"""Generate hwcaps C++ registry, MCU and board tables and the board pin docs
+from hwcaps/defs/ and vendor/.
 
 Usage:
   python tools/hwcaps/gen.py           regenerate
@@ -18,13 +19,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import emit_cpp  # noqa: E402
+import emit_docs  # noqa: E402
 import model  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DEFS = ROOT / "hwcaps" / "defs"
 DEFAULT_VENDOR = ROOT / "vendor"
 
-OWNED = ((emit_cpp.GEN_MCUS_DIR, "mcu_*.cpp"),)
+OWNED = (
+    (emit_cpp.GEN_MCUS_DIR, "mcu_*.cpp"),
+    (emit_cpp.GEN_BOARDS_DIR, "board_*.cpp"),
+    (emit_docs.GEN_DOCS_DIR, "*.md"),
+)
 
 
 def normalize(text: str) -> str:
@@ -46,6 +52,16 @@ def generate(defs_dir: Path, vendor_dir: Path) -> dict[str, str]:
     }
     for mcu in defs["mcus"]:
         outputs[f"{mcus_dir}/{emit_cpp.mcu_source_name(mcu)}"] = emit_cpp.gen_mcu_source(mcu)
+
+    boards = defs["boards"]
+    mcus = {m["name"]: m for m in defs["mcus"]}
+    board_values = {e["name"]: e["value"] for e in defs["registry"]["board_ids"]}
+    outputs[f"{inc}/boards.hpp"] = emit_cpp.gen_boards_header(boards)
+    docs = emit_docs.GEN_DOCS_DIR
+    outputs[f"{docs}/README.md"] = emit_docs.gen_index(boards, mcus, board_values)
+    for b in boards:
+        outputs[f"{emit_cpp.GEN_BOARDS_DIR}/{emit_cpp.board_source_name(b)}"] = emit_cpp.gen_board_source(b)
+        outputs[f"{docs}/{emit_docs.board_doc_name(b)}"] = emit_docs.gen_board_doc(b, mcus[b["mcu"]], board_values[b["name"]])
     return outputs
 
 

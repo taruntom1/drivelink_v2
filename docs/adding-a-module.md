@@ -72,7 +72,9 @@ never renumber or reuse it.
       ([firmware/CLAUDE.md](../firmware/CLAUDE.md), "Real-time paths").
 - [ ] Allocate and claim hardware (pins, pools, buses) only in `start()`, bind
       first and take hardware last, and release everything in the destructor.
-      GPIO params go through the core's pin policy.
+      GPIO params go through the core's pin check (the board's module pins,
+      [docs/boards/](boards/README.md)), and each needs a `function` in its
+      definition ([definitions](protocol/definitions.md)).
 - [ ] If one instance can allocate more than `kModuleRamBytes` (object,
       buffers and driver handles), declare its allowance in
       [ModuleType](../firmware/components/core/include/core/module_type.hpp).

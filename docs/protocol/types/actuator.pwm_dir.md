@@ -20,3 +20,15 @@ Type id `0x21`. Loops: realtime. On the core's emergency-stop list (as an actuat
 |---|---|---|---|---|---|---|---|
 | 0x0100 | `applied_duty` | f32 |  |  |  |  | Duty written to the driver after the force gate and the cap, before invert. |
 | 0x0101 | `forced` | bool |  |  |  |  | The output is forced low (disarmed, monitor stop or driver fault). |
+
+## Pin needs
+
+What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
+Pins of one group share one peripheral unit.
+
+| Param | Function | Group |
+|---|---|---|
+| `pwm_pin` | `motor_pwm` |  |
+| `dir_pin` | `gpio_out` |  |
+
+`pwm_freq_hz` sets the PWM frequency; pins on a shared timer must agree on it.

@@ -3,7 +3,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/DriveLinkVersion.cmake)
 project(drivelink_hardware VERSION ${DRIVELINK_VERSION} LANGUAGES CXX)
 
 # The ros2_control plugin for a DriveLink device behind drivelink-agent
-# (README.md). Built with colcon beside drivelink_protocol and drivelink.
+# (README.md). Built with colcon beside drivelink_protocol, drivelink_hwcaps and drivelink.
 find_package(ament_cmake REQUIRED)
 find_package(drivelink REQUIRED)
 find_package(hardware_interface REQUIRED)

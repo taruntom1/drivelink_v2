@@ -44,11 +44,12 @@ SafeModeDecision countBoot();
 
 /// Stage (a), second half, after NVS is up: loads the newest complete
 /// generation and decides the link (`bootLink()`; a saved trial is deferred in
-/// safe mode and on an unconfirmed OTA image). `store` must outlive the core.
-BootPlan loadBoot(core_os::KvStore &store, SafeModeDecision safe);
+/// safe mode and on an unconfirmed OTA image). A saved link that is not valid
+/// on `board` reads as missing. `store` must outlive the core.
+BootPlan loadBoot(core_os::KvStore &store, SafeModeDecision safe, const drivelink::hwcaps::Board &board);
 
 /// Stage (a): both halves.
-BootPlan prepareBoot(core_os::KvStore &store);
+BootPlan prepareBoot(core_os::KvStore &store, const drivelink::hwcaps::Board &board);
 
 /// The saved value of every system item, by item index of `type` (the default
 /// where nothing is saved): what the next boot runs if nothing changes.

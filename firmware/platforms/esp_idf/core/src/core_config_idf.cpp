@@ -21,6 +21,7 @@ constexpr size_t kAfterCoreExtra = 4096;
 CoreConfig coreConfigFromKconfig()
 {
     CoreConfig cfg;
+    cfg.board = &drivelink::hwcaps::kBoardEsp32s3Devkit; // the only S3 main board so far
     cfg.group_entries_cap = drivelink::protocol::core_wire::groupEntryCapacity(CONFIG_UART_COMM_MAX_PAYLOAD, kMaxGroupEntries);
     cfg.capture_refs_cap = drivelink::protocol::core_wire::captureRefCapacity(CONFIG_UART_COMM_MAX_PAYLOAD, kMaxCaptureRefs);
     cfg.ram.stream_slot_bytes = drivelink::link::Link::streamSlotBytes(0);

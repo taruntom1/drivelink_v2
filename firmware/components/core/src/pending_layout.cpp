@@ -245,7 +245,7 @@ Status PendingLayout::checkLink(const std::vector<uint32_t> &before_system) cons
     if (now.tx_pin == now.rx_pin) {
         return Status::fail(Result::InvalidArgument, Detail::GpioConflict, kSystemKey);
     }
-    if (!linkValid(now, m_config.link_pin_mask)) {
+    if (!linkValid(now, *m_config.board)) {
         return Status::fail(Result::InvalidArgument, Detail::GpioNotAllowed, kSystemKey);
     }
     for (const PendingEntry &e : m_entries) {

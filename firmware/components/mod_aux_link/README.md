@@ -131,7 +131,7 @@ aux backend on one channel of the node their `node` ref names. They have their
 twins' items with the same ids and names (so `controller.cascade_pid`, ROS
 joints and the Tune page find them alike), plus `node`; their pin params are
 plain u8 in the aux's own numbering (its HELLO), 255 unset, checked by the aux
-at CONFIGURE, not by DriveLink's pin policy. The motor and encoder are
+at CONFIGURE, not by DriveLink's board pin check. The motor and encoder are
 `realtime: required`, so their node's bus must be real-time; the servo runs on
 any.
 

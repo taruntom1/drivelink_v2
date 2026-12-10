@@ -116,10 +116,10 @@ TEST_CASE("Core::boot runs once, before start")
         core::Core c(testConfig());
         REQUIRE(c.init(kTypes).ok());
         CHECK(c.start().detail == Detail::NotAtBoot);
-        REQUIRE(c.boot(core::prepareBoot(store)).ok());
+        REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
         REQUIRE(c.start().ok());
         CHECK(c.isRunning());
-        const core::Status st = c.boot(core::prepareBoot(store));
+        const core::Status st = c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit));
         CHECK(st.result == Result::Busy);
         CHECK(st.detail == Detail::NotAtBoot);
         c.stop();
@@ -128,5 +128,5 @@ TEST_CASE("Core::boot runs once, before start")
     }
     core::Core c(testConfig());
     REQUIRE(bootCore(c, store).ok());
-    CHECK(c.boot(core::prepareBoot(store)).detail == Detail::NotAtBoot);
+    CHECK(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).detail == Detail::NotAtBoot);
 }

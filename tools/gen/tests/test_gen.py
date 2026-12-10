@@ -312,8 +312,9 @@ class DescriptorHash(TempCase):
             ("fixture.full.yaml", "testgen: true", "testgen: false"),
             ("system.yaml", "default: 50", "default: 60"),
             ("fixture.wired.yaml", "ref: actuator, ref_order: after", "ref: actuator"),
-            ("fixture.wired.yaml", "name: pin_a, type: u8, flags: [reboot_required], gpio: true",
+            ("fixture.wired.yaml", "function: gpio_in, name: pin_a, type: u8, flags: [reboot_required], gpio: true",
              "name: pin_a, type: u8, flags: [reboot_required]"),
+            ("fixture.wired.yaml", "function: gpio_in, name: pin_a", "function: gpio_out, name: pin_a"),
             ("system.yaml", "unit: s}", "unit: ms}"),
             ("fixture.estop.yaml", "emergency_stop: true\n", ""),
         ]
@@ -538,7 +539,7 @@ class GpioAndRefOrder(TempCase):
         self.assertEqual(items["actuator"]["ref"], "actuator")
 
     def test_gpio_false_is_a_plain_param(self) -> None:
-        self.mutate(self.WIRED, "name: pin_a, type: u8, flags: [reboot_required], gpio: true",
+        self.mutate(self.WIRED, "function: gpio_in, name: pin_a, type: u8, flags: [reboot_required], gpio: true",
                     "name: pin_a, type: u8, flags: [reboot_required], gpio: false, max: 40")
         self.assertEqual(self.wired_items()["pin_a"]["flags"], ["reboot_required", "persist"])
 
@@ -572,6 +573,21 @@ class GpioAndRefOrder(TempCase):
              "ref_order must be one of before, after"),
             ("ref_order on a signal", w, "name: output, type: f32}", "name: output, type: f32, ref_order: after}",
              "unknown key 'ref_order'"),
+            ("gpio without a function", w, "function: gpio_in, name: pin_a", "name: pin_a",
+             "a gpio param needs 'function'"),
+            ("unknown function", w, "function: gpio_in, name: pin_a", "function: laser, name: pin_a",
+             "a gpio param needs 'function'"),
+            ("function on a plain param", w, "name: gain, type: f32,", "name: gain, type: f32, function: gpio_out,",
+             "'function' and 'group' are only for a gpio param"),
+            ("group on a gpio function", w, "function: gpio_in, name: pin_a", "function: gpio_in, group: g, name: pin_a",
+             "'group' is only for a peripheral function"),
+            ("group of one", w, "function: gpio_in, name: pin_a", "function: encoder_a, group: enc, name: pin_a",
+             "group 'enc' has one pin"),
+            ("frequency on an f32", w, "name: gain, type: f32,", "name: gain, type: f32, frequency: true,",
+             "'frequency' is only for a u16 or u32 param flagged reboot_required"),
+            ("frequency without a PWM pin", w, "name: gain, type: f32, min: 0, max: 100, default: 1}",
+             "name: gain, type: u32, min: 0, max: 100, default: 1, flags: [reboot_required], frequency: true}",
+             "'frequency' needs a motor_pwm or servo_pwm gpio param"),
         ]
         for label, file, old, new, expected in cases:
             with self.subTest(label):
@@ -579,6 +595,45 @@ class GpioAndRefOrder(TempCase):
                 shutil.copytree(FIXTURES, self.defs)
                 self.mutate(file, old, new)
                 self.assertSpecError(file, expected)
+
+
+class PinNeeds(TempCase):
+    WIRED = "fixture.wired.yaml"
+
+    def test_function_names_match_hwcaps(self) -> None:
+        import ast
+
+        src = (HERE.parents[1] / "hwcaps" / "emit_cpp.py").read_text(encoding="utf-8")
+        fn_cpp = next(
+            ast.literal_eval(node.value)
+            for node in ast.parse(src).body
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "FN_CPP" for t in node.targets)
+        )
+        self.assertEqual(set(model.PIN_FUNCTIONS), set(fn_cpp) - {"none"})
+
+    def test_generated(self) -> None:
+        w = self.WIRED
+        self.mutate(w, "function: gpio_in, name: pin_a", "function: encoder_a, group: enc, name: pin_a")
+        self.mutate(w, "function: gpio_in, name: pin_b", "function: encoder_b, group: enc, name: pin_b")
+        code, _, err = self.run_gen()
+        self.assertEqual(code, 0, err)
+        t = self.read("hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp")
+        self.assertIn("{0x0010U, PinFunction::EncoderA, 1U}, // pin_a", t)
+        self.assertIn("{0x0011U, PinFunction::EncoderB, 1U}, // pin_b", t)
+        self.assertIn("{0x06U, type_needs_detail::kFixtureWired, kNoParam}, // fixture.wired", t)
+        doc = self.read("docs/protocol/types/fixture.wired.md")
+        self.assertIn("| `pin_a` | `encoder_a` | enc |", doc)
+
+    def test_frequency(self) -> None:
+        w = self.WIRED
+        self.mutate(w, "function: gpio_in, name: pin_a", "function: motor_pwm, name: pin_a")
+        self.mutate(w, "name: gain, type: f32, min: 0, max: 100, default: 1}",
+                    "name: gain, type: u32, min: 0, max: 100, default: 1, flags: [reboot_required], frequency: true}")
+        code, _, err = self.run_gen()
+        self.assertEqual(code, 0, err)
+        t = self.read("hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp")
+        self.assertIn("{0x06U, type_needs_detail::kFixtureWired, 0x0020U}, // fixture.wired", t)
+        self.assertIn("`gain` sets the PWM frequency", self.read("docs/protocol/types/fixture.wired.md"))
 
 
 class EmergencyStop(TempCase):
@@ -666,7 +721,7 @@ class SystemType(TempCase):
             ("reboot_required, read_only", "flags: [reboot_required]}", "flags: [reboot_required, read_only]}",
              "a reboot_required system param must persist"),
             ("gpio", "type: u16, min: 1, max: 100, default: 10, flags: [reboot_required]}",
-             "type: u8, gpio: true, flags: [reboot_required]}", "'gpio' is not allowed on a system item"),
+             "type: u8, gpio: true, function: gpio_out, flags: [reboot_required]}", "'gpio' is not allowed on a system item"),
             ("ref", "type: u16, min: 1, max: 100, default: 10, flags: [reboot_required]}",
              "type: u32, ref: fixture, flags: [reboot_required]}", "'ref' is not allowed on a system item"),
         ]

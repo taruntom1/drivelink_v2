@@ -68,7 +68,7 @@ struct Safety {
         std::strcpy(layout[4].label, "sensor");
         REQUIRE(core::persist::saveConfig(store,1,std::span(layout.data(), estop ? 5U : 3U),{}).ok());
         if (estop) { REQUIRE(c.init(kTypesWithEstop).ok()); } else { REQUIRE(c.init(mod_mock::kTypes).ok()); }
-        REQUIRE(c.boot(core::prepareBoot(store)).ok());
+        REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
         if (command) {
             const core::Ref input{112,0,512};
             REQUIRE(c.groups().stageConfig(core::GroupKind::Command,0,0,1,{&input,1}).ok());
@@ -171,7 +171,7 @@ TEST_CASE("Record and counter occurrences also drive the synchronous disarm inte
 }
 TEST_CASE("Active startup diagnostics seed the fault latch before loop gates open") {
     Manual manual; core_os::KvStore store; core::Core c(core::CoreConfig{});
-    REQUIRE(c.init(mod_mock::kTypes).ok()); REQUIRE(c.boot(core::prepareBoot(store)).ok());
+    REQUIRE(c.init(mod_mock::kTypes).ok()); REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
     core_os::raiseDiag(codes::actuator_mock::kFaultInjected,0);
     REQUIRE(c.start().ok());
     core_os::clearDiag(codes::actuator_mock::kFaultInjected,0);
@@ -262,7 +262,7 @@ TEST_CASE("The limits in effect override the saved ones in GET; GET_PENDING keep
     CHECK(values==std::array<uint32_t,5>{4,16,8,8,64});
     REQUIRE(f.c.save().ok());
     f.c.stop(); config.group_entries=7;
-    core::Core rebooted(config); REQUIRE(rebooted.init(mod_mock::kTypes).ok()); REQUIRE(rebooted.boot(core::prepareBoot(f.store)).ok());
+    core::Core rebooted(config); REQUIRE(rebooted.init(mod_mock::kTypes).ok()); REQUIRE(rebooted.boot(core::prepareBoot(f.store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
     REQUIRE(rebooted.params().get(refs,values).ok()); CHECK(values[4]==7);
 }
 TEST_CASE("Sparse diagnostic exhaustion preserves safety identities through recovery") {

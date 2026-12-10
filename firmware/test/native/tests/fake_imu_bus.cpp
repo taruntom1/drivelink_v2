@@ -1,4 +1,5 @@
 #include "fake_imu_bus.hpp"
+#include "drivelink/hwcaps/gen/boards.hpp"
 #include <algorithm>
 #include "drivelink/protocol/gen/type_imu_bno055.hpp"
 #include "mod_bus/i2c_ports.hpp"
@@ -60,7 +61,7 @@ std::unique_ptr<Bus> openBus(const BusConfig &config, core_os::Err &err, uint8_t
     if (conflict) { *conflict = 0; }
     err = fake_imu_bus::open_error;
     if (err) { return nullptr; }
-    if (!validBusConfig(config)) { err = -1; return nullptr; }
+    if (!validBusConfig(config, drivelink::hwcaps::kBoardEsp32s3Devkit)) { err = -1; return nullptr; }
     auto bus = std::make_unique<Fake>(fake_imu_bus::devices[config.port]);
     uint16_t owner = 0;
     if (!bus->acquire(config.port, instance, owner)) {

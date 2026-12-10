@@ -16,16 +16,29 @@ struct PinOverlay {
     const char *label = "";
 };
 
+/// A flash chip soldered on the board, on a peripheral of the MCU. Its pins
+/// are reserved in the overlay.
+struct ExternalFlash {
+    const char *part = "";
+    PeripheralKind bus = PeripheralKind::None; ///< Spi or Octospi
+    uint8_t unit = kNoUnit;                    ///< SPI1 = 1, OCTOSPI1 = 1
+    uint32_t size_kb = 0;
+};
+
+/// One board: an MCU, its pin overlay, its host link and its soldered parts.
+/// Generated from `hwcaps/defs/boards/*.yaml` (`gen/boards.hpp`).
 struct Board {
     BoardId id = BoardId::Unknown;
-    const char *name = "";
+    const char *name = ""; ///< human-readable title
     const Mcu *mcu = nullptr;
     LinkTransport link_transport = LinkTransport::None;
-    uint8_t link_tx_pin = kNoPin;
-    uint8_t link_rx_pin = kNoPin;
+    uint8_t link_tx_pin = kNoPin; ///< UART link only
+    uint8_t link_rx_pin = kNoPin; ///< UART link only
     uint8_t led_pin = kNoPin;
-    uint32_t hash = 0;
-    std::span<const PinOverlay> overlays{};
+    uint32_t hash = 0; ///< CRC-32 over the registry, the MCU table and this board
+    std::span<const PinOverlay> overlays{}; ///< sorted strictly ascending by `code`
+    bool led_active_high = true;
+    std::span<const ExternalFlash> external_flash{};
 };
 
 /// Find the board overlay for `code`, or nullptr.

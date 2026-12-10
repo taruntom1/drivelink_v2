@@ -9,7 +9,7 @@
 
 ## Bus ownership and timing
 
-Each instance binds its storage before claiming its configured port and pins. It initializes the device, applies valid saved calibration, then selects the startup mode. The port pool is shared with [bus.i2c](../mod_bus/README.md). A conflict reports the port and current owner in `InitFailed`. During operation, the non-real-time owning loop accesses the driver on ticks. The configuration caller may access it after the loop acknowledges a paused action.
+Each instance binds its storage before claiming its configured port and pins. It initializes the device, applies valid saved calibration, then selects the startup mode. The port pool is shared with [bus.i2c](../mod_bus/README.md). `validBusConfig()` ([bus.hpp](include/mod_imu_bno055/bus.hpp)) checks the settings against the board: SDA and SCL must be two of its module pins, and the port an I2C unit of its MCU that serves them (on the S3, I2C0 or I2C1 through the GPIO matrix). A conflict reports the port and current owner in `InitFailed`. During operation, the non-real-time owning loop accesses the driver on ticks. The configuration caller may access it after the loop acknowledges a paused action.
 
 At the firmware’s 100 Hz FreeRTOS tick rate, the backend rounds a requested 10–20 ms timeout to 20–30 ms per driver wait. A transfer can span several waits, so that value cannot serve as a deadline for the whole tick.
 

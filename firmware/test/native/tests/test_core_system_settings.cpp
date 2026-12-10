@@ -442,7 +442,7 @@ TEST_CASE("System settings: the crash counter goes up before the first NVS read"
     for (uint32_t boot = 1; boot <= 3; ++boot) {
         CAPTURE(boot);
         seen = {};
-        const core::BootPlan plan = core::prepareBoot(store);
+        const core::BootPlan plan = core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit);
         CHECK(seen.reads > 0);
         CHECK(seen.first == boot);
         CHECK(plan.safe.safe_mode == (boot == 3));
@@ -457,7 +457,7 @@ TEST_CASE("System settings: the crash counter goes up before the core is sized; 
 
     core_os::native::setResetWasCrash(true);
     {
-        const core::BootPlan plan = core::prepareBoot(store);
+        const core::BootPlan plan = core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit);
         CHECK(core_os::loadCrashCount() == 1);
         CHECK_FALSE(plan.safe.safe_mode);
         CHECK(core::bootConfig(plan, settingConfig()).max_instances == 60);
@@ -527,7 +527,7 @@ std::unique_ptr<core::Core> limitsBoot(core_os::KvStore &store, size_t heap = SI
 {
     core_os::native::setFreeInternalBytes(heap);
     core::CoreConfig cfg;
-    cfg.gpio_allowed_mask = kTestGpioMask;
+    cfg.board = &test_board::kBoard;
     core::BringUp up = core::bringUp(store, cfg, kTypes);
     core_os::native::setFreeInternalBytes(SIZE_MAX);
     REQUIRE(up.status.ok());

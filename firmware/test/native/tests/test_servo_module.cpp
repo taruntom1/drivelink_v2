@@ -120,7 +120,7 @@ struct ServoFixture {
         REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
         fake_servo_hw::fail_next_open = o.open_error;
         REQUIRE(c.init(types).ok());
-        REQUIRE(c.boot(core::prepareBoot(store)).ok());
+        REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
         if (!c.instancesFailed()) {
             const core::Ref input{kServo, 0, srv::kPositionSp};
             REQUIRE(c.groups().stageConfig(core::GroupKind::Command, 0, 0, 1, {&input, 1}).ok());
@@ -311,7 +311,7 @@ TEST_CASE("Servo LEDC pool: 8 channels, 4 shared frequency timers, and clean rel
             core::Core c(cfg);
             const std::array<const core::ModuleType *, 1> types{&mod_servo::kServoPwmType};
             REQUIRE(c.init(types).ok());
-            REQUIRE(c.boot(core::prepareBoot(store)).ok());
+            REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
             CHECK(c.instancesFailed() == 1);
             CHECK(fake_servo_hw::open_channel_count == 8);
             CHECK(fake_servo_hw::activeTimerCount() == 1);
@@ -359,7 +359,7 @@ TEST_CASE("Servo LEDC pool: 8 channels, 4 shared frequency timers, and clean rel
             core::Core c(core::CoreConfig{});
             const std::array<const core::ModuleType *, 1> types{&mod_servo::kServoPwmType};
             REQUIRE(c.init(types).ok());
-            REQUIRE(c.boot(core::prepareBoot(store)).ok());
+            REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
             CHECK(c.instancesFailed() == 1);
             CHECK(fake_servo_hw::open_channel_count == 5);
             CHECK(fake_servo_hw::activeTimerCount() == 4);
@@ -415,7 +415,7 @@ TEST_CASE("Servo LEDC pool: 8 channels, 4 shared frequency timers, and clean rel
         const std::array<const core::ModuleType *, 3> types{
             &mod_servo::kServoPwmType, mod_motor::kTypes[0], mod_motor::kHardwareTypes[1]};
         REQUIRE(c.init(types).ok());
-        REQUIRE(c.boot(core::prepareBoot(store)).ok());
+        REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
         CHECK(c.findRecord(kServo, 0)->state == core::InstanceState::Running);
         CHECK(c.findRecord(pid::kTypeId, 0)->state == core::InstanceState::Failed);
         CHECK(c.instancesFailed() == 1);

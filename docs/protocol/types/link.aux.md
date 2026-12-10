@@ -32,3 +32,12 @@ One auxiliary controller (aux) on a bus: runs the aux link session and its cycli
 | 0x010A | `program` | enum (app=0, bootloader=1, unknown=255) |  |  |  |  | What the aux runs, from HELLO. |
 | 0x010B | `reset_count` | u32 |  |  |  |  | Aux resets DriveLink saw: changes of the aux's session id. |
 | 0x010C | `last_refusal` | u16 |  |  |  |  | The last refusal from the aux: kind << 8 \| reason. Kind 1 REJECTED (reason 1 malformed, 2 wrong state), 2 a CONFIGURE channel result (the first channel not Ok), 3 a START result, 4 UNSUPPORTED; 0 none. |
+
+## Pin needs
+
+What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
+Pins of one group share one peripheral unit.
+
+| Param | Function | Group |
+|---|---|---|
+| `nrst` | `gpio_open_drain` |  |

@@ -61,7 +61,7 @@ struct BusFixture {
         const std::array types{&type};
         REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
         REQUIRE(controller.init(types).ok());
-        REQUIRE(controller.boot(core::prepareBoot(store)).ok());
+        REQUIRE(controller.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
         const auto *record = controller.findRecord(type.desc.type_id, 0);
         REQUIRE(record != nullptr);
         REQUIRE(record->object != nullptr);

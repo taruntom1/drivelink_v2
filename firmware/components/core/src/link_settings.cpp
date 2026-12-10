@@ -6,7 +6,6 @@
 #include <array>
 
 #include "core/config_blob.hpp"
-#include "core/gpio_policy.hpp"
 #include "core/persistence.hpp"
 #include "core_os/diag_sink.hpp"
 #include "drivelink/protocol/gen/diag_codes.hpp"
@@ -78,7 +77,7 @@ bool readConfirmed(core_os::KvStore &store, size_t slot, uint32_t &gen, LinkSett
     wire::Reader r(bytes.data() + 1, bytes.size() - 1U);
     gen = r.readU32Le();
     link = readLink(r);
-    return gen != 0U && (gen & 1U) == slot && linkValid(link, gpio_policy::kEsp32s3Allowed);
+    return gen != 0U && (gen & 1U) == slot;
 }
 
 void reportReverted(const LinkSettings &link, uint32_t cause, core_os::Err err = core_os::kOk)
@@ -93,9 +92,12 @@ uint32_t LinkSettings::rate() const
     return drivelink::protocol::linkBaudRate(baud);
 }
 
-uint64_t LinkSettings::pinMask() const
+PinSet LinkSettings::pins() const
 {
-    return gpio_policy::gpioBit(tx_pin) | gpio_policy::gpioBit(rx_pin);
+    PinSet set;
+    set.insert(tx_pin);
+    set.insert(rx_pin);
+    return set;
 }
 
 uint32_t LinkSettings::diagArg() const
@@ -118,11 +120,10 @@ LinkSettings factoryLink()
     return link;
 }
 
-bool linkValid(const LinkSettings &link, uint64_t pin_mask)
+bool linkValid(const LinkSettings &link, const drivelink::hwcaps::Board &board)
 {
-    const uint64_t tx = gpio_policy::gpioBit(link.tx_pin);
-    const uint64_t rx = gpio_policy::gpioBit(link.rx_pin);
-    return link.rate() != 0U && link.tx_pin != link.rx_pin && (tx & pin_mask) != 0U && (rx & pin_mask) != 0U;
+    return link.rate() != 0U && link.tx_pin != link.rx_pin && drivelink::hwcaps::isLinkPinAllowed(board, link.tx_pin) &&
+           drivelink::hwcaps::isLinkPinAllowed(board, link.rx_pin);
 }
 
 bool isLinkItem(uint16_t id)
@@ -160,14 +161,14 @@ void linkInto(const defs::TypeDesc &type, const LinkSettings &link, std::span<ui
 
 namespace linkstore {
 
-Records load(core_os::KvStore &store)
+Records load(core_os::KvStore &store, const drivelink::hwcaps::Board &board)
 {
     Records records;
     records.confirmed = factoryLink();
     for (size_t slot = 0; slot < 2U; ++slot) {
         uint32_t gen = 0;
         LinkSettings link;
-        if (readConfirmed(store, slot, gen, link) && gen > records.gen) {
+        if (readConfirmed(store, slot, gen, link) && linkValid(link, board) && gen > records.gen) {
             records.gen = gen;
             records.confirmed = link;
         }
@@ -179,7 +180,7 @@ Records load(core_os::KvStore &store)
         const LinkSettings link = readLink(r);
         const bool known =
             state == static_cast<uint8_t>(TrialState::Armed) || state == static_cast<uint8_t>(TrialState::Used);
-        if (known && linkValid(link, gpio_policy::kEsp32s3Allowed)) {
+        if (known && linkValid(link, board)) {
             records.state = static_cast<TrialState>(state);
             records.trial = link;
         }
@@ -229,11 +230,11 @@ core_os::Err writeConfirmed(core_os::KvStore &store, Records &records, const Lin
 
 } // namespace linkstore
 
-LinkBoot bootLink(core_os::KvStore &store, bool hold)
+LinkBoot bootLink(core_os::KvStore &store, bool hold, const drivelink::hwcaps::Board &board)
 {
     using linkstore::TrialState;
     LinkBoot link;
-    link.records = linkstore::load(store);
+    link.records = linkstore::load(store, board);
     linkstore::Records &records = link.records;
     link.running = records.confirmed;
     if (records.state == TrialState::None) {

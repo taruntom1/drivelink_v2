@@ -142,8 +142,8 @@ The A3 runner may drive inventory GPIOs explicitly declared unconnected after
 it acquires the shared bench lock and verifies the matching board is clean and
 disarmed. The inventory must declare an unloaded bench with the driver supply
 and motor off. Resolve every test GPIO from that inventory. The inventory
-loader refuses the GPIOs the firmware's GPIO policy reserves (19–20, 22–37 and
-43–44). Direct pin tests
+loader refuses the GPIOs that are not module pins of the S3 devkit
+([its pin table](boards/esp32s3_devkit.md): 19–20, 22–37 and 43–44). Direct pin tests
 still require per-run approval. Wired harness approval starts with Phase C
 qualification. During A3 validation, obtain per-run pin approval before
 driving any outputs.

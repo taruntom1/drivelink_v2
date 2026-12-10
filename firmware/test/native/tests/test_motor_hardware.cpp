@@ -115,7 +115,7 @@ struct Hw {
         fake_motor_hw::fail_next_pwm_open = o.pwm_open_error;
         fake_motor_hw::fail_next_quadrature_open = o.quadrature_open_error;
         fake_motor_hw::next_measured = o.measured_counter;
-        REQUIRE(c.init(types).ok()); REQUIRE(c.boot(core::prepareBoot(store)).ok());
+        REQUIRE(c.init(types).ok()); REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
         if (o.controller && !c.instancesFailed()) {
             std::array<core::Ref, 3> inputs{{{kPid, 0, 514}, {kPid, 0, 512}, {kPid, 0, 513}}};
             REQUIRE(c.groups().stageConfig(core::GroupKind::Command, 0, 0, 1, inputs).ok());
@@ -431,7 +431,7 @@ TEST_CASE("A staged PWM frequency or glitch filter applies at the next boot, cla
     REQUIRE(f.c.save().ok());
 
     core::Core next{core::CoreConfig{}};
-    REQUIRE(next.init(f.types).ok()); REQUIRE(next.boot(core::prepareBoot(f.store)).ok());
+    REQUIRE(next.init(f.types).ok()); REQUIRE(next.boot(core::prepareBoot(f.store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
     REQUIRE(fake_motor_hw::output_count == 2); REQUIRE(fake_motor_hw::counter_count == 2);
     CHECK(outputs[1].pwm_freq_hz == 20000); CHECK(counters[1].glitch_ns == 0);
 }
@@ -451,7 +451,7 @@ TEST_CASE("Two actuators run at their own PWM frequencies") {
     REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
     core::Core c{core::CoreConfig{}};
     const std::array<const core::ModuleType *, 1> types{mod_motor::kHardwareTypes[0]};
-    REQUIRE(c.init(types).ok()); REQUIRE(c.boot(core::prepareBoot(store)).ok());
+    REQUIRE(c.init(types).ok()); REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
     REQUIRE(fake_motor_hw::output_count == 2);
     CHECK(outputs[0].pwm_pin == 4); CHECK(outputs[0].pwm_freq_hz == 5000);
     CHECK(outputs[1].pwm_pin == 6); CHECK(outputs[1].pwm_freq_hz == 100000);

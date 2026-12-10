@@ -113,6 +113,7 @@ enum class PeripheralKind : uint8_t {
     PwmSlice = 9, ///< reserved for RP2350
     Pio = 10,     ///< reserved for RP2350
     Hrtim = 11,   ///< reserved for STM32G474
+    Octospi = 12, ///< STM32 OCTOSPI (external flash only)
 };
 
 /// One fixed alternate-function mapping on a non-GPIO-matrix MCU.

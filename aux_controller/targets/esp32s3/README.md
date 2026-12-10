@@ -45,7 +45,7 @@ The devkit boards (`boards/devkit.hpp`), wired like DriveLink's bench buses:
 Both offer the same 18 pins: 0, 1, 2, 3, 6, 7, 8, 9, 17, 18, 21, 39, 40, 41,
 42, 45, 46, 47, each for MCPWM motor PWM, LEDC servo PWM, PCNT encoder A/B or
 GPIO motor DIR (the S3 routes them through its pin matrix). That is the
-module pins of DriveLink's own policy (`core/gpio_policy.hpp`) less both
+module pins of DriveLink's S3 devkit ([its board table](../../../docs/boards/esp32s3_devkit.md)) less both
 buses' pins (so one devkit can be wired to both buses and reflashed to
 switch), the straps, the enable and the RGB LED pins 38 and 48. The
 strapping pins 0, 3, 45 and 46 are flagged unsafe at reset: CONFIGURE refuses

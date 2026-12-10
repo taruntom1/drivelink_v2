@@ -122,6 +122,9 @@ A retired item has only `id`, `name` and `retired: true`. It keeps its id in the
 | `ref` | u32 param with `reboot_required` | the category of a wiring param, such as `actuator` (see "Wiring and pins" below) |
 | `ref_order` | a `ref` param | `before` (default): the referenced instance ticks before this one. `after`: it ticks after this one (`ItemFlag::RefTicksAfter`) |
 | `gpio` | u8 param with `reboot_required` | `true` marks a pin (`ItemFlag::Gpio`). It takes no `min`, `max` or `default`: the default is `0xFF`, no pin |
+| `function` | `gpio` param (required) | the pin function it needs, a `hwcaps::PinFunction` name: `gpio_in`, `gpio_out`, `gpio_open_drain`, `motor_pwm`, `servo_pwm`, `encoder_a`, `encoder_b`, `i2c_sda`, `i2c_scl`, `spi_sclk`, `spi_mosi`, `spi_miso`, `spi_nss`, `uart_tx`, `uart_rx` |
+| `group` | `gpio` param with a peripheral function (not `gpio_*`) | a snake_case name; the pins of one group (two or more, each function once) share one peripheral unit, such as an encoder's A and B |
+| `frequency` | u16 or u32 param with `reboot_required`, at most one per type | `true` marks the param that sets the type's PWM frequency; the type needs a `motor_pwm` or `servo_pwm` pin |
 | `testgen` | input | `true` lets a test signal drive it |
 | `tune` | live numeric or enum param (not `reboot_required` or `read_only`) | `true` shows it on the GUI's Tune page (`ItemFlag::Tune` 0x0100): a gain, or the enum that selects which gains act. See [adding-a-module.md](../adding-a-module.md) for the grouping convention |
 | `runs_in` | action (required) | `loop` or `paused` |
@@ -135,6 +138,7 @@ Every param, signal and input value is a 4-byte slot. Larger data goes through a
 - **A wiring param** (`ref`) holds `type << 8 | instance` in the low 16 bits, with the upper 16 bits zero (`defs::wiringRef()`). `0` means unwired: layout validation allows it, and the module's `start()` decides whether it needs the ref. The value must name an existing instance whose type is in the category, which is the part of the type name before the dot (`actuator` holds `actuator.pwm_dir`; `defs::inCategory()`), in the same loop.
 - **Creation** is always dependencies first. **The tick order** follows `ref_order`: with the default `before` the referenced instance ticks first; with `after` it ticks after the instance that holds the ref. A controller has `feedback` (before) and `actuator` (`ref_order: after`), so a loop ticks feedback, controller, actuator. Neither the ref graph nor the tick graph may have a cycle.
 - **A pin param** (`gpio: true`) is a `u8` flagged `reboot_required`. `0xFF` (`defs::kNoGpio`) means no pin; it is the default and claims nothing. Any other value must be a pin the device allows, and no pin may be used twice on the device.
+- **Pin needs** (`function`, `group`, `frequency`) say what each pin does, for the hardware checker and the host's pin planner (D-18, D-81). `tools/gen/gen.py` writes them to `hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp` (`findTypeNeeds()`) and to each type page's "Pin needs" table. They enter the descriptor hash but not the descriptors. Today the device checks only that a pin exists and is not reserved on its board ([boards](../boards/README.md)); the function check joins layout validation in M4b1.
 
 ## system.yaml
 

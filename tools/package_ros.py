@@ -17,6 +17,8 @@ from ros_packages import ROS_PACKAGES, ROS_TARGETS, debian_name
 import version
 
 ROOT = Path(__file__).resolve().parents[1]
+# The packages that install only static archives and headers; later builds need them installed.
+STATIC_PACKAGES = ('drivelink_protocol', 'drivelink_hwcaps', 'drivelink')
 
 
 def call(*argv, cwd=None, env=None):
@@ -138,8 +140,8 @@ def configure_debian(package, logical, distro, pkg_version, dependencies, deps, 
     # Bloom's default compatibility level 9 is deprecated on both Ubuntu targets.
     (debian / 'compat').unlink()
     control_text = re.sub(r'(?<=Build-Depends: )debhelper \([^)]+\)', 'debhelper-compat (= 13)', control_text)
-    if logical in ('drivelink_protocol', 'drivelink'):
-        # The two archives contain no dynamic links for dh_shlibdeps to inspect.
+    if logical in STATIC_PACKAGES:
+        # The archives contain no dynamic links for dh_shlibdeps to inspect.
         control_text = control_text.replace('${shlibs:Depends}, ', '')
     control.write_text(control_text, encoding='utf-8')
     notice = (ROOT / 'NOTICE').read_text(encoding='utf-8').replace('\r\n', '\n')
@@ -147,7 +149,8 @@ def configure_debian(package, logical, distro, pkg_version, dependencies, deps, 
     (debian / 'copyright').write_text(f'{notice}\n{licence}', encoding='utf-8', newline='\n')
 
     if logical != 'drivelink_protocol':
-        # Asio code is linked into all three of these packages.
+        # Asio code is linked into the libdrivelink and ROS packages, and the
+        # STM32 pin data (from hwcaps) into all of them but protocol.
         shutil.copy2(ROOT / 'host/notices/THIRD_PARTY_NOTICES.txt', package)
         name = debian_name(distro, logical)
         (debian / 'install').write_text(f'THIRD_PARTY_NOTICES.txt usr/share/{name}\n', encoding='utf-8')
@@ -157,7 +160,7 @@ def configure_debian(package, logical, distro, pkg_version, dependencies, deps, 
     configure = '$(BUILD_TESTING_ARG)'
     if text.count(configure) != 1:
         raise Failure('Bloom did not generate the expected CMake configure rule')
-    # Debhelper supplies CMake options some of the four projects never read.
+    # Debhelper supplies CMake options some of the five projects never read.
     options = '--no-warn-unused-cli -DCMAKE_COMPILE_WARNING_AS_ERROR=ON'
     if use_ccache:
         options += ' -DCMAKE_CXX_COMPILER_LAUNCHER=ccache'
@@ -212,7 +215,7 @@ def build_packages(out, jobs, deps_dir=None):
                     if wanted not in installed_depends:
                         raise Failure(f'{deb.name} is missing Depends: {wanted}')
             built.append(deb)
-            if logical in ('drivelink_protocol', 'drivelink'):
+            if logical in STATIC_PACKAGES:
                 call('dpkg', '-i', deb, env=env)
 
         out.mkdir(parents=True, exist_ok=True)

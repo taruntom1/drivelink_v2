@@ -2,8 +2,8 @@ type: feedback.quadrature
 type_id: 0x22
 realtime: required
 items:
-  - {id: 1, kind: param, name: pin_a, type: u8, flags: [reboot_required], gpio: true, description: "Encoder channel A. One PCNT unit per instance; at most 4."}
-  - {id: 2, kind: param, name: pin_b, type: u8, flags: [reboot_required], gpio: true, description: "Encoder channel B."}
+  - {id: 1, kind: param, name: pin_a, type: u8, flags: [reboot_required], gpio: true, function: encoder_a, group: enc, description: "Encoder channel A. One PCNT unit per instance; at most 4."}
+  - {id: 2, kind: param, name: pin_b, type: u8, flags: [reboot_required], gpio: true, function: encoder_b, group: enc, description: "Encoder channel B."}
   - {id: 3, kind: param, name: pullup, type: bool, flags: [reboot_required], default: true, description: "Internal pull-ups on A and B."}
   - {id: 4, kind: param, name: counts_per_rev, type: f32, min: 1, max: 1000000, default: 1440, flags: [reboot_required], description: "Counts per motor revolution after 4x decoding."}
   - {id: 5, kind: param, name: gear_ratio, type: f32, min: 0.001, max: 10000, default: 1, flags: [reboot_required], description: "Motor revolutions per output revolution."}

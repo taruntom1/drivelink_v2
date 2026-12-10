@@ -136,7 +136,7 @@ struct Fixture {
         }
         REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
         REQUIRE(c.init(types).ok());
-        REQUIRE(c.boot(core::prepareBoot(store)).ok());
+        REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
         if (o.expect_failed) {
             REQUIRE(c.start().ok());
             return;

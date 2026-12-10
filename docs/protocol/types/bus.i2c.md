@@ -16,3 +16,14 @@ ESP32-S3 I2C master for aux links. Each node claims one 7-bit address.
 | 0x0004 | `boot0` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | Optional shared BOOT0 output, held low. |
 | 0x0005 | `clock_hz` | u32 | Hz | 100000 .. 400000 | 400000 | reboot_required, persist |  |
 | 0x0006 | `timeout_ms` | u16 | ms | 10 .. 20 | 10 | persist | Requested driver wait, rounded up to RTOS ticks with one added tick. |
+
+## Pin needs
+
+What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
+Pins of one group share one peripheral unit.
+
+| Param | Function | Group |
+|---|---|---|
+| `sda` | `i2c_sda` | bus |
+| `scl` | `i2c_scl` | bus |
+| `boot0` | `gpio_out` |  |

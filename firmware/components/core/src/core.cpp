@@ -123,7 +123,7 @@ CoreConfig withSystemSettings(CoreConfig base, std::span<const uint32_t> values)
     if (base.configure_system != nullptr) {
         base.configure_system(base, values);
     }
-    base.gpio_allowed_mask &= ~linkFrom(*base.system_type, values).pinMask();
+    base.closed_pins |= linkFrom(*base.system_type, values).pins();
     return base;
 }
 

@@ -8,7 +8,8 @@ Core owns the device layout, module lifecycle, configuration transactions and lo
 |---|---|
 | Lifecycle and module binding | [Core facade](include/core/core.hpp), [instance context](include/core/instance.hpp), [boot stages](include/core/boot.hpp), [boot](src/core.cpp), [wiring order](src/wiring_order.cpp) |
 | Capacity limits and the RAM check | [System settings](../../../protocol/defs/system.yaml), [CoreConfig](include/core/core_config.hpp), [estimate](src/ram_estimate.cpp) |
-| Platform configuration | [Kconfig](Kconfig) (the config task), [IDF translation and GPIO policy](../../platforms/esp_idf/core/src/core_config_idf.cpp) |
+| Platform configuration | [Kconfig](Kconfig) (the config task), [IDF translation and board](../../platforms/esp_idf/core/src/core_config_idf.cpp) |
+| Pins | `CoreConfig::board`, a [hwcaps board](../../../hwcaps/README.md) ([pin tables](../../../docs/boards/README.md)): a `gpio` param must name one of its module pins, the link its link pins; `closed_pins` ([pin set](include/core/pin_set.hpp)) adds the link's pins |
 | Serial link settings and trial | [Records and boot decision](include/core/link_settings.hpp), [trial](include/core/link_service.hpp) |
 | Pending layout and parameters | [Layout validation](src/layout_validation.cpp), [pending copy](src/pending_layout.cpp), [parameter service](src/param_service.cpp) |
 | Persistent state | [Blob codec](src/config_blob.cpp), [generation selection and commit](src/persistence.cpp) |
@@ -74,7 +75,7 @@ REVERT reapplies saved live values through the parameter service in single-domai
 
 The [link settings](../../../docs/protocol/core.md#link-settings-and-trial) are system settings whose values live in their own NVS namespace, `link`, not in the generations: `conf_a`/`conf_b` hold the confirmed link by its own generation, and `trial` one record with its state (none, armed, used). A configuration erase leaves the namespace alone. Every write is a single blob and the order makes each power loss safe: SAVE arms the trial after the layout commit, `bootLink()` marks it used before it returns, and LINK_CONFIRM writes the other confirmed slot, reads it back and only then closes the trial record.
 
-- `loadBoot()` yields `BootPlan::link`. The caller opens its transport on `link.running` and calls `fallBackLink()` after a failure until one opens. The pin checks of the pending layout and the running GPIO policy use the running, staged, confirmed and saved pins.
+- `loadBoot()` yields `BootPlan::link`. The caller opens its transport on `link.running` and calls `fallBackLink()` after a failure until one opens. The pin checks of the pending layout and of the running config close the running, staged, confirmed and saved link pins to modules (`CoreConfig::closed_pins`). A saved link whose pins are not link pins of the board reads as missing.
 - `LinkService` holds the running link and the trial's deadline (`CoreConfig::link_trial`). The caller polls `Core::serviceLink()` from the config task: the first call after the deadline disarms and reports, and one half a second later returns true, which means reboot now. `trialActive()` is an atomic that the ARM gate reads.
 - main's `guardLinkTrial` reboots a trial that nothing else ends.
 

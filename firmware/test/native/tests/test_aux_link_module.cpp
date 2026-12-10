@@ -127,7 +127,7 @@ struct Fixture {
         }
         REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
         REQUIRE(c.init(types).ok());
-        REQUIRE(c.boot(core::prepareBoot(store)).ok());
+        REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
         const core::Ref input{defs::actuator_mock::kTypeId, 0, defs::actuator_mock::kDuty};
         REQUIRE(c.groups().stageConfig(core::GroupKind::Command, 0, 1, 1, {&input, 1}).ok());
         c.loop(1).runTick(1);
@@ -522,7 +522,7 @@ TEST_CASE("Paused actions: a non-real-time loop without link.aux still allows th
     std::snprintf(layout[1].label, sizeof(layout[1].label), "imu");
     REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
     REQUIRE(c.init(types).ok());
-    REQUIRE(c.boot(core::prepareBoot(store)).ok());
+    REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
     REQUIRE(c.start().ok());
     CHECK_FALSE(c.loop(0).refusesPauseWhileArmed());
     c.params().setArmed(true);

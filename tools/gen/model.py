@@ -321,10 +321,20 @@ MAX_ACTION_VALUES = 4
 RESERVED_CONSTANTS = {"kTypeId", "kItems", "kDesc"}
 REF_ORDERS = ("before", "after")
 GPIO_NONE = 0xFF  # the value of a gpio param that names no pin (its default)
+# Pin functions a gpio param may need: the hwcaps::PinFunction names
+# (tools/hwcaps/emit_cpp.py FN_CPP, less none). The checker reads them from
+# hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp (D-18, D-81).
+PIN_FUNCTIONS = (
+    "gpio_in", "gpio_out", "gpio_open_drain", "motor_pwm", "servo_pwm", "encoder_a", "encoder_b",
+    "i2c_sda", "i2c_scl", "spi_sclk", "spi_mosi", "spi_miso", "spi_nss", "uart_tx", "uart_rx",
+)
+PWM_FUNCTIONS = ("motor_pwm", "servo_pwm")
+GROUP_FUNCTIONS = tuple(f for f in PIN_FUNCTIONS if not f.startswith("gpio_"))
 
 COMMON_KEYS = {"id", "kind", "name", "description", "retired"}
 KIND_KEYS = {
-    "param": {"type", "unit", "min", "max", "default", "flags", "values", "ref", "ref_order", "persist", "gpio", "tune"},
+    "param": {"type", "unit", "min", "max", "default", "flags", "values", "ref", "ref_order", "persist", "gpio", "tune",
+              "function", "group", "frequency"},
     "signal": {"type", "unit", "min", "max", "values"},
     "input": {"type", "unit", "min", "max", "values", "testgen"},
     "action": {"runs_in", "args", "results", "blob"},
@@ -452,6 +462,9 @@ def load_item(file: str, type_name: str, raw: Any) -> dict:
         "args": [],
         "results": [],
         "blob": "none",
+        "function": None,
+        "group": None,
+        "frequency": False,
     }
 
     if kind == "action":
@@ -568,9 +581,47 @@ def load_item(file: str, type_name: str, raw: Any) -> dict:
                     fail(where, f"'{k}' is not allowed on a gpio param (the default is 0xFF, no pin; the pin policy decides the rest)")
             flags.add("gpio")
             item["default"], item["default_bits"] = GPIO_NONE, GPIO_NONE
+            if raw.get("function") not in PIN_FUNCTIONS:
+                fail(where, f"a gpio param needs 'function', one of {', '.join(PIN_FUNCTIONS)}")
+            item["function"] = raw["function"]
+            if "group" in raw:
+                if not isinstance(raw["group"], str) or not SNAKE.match(raw["group"]):
+                    fail(where, "'group' must be a snake_case name")
+                if item["function"] not in GROUP_FUNCTIONS:
+                    fail(where, "'group' is only for a peripheral function (not gpio_*)")
+                item["group"] = raw["group"]
+    if ("function" in raw or "group" in raw) and "gpio" not in flags:
+        fail(where, "'function' and 'group' are only for a gpio param")
+    if "frequency" in raw:
+        if not isinstance(raw["frequency"], bool):
+            fail(where, "'frequency' must be true/false")
+        if raw["frequency"]:
+            if vtype not in ("u16", "u32") or "reboot_required" not in flags:
+                fail(where, "'frequency' is only for a u16 or u32 param flagged reboot_required")
+            item["frequency"] = True
 
     item["flags"] = [fl for fl in FLAG_ORDER if fl in flags]
     return item
+
+
+def check_pin_needs(where: str, items: list[dict]) -> None:
+    """Groups pair two or more pins of one type; a frequency param sets a PWM pin's rate."""
+    live = [i for i in items if not i["retired"] and i["kind"] == "param"]
+    groups: dict[str, list[dict]] = {}
+    for i in live:
+        if i["group"] is not None:
+            groups.setdefault(i["group"], []).append(i)
+    for g, members in groups.items():
+        if len(members) < 2:
+            fail(where, f"group '{g}' has one pin; a group pairs two or more")
+        fns = [m["function"] for m in members]
+        if len(set(fns)) != len(fns):
+            fail(where, f"group '{g}' names a function twice")
+    freq = [i for i in live if i["frequency"]]
+    if len(freq) > 1:
+        fail(where, "at most one 'frequency' param per type")
+    if freq and not any(i["function"] in PWM_FUNCTIONS for i in live):
+        fail(where, "'frequency' needs a motor_pwm or servo_pwm gpio param in the type")
 
 
 def load_items(f: str, name: str, raw_items: Any, allowed_kinds: tuple[str, ...] = KIND_NAMES) -> list[dict]:
@@ -622,6 +673,7 @@ def load_items(f: str, name: str, raw_items: Any, allowed_kinds: tuple[str, ...]
         if const in live_consts:
             fail(iw, f"name generates the constant {const}, which '{live_consts[const]}' already generates")
         live_consts[const] = it["name"]
+    check_pin_needs(f"{f}: type {name}", items)
     return items
 
 

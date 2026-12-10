@@ -4,7 +4,7 @@
 # the repository root.
 #
 #   sh tools/ros_check.sh superbuild BUILD_DIR   drivelink-agent, -vdev and -cli (linux-no-gui)
-#   sh tools/ros_check.sh build BUILD_DIR        colcon build: protocol, libdrivelink, host/ros
+#   sh tools/ros_check.sh build BUILD_DIR        colcon build: protocol, hwcaps, libdrivelink, host/ros
 #   sh tools/ros_check.sh test BUILD_DIR         colcon test, then the results
 #
 # BUILD_DIR holds everything (superbuild/, build/, install/, log/), so the
@@ -60,7 +60,7 @@ case "$phase" in
         DRIVELINK_CLI=$(program drivelink-cli)
         export DRIVELINK_VDEV DRIVELINK_AGENT DRIVELINK_CLI
         export DRIVELINK_HW_INTEGRATION=1
-        common="--base-paths $root/protocol $root/host --build-base $out/build --install-base $out/install"
+        common="--base-paths $root/protocol $root/hwcaps $root/host --build-base $out/build --install-base $out/install"
         if [ "$phase" = build ]; then
             set -- -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
             if [ "${CCACHE_DISABLE:-0}" != "1" ] && command -v ccache >/dev/null 2>&1; then

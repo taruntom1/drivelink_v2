@@ -368,7 +368,7 @@ TEST_CASE("Layout validation and wiring order, directly")
         {&lp::kDesc, defs::kLoopTypeId, 0, core::kNoLoop, "control", loop_values},
     };
     std::vector<core::Status> st(4);
-    CHECK(core::validateLayout(entries, {kTestGpioMask, 16}, st) == 0);
+    CHECK(core::validateLayout(entries, {&test_board::kBoard, {}, 16}, st) == 0);
     const std::vector<bool> all{true, true, true, false};
     CHECK(core::creationOrder(entries, all) == std::vector<size_t>{0, 2, 1});
     CHECK(core::tickOrder(entries, all) == std::vector<size_t>{2, 1, 0});
@@ -379,7 +379,7 @@ TEST_CASE("Layout validation and wiring order, directly")
     // An unknown type in the middle: the entry wired to it misses a dependency.
     std::vector<core::LayoutEntry> broken = entries;
     broken[2].desc = nullptr;
-    CHECK(core::validateLayout(broken, {kTestGpioMask, 16}, st) == 2);
+    CHECK(core::validateLayout(broken, {&test_board::kBoard, {}, 16}, st) == 2);
     CHECK(st[2].detail == Detail::UnknownType);
     CHECK(st[1].detail == Detail::BadRef); // its target is of no known category
     CHECK(st[0].ok());

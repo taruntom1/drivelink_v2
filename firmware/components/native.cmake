@@ -1,5 +1,9 @@
 # The native tests and virtual device link the same shared firmware components.
 # Each caller selects its own hardware fakes and registers its own module types.
+# Core checks pins against the hwcaps board tables; a caller may add hwcaps first.
+if(NOT TARGET drivelink_hwcaps)
+    add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../hwcaps" "${CMAKE_CURRENT_BINARY_DIR}/hwcaps")
+endif()
 foreach(component IN ITEMS diag core_os core bus_master mod_bus mod_motor mod_servo mod_imu_bno055 mod_aux_link mod_mock)
     add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/${component}"
                      "${CMAKE_CURRENT_BINARY_DIR}/firmware/${component}")

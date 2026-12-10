@@ -366,8 +366,30 @@ inline const core::ModuleType kWiredType{wd::kDesc, &createWired};
 inline const std::array<const core::ModuleType *, 5> kTypes{&kFullType, &kSensorType, &kActuatorType,
                                                             &kFeedbackType, &kWiredType};
 
-/// The tests' pin policy: GPIO 0..39 except 13.
-inline constexpr uint64_t kTestGpioMask = core::gpio_policy::gpioRange(0, 39) & ~core::gpio_policy::gpioBit(13);
+/// The tests' board: an MCU with GPIO 0..48, every one a module pin in 0..39
+/// except 13 (reserved); 40..48 carry only the link (UART0 on 43/44).
+namespace test_board {
+namespace hw = drivelink::hwcaps;
+inline constexpr std::array<hw::PinDesc, 49> kPins = [] {
+    std::array<hw::PinDesc, 49> pins{};
+    for (uint8_t i = 0; i < pins.size(); ++i) {
+        pins[i].code = i;
+        pins[i].name = "TEST";
+    }
+    return pins;
+}();
+inline constexpr hw::Mcu kMcu{hw::McuKind::Unknown, "TEST", 2U, 0U, 0U, true, 0U, kPins, {}};
+inline constexpr std::array<hw::PinOverlay, 10> kOverlays = [] {
+    std::array<hw::PinOverlay, 10> ovs{};
+    ovs[0] = {13U, hw::pin_flag::kReserved, "TEST"};
+    for (uint8_t i = 0; i < 9U; ++i) {
+        ovs[i + 1U] = {static_cast<uint8_t>(40U + i), hw::pin_flag::kLinkOnly, "TEST_LINK"};
+    }
+    return ovs;
+}();
+inline const hw::Board kBoard{hw::BoardId::Unknown, "test", &kMcu, hw::LinkTransport::Uart, 43U, 44U, hw::kNoPin,
+                              0U, kOverlays};
+} // namespace test_board
 
 /// Limits fixed by the test: the `limits.*` settings do not size this core.
 inline core::CoreConfig testConfig(uint16_t max_instances = 16)
@@ -375,7 +397,7 @@ inline core::CoreConfig testConfig(uint16_t max_instances = 16)
     core::CoreConfig cfg;
     cfg.configure_system = nullptr;
     cfg.max_instances = max_instances;
-    cfg.gpio_allowed_mask = kTestGpioMask;
+    cfg.board = &test_board::kBoard;
     return cfg;
 }
 
@@ -446,7 +468,7 @@ inline void writeLayout(core_os::KvStore &store, const std::vector<Inst> &insts,
 inline core::Status bootCore(core::Core &c, core_os::KvStore &store)
 {
     REQUIRE(c.init(kTypes).ok());
-    return c.boot(core::prepareBoot(store));
+    return c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit));
 }
 
 /// Write `insts` as the layout and boot `c` on it.

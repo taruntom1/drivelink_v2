@@ -228,6 +228,8 @@ Splits into M3a and M3b (~5,300–7,200 non-generated lines combined).
 
 ### M3b — Board YAML, boards, type needs, S3 switch-over and packaging
 
+[Implementation checklist](phase-m3b.md).
+
 - **Scope:**
   - Board YAML schema and generator (D-41): C++ `Board` data, `hwcaps` table hash, and docs pin tables, checked in `gen`.
   - Board files (`hwcaps/boards/`): S3 main devkit (matching `gpio_policy` allowed set), S3 aux devkit SPI/I2C boards, WeAct MiniSTM32H723 (reserve soldered/system pins: crystals, SWD, USB, SPI1+OSPI1 flash, LED PE3, Key PC13; keep TFT LCD, MicroSD, and DCMI pins usable with `BoardUsed`/labels; flag `PA15` `UnsafeAtReset`).
@@ -265,12 +267,14 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
     S3's `servo_pwm`, D-70); the `hwcaps` checker at layout validation with
     a detail per conflict; the S3 pools take explicit units only (D-68),
     and the aux's existing CONFIGURE planner passes the unit it picks until
-    M4b2; the S3 factory layout gains units. A v12 layout falls to factory;
+    M4b2; the S3 factory layout gains units and moves into the S3 board's YAML
+    as its default layout (D-83). A v12 layout falls to factory;
     no migration (D-69).
   - **M4b2:** item 11: the aux HELLO with board id and hash, CONFIGURE
     records with explicit units, `kAnyUnit` gone, the aux link bump (D-25,
     D-29, D-68), `aux_common` on `hwcaps`, the aux devkit boards with
-    explicit units.
+    explicit units, and type-need annotations on the aux-pin types
+    (`aux_pwm_dir`, `aux_servo_pwm`, `aux_quadrature`, `aux_cascade_pid`).
 - **Gate:** as M4a, plus `aux-native` and `aux-s3`. The bare suite on the
   S3, and the Phase 7 two-devkit aux smoke (disarmed).
 
@@ -342,7 +346,8 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
     D-36) and the USB identity: a pid.codes test PID and the UID as serial
     (D-52, D-75).
   - Core and the mock types, the littlefs KV on the NOR (D-43), the IWDG
-    supervisor (D-45), the device identity (UID), the WeAct factory layout.
+    supervisor (D-45), the device identity (UID), the WeAct factory layout
+    as the default layout in its board YAML (D-83).
   - Reboot-to-loader to ROM DFU.
   - Agent discovery, and `bench_fw.py` DFU flashing. The deploy udev rules
     (`host/agent/deploy/70-drivelink.rules`, shipped in the `.deb`) match

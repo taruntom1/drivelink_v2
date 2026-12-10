@@ -65,6 +65,7 @@ c4core                                      0.6.0                          MIT
 fast_float                                  8.2.10                         MIT
 debugbreak                                  bundled with rapidyaml 0.16.0  BSD-2-Clause
 mjansson/mdns                               1.4.3                          Unlicense
+STM32_open_pin_data                         STM32CubeMX-DB.6.0.190         BSD-3-Clause
 
 
 Components
@@ -575,6 +576,17 @@ Components
    Header-only; DriveLink uses it to find agents on the local network (compiled
    into libdrivelink, so into drivelink-gui and drivelink-cli, and into
    drivelink-agent).
+
+52. STM32_open_pin_data STM32CubeMX-DB.6.0.190
+   License: BSD-3-Clause
+   Copyright: Copyright (c) 2020, STMicroelectronics
+   Source: https://github.com/STMicroelectronics/STM32_open_pin_data/tree/45c04599e2e0a788c5ed9b6218dc5a28a36041f7
+   License text: [BSD-3-Clause] in the appendix
+
+   The STM32 pin and alternate-function tables of the hwcaps library are
+   generated from its XML files (vendor/stm32_open_pin_data); compiled into
+   libdrivelink and so into drivelink-cli, drivelink-vdev, drivelink-agent and
+   drivelink-gui.
 
 
 Appendix: license texts

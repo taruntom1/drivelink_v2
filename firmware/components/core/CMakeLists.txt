@@ -31,11 +31,11 @@ if(ESP_PLATFORM)
     idf_component_register(
         SRCS ${core_sources} "${idf_backend}/core_config_idf.cpp" "${idf_backend}/core_link.cpp"
         INCLUDE_DIRS "include"
-        REQUIRES core_os protocol
+        REQUIRES core_os protocol hwcaps
         PRIV_REQUIRES link diag)
 else()
     add_library(drivelink_core STATIC ${core_sources})
     target_include_directories(drivelink_core PUBLIC "include")
-    target_link_libraries(drivelink_core PUBLIC drivelink_core_os drivelink::protocol)
+    target_link_libraries(drivelink_core PUBLIC drivelink_core_os drivelink::protocol drivelink::hwcaps)
     target_compile_features(drivelink_core PUBLIC cxx_std_23)
 endif()

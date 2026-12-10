@@ -1139,10 +1139,10 @@ jobs:
           args=$(find dist/drivelink-firmware -name flash_args.json)
           test "$(jq -r .version "$args")" = "$version"
           (cd "$(dirname "$args")" && zip -r "$GITHUB_WORKSPACE/dist/release/$firmware.zip" .)
-          # Ten Linux packages plus the four ROS packages in each matrix cell.
+          # Ten Linux packages plus the five ROS packages in each matrix cell.
           find dist -path 'dist/drivelink-debs-*' -name '*.deb' -exec cp {} dist/release/ \;
           count=$(find dist/release -name '*.deb' | wc -l)
-          if [ "$count" -ne 26 ]; then echo "expected 26 .deb packages, found $count" >&2; exit 1; fi
+          if [ "$count" -ne 30 ]; then echo "expected 30 .deb packages, found $count" >&2; exit 1; fi
           for deb in dist/release/*.deb; do
             case "$(basename "$deb")" in
               *_"$version"~ubuntu*_amd64.deb|*_"$version"~ubuntu*_arm64.deb) ;;

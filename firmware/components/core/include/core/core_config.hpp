@@ -4,8 +4,9 @@
 #include <cstdint>
 #include <span>
 
-#include "core/gpio_policy.hpp"
 #include "core/link_service.hpp"
+#include "core/pin_set.hpp"
+#include "drivelink/hwcaps/gen/boards.hpp"
 #include "drivelink/protocol/defs.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
 
@@ -51,11 +52,13 @@ struct CoreConfig {
     /// record table holds at least these, whatever the limits are.
     size_t saved_entries = 0;
     RamBudget ram;
-    /// The pins a `gpio` param may name: bit n allows GPIO n. The boot takes
-    /// the link's pins out: running, confirmed and saved.
-    uint64_t gpio_allowed_mask = gpio_policy::kEsp32s3ModulePins;
-    /// The pins the serial link may use.
-    uint64_t link_pin_mask = gpio_policy::kEsp32s3Allowed;
+    /// The board (never null). A `gpio` param may name its module pins
+    /// (`hwcaps::isModulePinAllowed`), the serial link its link pins
+    /// (`hwcaps::isLinkPinAllowed`).
+    const drivelink::hwcaps::Board *board = &drivelink::hwcaps::kBoardEsp32s3Devkit;
+    /// Module pins closed on top of the board's: the link's, running,
+    /// confirmed and saved (`withSystemSettings()` and the boot add them).
+    PinSet closed_pins;
     LinkTrialTimes link_trial;
     /// How long after a normal boot the crash counter is cleared (safe mode).
     uint32_t crash_clear_delay_us = 30000000;
@@ -71,7 +74,7 @@ struct CoreConfig {
 CoreConfig normalizedConfig(CoreConfig config);
 
 /// `base` with the system settings in `values` applied (`configure_system`),
-/// and the link pins they name closed to modules.
+/// and the link pins they name closed to modules (`closed_pins`).
 CoreConfig withSystemSettings(CoreConfig base, std::span<const uint32_t> values);
 
 /// The config from Kconfig. Defined by the ESP-IDF platform, which
