@@ -4,6 +4,7 @@ One short row per hardware run, newest first: the date, the step, what was run (
 
 | Date | Step | What was run | Result |
 |---|---|---|---|
+| 2026-12-10 | HIL bare | 20261210-172121-fef0a2e, fef0a2e, 1cdbd446ff38 on COM3, normal 3b4cbe33fee49383 | pass (1 deferred, 22 pass). Minimum free stack 1608 B. Normal image and layout restored. M3b: pins checked on the hwcaps S3 devkit board; conformance still refuses GPIO 19 with GpioNotAllowed. The explicit-image OTA check remains with M4c. Evidence: C:/hil/state/20261210-172121-fef0a2e/report.json |
 | 2026-12-10 | HIL nightly | 20261210-134111-bc05c43, bc05c43, 1cdbd446ff38 on COM3, hil-app 29b951434c324ae2 | pass (22 pass). Normal image and layout restored. M2b standalone UART campaign. Evidence: C:/hil/state/20261210-134111-bc05c43/report.json |
 | 2026-12-10 | HIL bare | 20261210-132750-bc05c43, bc05c43, 1cdbd446ff38 on COM3, normal 6cc09fa5d807cb2f | pass (1 deferred, 22 pass). Minimum free stack 1608 B. Normal image and layout restored. M2b. The explicit-image OTA check remains with M4c. Evidence: C:/hil/state/20261210-132750-bc05c43/report.json |
 | 2026-12-10 | M2a UART HIL | 20261210-124050-29b00b3, 29b00b3, 1cdbd446ff38 on COM3, hil-app 2c30513b4af8207a | Pass, 22 cases. The runner verified the restored normal image, saved layout, disarm and refusal of the bench crash command. Evidence: C:/hil/state/20261210-124050-29b00b3/report.json |

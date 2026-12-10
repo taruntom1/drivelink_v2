@@ -462,6 +462,13 @@ timing evidence.
 
 ## Board state
 
+On 2026-12-10, M3b left the main ESP32-S3 on COM3 with normal firmware
+`0.3.2+gfef0a2e` (ELF `3b4cbe33fee49383`) and COM4 available for the console.
+The bare suite passed 22 cases, with pins now checked on the hwcaps S3
+devkit board (GPIO 19 still refused). The runner verified the saved layout,
+disarm and refusal of the bench crash command. The explicit-image OTA case
+stays in M4c. See the [hardware log](hardware-log.md).
+
 On 2026-12-10, M2b left the main ESP32-S3 on COM3 with normal firmware
 `0.3.2+gbc05c43` (ELF `6cc09fa5d807cb2f`) and COM4 available for the console.
 The bare and standalone UART campaigns each passed 22 cases. The runner
