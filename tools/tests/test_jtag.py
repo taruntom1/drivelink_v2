@@ -29,7 +29,7 @@ class ElfTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        self.elf = self.root / 'firmware' / 'build_debug' / 'drivelink_v2.elf'
+        self.elf = self.root / 'firmware/targets/esp32s3/build_debug/drivelink_v2.elf'
         self.elf.parent.mkdir(parents=True)
         self.elf.write_bytes(b'the elf')
         self.sha = hashlib.sha256(b'the elf').hexdigest()
@@ -53,6 +53,16 @@ class ElfTest(unittest.TestCase):
         app = jtag.App('drivelink_v2', '0.2.0', self.sha)
         self.assertEqual(jtag.choose_elf(app, self.args()), self.elf)
         self.assertEqual(jtag.find_elf(self.sha[:9].upper(), jtag.candidates()), self.elf)
+
+    def test_match_is_found_in_an_older_worktree(self):
+        tree = self.root / 'older'
+        elf = tree / 'firmware/build/drivelink_v2.elf'
+        elf.parent.mkdir(parents=True)
+        content = b'older elf'
+        elf.write_bytes(content)
+        app = jtag.App('drivelink_v2', '0.2.0', hashlib.sha256(content).hexdigest())
+        with mock.patch.object(jtag, 'worktrees', return_value=[self.root, tree]):
+            self.assertEqual(jtag.choose_elf(app, self.args()), elf)
 
     def test_match_wins_over_a_given_elf(self):
         other = self.root / 'other.elf'

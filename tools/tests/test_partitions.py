@@ -7,7 +7,7 @@ import unittest
 class PartitionTest(unittest.TestCase):
     def test_f9_layout_preserves_nvs_and_fits_flash(self):
         root = Path(__file__).resolve().parents[2]
-        rows = [row for row in csv.reader((root / 'firmware/partitions.csv').read_text().splitlines())
+        rows = [row for row in csv.reader((root / 'firmware/targets/esp32s3/partitions.csv').read_text().splitlines())
                 if row and not row[0].startswith('#')]
         parts = {r[0].strip(): (int(r[3], 0), int(r[4], 0)) for r in rows}
         self.assertEqual(parts['nvs'], (0x9000, 0x6000))

@@ -20,9 +20,10 @@ Every command that attaches halts both CPUs and lets them run again before it
 ends, also after an error, a timeout or Ctrl+C. Halting is not harmless: see
 docs/bench.md, "JTAG".
 
-The ELF is the one whose SHA-256 the running app reports, searched in the
-firmware/build* directories of every worktree. Without a match the command is
-refused; --elf FILE adds a candidate and --allow-mismatch uses it anyway.
+The ELF is the one whose SHA-256 the running app reports, searched under
+firmware/targets/esp32s3/build* and the older firmware/build* in every worktree.
+Without a match the command is refused; --elf FILE adds a candidate and
+--allow-mismatch uses it anyway.
 
 Exit codes: 0 ok, 1 failed, 2 refused (no matching ELF, or the JTAG port is
 busy), 3 `break`/`watch` timed out, 130 Ctrl+C.
@@ -95,7 +96,8 @@ def worktrees():
 def candidates(extra=None):
     paths = [Path(extra)] if extra else []
     for tree in worktrees():
-        paths += sorted((tree / 'firmware').glob(f'build*/{PROJECT}.elf'))
+        for project in (validate.FW_S3, 'firmware'):
+            paths += sorted((tree / project).glob(f'build*/{PROJECT}.elf'))
     return paths
 
 

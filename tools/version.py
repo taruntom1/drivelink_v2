@@ -30,7 +30,7 @@ PACKAGE_XML = ['protocol/package.xml', 'host/libdrivelink/package.xml', 'host/ro
 CMAKE_PROJECTS = ['protocol/CMakeLists.txt', 'host/libdrivelink/CMakeLists.txt',
                   'host/superbuild/CMakeLists.txt', 'host/ros/drivelink_hardware/CMakeLists.txt',
                   'host/ros/drivelink_bringup/CMakeLists.txt']
-CMAKE_PROJECT_VER = ['firmware/CMakeLists.txt', 'firmware/test/uart_comm/CMakeLists.txt',
+CMAKE_PROJECT_VER = ['firmware/targets/esp32s3/CMakeLists.txt', 'firmware/test/uart_comm/CMakeLists.txt',
                      'aux_controller/targets/esp32s3/CMakeLists.txt']
 
 

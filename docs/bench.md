@@ -161,8 +161,9 @@ the lock file or a recovery record is present. `hil.py lock` displays the
 owner and `hil.py unlock` only clears a provably stale owner. A recovery
 record survives stale-lock takeover.
 
-The runner builds with `bench_fw.py` and replaces only the verified active
-app slot. It checks the device identity, production partition table and OTA
+The runner builds the main image in `firmware/targets/esp32s3/` with
+`bench_fw.py` and replaces only the verified active app slot. It checks the
+device identity, production partition table and OTA
 select data before an app write. `bench_fw.py hil-app` builds the UART test
 app for this path. Its default standalone partition layout is unsuitable
 for a whole-image flash over DriveLink’s production layout.

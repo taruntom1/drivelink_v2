@@ -20,8 +20,8 @@ import zlib
 import validate
 
 
-FIRMWARE = validate.ROOT / 'firmware'
-HIL_APP = FIRMWARE / 'test' / 'uart_comm'
+FIRMWARE = validate.ROOT / validate.FW_S3
+HIL_APP = validate.ROOT / 'firmware/test/uart_comm'
 OUT = validate.ROOT / 'build' / 'bench_fw'
 BENCH = ['-B', 'build_bench', '-D', 'SDKCONFIG=build_bench/sdkconfig',
          '-D', 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bench']

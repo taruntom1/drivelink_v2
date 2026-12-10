@@ -113,7 +113,7 @@ The device must be disarmed and already use the F9 dual-slot table. A board on F
 
 ```sh
 python tools/bench_fw.py ota-image
-drivelink-cli --endpoint serial://COM3 ota-upload firmware/build_ota/drivelink_v2.bin
+drivelink-cli --endpoint serial://COM3 ota-upload firmware/targets/esp32s3/build_ota/drivelink_v2.bin
 drivelink-cli --endpoint serial://COM3 ota-status
 ```
 
@@ -122,7 +122,7 @@ After upload and reboot, verify the running image identity before confirmation. 
 Bare-board regression (normal firmware; no motors/IMU):
 
 ```sh
-python host/test/ota_smoke.py --cli <cli> --endpoint serial://COM3 --baseline firmware/build/drivelink_v2.bin --candidate firmware/build_ota/drivelink_v2.bin --stack-wait 45
+python host/test/ota_smoke.py --cli <cli> --endpoint serial://COM3 --baseline firmware/targets/esp32s3/build/drivelink_v2.bin --candidate firmware/targets/esp32s3/build_ota/drivelink_v2.bin --stack-wait 45
 ```
 
 It checks retried/conflicting/gapped chunks, incomplete/hash-invalid FINISH, partial reset, prepared cancellation, confirmed boot, unconfirmed rollback, NVS settings and baseline restoration. `--stack-wait` lets the normal console logger capture the OTA config stack before reset. Host integration runs the same campaign on vdev with non-executable fixtures; those fixtures are never for hardware. TCP proxies cover lost replies, identity mismatch, an accepted but uncommitted reboot, and pipelined commands crossing the commit fence.

@@ -136,7 +136,7 @@ install is confirmed only by the user, and a roll back is one explicit REBOOT.
 
 ## Partition table and simulator
 
-`firmware/partitions.csv` retains NVS at 0x9000/0x6000. Otadata is at
+`firmware/targets/esp32s3/partitions.csv` retains NVS at 0x9000/0x6000. Otadata is at
 0xF000/0x2000, phy_init at 0x11000/0x1000, ota_0 at 0x20000/4 MiB and ota_1 at
 0x420000/4 MiB. Flash is 16 MiB; rollback is enabled; there is no factory slot.
 Initial migration requires UART flashing of bootloader/table/app/initial

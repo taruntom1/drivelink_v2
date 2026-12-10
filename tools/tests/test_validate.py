@@ -35,8 +35,8 @@ class SelectTest(unittest.TestCase):
         self.assertNotIn('host-win', validate.select('full', None, None, windows=False)[0])
 
     def test_only_and_skip_keep_the_run_order_and_report_the_rest(self):
-        chosen, left_out = validate.select('quick', ['fw', 'gen'], None, windows=True)
-        self.assertEqual(chosen, ['gen', 'fw'])
+        chosen, left_out = validate.select('quick', ['fw-s3', 'gen'], None, windows=True)
+        self.assertEqual(chosen, ['gen', 'fw-s3'])
         self.assertIn('fw-nolog', left_out)
         chosen, left_out = validate.select('full', None, ['host-linux'], windows=True)
         self.assertNotIn('host-linux', chosen)
@@ -237,13 +237,13 @@ class FingerprintTest(unittest.TestCase):
         self.assertNotIn(validate.fingerprint(self.code), (code, added))
 
     def test_scoped_inputs_ignore_unrelated_subsystems_and_respect_excludes(self):
-        (self.root / 'firmware/main').mkdir(parents=True)
+        (self.root / 'firmware/targets/esp32s3/main').mkdir(parents=True)
         (self.root / 'firmware/test').mkdir(parents=True)
         (self.root / 'host/gui').mkdir(parents=True)
-        (self.root / 'firmware/main/app.cpp').write_text('v1')
+        (self.root / 'firmware/targets/esp32s3/main/app.cpp').write_text('v1')
         (self.root / 'firmware/test/t.cpp').write_text('v1')
         (self.root / 'host/gui/main.cpp').write_text('v1')
-        fw = validate.Check('fw', '', None, inputs=('firmware', ':(exclude)firmware/test'))
+        fw = validate.Check('fw-s3', '', None, inputs=('firmware', ':(exclude)firmware/test'))
         gui = validate.Check('gui', '', None, inputs=('host/gui',))
         fw0, gui0 = validate.fingerprint(fw), validate.fingerprint(gui)
         (self.root / 'host/gui/main.cpp').write_text('v2')
@@ -251,7 +251,7 @@ class FingerprintTest(unittest.TestCase):
         self.assertNotEqual(validate.fingerprint(gui), gui0)
         (self.root / 'firmware/test/t.cpp').write_text('v2')
         self.assertEqual(validate.fingerprint(fw), fw0)
-        (self.root / 'firmware/main/app.cpp').write_text('v2')
+        (self.root / 'firmware/targets/esp32s3/main/app.cpp').write_text('v2')
         self.assertNotEqual(validate.fingerprint(fw), fw0)
 
     def test_wsl_cache_env_exports_shared_cache_paths(self):
@@ -293,7 +293,7 @@ class FingerprintTest(unittest.TestCase):
         self.assertEqual(env_with_win_override['CMAKE_CXX_COMPILER_LAUNCHER'], '/usr/bin/ccache')
 
     def test_fw_version_matches_controls_reconfigure(self):
-        desc = self.root / 'firmware/build/project_description.json'
+        desc = self.root / 'firmware/targets/esp32s3/build/project_description.json'
         desc.parent.mkdir(parents=True)
         desc.write_text(json.dumps({'project_version': '0.1.1+g1234567'}), encoding='utf-8')
         fake_version = mock.Mock(full=mock.Mock(return_value='0.1.1+g1234567'))
@@ -1154,7 +1154,7 @@ class GitHubSummaryTest(unittest.TestCase):
     def test_format_github_summary_renders_checks_steps_retries_failures_and_escapes(self):
         report = {
             'status': 'failed',
-            'request': {'only': ['gen', 'fw']},
+            'request': {'only': ['gen', 'fw-s3']},
             'checks': [
                 {
                     'name': 'gen',
@@ -1167,7 +1167,7 @@ class GitHubSummaryTest(unittest.TestCase):
                     ],
                 },
                 {
-                    'name': 'fw',
+                    'name': 'fw-s3',
                     'status': 'failed',
                     'duration_seconds': 65.0,
                     'compiler_crash_retried': True,
@@ -1193,11 +1193,11 @@ class GitHubSummaryTest(unittest.TestCase):
             ],
         }
         markdown = validate.format_github_summary(report)
-        self.assertIn('### Validation timings (`gen fw`) — FAIL', markdown)
+        self.assertIn('### Validation timings (`gen fw-s3`) — FAIL', markdown)
         self.assertIn('| **gen** | *(total)* | passed | 3.5 s |', markdown)
         self.assertIn('| | check \\| one |  | 1.2 s |', markdown)
         self.assertIn('| | check two |  | 2.3 s |', markdown)
-        self.assertIn('| **fw** | *(total)* | failed (retried) | 65.0 s (1m 05s) |', markdown)
+        self.assertIn('| **fw-s3** | *(total)* | failed (retried) | 65.0 s (1m 05s) |', markdown)
         self.assertIn('| | prepare |  | 5.0 s |', markdown)
         self.assertIn('| | idf.py build | failed | 60.0 s (1m 00s) |', markdown)
         self.assertIn('| **native** | - | reused | - |', markdown)
@@ -1254,7 +1254,9 @@ class GitHubSummaryTest(unittest.TestCase):
 
 class AffectedTest(unittest.TestCase):
     """--affected: the real CHECKS, CI_JOBS, and CI_MATRICES against a scratch repo."""
-    FILES = ('firmware/main/app.cpp', 'firmware/components/core/core.cpp', 'protocol/frame.h',
+    FILES = ('firmware/targets/esp32s3/main/app.cpp', 'firmware/components/core/core.cpp', 'protocol/frame.h',
+             'firmware/targets/esp32s3/notices/notices.json', 'firmware/targets/esp32s3/partitions.csv',
+             'firmware/test/uart_comm/main/test_uart_comm_main.cpp',
              'protocol/defs/core.yaml', 'host/gui/main.cpp', 'host/ros/node.cpp', 'docs/development.md',
              'guide/index.md', 'plans/status.md', '.claude/skill.md', '.github/workflows/ci.yml',
              'tools/validate.py', 'tools/setup_linux.sh', 'tools/setup_windows.py',
@@ -1312,13 +1314,25 @@ class AffectedTest(unittest.TestCase):
         self.assertEqual(self.running(jobs), {'native-tests'})
 
     def test_firmware_app_selects_the_firmware_builds(self):
-        checks, jobs, _ = self.change('firmware/main/app.cpp')
-        self.assertEqual(checks, ['gen', 'fw', 'fw-nolog', 'fw-package'])
+        checks, jobs, _ = self.change('firmware/targets/esp32s3/main/app.cpp')
+        self.assertEqual(checks, ['gen', 'fw-s3', 'fw-nolog', 'fw-s3-package'])
         self.assertEqual(self.running(jobs), {'native-tests', 'firmware', 'firmware-package'})
+
+    def test_s3_partition_table_also_selects_hil_unit(self):
+        checks, _, _ = self.change('firmware/targets/esp32s3/partitions.csv')
+        self.assertEqual(checks, ['gen', 'hil-unit', 'fw-s3', 'fw-nolog', 'fw-s3-package'])
+
+    def test_s3_notices_select_the_package_but_not_the_app(self):
+        checks, _, _ = self.change('firmware/targets/esp32s3/notices/notices.json')
+        self.assertEqual(checks, ['gen', 'fw-s3-package'])
+
+    def test_uart_hil_app_selects_its_build(self):
+        checks, _, _ = self.change('firmware/test/uart_comm/main/test_uart_comm_main.cpp')
+        self.assertEqual(checks, ['gen', 'hil-unit', 'fw-s3-hil-app'])
 
     def test_firmware_components_reach_native_host_and_firmware(self):
         checks, _, _ = self.change('firmware/components/core/core.cpp')
-        for name in ('native', 'host-win', 'host-linux', 'agent', 'fw', 'fw-nolog', 'fw-hil-app', 'fw-package'):
+        for name in ('native', 'host-win', 'host-linux', 'agent', 'fw-s3', 'fw-nolog', 'fw-s3-hil-app', 'fw-s3-package'):
             self.assertIn(name, checks)
         self.assertNotIn('guide', checks)
         self.assertNotIn('ros-deb', checks)
@@ -1343,7 +1357,7 @@ class AffectedTest(unittest.TestCase):
     def test_firmware_hals_select_the_aux_s3_build(self):
         checks, _, _ = self.change('firmware/components/motor_hal/src/esp_motor.cpp')
         self.assertIn('aux-s3', checks)
-        self.assertIn('fw', checks)
+        self.assertIn('fw-s3', checks)
 
     def test_other_firmware_components_skip_the_aux_s3_build(self):
         checks, _, _ = self.change('firmware/components/core/src/core.cpp')
@@ -1355,7 +1369,7 @@ class AffectedTest(unittest.TestCase):
         checks, jobs, _ = self.change('aux_controller/common/src/channel_bank.cpp')
         self.assertEqual(checks, ['gen', 'native', 'aux-native', 'host-win', 'installer', 'host-linux', 'agent',
                                   'deb', 'apt-repo', 'ros', 'ros-jazzy', 'ros-deb-install', 'aux-s3'])
-        self.assertNotIn('fw', checks)
+        self.assertNotIn('fw-s3', checks)
         self.assertIn('native-tests', self.running(jobs))
         self.assertIn('host-windows-tests', self.running(jobs))
         self.assertIn('aux-s3', self.running(jobs))
@@ -1442,19 +1456,19 @@ class AffectedTest(unittest.TestCase):
 
         self.git('reset', '-q', '--hard', 'base')
         checks, jobs, _ = self.change('tools/package_fw.py')
-        self.assertIn('fw-package', checks)
+        self.assertIn('fw-s3-package', checks)
         self.assertTrue(jobs['firmware-package'])
         self.assertTrue(jobs['guide-preview'])
 
     def test_only_commits_count(self):
-        (self.root / 'firmware/main/app.cpp').write_text('uncommitted')
+        (self.root / 'firmware/targets/esp32s3/main/app.cpp').write_text('uncommitted')
         self.assertEqual(validate.affected('base')[0], [])
 
     def test_changes_on_the_base_after_the_fork_do_not_count(self):
         self.git('checkout', '-q', '-b', 'topic')
         self.change('docs/development.md')
         self.git('checkout', '-q', '-B', 'main', 'base')
-        self.change('firmware/main/app.cpp')
+        self.change('firmware/targets/esp32s3/main/app.cpp')
         self.git('checkout', '-q', 'topic')
         self.assertEqual(validate.affected('main')[0], ['gen'])
 
@@ -1476,9 +1490,9 @@ class AffectedTest(unittest.TestCase):
                     self.assertIn('::warning::validate.py --affected: git diff failed', err)
 
     def test_the_cli_prints_one_json_line_and_filters_pr_matrices_to_amd64(self):
-        self.change('firmware/main/app.cpp')
+        self.change('firmware/targets/esp32s3/main/app.cpp')
         result, err = self.run_cli('base')
-        self.assertEqual(result['checks'], ['gen', 'fw', 'fw-nolog', 'fw-package'])
+        self.assertEqual(result['checks'], ['gen', 'fw-s3', 'fw-nolog', 'fw-s3-package'])
         self.assertTrue(result['jobs']['firmware'])
         self.assertTrue(result['jobs']['firmware-package'])
         self.assertFalse(result['jobs']['agent'])
@@ -1491,7 +1505,7 @@ class AffectedTest(unittest.TestCase):
         self.assertIn('CI architectures: amd64', err)
 
     def test_full_selects_every_check_and_job_on_every_arch(self):
-        self.change('firmware/main/app.cpp')
+        self.change('firmware/targets/esp32s3/main/app.cpp')
         result, err = self.run_cli('base', '--full')
         self.assertEqual(result['checks'], self.EVERYTHING)
         self.assertTrue(all(result['jobs'].values()))
@@ -1663,11 +1677,11 @@ class CiJobsTest(unittest.TestCase):
 
     def test_every_check_but_the_local_only_ones_runs_in_ci(self):
         in_ci = {name for spec in validate.CI_JOBS.values() for name in spec.checks}
-        self.assertEqual(in_ci, {check.name for check in validate.CHECKS} - {'ros-jazzy', 'fw'})
+        self.assertEqual(in_ci, {check.name for check in validate.CHECKS} - {'ros-jazzy', 'fw-s3'})
 
     def test_firmware_matrix_drops_fw_and_release_keeps_firmware(self):
         include = self.jobs['firmware']['strategy']['matrix']['include']
-        self.assertEqual([entry['check'] for entry in include], ['fw-nolog', 'fw-hil-app'])
+        self.assertEqual([entry['check'] for entry in include], ['fw-nolog', 'fw-s3-hil-app'])
         release_needs = self.needs(self.jobs['release'])
         self.assertIn('firmware', release_needs)
         self.assertIn('firmware-package', release_needs)
@@ -2397,8 +2411,8 @@ class SchedulerTest(unittest.TestCase):
         by_name = {c.name: c for c in validate.CHECKS}
         self.assertEqual(by_name['apt-repo'].after, ('deb',))
         self.assertEqual(by_name['ros-deb-install'].after, ('deb', 'ros-deb'))
-        self.assertIn('firmware/build', by_name['fw'].locks)
-        self.assertIn('firmware/build', by_name['fw-package'].locks)
+        self.assertIn('firmware/targets/esp32s3/build', by_name['fw-s3'].locks)
+        self.assertIn('firmware/targets/esp32s3/build', by_name['fw-s3-package'].locks)
         for linux_check in ('host-linux', 'agent', 'deb', 'ros'):
             self.assertIn('linux-deps', by_name[linux_check].locks)
         self.assertIn('docker-ros-jazzy', by_name['ros-jazzy'].locks)
@@ -2449,7 +2463,7 @@ class SchedulerTest(unittest.TestCase):
                              ['build', 'build', 'build', 'build'])
             self.assertEqual([s.kind for s in validate.plan_ros_deb_install('4')],
                              ['build', 'test', 'build', 'build', 'test', 'test'])
-            self.assertEqual([s.kind for s in validate.idf_build('firmware')('4')], ['build'])
+            self.assertEqual([s.kind for s in validate.idf_build('firmware/targets/esp32s3')('4')], ['build'])
             self.assertEqual([s.kind for s in validate.plan_fw_package('4')], ['build', 'build'])
             self.assertEqual([s.kind for s in validate.plan_guide('4')], ['test', 'build', 'test'])
 
@@ -2660,11 +2674,11 @@ class SchedulerTest(unittest.TestCase):
 
     def test_locks_serialize_shared_resources_while_allowing_unrelated_overlap(self):
         checks = [
-            validate.Check('fw', '', lambda _j: [self.py_step('idf', "import time; time.sleep(0.05)", kind='build')],
-                           locks=('firmware/build',)),
+            validate.Check('fw-s3', '', lambda _j: [self.py_step('idf', "import time; time.sleep(0.05)", kind='build')],
+                           locks=('firmware/targets/esp32s3/build',)),
             validate.Check('fw-nolog', '', lambda _j: [self.py_step('idf', kind='build')]),
-            validate.Check('fw-package', '', lambda _j: [self.py_step('idf', kind='build')],
-                           locks=('firmware/build',)),
+            validate.Check('fw-s3-package', '', lambda _j: [self.py_step('idf', kind='build')],
+                           locks=('firmware/targets/esp32s3/build',)),
         ]
         lock = threading.Lock()
         active_locked = 0
@@ -2674,13 +2688,13 @@ class SchedulerTest(unittest.TestCase):
 
         def counting_run_step(name, step, log, verbose, *, line_prefix=None, console_lock=None):
             nonlocal active_locked, peak_locked
-            is_locked = name in ('fw', 'fw-package')
+            is_locked = name in ('fw-s3', 'fw-s3-package')
             wait = False
             with lock:
                 if is_locked:
                     active_locked += 1
                     peak_locked = max(peak_locked, active_locked)
-                if name in ('fw', 'fw-nolog') and not paired['done']:
+                if name in ('fw-s3', 'fw-nolog') and not paired['done']:
                     wait = True
             try:
                 if wait:

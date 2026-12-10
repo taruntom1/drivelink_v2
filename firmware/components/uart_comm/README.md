@@ -20,7 +20,7 @@ Callbacks run on the RX task with the callback lock held. They must not block or
 
 ## Kconfig
 
-"UART Comm Configuration" in [Kconfig](Kconfig) sets the port, payload limit, buffers, queue depths, task stacks and priorities, and RX timeout. Its port default is UART1; the project's [sdkconfig.defaults](../../sdkconfig.defaults) selects UART0, the [bench link](../../../docs/bench.md#the-board). `UART_COMM_MAX_PAYLOAD` (default 1024) sizes `RxFrame`, so a frame is about 1 KB. Keep `UART_COMM_TX_BUF_SIZE` above one full frame, or large writes block the TX task.
+"UART Comm Configuration" in [Kconfig](Kconfig) sets the port, payload limit, buffers, queue depths, task stacks and priorities, and RX timeout. Its port default is UART1. The ESP32-S3 [sdkconfig.defaults](../../targets/esp32s3/sdkconfig.defaults) selects UART0 for the [bench link](../../../docs/bench.md#the-board). `UART_COMM_MAX_PAYLOAD` (default 1024) sizes `RxFrame`, so a frame is about 1 KB. Keep `UART_COMM_TX_BUF_SIZE` above one full frame, or large writes block the TX task.
 
 ## Tests
 

@@ -76,9 +76,14 @@ class HilTest(unittest.TestCase):
         return result, json.loads(self.args.ci_result.read_text(encoding='utf-8'))
 
     def test_ci_busy_does_not_build_or_discover_ports(self):
+        receipt = self.run / 'ci-result.json'
+        # Exercise the private nightly workflow's public command line.
+        argv = ['run', '--suite', 'nightly', '--build-host', '--lock-path', str(self.args.lock_path),
+                '--inventory', str(self.inventory.path), '--ci-result', str(receipt)]
         with BenchLock(self.args.lock_path), patch.object(hil, 'invoke') as invoke, \
                 patch.object(hil, 'available_ports') as ports:
-            self.assertEqual(self.run_for_ci(), (0, {'status': 'busy'}))
+            self.assertEqual(hil.main(argv), 0)
+        self.assertEqual(json.loads(receipt.read_text(encoding='utf-8')), {'status': 'busy'})
         invoke.assert_not_called()
         ports.assert_not_called()
         self.assertEqual(list(self.run.glob('*/report.json')), [])
@@ -535,7 +540,9 @@ class HilTest(unittest.TestCase):
 
         # The wire library, harness and runner run under every case: full bare-bench.
         for path in ('protocol/defs/actuator.servo_pwm.yaml', 'host/test/hil/_conformance.py',
-                     'host/test/bench/layout.py', 'tools/hil.py', 'tools/bench_fw.py', 'host/test/aux_bus_bench.py'):
+                     'host/test/bench/layout.py', 'tools/hil.py', 'tools/bench_fw.py', 'host/test/aux_bus_bench.py',
+                     'firmware/targets/esp32s3/main/main.cpp', 'firmware/targets/esp32s3/CMakeLists.txt',
+                     'firmware/targets/esp32s3/partitions.csv', 'firmware/targets/esp32s3/sdkconfig.defaults'):
             selection = hil.select_affected('origin/main', files=[path])
             self.assertEqual((selection['suite'], selection['only']), ('bare-bench', None), path)
 
