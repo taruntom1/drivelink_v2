@@ -80,11 +80,12 @@ One session runs one phase or sub-phase. Every phase is planned with the user be
 
 ## 4. Check
 
-1. Run the phase's local gate as `roadmap.md` (Validation and CI, and the phase's Gate) defines it:
-   - the rows of the [checks before a PR](../../../docs/development.md#checks-before-a-pr) table for the areas the PR touches, with `python tools/validate.py --only ...`, at zero warnings;
-   - `full` when the PR adds or changes a check, a toolchain or the CI workflow.
+1. CI is the gate; local checks are for iterating (`roadmap.md`, Validation and CI, and the phase's Gate):
+   - While building, run the rows of the [checks before a PR](../../../docs/development.md#checks-before-a-pr) table for the areas the PR touches with `python tools/validate.py --only ...`, at zero warnings. Run `quick` before pushing.
+   - A PR that adds or changes a check or a toolchain runs that check once locally on Windows. No local `full`.
+   - Label the PR `ci:full` when the phase's gate says so, which runs every CI job on both architectures.
 
-   Read `build/validate/summary.json` for the result. Fix failures, and never claim a check passed without its result. Name in the PR what the PC couldn't run and left to CI. On PRs, CI runs only the jobs `--affected` picks; every job that runs must pass.
+   Read `build/validate/summary.json` for local results. Fix failures, and never claim a check passed without its result. On PRs, CI runs only the jobs `--affected` picks (every job with `ci:full`); every job that runs must pass. Name in the PR what ran locally, what is left to CI, and whether it carries `ci:full`.
 2. Bench work:
    - Follow `docs/bench.md`, and ask before driving outputs (on the H723, until M8's qualification is merged). Restore the configuration afterwards.
    - If a required check is blocked, report the blocker.

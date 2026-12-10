@@ -90,14 +90,21 @@ their exact encodings are planned with the user in M4a–M4c.
 
 ## Validation and CI
 
-- **Local gate.** The rows of the
-  [checks before a PR](../../docs/development.md#checks-before-a-pr) table
-  for the areas the PR touches, zero warnings, plus the phase's bench
-  runs. A PR that adds or changes a check, a toolchain or the CI workflow
-  runs `python tools/validate.py full`: M1, M5, M6, M9, and any phase that
-  adds a check. The table gains rows as the checks appear:
+- **CI is the gate; local checks are for iterating** (D-63, D-64,
+  [checks before a PR](../../docs/development.md#checks-before-a-pr)):
+  - Locally, use the rows of that table for the areas the PR touches,
+    `--only` while building and `quick` before pushing, at zero warnings,
+    plus the phase's bench runs. No local `full`.
+  - A phase that adds or changes a check or a toolchain runs that check
+    once locally on Windows.
+  - The `ci:full` label runs every CI job on both architectures. It goes on
+    M1 (paths everywhere), M6 and M9 (new checks and a toolchain), and the
+    M4 promote. M5's change to `tools/validate.py` already selects every
+    job.
 
-  | What changes | Local checks besides `gen` and `native` |
+  The table gains rows as the checks appear:
+
+  | What changes | Checks to iterate with besides `gen` and `native` |
   |---|---|
   | `hwcaps/`, its generators or board YAML | the `hwcaps` tests, `fw-s3`, `fw-h723` (once it exists), `host-win`, `aux-native` |
   | `firmware/platforms/stm32/`, `firmware/targets/stm32h723/`, the Arm toolchain or `vendor/` | `fw-h723`, and `aux-f411` once it exists |
@@ -148,7 +155,7 @@ their exact encodings are planned with the user in M4a–M4c.
 
   Behaviour-neutral: the built app must match the pre-move build apart from
   paths in its build metadata.
-- **Gate:** `python tools/validate.py full`. The bare suite on the S3
+- **Gate:** CI with `ci:full`. The bare suite on the S3
   (`tools/hil.py run --suite bare`) with the moved build.
 - **Depends on:** M0.
 
@@ -242,7 +249,7 @@ bumped once, in M4a.
 
 - **Scope:** merge `main` into `multi_controller-v13` (a last sync PR),
   then a PR into `main`.
-- **Gate:** `python tools/validate.py full` and every CI job green. Bench
+- **Gate:** CI with `ci:full`, every job green. Bench
   runs as in M4a–M4c, repeated on the promote's head if `main` changed
   firmware since.
 
@@ -252,7 +259,7 @@ bumped once, in M4a.
   `ESP_LOGx`/`DIAG_*` text, retire `fw-nolog`, and update the firmware
   rules (`firmware/CLAUDE.md`, `components/CLAUDE.md`), `docs/bench.md`
   (COM4) and the HIL inventory. Native USB keeps JTAG and esptool.
-- **Gate:** `python tools/validate.py full` (a check retires). The bare and
+- **Gate:** CI (a check retires, so every job runs). The bare and
   bare-bench suites on the S3 with no console capture.
 - **Depends on:** M4 promoted.
 
@@ -272,7 +279,8 @@ bumped once, in M4a.
   - Verify the facts this phase relies on: RM0468 flash and RAM, the WeAct
     schematic, the reset pin states (design §19).
   - Add `docs/adding-a-target.md`.
-- **Gate:** `python tools/validate.py full`. On the bench: flash through
+- **Gate:** CI with `ci:full`, and `fw-h723` once locally on Windows (the
+  Windows toolchain install). On the bench: flash through
   ROM DFU with the BOOT0 key, see the LED code, force a fault and read the
   crash record's LED code after reset.
 - **Depends on:** M1, M3 (the `vendor/` manifest tool). Can run in parallel
@@ -326,7 +334,8 @@ bumped once, in M4a.
   - The STM32 OTA backend, and `fw-h723-package` with `package_fw.py` per
     target.
   - The runner and `bench_fw.py` updating over OTA.
-- **Gate:** `python tools/validate.py full` (a new check). On the bench:
+- **Gate:** CI with `ci:full`, and `fw-h723-package` once locally on
+  Windows (a new check). On the bench:
   OTA, CONFIRM, rollback after an unconfirmed boot, an interrupted update,
   and DFU recovery from an erased app.
 - **Depends on:** M7. Parallel with M8 if the bench allows.
