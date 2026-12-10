@@ -4,7 +4,7 @@
     python tools/setup_windows.py ccache [--check] [--force] [--dir DIR]
 
 Standard library only. Constants for the pinned ccache release live in
-tools/validate.py.
+tools/validation/config.py.
 """
 import argparse
 import hashlib
@@ -18,7 +18,7 @@ import zipfile
 
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
-import validate  # noqa: E402
+from validation import config, toolchains  # noqa: E402
 
 
 class SetupError(Exception):
@@ -78,23 +78,23 @@ def extract_zip_stripped(archive_path, dest_dir):
 
 
 def install_ccache(dest=None, *, check=False, force=False,
-                   url=validate.CCACHE_WIN_URL,
-                   expected_sha256=validate.CCACHE_WIN_SHA256,
+                   url=config.CCACHE_WIN_URL,
+                   expected_sha256=config.CCACHE_WIN_SHA256,
                    urlopen=urllib.request.urlopen):
     """Verify or install the pinned Windows ccache binary into dest."""
-    target_dir = Path(dest) if dest is not None else validate.windows_ccache_dir()
+    target_dir = Path(dest) if dest is not None else toolchains.windows_ccache_dir()
     if target_dir is None:
         raise SetupError('LOCALAPPDATA is not set; pass --dir explicitly')
     exe = target_dir / 'ccache.exe'
     if check:
         if not exe.is_file():
             raise SetupError(
-                f'ccache {validate.CCACHE_WIN_VERSION} not installed at {exe}; '
+                f'ccache {config.CCACHE_WIN_VERSION} not installed at {exe}; '
                 'run: python tools/setup_windows.py ccache'
             )
         return exe
     if exe.is_file() and not force:
-        print(f'setup_windows: ccache {validate.CCACHE_WIN_VERSION} already installed at {exe}')
+        print(f'setup_windows: ccache {config.CCACHE_WIN_VERSION} already installed at {exe}')
         return exe
 
     parent = target_dir.parent
@@ -131,7 +131,7 @@ def install_ccache(dest=None, *, check=False, force=False,
         if staging is not None and staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
 
-    print(f'setup_windows: installed ccache {validate.CCACHE_WIN_VERSION} at {exe}')
+    print(f'setup_windows: installed ccache {config.CCACHE_WIN_VERSION} at {exe}')
     return exe
 
 
@@ -147,7 +147,7 @@ def main(argv=None):
         if args.tool == 'ccache':
             exe = install_ccache(args.dir, check=args.check, force=args.force)
             if args.check:
-                print(f'setup_windows: ccache {validate.CCACHE_WIN_VERSION} ok at {exe}')
+                print(f'setup_windows: ccache {config.CCACHE_WIN_VERSION} ok at {exe}')
     except SetupError as error:
         print(f'setup_windows: {error}', file=sys.stderr)
         return 1

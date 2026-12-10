@@ -30,10 +30,10 @@ import threading
 import jtag
 import package_common
 import package_win
-import validate
+from validation import config, plans, toolchains
 
-ROOT = validate.ROOT
-WINDOWS = validate.WINDOWS
+ROOT = config.ROOT
+WINDOWS = config.WINDOWS
 OUT = ROOT / 'build' / 'dev'  # ignored by .gitignore (build/)
 VDEV_STATE = OUT / 'vdev-state'
 GUI_SETTINGS = OUT / 'gui.ini'
@@ -42,7 +42,7 @@ GUIDE_NODE_MODULES = ROOT / 'guide' / 'node_modules'
 IDF_ACTIONS = {'build': ['build'], 'menuconfig': ['menuconfig'], 'size': ['size-components'],
                'fullclean': ['fullclean']}
 NOTICES = [[], *(['--manifest', f'{folder}/notices.json', '--output', f'{folder}/THIRD_PARTY_NOTICES.txt']
-                 for folder in (f'{validate.FW_S3}/notices', 'host/notices'))]  # []: the GUI's, the script's default
+                 for folder in (f'{config.FW_S3}/notices', 'host/notices'))]  # []: the GUI's, the script's default
 
 
 class ToolError(Exception):
@@ -54,7 +54,7 @@ def run(argv, cwd=ROOT, env=None):
     env = dict(os.environ) if env is None else env
     program = shutil.which(str(argv[0]), path=env.get('PATH'))
     if not program:
-        raise validate.Unavailable(f'{argv[0]} not found')
+        raise config.Unavailable(f'{argv[0]} not found')
     print('$ ' + ' '.join(map(str, argv)), file=sys.stderr, flush=True)
     process = subprocess.Popen([program, *map(str, argv[1:])], cwd=cwd, env=env)
     while True:
@@ -65,7 +65,7 @@ def run(argv, cwd=ROOT, env=None):
 
 
 def run_all(steps):
-    """Run validate.Steps until one fails."""
+    """Run validation Steps until one fails."""
     for step in steps:
         code = run(step.argv, step.cwd, step.env)
         if code:
@@ -83,9 +83,9 @@ def idf_command(args):
 
 
 def firmware(args):
-    env = validate.idf_env()
+    env = toolchains.idf_env()
     idf_py = str(Path(env['IDF_PATH']) / 'tools' / 'idf.py')
-    return run(['python', idf_py, *idf_command(args)], ROOT / validate.FW_S3, env)
+    return run(['python', idf_py, *idf_command(args)], ROOT / config.FW_S3, env)
 
 
 # --- Host -------------------------------------------------------------------
@@ -96,10 +96,10 @@ class Host:
     def __init__(self):
         jobs = str(os.cpu_count() or 4)
         if WINDOWS:
-            self.preset, steps = 'windows-mingw', validate.plan_host_win(jobs)
+            self.preset, steps = 'windows-mingw', plans.plan_host_win(jobs)
         else:
-            validate.linux_probe()
-            self.preset, steps = 'linux', validate.plan_host('linux', 'linux', jobs)
+            toolchains.linux_probe()
+            self.preset, steps = 'linux', plans.plan_host('linux', 'linux', jobs)
         self.steps = {step.title: step for step in steps}
         self.build_dir = ROOT / 'host/superbuild/build' / self.preset
         self.env = dict(self.steps['build'].env or os.environ)
@@ -209,8 +209,8 @@ def cli(args):
 # --- Guide and notices ------------------------------------------------------
 
 def guide(args):
-    validate.need_yaml()
-    validate.need('node', 'npm')
+    toolchains.need_yaml()
+    toolchains.need('node', 'npm')
     if args.action == 'setup' or not GUIDE_NODE_MODULES.is_dir():
         code = run(['npm', '--prefix', 'guide', 'ci'])
         if code or args.action == 'setup':
@@ -219,7 +219,7 @@ def guide(args):
 
 
 def notices(args):
-    return run_all([validate.Step('notices', [sys.executable, 'host/gui/notices/gen_notices.py', '--write', *options])
+    return run_all([config.Step('notices', [sys.executable, 'host/gui/notices/gen_notices.py', '--write', *options])
                     for options in NOTICES])
 
 
@@ -256,7 +256,7 @@ def main(argv=None):
     args = arguments(sys.argv[1:] if argv is None else argv)
     try:
         return args.handler(args)
-    except validate.Unavailable as error:
+    except config.Unavailable as error:
         print(f'ERROR: {error}', file=sys.stderr)
         return 2
     except (ToolError, OSError) as error:

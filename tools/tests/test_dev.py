@@ -15,7 +15,7 @@ import bench_fw
 import dev
 import jtag
 import release
-import validate
+from validation import checks, config, plans, toolchains
 
 
 def quiet(call, *args):
@@ -50,21 +50,21 @@ class CommandTest(unittest.TestCase):
 
     def test_run_all_stops_at_the_first_failure(self):
         self.run_mock.side_effect = [0, 3, 0]
-        steps = [validate.Step(str(n), ['x']) for n in range(3)]
+        steps = [config.Step(str(n), ['x']) for n in range(3)]
         self.assertEqual(dev.run_all(steps), 3)
         self.assertEqual(self.run_mock.call_count, 2)
 
     def test_notices_match_the_checked_ones(self):
         self.assertEqual(dev.notices(None), 0)
         written = [' '.join(call.args[0][1:]).replace('--write', '--check') for call in self.run_mock.call_args_list]
-        with mock.patch.object(validate, 'need_yaml'):
-            checked = [' '.join(step.argv[1:]) for step in validate.plan_gen('1') if 'gen_notices' in step.argv[1]]
+        with mock.patch.object(toolchains, 'need_yaml'):
+            checked = [' '.join(step.argv[1:]) for step in plans.plan_gen('1') if 'gen_notices' in step.argv[1]]
         self.assertEqual(written, checked)
 
     def test_guide_installs_npm_dependencies_once(self):
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.object(validate, 'need_yaml'), \
-                mock.patch.object(validate, 'need'), \
+                mock.patch.object(toolchains, 'need_yaml'), \
+                mock.patch.object(toolchains, 'need'), \
                 mock.patch.object(dev, 'GUIDE_NODE_MODULES', Path(folder) / 'node_modules'):
             dev.guide(dev.arguments(['guide', 'build']))
             self.assertEqual([call.args[0] for call in self.run_mock.call_args_list],
@@ -76,14 +76,14 @@ class CommandTest(unittest.TestCase):
                              [[dev.sys.executable, 'tools/guide.py', 'serve']])
 
     def test_errors_are_messages(self):
-        for error, code in ((validate.Unavailable('x'), 2), (dev.ToolError('x'), 1)):
+        for error, code in ((config.Unavailable('x'), 2), (dev.ToolError('x'), 1)):
             with mock.patch.object(dev, 'Host', side_effect=error):
                 self.assertEqual(quiet(dev.main, ['host', 'build']), code)
 
 
 class HostPlanTest(unittest.TestCase):
     def test_the_plan_has_the_steps_dev_uses(self):
-        titles = [step.title for step in validate.plan_host('p', 'p', '1')]
+        titles = [step.title for step in plans.plan_host('p', 'p', '1')]
         self.assertLessEqual({'configure', 'build', 'test', 'integration (verbose)'}, set(titles))
 
 
@@ -92,10 +92,10 @@ class HostTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.build = Path(folder.name)
-        steps = [validate.Step(title, [title]) for title in ('configure', 'build', 'test', 'integration (verbose)')]
+        steps = [config.Step(title, [title]) for title in ('configure', 'build', 'test', 'integration (verbose)')]
         plan = mock.Mock(return_value=steps)
-        for target, name, value in ((validate, 'plan_host_win', plan), (validate, 'plan_host', plan),
-                                    (validate, 'linux_probe', mock.Mock()), (dev, 'run', mock.Mock(return_value=0))):
+        for target, name, value in ((plans, 'plan_host_win', plan), (plans, 'plan_host', plan),
+                                    (toolchains, 'linux_probe', mock.Mock()), (dev, 'run', mock.Mock(return_value=0))):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -189,11 +189,11 @@ class VdevTest(unittest.TestCase):
 
 class TasksTest(unittest.TestCase):
     def setUp(self):
-        text = (validate.ROOT / '.vscode/tasks.json').read_text(encoding='utf-8')
-        config = json.loads(re.sub(r'^\s*//.*$', '', text, flags=re.MULTILINE))
-        self.tasks = {task['label']: task for task in config['tasks']}
-        self.assertEqual(len(self.tasks), len(config['tasks']))
-        self.inputs = {entry['id']: entry for entry in config['inputs']}
+        text = (config.ROOT / '.vscode/tasks.json').read_text(encoding='utf-8')
+        data = json.loads(re.sub(r'^\s*//.*$', '', text, flags=re.MULTILINE))
+        self.tasks = {task['label']: task for task in data['tasks']}
+        self.assertEqual(len(self.tasks), len(data['tasks']))
+        self.inputs = {entry['id']: entry for entry in data['inputs']}
 
     def script(self, task):
         prefix = '${workspaceFolder}/'
@@ -204,7 +204,7 @@ class TasksTest(unittest.TestCase):
         for task in self.tasks.values():
             self.assertEqual((task['type'], task['command'], task['linux']),
                              ('process', 'python', {'command': 'python3'}))
-            self.assertTrue((validate.ROOT / self.script(task)).is_file(), task['label'])
+            self.assertTrue((config.ROOT / self.script(task)).is_file(), task['label'])
             self.assertIn('problemMatcher', task)  # without one VS Code asks at each run
             if 'dependsOn' in task:
                 self.assertIn(task['dependsOn'], self.tasks)
@@ -229,7 +229,7 @@ class TasksTest(unittest.TestCase):
             self.assertEqual(quiet(bench_fw.main, [*task['args'][1:], '--dry-run']), 0)
 
     def test_check_names_match_validate(self):
-        names = [check.name for check in validate.CHECKS]
+        names = [check.name for check in checks.CHECKS]
         self.assertEqual(self.inputs['check']['options'], names)
         for task in self.tasks.values():
             if '--only' in task['args']:
@@ -259,7 +259,7 @@ class TasksTest(unittest.TestCase):
         self.assertIsNone(pattern.match('[12/40] Building CXX object x.cpp.obj'))
 
     def test_the_documentation_lists_every_task(self):
-        text = (validate.ROOT / 'docs/development.md').read_text(encoding='utf-8')
+        text = (config.ROOT / 'docs/development.md').read_text(encoding='utf-8')
         section = text.split('## VS Code tasks', 1)[1].split('\n## ', 1)[0]
         for label in self.tasks:
             self.assertIn(f'`{label}`', section)
