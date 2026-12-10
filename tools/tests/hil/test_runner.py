@@ -326,12 +326,12 @@ class HilTest(unittest.TestCase):
             write_json(recovery_path(lock.path), dict(run=str(self.run), device_id='000000000000', slot=0,
                                                       partition_sha='0' * 64))
             env = {**os.environ, 'PATH': 'exported-idf-path'}
-            with patch.object(bench_fw.validate, 'idf_env', return_value=env), \
+            with patch.object(bench_fw.toolchains, 'idf_env', return_value=env), \
                     patch.object(bench_fw.shutil, 'which', return_value=sys.executable) as which:
                 with self.assertRaises(bench_fw.FlashNotStarted):
                     flash.write(0, bench_fw.AppImage(app, 'a' * 64, 'v', 'drivelink_v2'))
             which.assert_called_once_with('python', path='exported-idf-path')
-            with patch.object(bench_fw.validate, 'idf_env', return_value=env), \
+            with patch.object(bench_fw.toolchains, 'idf_env', return_value=env), \
                     patch.object(bench_fw.shutil, 'which', return_value=None):
                 with self.assertRaisesRegex(RuntimeError, 'ESP-IDF python not found'):
                     flash.write(0, bench_fw.AppImage(app, 'a' * 64, 'v', 'drivelink_v2'))
@@ -607,7 +607,7 @@ class HilTest(unittest.TestCase):
 
     def test_affected_git_error_exits_3_and_worktree_unions_paths(self):
         error = subprocess.CalledProcessError(128, ['git'], stderr=b'bad rev')
-        with patch.object(hil.validate, 'git', side_effect=error):
+        with patch.object(hil.state, 'git', side_effect=error):
             with self.assertRaisesRegex(RuntimeError, 'git diff failed: bad rev; pass --suite instead'):
                 hil.select_affected('bad-ref')
             stderr = io.StringIO()
@@ -619,7 +619,7 @@ class HilTest(unittest.TestCase):
         self.assertEqual(list(self.run.glob('*/report.json')), [])
 
         renamed = []
-        with patch.object(hil.validate, 'git', side_effect=lambda *args: renamed.append(args) or b''):
+        with patch.object(hil.state, 'git', side_effect=lambda *args: renamed.append(args) or b''):
             hil.changed_files('origin/main', worktree=True)
         self.assertTrue(all('--no-renames' in args for args in renamed if args[0] == 'diff'))
 
@@ -629,7 +629,7 @@ class HilTest(unittest.TestCase):
             b'firmware/components/mod_imu_bno055/b.cpp\x00',
             b'host/test/hil/test_conformance.py\x00',
         ]
-        with patch.object(hil.validate, 'git', side_effect=responses) as git_mock:
+        with patch.object(hil.state, 'git', side_effect=responses) as git_mock:
             paths = hil.changed_files('origin/main', worktree=True)
         self.assertEqual(git_mock.call_count, 4)
         self.assertEqual(paths, [

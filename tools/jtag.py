@@ -42,11 +42,11 @@ import subprocess
 import sys
 import time
 
-import validate
+from validation import config, toolchains
 
-CONFIG = validate.ROOT / 'tools' / 'jtag' / 'openocd.cfg'
-TASKS = validate.ROOT / 'tools' / 'jtag' / 'gdb_tasks.py'
-OUT = validate.ROOT / 'build' / 'jtag'  # ignored by .gitignore (build/)
+CONFIG = config.ROOT / 'tools' / 'jtag' / 'openocd.cfg'
+TASKS = config.ROOT / 'tools' / 'jtag' / 'gdb_tasks.py'
+OUT = config.ROOT / 'build' / 'jtag'  # ignored by .gitignore (build/)
 SESSION_ELF = OUT / 'firmware.elf'      # named by .vscode/launch.json
 SESSION_INIT = OUT / 'init.gdb'         # the same
 GDB_PORT, TCL_PORT = 23333, 23334       # as in openocd.cfg
@@ -86,17 +86,17 @@ def parse_app_desc(words):
 
 
 def worktrees():
-    done = subprocess.run(['git', 'worktree', 'list', '--porcelain'], cwd=validate.ROOT,
+    done = subprocess.run(['git', 'worktree', 'list', '--porcelain'], cwd=config.ROOT,
                           capture_output=True, text=True)
     found = [Path(line[9:]) for line in done.stdout.splitlines() if line.startswith('worktree ')]
     # This checkout first.
-    return [validate.ROOT, *(path for path in found if path.resolve() != validate.ROOT)]
+    return [config.ROOT, *(path for path in found if path.resolve() != config.ROOT)]
 
 
 def candidates(extra=None):
     paths = [Path(extra)] if extra else []
     for tree in worktrees():
-        for project in (validate.FW_S3, 'firmware'):
+        for project in (config.FW_S3, 'firmware'):
             paths += sorted((tree / project).glob(f'build*/{PROJECT}.elf'))
     return paths
 
@@ -138,7 +138,7 @@ def tool(env, name):
 
 def own_group():
     """Keep Ctrl+C away from a child, so that it ends through the shutdown hook."""
-    return ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if validate.WINDOWS
+    return ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if config.WINDOWS
             else {'start_new_session': True})
 
 
@@ -268,7 +268,7 @@ def run_script(env, commands, timeout):
     script = OUT / 'commands.gdb'
     script.write_text('\n'.join(commands) + '\n', encoding='utf-8')
     process = subprocess.Popen([*gdb_command(env, '-batch'), '-x', script.as_posix()],
-                               env=env, stdin=subprocess.DEVNULL, cwd=validate.ROOT, **own_group())
+                               env=env, stdin=subprocess.DEVNULL, cwd=config.ROOT, **own_group())
     try:
         return process.wait(timeout)
     except subprocess.TimeoutExpired:
@@ -280,7 +280,7 @@ def run_script(env, commands, timeout):
 
 def kill_tree(process):
     """End GDB: xtensa-esp32s3-elf-gdb is a wrapper that would leave the real GDB behind."""
-    if validate.WINDOWS:
+    if config.WINDOWS:
         subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True)
     else:
         os.killpg(process.pid, signal.SIGKILL)
@@ -290,7 +290,7 @@ def kill_tree(process):
 def prime(env):
     """One short GDB connection. OpenOCD finds FreeRTOS on the first connection and gives
     that one wrong thread names and registers; later connections get the right ones."""
-    process = subprocess.Popen([*gdb_command(env, '-batch'), '-ex', 'detach'], env=env, cwd=validate.ROOT,
+    process = subprocess.Popen([*gdb_command(env, '-batch'), '-ex', 'detach'], env=env, cwd=config.ROOT,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, **own_group())
     try:
@@ -486,12 +486,12 @@ def main(argv=None):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), interrupted)
     try:
-        env = None if args.command == 'stop' else validate.idf_env()
+        env = None if args.command == 'stop' else toolchains.idf_env()
         return COMMANDS.get(args.command, one_shot)(args, env)
     except ToolError as error:
         print(f'ERROR: {error}', file=sys.stderr)
         return error.code
-    except (validate.Unavailable, OSError, subprocess.SubprocessError) as error:
+    except (config.Unavailable, OSError, subprocess.SubprocessError) as error:
         print(f'ERROR: {error}', file=sys.stderr)
         return FAILED
     except KeyboardInterrupt:

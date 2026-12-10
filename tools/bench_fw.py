@@ -17,12 +17,12 @@ import subprocess
 import sys
 import zlib
 
-import validate
+from validation import config, runner, toolchains
 
 
-FIRMWARE = validate.ROOT / validate.FW_S3
-HIL_APP = validate.ROOT / 'firmware/test/uart_comm'
-OUT = validate.ROOT / 'build' / 'bench_fw'
+FIRMWARE = config.ROOT / config.FW_S3
+HIL_APP = config.ROOT / 'firmware/test/uart_comm'
+OUT = config.ROOT / 'build' / 'bench_fw'
 BENCH = ['-B', 'build_bench', '-D', 'SDKCONFIG=build_bench/sdkconfig',
          '-D', 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bench']
 NORMAL = ['-B', 'build', '-D', 'SDKCONFIG=sdkconfig',
@@ -42,22 +42,22 @@ def check_config(mode):
     enabled = bool(re.search(r'^\s*#\s*define\s+CONFIG_CORE_BENCH_CRASH\s+1\b',
                              header.read_text(encoding='utf-8'), re.MULTILINE))
     if enabled != (mode == 'bench'):
-        raise validate.Failed(f'{header}: CONFIG_CORE_BENCH_CRASH must be '
-                              + ('enabled for bench' if mode == 'bench' else 'off for normal'))
+        raise config.Failed(f'{header}: CONFIG_CORE_BENCH_CRASH must be '
+                            + ('enabled for bench' if mode == 'bench' else 'off for normal'))
     content = header.read_text(encoding='utf-8')
     for option in ('PARTITION_TABLE_CUSTOM', 'BOOTLOADER_APP_ROLLBACK_ENABLE', 'ESPTOOLPY_FLASHSIZE_16MB'):
         if not re.search(r'^\s*#\s*define\s+CONFIG_' + option + r'\s+1\b', content, re.MULTILINE):
-            raise validate.Failed(f'{header}: CONFIG_{option} must be enabled')
+            raise config.Failed(f'{header}: CONFIG_{option} must be enabled')
     if not re.search(r'^\s*#\s*define\s+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME\s+"partitions.csv"\s*$', content, re.MULTILINE):
-        raise validate.Failed(f'{header}: expected the F9 partitions.csv')
+        raise config.Failed(f'{header}: expected the F9 partitions.csv')
     for option in ('SPIRAM_XIP_FROM_PSRAM', 'SPIRAM_FETCH_INSTRUCTIONS', 'SPIRAM_RODATA'):
         present = bool(re.search(r'^\s*#\s*define\s+CONFIG_' + option + r'\s+1\b', content, re.MULTILINE))
         if present != (mode == 'xip'):
-            raise validate.Failed(f'{header}: CONFIG_{option} must be ' + ('on for xip' if mode == 'xip' else 'off'))
+            raise config.Failed(f'{header}: CONFIG_{option} must be ' + ('on for xip' if mode == 'xip' else 'off'))
     for option, on in (('HEAP_POISONING_COMPREHENSIVE', mode == 'debug'),
                        ('FREERTOS_WATCHPOINT_END_OF_STACK', mode != 'debug')):
         if bool(re.search(r'^\s*#\s*define\s+CONFIG_' + option + r'\s+1\b', content, re.MULTILINE)) != on:
-            raise validate.Failed(f'{header}: CONFIG_{option} must be ' + ('on' if on else 'off') + f' for {mode}')
+            raise config.Failed(f'{header}: CONFIG_{option} must be ' + ('on' if on else 'off') + f' for {mode}')
 
 
 @dataclass(frozen=True)
@@ -89,10 +89,10 @@ def build_app(mode, logfile):
     options = {'normal': NORMAL, 'bench': BENCH,
                'hil-app': ['-B', 'build', '-D', 'SDKCONFIG=build/sdkconfig']}[mode]
     cwd = HIL_APP if mode == 'hil-app' else FIRMWARE
-    env = validate.idf_env()
+    env = toolchains.idf_env()
     idf = str(Path(env['IDF_PATH']) / 'tools' / 'idf.py')
     with logfile.open('w', encoding='utf-8') as log:
-        validate.run_step('bench_fw', validate.Step(
+        runner.run_step('bench_fw', config.Step(
             'build', ['python', idf, *options, 'reconfigure', 'build'],
             cwd=cwd, env=env, warning_free=True), log, verbose=False)
     if mode != 'hil-app':
@@ -167,7 +167,7 @@ class SlotFlash:
     def write(self, slot, image):
         from bench.lock import OWNER_ENV
 
-        env = {**validate.idf_env(), OWNER_ENV: self.lock.info.token}
+        env = {**toolchains.idf_env(), OWNER_ENV: self.lock.info.token}
         # Resolve on the exported PATH: Windows CreateProcess would otherwise
         # pick the python.exe next to this interpreter, which lacks esptool.
         python = shutil.which('python', path=env.get('PATH'))
@@ -216,7 +216,7 @@ def require_stub_reuse(version, loader_class):
 
 
 def prepare_slot_flash(argv):
-    sys.path.insert(0, str(validate.ROOT / 'host' / 'test'))
+    sys.path.insert(0, str(config.ROOT / 'host' / 'test'))
     from bench import read_json
     from bench.lock import delegated_owner, recovery_path
 
@@ -241,7 +241,7 @@ def prepare_slot_flash(argv):
 
 
 def bench_lock_module():
-    path = str(validate.ROOT / 'host' / 'test')
+    path = str(config.ROOT / 'host' / 'test')
     if path not in sys.path:
         sys.path.insert(0, path)
     from bench import lock
@@ -290,7 +290,7 @@ def main(argv=None):
         OUT.mkdir(parents=True, exist_ok=True)
         try:
             image = build_app('hil-app', OUT / 'hil-app.log')
-        except (validate.Unavailable, validate.Failed, OSError, ValueError) as exc:
+        except (config.Unavailable, config.Failed, OSError, ValueError) as exc:
             print(f'FAIL hil-app: {exc}')
             return 1
         print(f'PASS hil-app: {image.path} ({image.elf_sha})')
@@ -313,23 +313,23 @@ def main(argv=None):
         try:
             if args.mode != 'ota-image':
                 check_bench_access(args.mode)  # before the build, so a refusal costs nothing
-            env = validate.idf_env()
+            env = toolchains.idf_env()
             idf = str(Path(env['IDF_PATH']) / 'tools' / 'idf.py')
             commands = [('build', build)] if args.mode == 'ota-image' else [('build', build), ('flash', flash)]
             for title, command in commands:
-                step = validate.Step(title, ['python', idf, *command], cwd=FIRMWARE,
-                                     env=env, warning_free=(title == 'build'))
+                step = config.Step(title, ['python', idf, *command], cwd=FIRMWARE,
+                                   env=env, warning_free=(title == 'build'))
                 if title == 'flash':
                     check_config(args.mode)  # fail closed, before opening the port
                     log.write(f'CONFIG_CORE_BENCH_CRASH verified for {args.mode}\n')
                     lock = bench_lock_module()
                     with lock.BenchLock(lock.bench_lock_path(), command=f'bench_fw.py {args.mode}'):
-                        validate.run_step('bench_fw', step, log, verbose=False)
+                        runner.run_step('bench_fw', step, log, verbose=False)
                 else:
-                    validate.run_step('bench_fw', step, log, verbose=False)
+                    runner.run_step('bench_fw', step, log, verbose=False)
             if args.mode == 'ota-image':
                 check_config(args.mode)
-        except (validate.Unavailable, validate.Failed, OSError, RuntimeError, ValueError,
+        except (config.Unavailable, config.Failed, OSError, RuntimeError, ValueError,
                 subprocess.SubprocessError) as error:
             log.write(f'FAIL: {error}\n')
             print(f'FAIL {args.mode}: {error}\nLog: {path}')
