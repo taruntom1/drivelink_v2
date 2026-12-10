@@ -35,6 +35,7 @@ dropped in D-23, and the paged platform describe of area H in D-29).
 | Q | Docs, guide and a new-target checklist | decided (roadmap M6) | — |
 | R | Phases, sizes, gates and the `/multi-phase` skill | decided | D-59, D-60 |
 | S | Later MCUs and boards, and non-goals | decided; guide timing open | D-57, D-58, D-61 |
+| T | Independent review: open points | decided | D-65 to D-77 |
 
 ---
 
@@ -43,7 +44,7 @@ dropped in D-23, and the paged platform describe of area H in D-29).
 D-0a, D-3. Phases branch from `main` and open their PRs into `main`. Still
 to fix in R: phase ids and branch names.
 
-## B. Hardware, bench equipment and unverified facts — partly
+## B. Hardware, bench equipment and unverified facts — decided
 
 Decided: the board is the WeAct MiniSTM32H723 (D-1).
 
@@ -71,7 +72,7 @@ into `platforms/esp_idf/`, and how the components' CMake files serve IDF,
 native and the STM32 build (the aux "one CMake file, two builds" pattern
 extended to three).
 
-## D. Platform abstraction boundaries (seams) — open
+## D. Platform abstraction boundaries (seams) — decided
 
 - The list of seams and who owns each:
   - `core_os` (tasks, timers, events, mutex, clock, KV, OTA, boot info,
@@ -89,7 +90,7 @@ extended to three).
   `TaskTimer`'s `esp_timer` need a platform timer?
 - Which of these seam refactors land before the S3 move (C) and which after.
 
-## E. Capability model and board description — open
+## E. Capability model and board description — decided
 
 - One capability model for the main and aux boards: the aux
   `aux_common::Board` (pin table, pooled or fixed unit and channel, pools,
@@ -104,7 +105,7 @@ extended to three).
 - Pin flags: reserved (flash, USB, SWD), used by the link, used by the
   board (LED, LCD), strap, unsafe at reset.
 
-## F. Resource allocation: device planner and host solver — in discussion
+## F. Resource allocation: device planner and host solver — decided
 
 Decided (D-12): a pure planner validates a layout's resources on the device
 before reboot, and a host-side tool in `libdrivelink` solves an allocation
@@ -174,7 +175,7 @@ solver that runs on the device behind a PLAN command.
 Open questions: see the current question round; the answers go into
 decisions.md.
 
-## G. Build and runtime configuration, memory — partly
+## G. Build and runtime configuration, memory — decided
 
 Decided: per-target and per-board headers on the STM32 (D-13).
 
@@ -186,7 +187,7 @@ Open:
   RAM estimate per target.
 - Payload and queue sizes on the H723.
 
-## H. Wire protocol details — partly
+## H. Wire protocol details — decided
 
 Decided: D-8 to D-11, D-15 (one bump to core v13).
 
@@ -205,7 +206,7 @@ Open:
   link: per transport, or hidden when the link is USB?
 - The GUI's "GPIO n" label becomes the pin name from the platform describe.
 
-## I. Host link transports — partly
+## I. Host link transports — decided
 
 Decided: USB CDC first, UART later (D-2).
 
@@ -222,7 +223,7 @@ Open:
 - The console: where logs go on the H723 (a USART through a USB-UART
   adapter, or a second CDC interface).
 
-## J. Firmware updates, bootloader and flash layout — partly
+## J. Firmware updates, bootloader and flash layout — decided
 
 Decided: our own bootloader, the app in internal flash, staging and KV on
 external SPI NOR, ROM DFU as recovery (D-14).
@@ -237,7 +238,7 @@ Open:
   first flash (dfu-util through ROM DFU, from `bench_fw.py`).
 - The guide's web flasher stays S3-only for now?
 
-## K. Real-time, RTOS and safety on the H723 — open
+## K. Real-time, RTOS and safety on the H723 — decided
 
 - The FreeRTOS tick (the firmware rule says 10 ms ticks), interrupt priority
   limits, the FPU in tasks, and the M7 D-cache and MPU with DMA.
@@ -249,14 +250,14 @@ Open:
   loss. Same safety rules, new implementations; any rule change is asked
   first.
 
-## L. Module backends on the H723 — open
+## L. Module backends on the H723 — decided
 
 - Which types the first bring-up supports: `mock`, `pwm_dir` (TIM PWM and
   GPIO), `quadrature` (TIM encoder mode), `servo_pwm`, `imu.bno055` (I2C),
   `bus.spi`, `bus.i2c` and `link.aux`, and in what order.
 - The TIM drivers shared with the F411 aux (D-6).
 
-## M. Toolchain, vendor sources, checks and CI — partly
+## M. Toolchain, vendor sources, checks and CI — decided
 
 Decided: one pinned Arm toolchain and one `vendor/` tree, shared with
 `aux-f411` (D-6).
@@ -271,7 +272,7 @@ Open:
 - The CI job: an Ubuntu container with a `tools/setup_linux.sh` `arm`
   profile, plus a version-checked Windows install.
 
-## N. Host tools, GUI, CLI and vdev — open
+## N. Host tools, GUI, CLI and vdev — decided
 
 - `host/agent/src/ports.cpp` discovery, `tools/bench_fw.py`,
   `tools/package_fw.py`, `tools/dev.py` tasks, `tools/jtag.py`,
@@ -282,7 +283,7 @@ Open:
 - vdev: emulate a chosen board's platform describe (`--board weact_mini_h723`)
   so host and conformance tests cover a second platform without hardware.
 
-## O. Bench and HIL with two kinds of main board — open
+## O. Bench and HIL with two kinds of main board — decided
 
 - The bench inventory (`docs/bench.example.toml`): several main boards,
   each with a kind, a flash method, ports and declared unconnected pins.
@@ -292,26 +293,36 @@ Open:
 - The nightly in drivelink-hil-ops covering both boards.
 - The hardware checklist's board state for the H723.
 
-## P. Test strategy — open
+## P. Test strategy — decided
 
 Native tests for the planner, the board tables and the bootloader's pure
 part; host tests for the solver; vdev with a second board; HIL on both
 boards.
 
-## Q. Docs, guide and a new-target checklist — open
+## Q. Docs, guide and a new-target checklist — decided
 
 `docs/protocol/` for v13, a `docs/adding-a-target.md` (like
 `adding-a-module.md`), READMEs for the new platform and target, and whether
 the guide mentions the H723 before it is released.
 
-## R. Phases, sizes, gates and the skill — open
+## R. Phases, sizes, gates and the skill — decided
 
 The phase list with scope, gate and dependencies; the order relative to
 aux Phase 9 (who adds the toolchain); a `/multi-phase` skill like
 `aux-phase`.
 
-## S. Later MCUs and boards, and non-goals — open
+## S. Later MCUs and boards, and non-goals — decided
 
 Which MCU could come next (STM32G474, an ESP32-P4, the RP2350 as a main
 controller), what the capability model must already allow for them, and
 what this line won't do.
+
+## T. Independent review — decided
+
+An independent reviewer checked the finished plans against the code. Its
+clear-cut fixes went straight into the plans; its open points were decided
+as D-65 to D-77: no release until the line is done, the versions that bump,
+shared STM32 timers with an interrupt-masked force, aux units in CONFIGURE,
+no v12 layout migration, an explicit LEDC timer, the minimal loader, the
+DFU client, the detach test, the timing of the H723 pin qualification, the
+interim USB ID, notices per image, and M1's dependency on the CI-gate PR.

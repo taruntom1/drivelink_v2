@@ -17,7 +17,8 @@ sub-phases gets one row per sub-phase.
 | M2 | Platform layer on the S3 (behaviour-neutral) | planned | |
 | M3 | `hwcaps`: library, generators, boards | planned | |
 | M4a | v13: identity, errors, system commands | planned | |
-| M4b | v13: explicit units, type needs, device checker, aux HELLO | planned | |
+| M4b1 | v13: explicit units, type needs, device checker, S3 pools | planned | |
+| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | planned | |
 | M4c | v13: app descriptor, OTA identity, structured diagnostics | planned | |
 | M4 promote | `multi_controller-v13` → `main` | planned | |
 | M5 | Retire the S3 console | planned | |
@@ -34,7 +35,11 @@ sub-phases gets one row per sub-phase.
 ## Decisions
 
 Every decision is logged with its id in [decisions.md](decisions.md) (D-0a
-to D-64, 2026-12-10). The most consequential:
+to D-77, 2026-12-10). D-65 to D-77 settle an independent review's open
+points. The most consequential:
+
+- **No release from `main` until this line is done; correctness and
+  minimal rewrites come first** (D-65). No v12 layout migration (D-69).
 
 - **Three layers** (platform, target, board), with the S3 project moved to
   `firmware/targets/esp32s3/` and one STM32 platform shared with the F411
@@ -46,12 +51,16 @@ to D-64, 2026-12-10). The most consequential:
   solver and `config plan` fill in "auto" (D-19, D-20, D-22 to D-24).
 - **Types self-described, hardware identified** by board id and table hash
   (D-29).
-- **One wire bump to v13** on a short-lived branch (D-15, D-56).
+- **One bump per protocol** on a short-lived branch: core 13, diag 4,
+  agent 4, the aux link's next version (D-15, D-56, D-66).
+- **STM32 timers are shared**, with an interrupt-masked force and a
+  reworded force-register rule (D-67).
 - **USB CDC first, a new safety rule that a USB detach DISARMs, no text
   console on either MCU** (D-2, D-36, D-38).
 - **H723 updates:** our own install-and-rollback bootloader, staging and
   littlefs on external NOR, ROM DFU recovery through a reboot-to-loader
-  command (D-14, D-37, D-42, D-43).
+  command, a minimal loader from M6, STM32CubeProgrammer for DFU (D-14,
+  D-37, D-42, D-43, D-71, D-72).
 
 ## Handoffs
 
@@ -60,7 +69,9 @@ use (with links to the READMEs), known limits, and deviations from the
 design.
 
 **M0 (plans).** The design, the roadmap, this status file, the decision log
-and the `/multi-phase` skill. Nothing to build on yet.
+and the `/multi-phase` skill. An independent review checked them against
+the code; its fixes are in, and its open points are D-65 to D-77. Nothing
+to build on yet.
 
 ## Notes for later phases
 
@@ -119,7 +130,7 @@ and the `/multi-phase` skill. Nothing to build on yet.
   (USB) and 26–37 (flash and PSRAM); UART0 on 43/44 is never a module pin
   (`core/gpio_policy.hpp`). The S3 board's YAML must reproduce exactly this
   allowed set, or M3 stops being behaviour-neutral.
-- **M3, M4b.** The aux model being replaced:
+- **M3, M4b2.** The aux model being replaced:
   - `aux_common::Board` (`aux_controller/common/include/drivelink/aux_common/board.hpp`)
     with `checkBoard()` and `checkConfigure()`;
   - HELLO's `PinEntry`/`Capability` (`protocol/include/drivelink/protocol/aux_link/session.hpp`);
@@ -151,18 +162,28 @@ and the `/multi-phase` skill. Nothing to build on yet.
   - when a v13 change touches what the Python HIL reference
     (`firmware/test/uart_comm/protocol.py`) implements, it changes in the
     same PR (`protocol/CLAUDE.md`).
-- **M4a.** The S3's ROM download-mode entry for reboot-to-loader must not
-  break the USB-Serial-JTAG port the bench uses for esptool. Check how the
-  bench reconnects afterwards.
-- **M4b.** S3 pools today assign units dynamically at start (`pcnt_pool`
-  `kMaxUnits = 4`, `ledc_pool` 8 channels and 4 timers, `mcpwm_pool` 6
-  operators). With explicit units they check the layout's choice instead.
+- **M4a.** The bench flashes the S3 through COM3's CH343 with DTR/RTS
+  (`docs/bench.md`), and COM4 is the native USB. Reboot-to-loader enters ROM
+  download mode from firmware; check which port the ROM then serves on and
+  how the bench reconnects afterwards.
+- **M4b1, M4b2.** S3 pools today assign units dynamically at start
+  (`pcnt_pool` `kMaxUnits = 4`, `ledc_pool` 8 channels and 4 timers,
+  `mcpwm_pool` 6 operators). With explicit units they take the layout's
+  choice and check it (D-68). The aux S3 target links the same pools
+  (`aux_controller/targets/esp32s3/CMakeLists.txt`), and the aux picks
+  units today through `kAnyUnit`
+  (`protocol/include/drivelink/protocol/aux_link/channels.hpp`, the aux
+  devkit board files, `configure_check.cpp`): in M4b1 that planner passes
+  its pick to the pools, and M4b2 removes it.
 - **M4c, M5.** The A3 stack gate reads stack marks from COM4 with
   `diag.stack_log_s` at 1 s (`docs/bench.md`, `host/test/bench/console.py`),
   and `test_loop_affinity.py` reads placement from the console. Both move to
   the link in M4c, before M5 removes the console.
-- **M6.** No Arm toolchain, STM32CubeProgrammer, OpenOCD or dfu-util was
-  installed on the PC on 2026-12-10, and `vendor/` didn't exist. Whichever
+- **M6.** No Arm toolchain, OpenOCD or dfu-util was installed on the PC on
+  2026-12-10, and `vendor/` didn't exist. STM32CubeProgrammer 2.24.0 is
+  installed outside `PATH`
+  (`E:\programs\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe`);
+  `bench_fw.py` takes its location from a setting (D-72). Whichever
   of M6 and aux Phase 9 lands first adds the toolchain and `vendor/` (D-6).
   The other builds on it.
 - **M7.** Without a probe, a fault before USB enumerates shows only as the
@@ -170,10 +191,16 @@ and the `/multi-phase` skill. Nothing to build on yet.
 - **M7, M9.** The WeAct board entered ROM DFU (`0483:DF11`) with BOOT0 held.
   Reboot-to-loader needs the H72x system-memory address from AN2606
   (unverified).
+- **M7.** The detach test disables the board's USB device from the PC
+  (D-73). Whether Windows then stops sending frames, so the board sees a
+  suspend or reset, is unverified: if not, stop and ask.
 - **M8.** HIL design §6 has one main board and one lock today
   ([HIL design](../hil_automation/design.md)). The inventory change touches
   `host/test/bench/inventory.py` and its tests.
 - **M9.** Aux Phase 10 also needs a bootloader. Its pure part (image
   checks, slot state machine) is shared (D-42). Whichever phase comes first
   writes it.
-- **M10.** Aux Phase 9's F411 timers use the same TIM driver (D-6).
+- **M10.** Aux Phase 9's F411 timers use the same TIM driver (D-6);
+  whichever phase comes first writes it. The force contract to keep is in
+  `motor_hal/include/esp_motor.hpp` (`forceLow()` holds whatever `write()`
+  does, register writes only, no lock), now with shared timers (D-67).

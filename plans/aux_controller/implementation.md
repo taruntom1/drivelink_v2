@@ -2055,18 +2055,26 @@ closed-loop disarmed checks pending.
   after a partial read (design §5.7).
 - **From multi-controller planning (2026-12-10,
   [design](../multi_controller/design.md)):**
-  - The F411's timer, GPIO and USART drivers come from the shared
-    `firmware/platforms/stm32/` (multi-controller M10 writes the TIM driver
-    for both).
+  - The F411's drivers live in the shared `firmware/platforms/stm32/`. The
+    general-purpose timer is one IP on F4 and H7, so one TIM driver serves
+    both: whichever of this phase and multi-controller M10 comes first
+    writes it. The F411's USART, SPI and I2C are older IPs than the H7's,
+    so they get drivers of their own there.
+  - **Depends on** multi-controller M3 (`hwcaps` board data) and the M4
+    promote (the HELLO below). Neither plan waits for the other otherwise.
   - The Arm toolchain and `vendor/` (committed untouched with
     `vendor/MANIFEST`) are added by whichever of this phase and
     multi-controller M6 lands first; the other builds on them.
   - The F411 board data is YAML in `hwcaps/boards/`, its MCU table is
     generated from ST's open pin data, and `aux_common` uses `hwcaps` for
     its board model.
-  - Multi-controller M4b changes the aux HELLO to name the board id and the
-    `hwcaps` table hash instead of carrying a pin table, with an aux link
-    version bump; this phase builds on that.
+  - Multi-controller M4b2 changes the aux HELLO to name the board id and
+    the `hwcaps` table hash instead of carrying a pin table, and CONFIGURE
+    records to carry explicit units (`kAnyUnit` goes), with one aux link
+    version bump; this phase builds on that. The F411 board files name
+    their units.
+  - Shared timers on the F411 follow the interrupt-masked force rule of
+    multi-controller D-67.
   - Check names stay `aux-f411`.
 - **Gate:** `python tools/validate.py full` (a new check and toolchain),
   which includes `aux-f411`, plus the disarmed F411 and shared-bus bench

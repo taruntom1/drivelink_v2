@@ -1,6 +1,6 @@
 ---
 name: multi-phase
-description: Run the next phase of DriveLink's multi-controller support (plans/multi_controller/, main-controller firmware on more MCUs, starting with the STM32H723) from where the last session stopped, in the drivelink_v2 repo. Use when the user says to continue, resume or start the next multi-controller phase or sub-phase, names one (M2, M4b ...), or invokes /multi-phase with no other prompt. Optional argument is the phase or sub-phase id; without one, take the next phase in plans/multi_controller/status.md.
+description: Run the next phase of DriveLink's multi-controller support (plans/multi_controller/, main-controller firmware on more MCUs, starting with the STM32H723) from where the last session stopped, in the drivelink_v2 repo. Use when the user says to continue, resume or start the next multi-controller phase or sub-phase, names one (M2, M4b1 ...), or invokes /multi-phase with no other prompt. Optional argument is the phase or sub-phase id; without one, take the next phase in plans/multi_controller/status.md.
 ---
 
 # Run a multi-controller phase
@@ -17,7 +17,7 @@ One session runs one phase or sub-phase. Every phase is planned with the user be
 
 ## Hard rules
 
-- PRs go into `main`. The exception is M4a, M4b and M4c, whose PRs go into `multi_controller-v13`, and the M4 promote PR into `main`. Never merge a PR, and never push to `main` directly: plan and status changes travel in the phase PR.
+- PRs go into `main`. The exception is the M4 sub-phases (M4a, M4b1, M4b2, M4c), whose PRs go into `multi_controller-v13`, and the M4 promote PR into `main`. Never merge a PR, and never push to `main` directly: plan and status changes travel in the phase PR.
 - Decisions are the user's. Ask with options and a recommendation:
   - Use the agent's question tool where it has one (AskUserQuestion in Claude Code), otherwise ask in chat.
   - Put the recommended option first.
@@ -36,7 +36,7 @@ One session runs one phase or sub-phase. Every phase is planned with the user be
    - If the session sits on a branch with unrelated uncommitted work, stop and tell the user.
 2. Read `plans/multi_controller/status.md` in full on `origin/main` (`git show origin/main:plans/multi_controller/status.md`). For an M4 sub-phase, read it on `origin/multi_controller-v13`. Then read the workflow in `roadmap.md`.
 3. Pick the work:
-   - the argument, if one was given (`M2`, `M4b`);
+   - the argument, if one was given (`M2`, `M4b1`);
    - otherwise the first phase or sub-phase that is not `merged` and whose dependencies (roadmap "Depends on") are merged. Several may qualify, since M6 and M12 can run beside other phases; then ask the user which.
    - If a dependency is `in review`, check its PR with `gh pr view <n> --json state,mergedAt`. If it merged, mark it `merged` in this phase's status update. If it is still open, stop and tell the user this phase must wait for that merge. Never stack on an open branch.
    - If the picked one is `in progress` and its branch exists on origin, resume it: read its `phase-<id>.md` (its checklist and `Next:` line) and check them against the branch's commits. Then tell the user where it stands and continue from `Next:`.
@@ -87,7 +87,7 @@ One session runs one phase or sub-phase. Every phase is planned with the user be
 
    Read `build/validate/summary.json` for local results. Fix failures, and never claim a check passed without its result. On PRs, CI runs only the jobs `--affected` picks (every job with `ci:full`); every job that runs must pass. Name in the PR what ran locally, what is left to CI, and whether it carries `ci:full`.
 2. Bench work:
-   - Follow `docs/bench.md`, and ask before driving outputs (on the H723, until M8's qualification is merged). Restore the configuration afterwards.
+   - Follow `docs/bench.md`, and ask before driving outputs (on the H723, until M10's qualification is merged). Restore the configuration afterwards.
    - If a required check is blocked, report the blocker.
    - Record deferred checks and their pass criteria in `plans/hardware-checklist.md`, with the named later phase.
    - Log actual runs in `plans/hardware-log.md`, and keep the board state current.

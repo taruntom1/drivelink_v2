@@ -31,7 +31,7 @@ for Codex and Antigravity.
    4. Every `CLAUDE.md` on the paths the phase touches.
 
    A phase that needs an earlier phase's code starts only after that phase
-   is merged (into `main`, or into `multi_controller-v13` for M4b and M4c).
+   is merged (into `main`, or into `multi_controller-v13` for M4b1, M4b2 and M4c).
    Nothing is stacked on an open branch.
 2. **Plan with the user.** Before any code, agree the phase's detailed plan,
    a few questions at a time, each with options and a recommendation first.
@@ -53,7 +53,7 @@ for Codex and Antigravity.
 4. **Check.** Run the phase's gate with zero warnings, plus its bench runs.
    Bench work follows [docs/bench.md](../../docs/bench.md). Ask before
    driving output pins, except under the standing approval for declared
-   unconnected pins (on the H723 only after M8's qualification). Missing
+   unconnected pins (on the H723 only after M10's qualification, D-74). Missing
    hardware makes a check deferred: record it in the
    [hardware checklist](../hardware-checklist.md) with a named later phase.
    Actual runs go in the [hardware log](../hardware-log.md).
@@ -143,7 +143,8 @@ their exact encodings are planned with the user in M4a–M4c.
 
 - **Scope:** move the IDF project from `firmware/` to
   `firmware/targets/esp32s3/` (its `CMakeLists.txt`, `main/`,
-  `sdkconfig.defaults` and fragments, `partitions.csv`, project Kconfig).
+  `sdkconfig.defaults` and fragments, `partitions.csv`, project Kconfig,
+  and `firmware/notices/` as `firmware/targets/esp32s3/notices/`, D-76).
   `firmware/components/` and `firmware/test/` stay. Rename the checks to
   `fw-s3`, `fw-s3-hil-app` and `fw-s3-package` (D-51). Follow the move in:
   - `tools/` (`validate.py`, `dev.py`, `bench_fw.py`, `package_fw.py`,
@@ -153,11 +154,24 @@ their exact encodings are planned with the user in M4a–M4c.
   - `docs/bench.md` and the HIL harness paths;
   - drivelink-hil-ops, with a matching PR there.
 
+  Traps found in review:
+  - the no-log filter in the project `CMakeLists.txt` builds its
+    first-party paths from `${CMAKE_SOURCE_DIR}/components` and `/main`;
+    after the move it must name `firmware/components` (and, from M2,
+    `firmware/platforms/esp_idf`), or `fw-nolog` silently keeps the
+    first-party logs;
+  - IDF stops finding `firmware/components/` on its own, so the project's
+    `EXTRA_COMPONENT_DIRS` names it;
+  - `package_fw.py` and the `validate.py` notices step read
+    `firmware/notices/`; `tools/tests/test_partitions.py` and `host/test/cli_golden.py` use
+    firmware paths.
+
   Behaviour-neutral: the built app must match the pre-move build apart from
   paths in its build metadata.
-- **Gate:** CI with `ci:full`. The bare suite on the S3
-  (`tools/hil.py run --suite bare`) with the moved build.
-- **Depends on:** M0.
+- **Gate:** CI with `ci:full`, which includes `fw-nolog`. The bare suite on
+  the S3 (`tools/hil.py run --suite bare`) with the moved build.
+- **Depends on:** M0, and the CI-gate rule
+  ([#224](https://github.com/drivelinkorg/drivelink_v2/pull/224)) merged.
 
 ## M2 — Platform layer on the S3 (behaviour-neutral)
 
@@ -176,8 +190,9 @@ their exact encodings are planned with the user in M4a–M4c.
   - Update the aux S3 target's `EXTRA_COMPONENT_DIRS`.
 
   No wire change: the error category waits for v13.
-- **Gate:** `fw-s3`, `fw-s3-hil-app`, `native` (new link-layer tests),
-  `host-win` (vdev builds the components), `aux-s3`, `aux-native`. The bare
+- **Gate:** `fw-s3`, `fw-s3-hil-app`, `fw-nolog` (logging moves to a
+  platform macro), `native` (new link-layer tests), `host-win` (vdev builds
+  the components), `aux-s3`, `aux-native`. The bare
   suite on the S3 and the UART HIL campaign
   (`--suite nightly --only test_uart_comm`).
 - **Depends on:** M1. Likely splits into M2a (`core_os` and the link layer)
@@ -200,17 +215,22 @@ their exact encodings are planned with the user in M4a–M4c.
   - Core checks pins with the S3 board's table in place of `gpio_policy`
     (behaviour-neutral: same allowed pins), and the IMU bus's pin and port
     limits go to the checker.
-- **Gate:** `gen`, `native` (or the `hwcaps` check, decided here), `fw-s3`,
-  `host-win`, `aux-native`, `ros` left to CI if WSL can't run it. The bare
-  suite on the S3 (pin refusals unchanged).
-- **Depends on:** M1. Independent of M2.
+- **Gate:** CI with `ci:full` (a new ROS package). Locally `gen`, `native`
+  (or the `hwcaps` check, decided here), `fw-s3`, `host-win`, `aux-native`;
+  `tools/ros_packages.py` and `package_ros.py` learn the new package, and
+  `ros`, `ros-deb`, `deb` and `ros-deb-install` are left to CI if WSL can't
+  run them. The bare suite on the S3 (pin refusals unchanged).
+- **Depends on:** M1. Independent of M2. Likely splits into M3a (library,
+  checker, registry, `vendor/` tool, MCU-table generator) and M3b (board
+  YAML and its generator, board files, type-need annotations, the S3
+  switch-over, packaging).
 
 ## M4 — Wire v13 (on `multi_controller-v13`)
 
 Cut `multi_controller-v13` from `main` after M2 and M3 merge. Each
 sub-phase is a PR into it. Firmware, host, vdev, the Python HIL reference
-and `docs/protocol/` change together in each one. The protocol version is
-bumped once, in M4a.
+and `docs/protocol/` change together in each one. Each protocol bumps once
+(D-66): core 13, diag 4 and agent 4 in M4a, the aux link in M4b2.
 
 ### M4a — Identity, errors and system commands
 
@@ -218,19 +238,26 @@ bumped once, in M4a.
   device id), 2 (registered types, per-target hash), 3 (loop core
   validation), 5 (portable errors), 7 (reboot to loader, on the S3: ROM
   download mode), 9 (link settings on USB). Host: CLI `info`, GUI identity
-  and pin names, agent, ROS, vdev `--board` (D-54).
-- **Gate:** `gen`, `native`, `fw-s3`, `fw-s3-hil-app`, `host-win`, `agent`
-  (WSL), `ros` and `host-linux` as the PC allows. The bare suite and UART
+  and pin names, agent (its device and Online records and its history
+  format), ROS, vdev `--board` (D-54). Docs: `core.md`, `agent.md`,
+  `diag.md`, `imu.md`.
+- **Gate:** `gen`, `native`, `fw-s3`, `fw-s3-hil-app`, `fw-nolog`,
+  `host-win`, `agent` (WSL), `ros` and `host-linux` as the PC allows. The bare suite and UART
   HIL on the S3. Reboot-to-loader on the S3 bench.
 
 ### M4b — Explicit units, type needs and the device checker
 
-- **Scope:** design §6 item 4 and §5: `unit` params on peripheral types; the
-  `hwcaps` checker at layout validation with a detail per conflict; S3 pools
-  take units from the layout; the S3 factory layout gains units; item 11:
-  the aux HELLO with board id and hash, and the aux link bump (D-25, D-29),
-  `aux_common` on `hwcaps`. Decide here how saved v12 layouts meet v13
-  (design §19).
+- **Scope:** design §6 item 4 and §5, in two sub-phases:
+  - **M4b1:** `unit` params on peripheral types (with `ledc_timer` on the
+    S3's `servo_pwm`, D-70); the `hwcaps` checker at layout validation with
+    a detail per conflict; the S3 pools take explicit units only (D-68),
+    and the aux's existing CONFIGURE planner passes the unit it picks until
+    M4b2; the S3 factory layout gains units. A v12 layout falls to factory;
+    no migration (D-69).
+  - **M4b2:** item 11: the aux HELLO with board id and hash, CONFIGURE
+    records with explicit units, `kAnyUnit` gone, the aux link bump (D-25,
+    D-29, D-68), `aux_common` on `hwcaps`, the aux devkit boards with
+    explicit units.
 - **Gate:** as M4a, plus `aux-native` and `aux-s3`. The bare suite on the
   S3, and the Phase 7 two-devkit aux smoke (disarmed).
 
@@ -275,14 +302,21 @@ bumped once, in M4a.
     `firmware/targets/stm32h723/` (toolchain file, linker scripts for the
     app and bootloader, startup, clocks, caches and MPU (D-46), and a
     minimal app: LED blink code and crash record).
+  - The minimal sector-0 loader (D-71): the magic-word check and ROM DFU
+    entry before anything starts, otherwise a jump to the app in sector 1.
+    M9 grows it.
+  - DFU flashing through the STM32CubeProgrammer CLI, found through a
+    setting (D-72), and `firmware/targets/stm32h723/notices/` (D-76).
   - The `fw-h723` check and its CI job.
-  - Verify the facts this phase relies on: RM0468 flash and RAM, the WeAct
-    schematic, the reset pin states (design §19).
+  - Verify the facts this phase relies on: RM0468 flash and RAM and that a
+    system reset stops a software-started IWDG, the WeAct schematic (supply
+    configuration, VBUS sensing), the reset pin states (design §19).
   - Add `docs/adding-a-target.md`.
 - **Gate:** CI with `ci:full`, and `fw-h723` once locally on Windows (the
-  Windows toolchain install). On the bench: flash through
-  ROM DFU with the BOOT0 key, see the LED code, force a fault and read the
-  crash record's LED code after reset.
+  Windows toolchain install). On the bench: flash the loader and the app
+  through ROM DFU with the BOOT0 key, see the LED code, force a fault and
+  read the crash record's LED code after reset, and enter DFU through the
+  magic word.
 - **Depends on:** M1, M3 (the `vendor/` manifest tool). Can run in parallel
   with M2 and M4.
 
@@ -292,18 +326,22 @@ bumped once, in M4a.
   - The STM32 `core_os` backends (D-31): clock and `TaskTimer` on a pinless
     timer and DWT (D-44), memory, atomics, boot info, the crash record.
   - The USB CDC transport on TinyUSB with the detach-DISARM rule (D-35,
-    D-36) and the USB identity (D-52).
+    D-36) and the USB identity: a pid.codes test PID and the UID as serial
+    (D-52, D-75).
   - Core and the mock types, the littlefs KV on the NOR (D-43), the IWDG
     supervisor (D-45), the device identity (UID), the WeAct factory layout.
   - Reboot-to-loader to ROM DFU.
-  - Agent discovery, and `bench_fw.py` DFU flashing.
+  - Agent discovery, and `bench_fw.py` DFU flashing. The deploy udev rules
+    (`host/agent/deploy/70-drivelink.rules`, shipped in the `.deb`) match
+    the H723's USB identity.
   - Measure time sync over CDC (design §7).
   - Likely split into M7a (RTOS, `core_os`, crash record, USB link) and M7b
     (KV, identity, factory layout, host tools).
 - **Gate:** `fw-h723`, `native`, `host-win`, `agent`. On the bench: the
   device enumerates, the CLI reads `info`, layouts and params apply,
   SAVE/REVERT survive a reboot, the conformance suite on mock types passes
-  by hand, a USB unplug while armed DISARMs, a starved loop trips the
+  by hand, a host-side detach while armed (the PC disables the board's USB
+  device with `pnputil`, with approval) DISARMs (D-73), a starved loop trips the
   watchdog with a crash record. If bring-up stalls without SWD, use the
   `debugprobe` escalation (D-39).
 - **Depends on:** M4 promoted, M6.
@@ -316,12 +354,11 @@ bumped once, in M4a.
   - Flashing per kind in the runner (esptool; reboot-to-loader plus DFU),
     and the H723 in the bare suites and conformance.
   - The nightly in drivelink-hil-ops for both boards.
-  - The H723's qualification for the standing pin approval, with the
-    wording in `docs/bench.md` and the root `CLAUDE.md` (D-55).
+  - The H723's inventory entry with its declared unconnected pins, for
+    M10's qualification (D-74).
   - The H723 in the hardware checklist's board state.
 - **Gate:** `hil-unit`, `host-win`, `gen`. Bare suites on both boards,
-  including one parallel run; the qualification runs under per-run
-  approval.
+  including one parallel run.
 - **Depends on:** M7.
 
 ## M9 — H723 bootloader and OTA
@@ -336,27 +373,39 @@ bumped once, in M4a.
   - The runner and `bench_fw.py` updating over OTA.
 - **Gate:** CI with `ci:full`, and `fw-h723-package` once locally on
   Windows (a new check). On the bench:
-  OTA, CONFIRM, rollback after an unconfirmed boot, an interrupted update,
-  and DFU recovery from an erased app.
+  OTA, CONFIRM, rollback after an unconfirmed boot, an interrupted
+  transfer, a power cut during an install (it resumes at the next boot,
+  D-71), and DFU recovery from an erased app.
 - **Depends on:** M7. Parallel with M8 if the bench allows.
 
 ## M10 — STM32 TIM drivers and types on the H723
 
 - **Scope:** `firmware/platforms/stm32/tim/` (PWM, encoder mode, servo
-  pulses), written to also serve the F411 aux (D-6), and the `pwm_dir`,
+  pulses), written to also serve the F411 aux (D-6). Whichever of M10 and
+  aux Phase 9 comes first writes it; the other builds on it. Then the
+  `pwm_dir`,
   `quadrature` and `servo_pwm` backends with explicit units.
+  - Shared timers with the interrupt-masked force (D-67), and the reworded
+    rule in `firmware/components/CLAUDE.md` and the motor READMEs. Verify
+    in RM0468 that OCxM isn't preloaded on general-purpose timers.
+  - The H723's qualification for the standing pin approval: its first TIM
+    runs under per-run approval, then the wording in `docs/bench.md` and
+    the root `CLAUDE.md` (D-55, D-74).
 - **Gate:** `fw-h723`, `native`, and `aux-f411` if it exists. On the bench
   (declared unconnected pins, unloaded): PWM and DIR levels and frequency
-  measured in firmware, encoder counts from a looped-back GPIO pattern,
-  servo pulses; an external scope check stays deferred (D-30).
-- **Depends on:** M8 (pin approval).
+  measured in firmware, servo pulses, and one motor's force holding while
+  another on the same timer releases; the qualification runs. The encoder
+  loopback is a wired harness: each run asks first. An external scope check
+  stays deferred (D-30).
+- **Depends on:** M7, and M8's inventory entry.
 
 ## M11 — H723 buses
 
 - **Scope:** `bus.i2c`, `imu.bno055`, `bus.spi` and `link.aux` on the
   H723, with an S3 aux devkit on SPI and I2C.
 - **Gate:** `fw-h723`, `native`, `aux-native`. On the bench: BNO055 reads if
-  wired, and the aux link cyclic on both buses with the S3 aux.
+  wired, and the aux link cyclic on both buses with the S3 aux. These are
+  wired harnesses: each run asks first, and the wiring is approved.
 - **Depends on:** M10.
 
 ## M12 — Host allocation solver and `config plan`

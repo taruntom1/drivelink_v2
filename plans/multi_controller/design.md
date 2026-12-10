@@ -25,9 +25,13 @@ on more MCUs, starting with the **STM32H723** on a WeAct MiniSTM32H723 board
 - **Explicit allocation on the device.** A layout names every pin and
   peripheral unit, and the device only checks. The host helps choose them
   (D-23).
-- **No regressions on the S3.** The S3 refactors are behaviour-neutral, and
-  the behaviour changes that remain (explicit units, no console) are
-  phases of their own.
+- **No regressions on the S3 at release.** Nothing is released from `main`
+  until this line is done (D-65), so the bar is the released result; in
+  between, CI and the bench must pass. The S3 refactors are
+  behaviour-neutral, and the behaviour changes that remain (explicit units,
+  no console) are phases of their own.
+- **Correct first, written once.** The user's priorities are correctness
+  and minimal rewrites (D-65): no interim code that a later phase replaces.
 - **Ready for the next MCUs.** The layering and capability model already
   allow for the STM32G474, the RP2350 as a main controller, other ESP32s
   such as the P4, and the dual-core STM32H745/H755 (D-57).
@@ -43,19 +47,20 @@ on more MCUs, starting with the **STM32H723** on a WeAct MiniSTM32H723 board
 | S3 project | Moves to `firmware/targets/esp32s3/` early, with symmetric check names | D-5, D-51 |
 | STM32 code | One `firmware/platforms/stm32/`, shared with the F411 aux | D-6 |
 | Capabilities | The `hwcaps/` library: MCU tables generated from ST's open pin data, board YAML with a generator, a registry of MCU kinds and board ids | D-17, D-21, D-26, D-40, D-41 |
-| Allocation | Explicit pins and units on the device, which only checks. A host solver in `libdrivelink` with `config plan` comes first, the GUI later. | D-12, D-19, D-20, D-22–D-24 |
+| Allocation | Explicit pins and units on the device, which only checks; sub-resources follow 1:1, except the S3's explicit LEDC timer. The aux CONFIGURE carries units too. A host solver in `libdrivelink` with `config plan` comes first, the GUI later. No v12 layout migration. | D-12, D-19, D-20, D-22–D-24, D-68–D-70 |
+| Timer sharing | STM32 channels share a timer at one frequency; force uses an interrupt-masked read-modify-write (a reworded safety rule) | D-67 |
 | Self-description | Types stay self-described. Hardware is identified (board id and table hash), not described; the host ships `hwcaps`. | D-27, D-29 |
-| Wire | One bump to core v13 for every platform change; the aux link changes with it | D-8–D-11, D-15, D-25, D-33, D-37, D-38, D-48, D-49 |
+| Wire | One bump per protocol in one phase: core 13, diag 4, agent 4, the aux link's next version | D-8–D-11, D-15, D-25, D-33, D-37, D-38, D-48, D-49, D-66 |
 | Seams | A shared FreeRTOS `core_os` part; the link layer split from byte transports; portable errors | D-31–D-33 |
 | Host link | USB CDC first (TinyUSB), UART later. A USB detach DISARMs at once. | D-2, D-35, D-36 |
 | Console | None on either MCU; automation data moves onto the link | D-38 |
 | Build config | Per-target and per-board headers on the STM32; Kconfig stays on the S3 | D-13 |
-| Updates | H723: our own install-and-rollback bootloader, the app in internal flash, staging and littlefs KV on external SPI NOR, ROM DFU as recovery, a reboot-to-loader command | D-14, D-37, D-42, D-43 |
+| Updates | H723: a minimal loader from M6, grown in M9 into our own install-and-rollback bootloader; the app in internal flash, staging and littlefs KV on external SPI NOR; ROM DFU as recovery through STM32CubeProgrammer; a reboot-to-loader command | D-14, D-37, D-42, D-43, D-71, D-72 |
 | RTOS | 10 ms tick, IWDG with a supervisor, caches on with non-cacheable DMA RAM | D-44–D-46 |
 | Backends | Core bring-up, then TIM types, then buses | D-47 |
 | Vendor | Committed untouched with a manifest | D-50 |
-| Host tools | Own USB strings plus a pid.codes PID; vdev `--board` | D-52, D-54 |
-| Bench | One lock per main board; the standing pin approval extends to the H723 after qualification | D-53, D-55 |
+| Host tools | Own USB strings, the UID as serial, a pid.codes test PID until our own; vdev `--board` | D-52, D-54, D-75 |
+| Bench | One lock per main board; the standing pin approval extends to the H723 after qualification in M10; the detach rule tested from the host side | D-53, D-55, D-73, D-74 |
 | Debugging | No SWD probe up front; `debugprobe` on a Pico-class board only if bring-up stalls | D-30, D-39 |
 
 ## 3. Layering and repository layout
@@ -89,17 +94,18 @@ firmware/
                         bootloader), startup, clocks, FreeRTOSConfig.h,
                         target_config.hpp, main, bootloader/
   test/native/          as today
-hwcaps/                 shared pure library (§5): include/, defs/ (registry,
-                        board YAML), generated MCU and board data, test/
+hwcaps/                 shared pure library (§5): include/, defs/ (registry),
+                        mcus/ (generated MCU tables), boards/ (board YAML and
+                        its generated data), test/
 vendor/                 untouched third-party sources + MANIFEST (§10)
 aux_controller/         unchanged layout; its board data moves to hwcaps/boards/
 ```
 
 - **STM32 families share at the peripheral-IP level.** The general-purpose
   timers are the same IP on F4, G4 and H7, so `platforms/stm32/tim/` serves
-  the H723 main and the F411 aux (D-6). SPI and I2C use a newer IP on H7 and
-  G4 than on F4, and flash programming differs per family; those get one
-  driver per IP version. The backend is chosen by the sources CMake lists,
+  the H723 main and the F411 aux (D-6). SPI, I2C and USART use a newer IP on
+  H7 and G4 than on F4, and flash programming differs per family; those get
+  one driver per IP version, all under `platforms/stm32/`. The backend is chosen by the sources CMake lists,
   never by `#ifdef` (the existing component rule).
 - **A target is one reference-manual line.** `targets/stm32h723/` builds any
   RM0468 part (H723/H725/H733/H735). The board names the exact part (flash
@@ -130,7 +136,7 @@ aux_controller/         unchanged layout; its board data moves to hwcaps/boards/
 | Errors | `core_os::Err` carries `esp_err_t`; callers compare with `ESP_OK` | A **portable error category** plus the raw platform code (D-33) |
 | Shared headers | `diag.hpp`, `rtos_util` and `uart_comm` include IDF headers and `sdkconfig.h` | Platform-free; logging goes through a platform macro until the console is retired (§13) |
 | Pin policy | `core/gpio_policy.hpp` S3 masks; `link_settings.cpp` checks `kEsp32s3Allowed` | Removed: the board's `hwcaps` table decides (§5) |
-| Pools | fixed counts in `pcnt_pool`, `ledc_pool`, `mcpwm_pool` | Units come from the layout (D-23); pools check them against `hwcaps` |
+| Pools | fixed counts in `pcnt_pool`, `ledc_pool`, `mcpwm_pool`; dynamic claims | Units come from the layout (D-23); pools take explicit units only and check them against `hwcaps` (D-68) |
 | Build config | Kconfig into `CoreConfig` (`core_config_idf.cpp`) | The STM32 fills `CoreConfig` from constexpr target and board headers plus CMake options for build features (D-13) |
 
 `rtos_util` (`StoppableTask`, `TaskTimer`) stays the only way to make tasks
@@ -172,15 +178,31 @@ aux targets build it. It holds:
   It checks pin existence and flags, function reachability, group
   coherence (encoder A and B on one timer, SDA and SCL on one I2C), unit
   exclusivity (an encoder owns its timer), shared timer frequency (a 50 Hz
-  servo can't share a timer with a 20 kHz motor), and pooled counts. It is
-  bounded and allocation-free, so the device runs it at layout validation.
+  servo can't share a timer with a 20 kHz motor; on the S3, the channels on
+  one LEDC timer), and pooled counts. It is bounded and allocation-free, so
+  the device runs it at layout validation.
+
+**Shared timers and force** (D-67). On the STM32 any channels may share a
+timer at one frequency, motors included. The force bits of two channels sit
+in one CCMR register, so the TIM driver changes them only with an
+interrupt-masked read-modify-write (PRIMASK, a few cycles); on a
+single-core MCU nothing can interleave, and one output's release can't undo
+another's force. `write()` touches only the channel's CCRx and the DIR
+pin's BSRR. MOE covers a whole timer and GPIO MODER covers 16 pins, so
+neither is a per-channel force. On the S3 each motor keeps its own MCPWM
+operator, since the IDF driver's read-modify-write isn't atomic.
 
 **Units are explicit** (D-19, D-23). Types that use a peripheral gain
 `unit` params next to their pins (a timer, an I2C or SPI instance, an MCPWM
-operator, a PCNT unit, an LEDC channel). The channel and alternate function
-follow from the pin and the unit. The device never picks a pin or a unit.
-On the S3 this replaces today's dynamic pool claims, so S3 layouts and its
-factory layout gain unit values in v13.
+operator, a PCNT unit, an LEDC channel and LEDC timer). Sub-resources
+follow 1:1 and are not units: the STM32 channel and alternate function from
+the pin and the unit, the MCPWM timer and group from the operator. The
+S3's LEDC timer is the exception, an explicit `ledc_timer` param, because
+four timers serve eight channels (D-70). The device never picks a pin or a
+unit. On the S3 this replaces today's dynamic pool claims, so S3 layouts and
+its factory layout gain unit values in v13. A saved v12 layout falls to the
+factory layout at v13, like every earlier bump; there is no migration
+(D-69).
 
 **The host solver** (D-20, D-24) lives in `libdrivelink` on top of the
 checker. It is a backtracking search, most-constrained instance first, and:
@@ -199,13 +221,18 @@ later (M13).
 
 **The aux** moves onto `hwcaps` too (D-25). `aux_common::Board` becomes
 `hwcaps` data, and the aux HELLO names its board id and table hash instead
-of carrying a pin table (D-29), with an aux link version bump. DriveLink's
-`link.aux` node checks aux pin and unit choices with the same checker.
+of carrying a pin table (D-29). Its CONFIGURE records carry explicit units,
+and `kAnyUnit` goes (D-68). Both change in one aux link version bump.
+DriveLink's `link.aux` node checks aux pin and unit choices with the same
+checker.
 
 ## 6. Wire protocol: core v13
 
 One phase (M4, as sub-phases on `multi_controller-v13`) makes every change
-below and bumps the core protocol to **v13** once (D-15, D-56). Firmware,
+below and bumps each protocol whose bytes change once (D-15, D-56, D-66):
+core to **v13**, diag to **v4** (item 5), agent to **v4** (item 1: its
+device and Online records carry the device id), and the aux link to its
+next version (item 11). Firmware,
 `libdrivelink`, the CLI, the agent, the GUI, ROS, vdev, the Python HIL
 reference and `docs/protocol/` change in the same promote.
 
@@ -230,8 +257,8 @@ reference and `docs/protocol/` change in the same promote.
 5. **Portable errors** (D-33). The diag record's `esp_err i32` becomes an
    error category (`u8`: ok, fail, no_mem, invalid_arg, invalid_state,
    timeout, busy, not_found, not_supported, io, defined in `protocol/defs/`)
-   plus the raw platform code (`i32`). The OTA error body changes the same
-   way.
+   plus the raw platform code (`i32`): diag wire v4. `imu.md` follows. The
+   OTA error body changes the same way.
 6. **App descriptor and OTA identity** (D-48). See §8.1. OTA stops assuming
    the ESP image: the running hash is the descriptor's ELF SHA-256, the
    slot capacity is reported per target, and an image whose MCU or board
@@ -248,8 +275,9 @@ reference and `docs/protocol/` change in the same promote.
    own detail, and the GUI and CLI hide them.
 10. **USB link loss** (D-36). A new link-loss diag for a USB detach, bus
     reset or suspend (§7).
-11. **The aux link** (D-25). HELLO carries the board id and table hash in
-    place of the pin table. The aux link version bumps.
+11. **The aux link** (D-25, D-68). HELLO carries the board id and table
+    hash in place of the pin table, and CONFIGURE records carry explicit
+    units. The aux link version bumps.
 
 ## 7. Host link transports
 
@@ -257,18 +285,24 @@ reference and `docs/protocol/` change in the same promote.
   internal full-speed PHY) carries the link through **TinyUSB** (D-35),
   pinned in `vendor/`. The H723 UART link is phase M14, on the same
   transport seam.
-- **USB identity** (D-52). Manufacturer "DriveLink", a product string
-  naming the board, and an interim development VID:PID until a pid.codes ID
-  (`1209:xxxx`) is granted, applied for before the first release. The agent
-  matches the strings and the CDC interface, and names devices by board
-  (for example `h723-<id>`).
+- **USB identity** (D-52, D-75). Manufacturer "DriveLink", a product string
+  naming the board, the UID as the serial string, and a pid.codes test PID
+  until our own pid.codes ID (`1209:xxxx`) is granted, applied for before
+  the first release; never another vendor's VID. The agent and the udev
+  rules match the strings and the CDC interface as well as VID:PID, and the
+  agent names devices by board (for example `h723-<id>`).
 - **A new safety rule** (D-36): a USB detach, bus reset or suspend
   **DISARMs at once** and raises a link-loss diag, without waiting for the
-  host watchdog. DTR is ignored.
-- **Time sync over USB.** USB full speed has 1 ms frames. M7 measures the
+  host watchdog. DTR is ignored. The WeAct board is USB-powered, so the
+  bench tests the rule from the host side: the PC disables the board's USB
+  device and the board must DISARM on the suspend or reset it sees. A true
+  VBUS detach stays a deferred check (D-73).
+- **Time sync over USB.** USB full speed has 1 ms frames. The S3 link
+  already crosses USB full speed on the host side (the bench's CH343
+  bridge), so what is new is the device's own CDC path. M7 measures the
   time ping's error over CDC against its contract in
   [time.md](../../docs/protocol/time.md). If it falls outside, M7 stops and
-  asks.
+  asks; the fallback is to bring the UART link (M14) forward.
 
 ## 8. Firmware updates
 
@@ -293,14 +327,22 @@ schematic in M6.**
 
 | Where | What |
 |---|---|
-| Internal flash, sector 0 (128 KB) | Our bootloader |
+| Internal flash, sector 0 (128 KB) | Our loader (minimal from M6), the bootloader from M9 |
 | Internal flash, sectors 1–7 (896 KB) | The running app |
 | External SPI NOR (8 MB) | Staging slot, previous-image slot (rollback), bootloader state records, littlefs KV region |
 
+- **A minimal loader from M6** (D-71). It checks a magic word in no-init
+  RAM and, if set, clears it and enters ROM DFU before it starts anything
+  (the IWDG included); otherwise it jumps to the app in sector 1.
+  Reboot-to-loader sets the magic word and resets, so the ROM never runs
+  under a started watchdog. The app is linked at sector 1 from the start,
+  and M9 grows this loader rather than replacing it.
 - **The bootloader only installs and rolls back.** It has no link and no
   USB. It validates the staged image (SHA-256, descriptor, MCU, board),
   copies it into internal flash, keeps the previous image on NOR, counts
-  unconfirmed boots, and rolls back. Today's CONFIRM/rollback contract
+  unconfirmed boots, and rolls back. An install cut by a power loss
+  resumes from the NOR state record at the next boot. The bootloader itself
+  is updated only through ROM DFU. Today's CONFIRM/rollback contract
   ([ota.md](../../docs/protocol/ota.md)) holds. Its pure part (image
   checks, slot state machine) is a shared library with native tests, which
   the aux bootloader (aux Phase 10) also uses.
@@ -310,8 +352,8 @@ schematic in M6.**
   real-time paths like NVS today.
 - **Recovery is the ROM USB DFU.** The reboot-to-loader command (§6.7)
   enters it without the BOOT0 key, and the key is needed only when nothing
-  else runs. `bench_fw.py` flashes through DFU (dfu-util or an equivalent,
-  chosen in M7).
+  else runs. `bench_fw.py` flashes through DFU with the STM32CubeProgrammer
+  CLI, an external tool it finds through a setting (D-72).
 - A board without external flash (internal-only staging) is a non-goal of
   this line (D-14, D-61).
 
@@ -366,8 +408,9 @@ schematic in M6.**
   their own, decided in M3), and the generators join `gen`. Each check gets
   its scoped inputs (for `--affected`), a `CI_JOBS` entry and a CI job.
 - **CI.** The STM32 builds run in an Ubuntu container with the Arm profile.
-  A PR that adds a check, a toolchain or a CI change runs `full` locally
-  (repo rule).
+  CI is the PR gate (D-63). A PR that adds or changes a check, a toolchain
+  or CI is labelled `ci:full` (D-64) and runs a new check once locally on
+  Windows.
 
 ## 11. Host tools, GUI, CLI and vdev
 
@@ -393,15 +436,17 @@ schematic in M6.**
 - **Locks:** one per main board, so S3 and H723 runs can proceed in
   parallel; shared equipment (the aux devkit, the RP2350 fixture) has its
   own lock (D-53).
-- **Flashing per kind:** esptool for the S3; reboot-to-loader plus DFU, or
-  OTA, for the H723.
+- **Flashing per kind:** esptool for the S3; reboot-to-loader plus DFU
+  (STM32CubeProgrammer), or OTA, for the H723.
 - **Conformance:** the descriptor-driven suite runs on the H723 unchanged in
   principle, since it reads the device.
 - **Nightly:** drivelink-hil-ops runs both boards.
 - **Standing pin approval** extends to the H723's declared unconnected pins
-  under the same conditions, once its first bare runs pass under per-run
-  approval and its inventory entry is reviewed (D-55). The wording goes
-  into `docs/bench.md` and the root `CLAUDE.md`.
+  under the same conditions, once its first TIM runs in M10 pass under
+  per-run approval and its inventory entry is reviewed (D-55, D-74); before
+  M10 nothing on the H723 drives pins. The wording goes into
+  `docs/bench.md` and the root `CLAUDE.md`. M10's encoder loopback and
+  M11's bus links to the S3 aux are wired harnesses: each run asks first.
 - **Stack gate:** the A3 stack gate and the loop-affinity smoke read the
   structured data of §6.8 instead of COM4 (D-38).
 
@@ -409,14 +454,15 @@ schematic in M6.**
 
 Neither MCU keeps a text console (D-38). Automation reads stack marks, loop
 placement and the crash record over the link (§6.8), and people see the
-same through the CLI and GUI. Once that works (M4), M5 drops the S3's
-console text:
+same through the CLI and GUI. M4c moves that data onto the link, and
+`tools/jtag.py` starts decoding the crash record there. Then M5 drops the
+S3's console text:
 - the firmware rules on `ESP_LOGx`, `DIAG_*` text and the no-log build
   change;
-- `fw-nolog` retires;
-- `tools/jtag.py` decodes the crash record.
+- `fw-nolog` retires.
 
-The S3's native USB keeps its JTAG and esptool use.
+The S3's native USB (COM4 on the bench) keeps JTAG. The bench keeps
+flashing through COM3's CH343 with DTR/RTS.
 
 ## 14. Safety
 
@@ -424,11 +470,18 @@ The S3's native USB keeps its JTAG and esptool use.
   until configured, DISARM on link loss, emergency stop, motor reversal,
   SAVE/FACTORY_RESET refused while armed, flash work off real-time paths.
 - **New rule** (D-36): a USB detach, bus reset or suspend DISARMs at once.
-- **The standing pin approval** extends to the H723 after qualification
-  (D-55).
+- **Reworded rule** (D-67): a force register shared by outputs is changed
+  only by an atomic read-modify-write (interrupts masked on a single-core
+  MCU); where the driver can't guarantee that (the S3's MCPWM driver), each
+  output keeps its own. `firmware/components/CLAUDE.md` changes in M10.
+- **The standing pin approval** extends to the H723 after qualification in
+  M10 (D-55, D-74).
 - STM32 pins are high-Z after reset. The board's pin overlay marks the pins
   that are pulled or driven at reset (SWD, for example) as unsafe at reset,
   and the checker refuses outputs there.
+- **Option bytes are never written without asking** (RDP, BOOT addresses,
+  write protection). The bench has no probe, so a wrong value can lock the
+  board out.
 - Any other safety-rule change found in a phase is asked first.
 
 ## 15. Testing
@@ -478,15 +531,13 @@ gate and dependencies, and the workflow; progress in
   (not made a non-goal in D-61).
 - The exact v13 encodings (GET_INFO fields, the error category values, the
   crash record and task-stats bodies, unit param ranges and numbering).
-- How a saved S3 layout from v12 meets v13's explicit units after an
-  upgrade (refused and reset to the factory layout, or migrated by the
-  host's config tools).
-- The interim USB VID:PID, and the pid.codes application.
+- Which pid.codes test PID, and the pid.codes application (D-75).
 - The NOR partition sizes, and the bootloader state record format.
 - The H723 RAM plan and the capture ring size.
 - Whether the `hwcaps` tests join `native` or get their own check.
-- dfu-util (GPL, run as an external tool) or a DFU client of our own for
-  `bench_fw.py`.
+- Where each target declares its registered-type set, which the describe
+  table, `tools/descriptor_hash.py` and `gen/registry.hpp` (one hash
+  constant today) follow (M4a).
 - **Unverified facts** (checked against primary sources by the phase that
   first relies on them):
   - RM0468 Table 15: the H723VG flash sectors and addresses, one bank of
@@ -499,7 +550,14 @@ gate and dependencies, and the workflow; progress in
   - AN2606: the H72x ROM bootloader interfaces (USB DFU, USART, I2C, SPI,
     FDCAN), the system-memory address for reboot-to-loader, and its pins;
   - the H723 pins pulled or driven at reset;
+  - the WeAct board's supply configuration (the H723's LDO setting) and
+    whether it senses VBUS, which the detach rule (§7) relies on;
   - the ST-LINK VCP limits (UM2448 §14.2) matter only on a board with an
     ST-LINK, not the WeAct;
   - the STM32_open_pin_data licence and coverage of the H723;
-  - which `debugprobe` releases support RP2350 boards.
+  - which `debugprobe` releases support RP2350 boards;
+  - RM0468: OCxM is not preloaded on general-purpose timers, and CCPC stays
+    off on advanced timers (D-67, M10); a system reset stops a
+    software-started IWDG (D-71, M6);
+  - whether disabling the board's USB device with `pnputil` makes the board
+    see a suspend or bus reset (D-73, M7).
