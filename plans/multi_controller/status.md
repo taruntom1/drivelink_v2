@@ -211,9 +211,9 @@ generated `docs/boards/esp32s3_devkit.md` table.
   - `mod_bus/src/idf/hardware_bus.hpp` and `bus_spi.cpp` are whole IDF
     classes, and `bus_spi.cpp` hard-codes `SPI2_HOST`/`SPI3_HOST`; only
     `mod_bus/priv_include/hardware_bus_logic.hpp` is pure;
-  - `core/src/link_settings.cpp` (lines 81 and 182) checks
-    `gpio_policy::kEsp32s3Allowed`, and `core_config.hpp` defaults to the
-    S3 masks;
+  - `core/src/link_settings.cpp` checked `gpio_policy::kEsp32s3Allowed`,
+    and `core_config.hpp` defaulted to the S3 masks (both on the `hwcaps`
+    board since M3b);
   - `diag/include/diag.hpp` includes `esp_err.h`, `esp_log.h` and
     `sdkconfig.h`; the public headers of `rtos_util` (`stoppable_task.hpp`,
     `task_timer.hpp`, `tick_util.hpp`) and `uart_comm` use `esp_err_t`,
@@ -242,7 +242,16 @@ generated `docs/boards/esp32s3_devkit.md` table.
   - the loop `core` enum is in `protocol/defs/loop.yaml` and
     `core/include/core/loop_instance.hpp` (`LoopCore`);
   - the default link pins 43/44 appear in `protocol/defs/system.yaml` and
-    `host/libdrivelink/include/drivelink/link.hpp`;
+    `host/libdrivelink/include/drivelink/link.hpp`. `isLinkPinAllowed` and
+    `linkValid()` ignore `Board::link_transport`, so on a board without a
+    UART link (the WeAct, `usb_cdc`) any non-reserved pin pair passes, and
+    the factory link 43/44 closes `PC11`/`PC12` (codes `0x2B`/`0x2C`) to
+    modules through `closed_pins` (M4a, item 9);
+  - the I2C `port` param of `bus.i2c` and `imu.bno055` is 0..1, default 0,
+    which is the S3's numbering. `hwcaps` numbers STM32 I2C units from 1
+    (I2C1 = 1), so on the WeAct the default port 0 is always refused and
+    only I2C1 can be named (`mod_imu_bno055/src/bus.cpp` `portServes`). It
+    becomes the hwcaps unit in M4b1;
   - some defs descriptions state S3 counts ("MCPWM… at most 6", "PCNT… at
     most 4");
   - the diag record's `esp_err i32` is in `docs/protocol/diag.md`, and
@@ -276,6 +285,15 @@ generated `docs/boards/esp32s3_devkit.md` table.
   `test_core_layout`'s refusal cases need review. `validBusConfig()`
   (`mod_imu_bno055/src/bus.cpp`) already resolves the I2C unit from the
   board. The S3 default layout goes into `esp32s3_devkit.yaml` (D-83).
+  From the M3a/M3b review: the checker's `LayoutState` is about 2 KB and
+  `LocalDelta` about 0.25 KB, so running it on the config task needs a
+  stack budget (more than 1 KB must stay free); `CheckOptions::extra_reserved_pins`
+  is a span of codes while core keeps a `PinSet` of closed pins, so one of
+  them changes; and `testConfig()`'s test board accepts link pins 22–37,
+  which the S3 refuses (`bootCore()` boots on the S3 board), so link refusal
+  cases under `testConfig()` should move to a board that refuses them. The
+  board loader does not yet check that an `external_flash` bus and unit
+  exist on the MCU.
 - **M4b2.** The aux devkit boards exist as hwcaps YAML
   (`esp32s3_aux_devkit_{spi,i2c}.yaml`) and `aux-native` checks them against
   the board files (`test_s3_target.cpp`); M4b2 replaces the board files with

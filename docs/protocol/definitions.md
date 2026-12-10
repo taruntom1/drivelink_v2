@@ -123,7 +123,7 @@ A retired item has only `id`, `name` and `retired: true`. It keeps its id in the
 | `ref_order` | a `ref` param | `before` (default): the referenced instance ticks before this one. `after`: it ticks after this one (`ItemFlag::RefTicksAfter`) |
 | `gpio` | u8 param with `reboot_required` | `true` marks a pin (`ItemFlag::Gpio`). It takes no `min`, `max` or `default`: the default is `0xFF`, no pin |
 | `function` | `gpio` param (required) | the pin function it needs, a `hwcaps::PinFunction` name: `gpio_in`, `gpio_out`, `gpio_open_drain`, `motor_pwm`, `servo_pwm`, `encoder_a`, `encoder_b`, `i2c_sda`, `i2c_scl`, `spi_sclk`, `spi_mosi`, `spi_miso`, `spi_nss`, `uart_tx`, `uart_rx` |
-| `group` | `gpio` param with a peripheral function (not `gpio_*`) | a snake_case name; the pins of one group (two or more, each function once) share one peripheral unit, such as an encoder's A and B |
+| `group` | `gpio` param with a peripheral function (not `gpio_*`) | a snake_case name; the pins of one group (two or more, each function once, all of one peripheral: encoder, I2C, SPI, UART, motor PWM or servo PWM) share one peripheral unit, such as an encoder's A and B |
 | `frequency` | u16 or u32 param with `reboot_required`, at most one per type | `true` marks the param that sets the type's PWM frequency; the type needs a `motor_pwm` or `servo_pwm` pin |
 | `testgen` | input | `true` lets a test signal drive it |
 | `tune` | live numeric or enum param (not `reboot_required` or `read_only`) | `true` shows it on the GUI's Tune page (`ItemFlag::Tune` 0x0100): a gain, or the enum that selects which gains act. See [adding-a-module.md](../adding-a-module.md) for the grouping convention |

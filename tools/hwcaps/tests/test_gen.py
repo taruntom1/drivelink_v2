@@ -237,8 +237,20 @@ class BoardsTest(unittest.TestCase):
         self._expect_error(f, good.replace("transport: uart", "transport: usb_cdc"), "takes no pins")
         self._expect_error(f, good + "led: {pin: GPIO1, active: high}\n", "LED pin")
         self._expect_error(f, good + "extra: 1\n", "unknown keys")
+        self._expect_error(
+            f,
+            good.replace("  GPIO19: {flags: [reserved], label: USB_D-}\n",
+                         "  GPIO19: {flags: [reserved], label: USB_D-}\n  GPIO19: {flags: [board_used], label: X}\n"),
+            "duplicate key 'GPIO19'",
+        )
         self._expect_error(f, good.replace("name: esp32s3_devkit", "name: esp32s3_aux_devkit_spi"), "file must be named")
         self._expect_error(None, "", "board files must match registry", remove="weact_mini_stm32h723.yaml")
+        i2c = (gen.DEFAULT_DEFS / "boards" / "esp32s3_aux_devkit_i2c.yaml").read_text(encoding="utf-8")
+        self._expect_error(
+            "esp32s3_aux_devkit_i2c.yaml",
+            i2c.replace("GPIO5: {flags: [link_only], label: I2C_SCL}", "GPIO5: {flags: [board_used], label: I2C_SCL}"),
+            "i2c_slave needs exactly its 2 pins",
+        )
         weact = (gen.DEFAULT_DEFS / "boards" / "weact_mini_stm32h723.yaml").read_text(encoding="utf-8")
         self._expect_error(
             "weact_mini_stm32h723.yaml",

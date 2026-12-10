@@ -28,7 +28,8 @@ class AffectedTest(unittest.TestCase):
              'aux_controller/common/src/channel_bank.cpp', 'aux_controller/test/native/test_x.cpp',
              'aux_controller/test/support/src/fake_bus.cpp', 'aux_controller/targets/esp32s3/main/app_main.cpp',
              'firmware/platforms/esp_idf/motor_hal/src/esp_motor.cpp', 'firmware/components/core/src/core.cpp',
-             'firmware/components/core_os/include/core_os/clock.hpp', 'hwcaps/src/checker.cpp', *AUX_MOTOR_FILES)
+             'firmware/components/core_os/include/core_os/clock.hpp', 'hwcaps/src/checker.cpp',
+             'hwcaps/defs/boards/esp32s3_devkit.yaml', *AUX_MOTOR_FILES)
     EVERYTHING = [check.name for check in checks.CHECKS]
 
     def setUp(self):
@@ -116,6 +117,11 @@ class AffectedTest(unittest.TestCase):
         self.assertNotIn('guide', selected_checks)
         self.assertNotIn('fw-s3-hil-app', selected_checks)
         self.assertNotIn('aux-s3', selected_checks)
+
+    def test_board_files_select_the_bench_inventory_tests(self):
+        # hil-unit checks the bench inventory against the S3 board's pin table.
+        selected_checks, _, _ = self.change('hwcaps/defs/boards/esp32s3_devkit.yaml')
+        self.assertIn('hil-unit', selected_checks)
 
     def test_aux_test_support_also_selects_native(self):
         # DriveLink's aux link node is tested against the aux test harness in

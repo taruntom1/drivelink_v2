@@ -47,9 +47,34 @@ def canonical_crc32(payload: Any) -> int:
     return zlib.crc32(encoded) & 0xFFFFFFFF
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that refuses a mapping holding the same key twice (PyYAML keeps the last)."""
+
+
+def _construct_unique_mapping(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False) -> Any:
+    seen: set[Any] = set()
+    for key_node, _ in node.value:
+        if key_node.tag == "tag:yaml.org,2002:merge":
+            continue
+        key = loader.construct_object(key_node, deep=True)
+        try:
+            duplicate = key in seen
+        except TypeError:
+            continue  # unhashable: construct_mapping reports it
+        if duplicate:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a mapping", node.start_mark, f"found duplicate key {key!r}", key_node.start_mark
+            )
+        seen.add(key)
+    return loader.construct_mapping(node, deep=deep)
+
+
+_UniqueKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping)
+
+
 def _load_yaml(path: Path) -> Any:
     try:
-        return yaml.safe_load(path.read_text(encoding="utf-8"))
+        return yaml.load(path.read_text(encoding="utf-8"), Loader=_UniqueKeyLoader)
     except (OSError, yaml.YAMLError) as exc:
         raise SpecError(f"{path.name}: {exc}") from exc
 
@@ -338,8 +363,9 @@ def load_board(path: Path, registry: dict[str, Any], mcus: dict[str, dict[str, A
         fail(lw, "the uart tx and rx pins must be exactly the 'link_only' pins")
     if transport in ("none", "usb_cdc") and link_only:
         fail(lw, f"{transport} has no pins, so no pin may be 'link_only'")
-    if transport in ("spi_slave", "i2c_slave") and not link_only:
-        fail(lw, f"{transport} needs its pins marked 'link_only'")
+    slave_pins = {"spi_slave": 4, "i2c_slave": 2}  # CS/MOSI/SCLK/MISO; SDA/SCL
+    if transport in slave_pins and len(link_only) != slave_pins[transport]:
+        fail(lw, f"{transport} needs exactly its {slave_pins[transport]} pins marked 'link_only'")
 
     led_pin = None
     led_active_high = True

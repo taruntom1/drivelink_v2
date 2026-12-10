@@ -266,6 +266,66 @@ TEST_CASE("hwcaps checker: STM32 fixed-AF shared timers, encoders, buses, and co
     }
 }
 
+namespace {
+
+// A GPIO-matrix MCU with more I2C units than the layout can hold, so the
+// kMaxUnitClaims limit is reachable.
+constexpr size_t kWidePins = 140;
+
+constexpr std::array<PinDesc, kWidePins> makeWidePins()
+{
+    std::array<PinDesc, kWidePins> pins{};
+    for (size_t i = 0; i < kWidePins; ++i) {
+        pins[i].code = static_cast<uint8_t>(i);
+        pins[i].name = "P";
+    }
+    return pins;
+}
+
+constexpr std::array<PinDesc, kWidePins> kWidePinTable = makeWidePins();
+constexpr std::array<PeripheralPool, 1> kWidePools{{{PeripheralKind::I2c, 0U, 100U, 0U, 0U, true}}};
+
+const Mcu kWideMcu{McuKind::Unknown, "wide", 1U, 0U, 0U, true, 0U, kWidePinTable, kWidePools};
+const Board kWideBoard{BoardId::Unknown, "wide", &kWideMcu, LinkTransport::None, kNoPin, kNoPin, kNoPin, 0U, {}};
+
+/// An I2C bus on pins `(2 * unit, 2 * unit + 1)` and the given unit.
+constexpr std::array<PinClaimRequest, 2> i2cBus(uint8_t unit, uint8_t group = 1U)
+{
+    return {{{static_cast<uint8_t>(2U * unit), PinFunction::I2cSda, group, PeripheralKind::I2c, unit},
+             {static_cast<uint8_t>(2U * unit + 1U), PinFunction::I2cScl, group, PeripheralKind::I2c, unit}}};
+}
+
+} // namespace
+
+TEST_CASE("hwcaps checker: the unit limit counts every new unit of the instance")
+{
+    constexpr size_t kFull = kMaxUnitClaims - 1U;
+    std::array<std::array<PinClaimRequest, 2>, kFull> buses{};
+    std::array<InstanceRequest, kFull + 1U> insts{};
+    for (size_t i = 0; i < kFull; ++i) {
+        buses[i] = i2cBus(static_cast<uint8_t>(i));
+        insts[i] = InstanceRequest{static_cast<uint8_t>(i), buses[i]};
+    }
+    std::array<CheckResult, kFull + 1U> out{};
+
+    SUBCASE("one more unit fills the layout")
+    {
+        const auto last = i2cBus(static_cast<uint8_t>(kFull));
+        insts[kFull] = InstanceRequest{static_cast<uint8_t>(kFull), last};
+        CHECK(checkLayout(kWideBoard, insts, out) == 0U);
+    }
+    SUBCASE("two new units at 63 are refused, not written past the table")
+    {
+        const auto a = i2cBus(static_cast<uint8_t>(kFull), 1U);
+        const auto b = i2cBus(static_cast<uint8_t>(kFull + 1U), 2U);
+        const std::array two{a[0], a[1], b[0], b[1]};
+        insts[kFull] = InstanceRequest{static_cast<uint8_t>(kFull), two};
+        CHECK(checkLayout(kWideBoard, insts, out) == 1U);
+        CHECK(out[kFull].conflict == ConflictKind::TooManyClaims);
+        CHECK(out[kFull].claim_index == 2U);
+    }
+}
+
 TEST_CASE("hwcaps checker: zero heap allocations on checkInstance, checkLayout, and isValidUartLink")
 {
     const std::array i2c1{PinClaimRequest{stm32Pin('B', 9), PinFunction::I2cSda, 1U, PeripheralKind::I2c, 1U},

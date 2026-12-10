@@ -54,10 +54,35 @@ def pascal(snake: str) -> str:
     return "".join(part.capitalize() for part in re.split(r"[._]", snake) if part)
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that refuses a mapping holding the same key twice (PyYAML keeps the last)."""
+
+
+def _construct_unique_mapping(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False) -> Any:
+    seen: set[Any] = set()
+    for key_node, _ in node.value:
+        if key_node.tag == "tag:yaml.org,2002:merge":
+            continue
+        key = loader.construct_object(key_node, deep=True)
+        try:
+            duplicate = key in seen
+        except TypeError:
+            continue  # unhashable: construct_mapping reports it
+        if duplicate:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a mapping", node.start_mark, f"found duplicate key {key!r}", key_node.start_mark
+            )
+        seen.add(key)
+    return loader.construct_mapping(node, deep=deep)
+
+
+_UniqueKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping)
+
+
 def load_yaml(path: Path) -> Any:
     try:
         with path.open(encoding="utf-8") as f:
-            return yaml.safe_load(f)
+            return yaml.load(f, Loader=_UniqueKeyLoader)
     except yaml.YAMLError as e:
         raise SpecError(f"{path.name}: invalid YAML: {e}") from e
 
@@ -330,6 +355,10 @@ PIN_FUNCTIONS = (
 )
 PWM_FUNCTIONS = ("motor_pwm", "servo_pwm")
 GROUP_FUNCTIONS = tuple(f for f in PIN_FUNCTIONS if not f.startswith("gpio_"))
+# The peripheral a grouped pin needs. Pins of one group share one unit, so they
+# must need the same peripheral (hwcaps GroupMismatch otherwise).
+GROUP_PERIPHERAL = {f: f.split("_")[0] if f.split("_")[0] in ("encoder", "i2c", "spi", "uart") else f
+                    for f in GROUP_FUNCTIONS}
 
 COMMON_KEYS = {"id", "kind", "name", "description", "retired"}
 KIND_KEYS = {
@@ -617,6 +646,9 @@ def check_pin_needs(where: str, items: list[dict]) -> None:
         fns = [m["function"] for m in members]
         if len(set(fns)) != len(fns):
             fail(where, f"group '{g}' names a function twice")
+        peripherals = sorted({GROUP_PERIPHERAL[fn] for fn in fns})
+        if len(peripherals) > 1:
+            fail(where, f"group '{g}' mixes peripherals ({', '.join(peripherals)}); a group shares one unit")
     freq = [i for i in live if i["frequency"]]
     if len(freq) > 1:
         fail(where, "at most one 'frequency' param per type")

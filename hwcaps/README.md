@@ -20,7 +20,9 @@ shared by firmware, the host (`libdrivelink` solver), `vdev`, and aux targets.
   flags and labels, host link, LED, external flash). The generator emits
   `boards/board_*.cpp`, `gen/boards.hpp` (`kAllBoards`, `findBoard()`) and the
   pin tables in [`docs/boards/`](../docs/boards/README.md). A board's `hash` is
-  a CRC-32 over the registry, its MCU table and the board.
+  a CRC-32 over the registry, its MCU table and the board. The loader refuses
+  a key repeated in one mapping (a pin listed twice), and a `spi_slave` or
+  `i2c_slave` link needs exactly its 4 or 2 pins marked `link_only`.
 - `include/drivelink/hwcaps/`:
   - `types.hpp`: `stm32Pin()`, `pin_flag`, `PinFunction`, `PeripheralKind`, `PinAltFunc`, `PinDesc`, `PeripheralPool`.
   - `mcu.hpp`: `Mcu` descriptor and lookup helpers (`findPin`, `findPool`, `findAltFunc`, `pinSupportsFunction`).
