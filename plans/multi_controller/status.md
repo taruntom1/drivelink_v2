@@ -34,7 +34,7 @@ sub-phases gets one row per sub-phase.
 ## Decisions
 
 Every decision is logged with its id in [decisions.md](decisions.md) (D-0a
-to D-60, 2026-12-10). The most consequential:
+to D-61, 2026-12-10). The most consequential:
 
 - **Three layers** (platform, target, board), with the S3 project moved to
   `firmware/targets/esp32s3/` and one STM32 platform shared with the F411

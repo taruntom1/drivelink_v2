@@ -312,8 +312,8 @@ schematic in M6.**
   enters it without the BOOT0 key, and the key is needed only when nothing
   else runs. `bench_fw.py` flashes through DFU (dfu-util or an equivalent,
   chosen in M7).
-- A board without external flash (internal-only staging) is a later option,
-  not planned (D-14, D-58).
+- A board without external flash (internal-only staging) is a non-goal of
+  this line (D-14, D-61).
 
 ## 9. The STM32H723 target
 
@@ -456,17 +456,26 @@ planned (D-57):
 - **Dual-core STM32H745/H755**: Cortex-M7 and M4. Loop placement across
   unlike cores (the `core` enum allows two) and a second image.
 
-## 17. Phases
+## 17. Non-goals
+
+Decided in D-61. This line does not build:
+- **a web flasher for the H723**: the guide's browser flasher stays
+  S3-only, and the H723 is flashed by the host tools (DFU through
+  reboot-to-loader, then OTA);
+- **host links beyond USB CDC and UART**: no Ethernet, CAN or Wi-Fi host
+  link;
+- **boards without external flash**: the internal-only H723 layout (§8.3).
+
+## 18. Phases
 
 See [roadmap.md](roadmap.md): M0 (these plans) to M14, each with its scope,
 gate and dependencies, and the workflow; progress in
 [status.md](status.md).
 
-## 18. Open points
+## 19. Open points
 
-- **Non-goals** were not decided (D-58). The candidates are a web flasher for
-  the H723, host links beyond USB CDC and UART, boards without external
-  flash, and guide pages before release.
+- Whether the user guide documents the H723 before it ships in a release
+  (not made a non-goal in D-61).
 - The exact v13 encodings (GET_INFO fields, the error category values, the
   crash record and task-stats bodies, unit param ranges and numbering).
 - How a saved S3 layout from v12 meets v13's explicit units after an

@@ -8,8 +8,8 @@ in [findings.md](findings.md).
 
 States: **decided** (every question answered), **partly** (some answered),
 **open** (not yet discussed). The discussion went through the areas one at a
-time. It ended on 2026-12-10 with every area decided except the non-goals
-(S); the result is [design.md](design.md). The area notes below are the
+time. It ended on 2026-12-10 with every area decided (the non-goals in a
+follow-up, D-61); the result is [design.md](design.md). The area notes below are the
 agenda as it stood during the discussion. Where a later decision changed
 one, decisions.md wins (for example, area F's device-side "auto" units were
 dropped in D-23, and the paged platform describe of area H in D-29).
@@ -34,7 +34,7 @@ dropped in D-23, and the paged platform describe of area H in D-29).
 | P | Test strategy | decided (design §15) | — |
 | Q | Docs, guide and a new-target checklist | decided (roadmap M6) | — |
 | R | Phases, sizes, gates and the `/multi-phase` skill | decided | D-59, D-60 |
-| S | Later MCUs and boards, and non-goals | partly: non-goals open | D-57, D-58 |
+| S | Later MCUs and boards, and non-goals | decided; guide timing open | D-57, D-58, D-61 |
 
 ---
 

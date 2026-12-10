@@ -222,7 +222,7 @@ bumped once, in M4a.
   take units from the layout; the S3 factory layout gains units; item 11:
   the aux HELLO with board id and hash, and the aux link bump (D-25, D-29),
   `aux_common` on `hwcaps`. Decide here how saved v12 layouts meet v13
-  (design §18).
+  (design §19).
 - **Gate:** as M4a, plus `aux-native` and `aux-s3`. The bare suite on the
   S3, and the Phase 7 two-devkit aux smoke (disarmed).
 
@@ -269,7 +269,7 @@ bumped once, in M4a.
     minimal app: LED blink code and crash record).
   - The `fw-h723` check and its CI job.
   - Verify the facts this phase relies on: RM0468 flash and RAM, the WeAct
-    schematic, the reset pin states (design §18).
+    schematic, the reset pin states (design §19).
   - Add `docs/adding-a-target.md`.
 - **Gate:** `python tools/validate.py full`. On the bench: flash through
   ROM DFU with the BOOT0 key, see the LED code, force a fault and read the

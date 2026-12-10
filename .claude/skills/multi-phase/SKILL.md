@@ -51,7 +51,7 @@ One session runs one phase or sub-phase. Every phase is planned with the user be
    - the sections of `design.md` it implements, and the decisions they cite;
    - the code, docs and `CLAUDE.md` files of the areas its scope names, enough to plan concretely: file paths, existing tests, the generator, and the validation checks in `docs/development.md`;
    - `plans/hardware-checklist.md` and `docs/bench.md` for a bench phase;
-   - the unverified facts the phase relies on (design §18). Check them against primary sources (datasheet, reference manual, schematic, application notes) and record what was checked.
+   - the unverified facts the phase relies on (design §19). Check them against primary sources (datasheet, reference manual, schematic, application notes) and record what was checked.
 
 ## 2. Plan with the user (approval point)
 
