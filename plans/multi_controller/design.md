@@ -119,9 +119,9 @@ aux_controller/         unchanged layout; its board data moves to hwcaps/boards/
 - **Module hardware backends** (today `mod_motor/src/idf/motor_hw_idf.cpp`
   and the like) move under `platforms/<platform>/`, so `components/mod_*`
   holds only pure logic. Phase M2 makes the exact map.
-- The S3 move (M1) changes paths only. Every tool, CI job, VS Code task,
-  doc, bench script and the private drivelink-hil-ops follow it in the same
-  phase.
+- The S3 move (M1) changes paths and validation check names. Tools, CI jobs,
+  VS Code tasks, docs and bench scripts follow the move. The private nightly
+  invokes `tools/hil.py` from the commit it tests (D-78).
 
 ## 4. Platform seams
 
