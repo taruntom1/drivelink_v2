@@ -24,7 +24,8 @@ concurrency:
 jobs:
   # On every pull request, each job runs only when the PR's commits touch one
   # of its checks' inputs or a running job needs it (tools/validate.py
-  # --affected); PRs run amd64 matrix cells unless labelled `ci:full`. Pushes to
+  # --affected) and only its amd64 matrix cells. Labelling a PR `ci:full` runs
+  # every job on every architecture, on demand (--affected --full). Pushes to
   # main, tags, and workflow_dispatch run every job on every architecture.
   changes:
     name: Select the jobs to run
@@ -63,7 +64,7 @@ jobs:
           set -eu
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             if [ "$CI_FULL" = true ]; then
-              run=$(python3 tools/validate.py --affected "$BASE_SHA" --all-arches)
+              run=$(python3 tools/validate.py --affected "$BASE_SHA" --full)
             else
               run=$(python3 tools/validate.py --affected "$BASE_SHA")
             fi

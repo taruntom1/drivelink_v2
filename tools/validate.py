@@ -960,7 +960,7 @@ CI_JOBS = {
 }
 
 # Architecture matrices in .github/workflows/ci.yml. PRs run amd64; pushes,
-# tags, workflow_dispatch, and PRs labelled ci:full run every cell.
+# tags, workflow_dispatch, and PRs labelled ci:full (every job) run every cell.
 CI_ARCHES = ('amd64', 'arm64')
 PR_ARCHES = ('amd64',)
 CI_MATRICES = {
@@ -1289,10 +1289,15 @@ def ci_matrices(arches=CI_ARCHES):
     }
 
 
-def print_affected(rev, all_arches=False):
-    checks, own, reason = affected(rev)
+def print_affected(rev, full=False):
+    """Print the selection for CI. `full` (the ci:full PR label) selects every
+    check and job on every architecture, whatever the commits touch."""
+    if full:
+        checks, own, reason = [c.name for c in CHECKS], [], 'ci:full: every check'
+    else:
+        checks, own, reason = affected(rev)
     jobs = ci_jobs(checks, own)
-    arches = list(CI_ARCHES if (rev is None or all_arches or reason.startswith('git diff failed')) else PR_ARCHES)
+    arches = list(CI_ARCHES if (rev is None or full or reason.startswith('git diff failed')) else PR_ARCHES)
     matrices = ci_matrices(arches)
     if reason.startswith('git diff failed') and GROUPS:
         print(f'::warning::validate.py --affected: {reason}', file=sys.stderr, flush=True)
@@ -2228,8 +2233,9 @@ def main(argv=None):
     parser.add_argument('--affected', nargs='?', const='', metavar='REV',
                         help='print (JSON) the checks, CI jobs, and matrices the commits since the merge '
                              'base with REV touch, and exit; without REV, all of them')
-    parser.add_argument('--all-arches', action='store_true',
-                        help='with --affected, include every architecture cell (e.g. arm64 for ci:full)')
+    parser.add_argument('--full', action='store_true',
+                        help='with --affected, select every check and CI job on every architecture '
+                             '(the ci:full PR label)')
     parser.add_argument('--ci-images', action='store_true',
                         help='print prebuilt CI image refs (and missing GHCR builds with --check-ghcr) and exit')
     parser.add_argument('--owner', default='drivelinkorg',
@@ -2250,7 +2256,7 @@ def main(argv=None):
     sys.stdout.reconfigure(errors='replace')
 
     if args.affected is not None:
-        return print_affected(args.affected or None, all_arches=args.all_arches)
+        return print_affected(args.affected or None, full=args.full)
 
     if args.ci_images:
         return print_ci_images(

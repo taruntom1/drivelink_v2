@@ -1390,7 +1390,7 @@ class AffectedTest(unittest.TestCase):
                 self.assertTrue(all(jobs.values()))
                 result, _ = self.run_cli('base')
                 self.assertEqual(result['arches'], ['amd64'])
-                result_full, _ = self.run_cli('base', '--all-arches')
+                result_full, _ = self.run_cli('base', '--full')
                 self.assertEqual(result_full['arches'], ['amd64', 'arm64'])
                 self.git('reset', '-q', '--hard', 'base')
 
@@ -1490,17 +1490,25 @@ class AffectedTest(unittest.TestCase):
         self.assertIn('Affected checks', err)
         self.assertIn('CI architectures: amd64', err)
 
-    def test_all_arches_adds_arm64_without_widening_selected_jobs(self):
+    def test_full_selects_every_check_and_job_on_every_arch(self):
         self.change('firmware/main/app.cpp')
-        result, err = self.run_cli('base', '--all-arches')
-        self.assertEqual(result['checks'], ['gen', 'fw', 'fw-nolog', 'fw-package'])
-        self.assertEqual(self.running(result['jobs']), {'native-tests', 'firmware', 'firmware-package'})
+        result, err = self.run_cli('base', '--full')
+        self.assertEqual(result['checks'], self.EVERYTHING)
+        self.assertTrue(all(result['jobs'].values()))
         self.assertEqual(result['arches'], ['amd64', 'arm64'])
         for job in validate.CI_MATRICES:
             cells = result['matrices'][job]['include']
             self.assertEqual(len(cells), 4)
             self.assertEqual({cell['arch'] for cell in cells}, {'amd64', 'arm64'})
         self.assertIn('CI architectures: amd64, arm64', err)
+        self.assertIn('ci:full: every check', err)
+
+    def test_full_ignores_an_untouched_branch(self):
+        result, _ = self.run_cli('base', '--full')
+        self.assertEqual(result['checks'], self.EVERYTHING)
+        self.assertTrue(all(result['jobs'].values()))
+        plain, _ = self.run_cli('base')
+        self.assertFalse(any(plain['jobs'].values()))
 
 
 class CiJobsTest(unittest.TestCase):
@@ -1689,7 +1697,7 @@ class CiJobsTest(unittest.TestCase):
         script = '\n'.join(str(step.get('run', '')) for step in changes['steps'])
         env_text = '\n'.join(str(step.get('env', '')) for step in changes['steps'])
         self.assertIn('--affected', script)
-        self.assertIn('--all-arches', script)
+        self.assertIn('--full', script)
         self.assertIn('ci:full', env_text)
         self.assertNotIn('aux_controller', script)
         for job, spec in self.jobs.items():

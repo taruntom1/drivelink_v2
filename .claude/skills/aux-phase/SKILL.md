@@ -58,7 +58,11 @@ The work is planned in `plans/aux_controller/`: `design.md` (what), `implementat
 
 ## 4. Check
 
-1. Run the phase's local gate, as "Validation and CI" in `implementation.md` defines it: the rows of the [checks before a PR](../../../docs/development.md#checks-before-a-pr) table for the areas the PR touches (the aux rows included), with `python tools/validate.py --only ...`, zero warnings; `full` when the PR adds or changes a check, a toolchain or the CI workflow. Read `build/validate/summary.json` for the result. Fix failures; never claim a check passed without its result. Name in the PR what the PC couldn't run and left to CI. On PRs, CI runs only the jobs `--affected` picks; every job that runs must pass.
+1. CI is the gate; local checks are for iterating ([checks before a PR](../../../docs/development.md#checks-before-a-pr)).
+   - While building, run the rows of that table for the areas the PR touches (the aux rows included) with `python tools/validate.py --only ...`, at zero warnings. Run `quick` before pushing.
+   - A PR that adds or changes a check or a toolchain runs that check once locally on Windows, and gets the `ci:full` label so CI runs every job on both architectures. No local `full` is needed.
+   - Read `build/validate/summary.json` for local results, and never claim a check passed without its result.
+   - On PRs, CI runs only the jobs `--affected` picks (every job with `ci:full`); every job that runs must pass. Name in the PR what ran locally, what is left to CI, and whether it carries `ci:full`.
 2. Bench work: follow `docs/bench.md`, ask before driving outputs, restore the configuration. Phases 2, 8, 9 and 11 require their bench checks before the PR. Phase 7 requires its two-devkit gate, and Phase 12 requires its third-board fixture gate. If a required check is blocked, report the blocker. Record deferred checks and their pass criteria in `plans/hardware-checklist.md`, with the named later phase or equipment-dependent follow-up. Log actual runs in `plans/hardware-log.md`.
 
 ## 5. Record and finish

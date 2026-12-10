@@ -120,7 +120,9 @@ lives in the repo and travels with the phase's PR.
   up at once, not at the promote PR (added after the PR #150 review). The
   promote PR removes the filter, this push trigger, the validate.py mode and
   their notes.
-- **Local gate before a phase PR.** The rows of the
+- **Gate before a phase PR** (CI is the gate since 2026-12-10; see the
+  repo rule and [checks before a PR](../../docs/development.md#checks-before-a-pr)).
+  Locally, iterate with the rows of the
   [checks before a PR](../../docs/development.md#checks-before-a-pr) table for
   the areas the PR touches, zero warnings, plus the phase's bench checks. The
   table gains aux rows as the checks appear:
@@ -131,10 +133,12 @@ lives in the repo and travels with the phase's PR.
   | `aux_controller/targets/esp32s3/` | `aux-s3` |
   | `aux_controller/targets/stm32f411/`, its toolchain or `vendor/` sources | `aux-f411` |
 
-  Whatever the PC can't run is left to CI and named in the PR. A PR that adds
-  or changes a check, a toolchain or the CI workflow runs `full` (repo rule):
-  Phases 0, 4, 6, 9 and 10 (Phase 10 changes the `aux-f411` build and
-  `tools/version.py`), and the promote PR.
+  Run `quick` before pushing, and the phase's bench checks. Whatever the PC
+  can't run is left to CI and named in the PR. A phase that adds or changes
+  a check or a toolchain (9 and 10: Phase 10 changes the `aux-f411` build and
+  `tools/version.py`) runs that check once locally on Windows and labels its
+  PR `ci:full`, which runs every CI job on both architectures. Phases 0, 4
+  and 6 and the promote ran a local `full` under the earlier rule.
 - **Aux checks.** Each is added by the phase that first needs it, with its
   scoped inputs (so `--affected` picks it) and its CI job, listed in
   validate.py's `CI_JOBS` table (a new job also gets the `changes` gate;
@@ -2053,9 +2057,9 @@ closed-loop disarmed checks pending.
   join the lines, so it could not show one slave disturbing another's
   transfer). The F411 I2C slave must start each reply at its first byte
   after a partial read (design §5.7).
-- **Gate:** `python tools/validate.py full` (a new check and toolchain),
-  which includes `aux-f411`, plus the disarmed F411 and shared-bus bench
-  checks. Repeat the powered Phase 8 procedure in Phase 12.
+- **Gate:** CI with the `ci:full` label (a new check and toolchain), and
+  `aux-f411` run once locally on Windows, plus the disarmed F411 and
+  shared-bus bench checks. Repeat the powered Phase 8 procedure in Phase 12.
 
 ### Phase 10 — Aux bootloader and updates
 
@@ -2073,8 +2077,8 @@ closed-loop disarmed checks pending.
     recovery;
   - firmware, host library, CLI, agent, GUI, ROS, vdev, the Python HIL
     reference and `docs/protocol/` changed together.
-- **Gate:** `python tools/validate.py full` (it changes the `aux-f411` build
-  and `tools/version.py`; left to CI what the PC can't run); updating the
+- **Gate:** CI with the `ci:full` label (it changes the `aux-f411` build and
+  `tools/version.py`), and `aux-f411` once locally on Windows; updating the
   F411 aux from the host on the bench over SPI and over I2C, including an
   interrupted update. These bench checks may be deferred.
 
