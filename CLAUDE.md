@@ -30,18 +30,25 @@ the repository root through the file's containing directory.
   commit generated headers/docs. Never hand-edit generated outputs.
 - One version for the repo: the root `VERSION` (firmware, host, `package.xml`,
   installer, `.deb`); `tools/version.py --check` enforces it.
-- Before a PR, the [checks for the areas it touches](docs/development.md#checks-before-a-pr)
-  must pass with zero-warning builds, and the bare-board checks if firmware
-  behavior on the device changes. On every pull request, CI runs only the jobs
-  whose inputs its changes touch (`tools/validate.py --affected`) and builds
-  `amd64` package/ROS cells unless labelled `ci:full` (which adds `arm64`);
-  a skipped job counts as passing. Pushes to `main`, `v*` tags,
-  and `workflow_dispatch` run every job on both architectures (see
-  [CI](docs/development.md#ci-githubworkflowsciyml-and-githubworkflowsdocsyml)).
-  Every selected job must pass before a PR is merged. Name in the PR what ran
-  locally and what is left to CI.
-  While iterating, use `--only` for the affected checks (for example,
-  `python tools/validate.py --only guide`) or `quick` for broader feedback.
+- **CI is the PR gate** ([checks before a PR](docs/development.md#checks-before-a-pr)):
+  - On every pull request, CI runs only the jobs whose inputs its changes
+    touch (`tools/validate.py --affected`), in their `amd64` cells, with
+    zero-warning builds. A skipped job counts as passing.
+  - The `ci:full` label runs every job on both architectures. Add it only
+    when a full run is needed.
+  - Pushes to `main`, `v*` tags and `workflow_dispatch` run every job on both
+    architectures (see
+    [CI](docs/development.md#ci-githubworkflowsciyml-and-githubworkflowsdocsyml)).
+  - Every selected job must pass before a PR is merged.
+- **Local checks are for iterating**, not a second gate:
+  - `--only` the check closest to the change (for example,
+    `python tools/validate.py --only guide`), and `quick` before pushing.
+  - Run a new or changed check once locally on Windows, because CI runs only
+    its own runners.
+  - Run the bare-board checks locally if firmware behavior on the device
+    changes.
+  - No local `full`.
+  - Name in the PR what ran locally and what is left to CI.
   Update affected API/Kconfig READMEs in the same PR;
   new components need a README. Pure-logic changes need native tests.
 

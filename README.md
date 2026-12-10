@@ -27,7 +27,7 @@ Before opening a pull request, run the checks for the areas it touches from the 
 python tools/validate.py --only gen native fw fw-nolog
 ```
 
-CI runs every check, and all its jobs must pass before a merge. `python tools/validate.py full` runs the same checks locally. See [which checks to run](docs/development.md#checks-before-a-pr), the [validation matrix and prerequisites](docs/development.md#validation-toolsvalidatepy) and [repository rules](CLAUDE.md).
+CI is the gate: on a pull request it runs the jobs the change touches (the `ci:full` label runs every job), and all of them must pass before a merge. Locally, `--only` and `quick` are for iterating; `python tools/validate.py full` runs every check but is never required. See [which checks to run](docs/development.md#checks-before-a-pr), the [validation matrix and prerequisites](docs/development.md#validation-toolsvalidatepy) and [repository rules](CLAUDE.md).
 
 ## Licence
 

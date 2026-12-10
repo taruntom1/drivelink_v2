@@ -46,7 +46,9 @@ in its section here, in that phase's own PR.
    and pure logic gets native or unit tests. New components get a README,
    and affected READMEs and docs are updated in the same PR. The commit
    that finishes a step ticks it and updates the section's `Next:` line.
-4. **Check.** Run the phase's gate with zero warnings, and its bench runs.
+4. **Check.** CI is the gate (the `ci:full` label for a full run when
+   needed); iterate locally with `--only` and `quick`, at zero warnings, and
+   run the phase's bench runs.
    Until Phase A3 merges, the present bench rule applies: ask before
    driving output pins. Missing hardware makes a check deferred: record it
    in the [hardware checklist](../hardware-checklist.md). Actual runs go in
