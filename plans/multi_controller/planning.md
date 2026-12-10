@@ -3,8 +3,8 @@
 A working document for the planning discussion. It lists every area that
 must be settled before writing [design.md](design.md), roadmap.md and
 status.md, and what each area still needs. Decisions go into
-[decisions.md](decisions.md); this file only tracks the discussion. Facts are
-in [findings.md](findings.md).
+[decisions.md](decisions.md); this file only tracks the discussion. The facts were
+in findings.md (commit `db17dff`, deleted after planning; its code-level facts are notes for later phases in status.md).
 
 States: **decided** (every question answered), **partly** (some answered),
 **open** (not yet discussed). The discussion went through the areas one at a

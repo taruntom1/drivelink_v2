@@ -1,8 +1,8 @@
 # Multi-controller support — Decision log
 
 Every decision taken while planning multi-controller support, in the order
-it was taken. [findings.md](findings.md) has the facts they rest on, and
-[planning.md](planning.md) the discussion areas. Once the design is written,
+it was taken. The facts they rest on were gathered in findings.md (commit `db17dff`, deleted after planning; its code-level facts are notes for later phases in status.md), and
+[planning.md](planning.md) holds the discussion areas. Once the design is written,
 [design.md](design.md) holds the result and status.md links here.
 
 A later decision that changes an earlier one adds a new row and marks the old
@@ -81,3 +81,5 @@ one "superseded by D-n". Rows are never deleted.
 | D-59 | Workflow | **A `/multi-phase` skill** (`.claude/skills/multi-phase/SKILL.md`) follows the `aux-phase` stages, with an `.agents/skills/multi-phase/` stub for Codex and Antigravity. | yes |
 | D-60 | Phases | **The phase list M0–M14 is approved** ([roadmap.md](roadmap.md)). M4's sub-phases use the `multi_controller-v13` branch (D-56). The planning PR also edits the scopes of aux Phases 9 and 10 and adds a HIL note on the stack gate leaving COM4. | yes |
 | D-61 | Non-goals | **Non-goals of this line:** a web flasher for the H723 (the guide's browser flasher stays S3-only; the H723 is flashed by the host tools); host links beyond USB CDC and UART (no Ethernet, CAN or Wi-Fi); boards without external flash (the internal-only H723 layout is not planned). Guide pages for the H723 before release were not made a non-goal and stay an open point. Asked again at the user's request after D-58. | — |
+| D-62 | Planning | **`findings.md` is deleted** now that the design and this log exist. Its code-level facts (tools that assume the ESP32, what is platform-free, where IDF leaks, where v12 is S3-shaped) moved into status.md's notes for M1, M2 and M4. The file stays in git history at `db17dff`. | no (the recommendation kept it, marked frozen) |
+| D-63 | Validation | **CI becomes the PR gate; local checks are for iterating.** Locally: `quick` and the check being worked on, the bench and HIL checks, and a new or changed check once on Windows; no local `full`. Every selected CI job must pass before merge, and the PR names what ran where. This changes repo-wide rules (root `CLAUDE.md`, `docs/development.md`, the aux, HIL and multi-controller gates, both phase skills), so it lands in its own PR from `main`. Note: the `ci:full` label adds only the arm64 cells; a `workflow_dispatch` run on the branch runs every job. | yes |

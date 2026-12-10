@@ -1,7 +1,7 @@
 # Multi-controller support — Status
 
 [Design](design.md) · [Roadmap](roadmap.md) · [Decisions](decisions.md) ·
-[Findings](findings.md) · [Planning aid](planning.md). Each phase is a PR
+[Planning aid](planning.md). Each phase is a PR
 into `main` from `multi_controller-phase-<id>`, branched from `main`. The
 exception is the M4 sub-phases: they are PRs into the short-lived
 `multi_controller-v13` branch, which is promoted into `main` once (D-56).
@@ -12,7 +12,7 @@ sub-phases gets one row per sub-phase.
 
 | Phase | Scope | State | PR |
 |---|---|---|---|
-| M0 | Plans: findings, decisions, design, roadmap, status, `/multi-phase` skill | in review | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
+| M0 | Plans: decisions, design, roadmap, status, `/multi-phase` skill | in review | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
 | M1 | S3 project move and symmetric check names | planned | |
 | M2 | Platform layer on the S3 (behaviour-neutral) | planned | |
 | M3 | `hwcaps`: library, generators, boards | planned | |
@@ -34,7 +34,7 @@ sub-phases gets one row per sub-phase.
 ## Decisions
 
 Every decision is logged with its id in [decisions.md](decisions.md) (D-0a
-to D-61, 2026-12-10). The most consequential:
+to D-63, 2026-12-10). The most consequential:
 
 - **Three layers** (platform, target, board), with the S3 project moved to
   `firmware/targets/esp32s3/` and one STM32 platform shared with the F411
@@ -73,6 +73,44 @@ and the `/multi-phase` skill. Nothing to build on yet.
   it while few PRs are open, and tell the user before starting.
 - **M1.** drivelink-hil-ops names firmware paths and check names. Open its
   PR alongside and merge them together, so the nightly doesn't break.
+- **M1, M7.** Host tools that assume the ESP32 (checked 2026-12-10):
+  - `host/agent/src/ports.cpp` recognises only `303a:1001` (S3 native USB)
+    and `1a86:55d3` (CH343), and names devices `esp-*`;
+  - `tools/package_fw.py` uses `esptool merge_bin` and the Xtensa
+    `addr2line`;
+  - `tools/bench_fw.py` uses `idf.py` and esptool, checks for `ESP32-S3`
+    and reads `partitions.csv`;
+  - `tools/validate.py`, `tools/dev.py`, `tools/jtag.py` and
+    `tools/version.py` also reference IDF or esptool.
+
+  The S3's `firmware/sdkconfig.defaults` sets the target, octal PSRAM, 16 MB
+  flash, rollback and the USB-Serial-JTAG console (the console part changes
+  in M5).
+- **M2.** What was already platform-free on 2026-12-10, about 74 % of
+  first-party firmware lines:
+  - `pid`, `cascade`, `velocity_estimator` and `mod_mock`;
+  - `core` except `src/idf/`, and module logic except each `src/idf/`;
+  - the `diag` protocol and table, and `protocol/`.
+
+  The native suite (`firmware/test/native/CMakeLists.txt`, with only the
+  `esp_log.h` and `sdkconfig.h` shims) and vdev (`host/vdev/CMakeLists.txt`)
+  already build them on a second platform.
+- **M2.** Where IDF leaks into shared code (design §4 has the plan):
+  - `core/src/idf/core_link.cpp` calls `uart_comm::UartComm` and FreeRTOS
+    queues directly, and reads the device id from the eFuse MAC and the
+    build id from `esp_app_desc`;
+  - `mod_bus/src/idf/hardware_bus.hpp` and `bus_spi.cpp` are whole IDF
+    classes, and `bus_spi.cpp` hard-codes `SPI2_HOST`/`SPI3_HOST`; only
+    `mod_bus/priv_include/hardware_bus_logic.hpp` is pure;
+  - `core/src/link_settings.cpp` (lines 81 and 182) checks
+    `gpio_policy::kEsp32s3Allowed`, and `core_config.hpp` defaults to the
+    S3 masks;
+  - `diag/include/diag.hpp` includes `esp_err.h`, `esp_log.h` and
+    `sdkconfig.h`; the public headers of `rtos_util` (`stoppable_task.hpp`,
+    `task_timer.hpp`, `tick_util.hpp`) and `uart_comm` use `esp_err_t`,
+    `esp_timer`, FreeRTOS and `sdkconfig.h`;
+  - `motor_hw_idf.cpp` compares `core_os::Err` with `ESP_OK`;
+  - `core/src/idf/core_config_idf.cpp` maps Kconfig into `CoreConfig`.
 - **M2.** `aux_controller/targets/esp32s3/CMakeLists.txt` pulls
   `firmware/components/motor_hal`, `rotary_encoder_hal`, `servo_hal`,
   `rtos_util`, `pid`, `cascade` and `velocity_estimator`. Moved paths must
@@ -86,6 +124,33 @@ and the `/multi-phase` skill. Nothing to build on yet.
     with `checkBoard()` and `checkConfigure()`;
   - HELLO's `PinEntry`/`Capability` (`protocol/include/drivelink/protocol/aux_link/session.hpp`);
   - `PeripheralKind` (`aux_link/channels.hpp`).
+- **M4.** Where v12 is S3-shaped (checked 2026-12-10):
+  - GET_INFO is in `docs/protocol/core.md` (System, family 1);
+    `device_id` is `std::array<uint8_t, 6>` in
+    `protocol/include/drivelink/protocol/identity_codec.hpp`;
+  - describe walks the whole `defs::kTypeTable` in
+    `core/src/command_service.cpp`, and `tools/gen/descriptor_hash.py`
+    gives one hash for every build;
+  - pins are checked through a `uint64_t` mask in
+    `core/src/layout_validation.cpp` (`checkPins`), and the gpio flag rules
+    are in `tools/gen/model.py` (`GPIO_NONE = 0xFF`);
+  - the loop `core` enum is in `protocol/defs/loop.yaml` and
+    `core/include/core/loop_instance.hpp` (`LoopCore`);
+  - the default link pins 43/44 appear in `protocol/defs/system.yaml` and
+    `host/libdrivelink/include/drivelink/link.hpp`;
+  - some defs descriptions state S3 counts ("MCPWM… at most 6", "PCNT… at
+    most 4");
+  - the diag record's `esp_err i32` is in `docs/protocol/diag.md`, and
+    `docs/protocol/imu.md` refers to it;
+  - OTA: `protocol/include/drivelink/protocol/ota_image.hpp` parses the ESP
+    image (magic `0xE9`, chip id, `esp_app_desc`, ELF SHA) and fixes
+    `kOtaSlotBytes` at 4 MiB; `host/libdrivelink/src/ota.cpp` expects "a
+    complete unsigned ESP32-S3 application .bin"; `docs/protocol/ota.md`
+    defines the running hash as `app_elf_sha256` and the error field as an
+    `esp_err_t`;
+  - when a v13 change touches what the Python HIL reference
+    (`firmware/test/uart_comm/protocol.py`) implements, it changes in the
+    same PR (`protocol/CLAUDE.md`).
 - **M4a.** The S3's ROM download-mode entry for reboot-to-loader must not
   break the USB-Serial-JTAG port the bench uses for esptool. Check how the
   bench reconnects afterwards.

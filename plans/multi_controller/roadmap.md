@@ -125,9 +125,10 @@ their exact encodings are planned with the user in M4a–M4c.
 
 ## M0 — Plans
 
-- **Scope:** findings, decisions, planning aid, this design, roadmap and
+- **Scope:** decisions, planning aid, this design, roadmap and
   status, the `/multi-phase` skill, and edits to the aux Phase 9 and 10
-  scopes and a HIL note (D-60).
+  scopes and a HIL note (D-60). The findings file of the session before was
+  deleted here; its code-level facts are status notes (D-62).
 - **Gate:** plans-only; `gen` if any `docs/` or skill text changes.
 - **Depends on:** nothing.
 
