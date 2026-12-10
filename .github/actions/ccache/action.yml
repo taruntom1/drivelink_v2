@@ -80,7 +80,7 @@ runs:
         @'
         import hashlib, os, pathlib, sys
         sys.path.insert(0, os.path.join(os.environ['GITHUB_WORKSPACE'], 'tools'))
-        import validate
+        from validation import toolchains
         job = os.environ['INPUT_JOB']
         os_name = os.environ['INPUT_OS']
         arch = os.environ['INPUT_ARCH']
@@ -96,7 +96,7 @@ runs:
         key = f"{prefix}{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
         cache_dir = (pathlib.Path(os.environ['RUNNER_TEMP']) / 'ccache').as_posix()
         pathlib.Path(cache_dir).mkdir(parents=True, exist_ok=True)
-        exe = validate.windows_ccache_exe()
+        exe = toolchains.windows_ccache_exe()
         if exe is None or not exe.is_file():
             raise SystemExit(f'Pinned Windows ccache not found at {exe}')
         ccache_bin = exe.as_posix()

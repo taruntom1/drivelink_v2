@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jtag
-import validate
+from validation import config
 
 
 def app_desc(sha, version='0.2.0', project='drivelink_v2', magic=jtag.APP_DESC_MAGIC):
@@ -203,7 +203,7 @@ class ConfigTest(unittest.TestCase):
         self.assertIn('pre_shutdown_commands drivelink_release', code)
 
     def vscode(self, name):
-        text = (validate.ROOT / '.vscode' / name).read_text(encoding='utf-8')
+        text = (config.ROOT / '.vscode' / name).read_text(encoding='utf-8')
         return json.loads(re.sub(r'^\s*//.*$', '', text, flags=re.MULTILINE))
 
     def test_vscode_config_matches_the_tool(self):
@@ -215,9 +215,9 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(configuration['miDebuggerServerAddress'], f'127.0.0.1:{jtag.GDB_PORT}')
             root = '${workspaceFolder}/'
             self.assertEqual(configuration['program'],
-                             root + paths['program'].relative_to(validate.ROOT).as_posix())
+                             root + paths['program'].relative_to(config.ROOT).as_posix())
             self.assertEqual(configuration['setupCommands'][0]['text'],
-                             f"source {root}{paths['init'].relative_to(validate.ROOT).as_posix()}")
+                             f"source {root}{paths['init'].relative_to(config.ROOT).as_posix()}")
             for key in ('preLaunchTask', 'postDebugTask'):
                 if key in configuration:
                     self.assertIn(configuration[key], tasks)

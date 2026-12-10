@@ -17,9 +17,9 @@ import sys
 from time import sleep
 
 import bench_fw
-import validate
+from validation import config, state
 
-ROOT = validate.ROOT
+ROOT = config.ROOT
 HOST_TEST = ROOT / 'host' / 'test'
 HIL = HOST_TEST / 'hil'
 HARDWARE_LOG = ROOT / 'plans' / 'hardware-log.md'
@@ -52,8 +52,8 @@ AFFECTED_RULES = (
     (('firmware/components/core/', 'firmware/components/core_os/', 'firmware/components/diag/',
       'firmware/platforms/esp_idf/core_os/',
       'firmware/platforms/esp_idf/core/', 'firmware/platforms/esp_idf/diag/',
-      f'{validate.FW_S3}/main/', f'{validate.FW_S3}/CMakeLists.txt',
-      f'{validate.FW_S3}/partitions.csv', f'{validate.FW_S3}/sdkconfig*', 'protocol/', 'host/test/hil/', 'host/test/bench/',
+      f'{config.FW_S3}/main/', f'{config.FW_S3}/CMakeLists.txt',
+      f'{config.FW_S3}/partitions.csv', f'{config.FW_S3}/sdkconfig*', 'protocol/', 'host/test/hil/', 'host/test/bench/',
       'tools/hil.py', 'tools/bench_fw.py', 'host/test/aux_bus_bench.py'), 'bare-bench', None),
     # Smoke modules the HIL tests wrap; motor_smoke is also imported by four other smokes.
     (('host/test/motor_smoke.py',), 'bare-bench',
@@ -116,11 +116,11 @@ def _decode_nul_paths(raw):
 def changed_files(base, *, worktree=False):
     """Return sorted POSIX repo-relative paths changed since `base...HEAD` (plus working tree when requested)."""
     # --no-renames lists both sides of a rename, so a moved file counts where it was too.
-    paths = set(_decode_nul_paths(validate.git('diff', '--name-only', '--no-renames', '-z', f'{base}...HEAD')))
+    paths = set(_decode_nul_paths(state.git('diff', '--name-only', '--no-renames', '-z', f'{base}...HEAD')))
     if worktree:
-        paths.update(_decode_nul_paths(validate.git('diff', '--name-only', '--no-renames', '-z', '--cached')))
-        paths.update(_decode_nul_paths(validate.git('diff', '--name-only', '--no-renames', '-z')))
-        paths.update(_decode_nul_paths(validate.git('ls-files', '-z', '--others', '--exclude-standard')))
+        paths.update(_decode_nul_paths(state.git('diff', '--name-only', '--no-renames', '-z', '--cached')))
+        paths.update(_decode_nul_paths(state.git('diff', '--name-only', '--no-renames', '-z')))
+        paths.update(_decode_nul_paths(state.git('ls-files', '-z', '--others', '--exclude-standard')))
     return sorted(paths)
 
 
@@ -311,7 +311,7 @@ def cli_defaults(args):
 def host_env():
     env = dict(os.environ)
     if os.name == 'nt':
-        env['PATH'] = os.pathsep.join([*map(str, validate.QT_DIRS), env['PATH']])
+        env['PATH'] = os.pathsep.join([*map(str, config.QT_DIRS), env['PATH']])
     return env
 
 

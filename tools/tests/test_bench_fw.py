@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bench_fw
-import validate
+from validation import config, runner, toolchains
 
 
 class BenchTest(unittest.TestCase):
@@ -53,8 +53,8 @@ class BenchTest(unittest.TestCase):
             header.write_text(content)
 
     def run_main(self, *args):
-        with mock.patch.object(validate, 'idf_env', return_value={'IDF_PATH': 'idf'}), \
-                mock.patch.object(validate, 'run_step', side_effect=self.run_step), \
+        with mock.patch.object(toolchains, 'idf_env', return_value={'IDF_PATH': 'idf'}), \
+                mock.patch.object(runner, 'run_step', side_effect=self.run_step), \
                 contextlib.redirect_stdout(io.StringIO()):
             return bench_fw.main(args)
 
@@ -159,7 +159,7 @@ class BenchTest(unittest.TestCase):
     def test_build_failure_does_not_flash(self):
         def fail(name, step, log, verbose):
             self.calls.append(step)
-            raise validate.Failed('build failed')
+            raise config.Failed('build failed')
         self.run_step = fail
         self.assertEqual(self.run_main('normal'), 1)
         self.assertEqual([s.title for s in self.calls], ['build'])
@@ -183,8 +183,8 @@ class BenchTest(unittest.TestCase):
         self.assertEqual([s.title for s in self.calls], ['build'])
 
     def test_dry_runs_and_help_never_export_idf_or_run_commands(self):
-        with mock.patch.object(validate, 'idf_env') as export, \
-                mock.patch.object(validate, 'run_step') as run, \
+        with mock.patch.object(toolchains, 'idf_env') as export, \
+                mock.patch.object(runner, 'run_step') as run, \
                 contextlib.redirect_stdout(io.StringIO()):
             for mode in ('bench', 'normal', 'xip', 'debug', 'ota-image'):
                 self.assertEqual(bench_fw.main([mode, '--dry-run']), 0)

@@ -10,7 +10,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import setup_windows  # noqa: E402
-import validate  # noqa: E402
+from validation import config  # noqa: E402
 
 
 def make_zip_bytes(entries, symlinks=()):
@@ -40,7 +40,7 @@ class SetupWindowsTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        self.dest = self.root / 'tools' / f'ccache-{validate.CCACHE_WIN_VERSION}'
+        self.dest = self.root / 'tools' / f'ccache-{config.CCACHE_WIN_VERSION}'
 
     def test_check_fails_when_missing_and_passes_when_present(self):
         with mock.patch.object(sys, 'stderr', io.StringIO()):
@@ -53,8 +53,8 @@ class SetupWindowsTest(unittest.TestCase):
 
     def test_install_verifies_sha256_strips_top_dir_and_is_idempotent(self):
         payload = make_zip_bytes({
-            f'ccache-{validate.CCACHE_WIN_VERSION}-windows-x86_64/ccache.exe': b'fake-ccache-exe',
-            f'ccache-{validate.CCACHE_WIN_VERSION}-windows-x86_64/README.txt': b'docs',
+            f'ccache-{config.CCACHE_WIN_VERSION}-windows-x86_64/ccache.exe': b'fake-ccache-exe',
+            f'ccache-{config.CCACHE_WIN_VERSION}-windows-x86_64/README.txt': b'docs',
         })
         digest = hashlib.sha256(payload).hexdigest()
         urlopen = mock.Mock(side_effect=lambda url, timeout=120: FakeResponse(payload))

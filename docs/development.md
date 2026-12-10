@@ -292,7 +292,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 - a change that may behave differently on `arm64` (packages, ROS, native code with architecture-specific paths);
 - when a reviewer asks.
 
-A change under `.github/`, `tools/validate.py` or `tools/ci.Dockerfile` already selects every job, though only in its `amd64` cells.
+A change under `.github/`, `tools/validate.py`, `tools/validation/` or `tools/ci.Dockerfile` already selects every job, though only in its `amd64` cells.
 
 **Locally, while iterating:**
 - Run the check closest to the change with `--only`, using the table below. CI runs the same checks.
