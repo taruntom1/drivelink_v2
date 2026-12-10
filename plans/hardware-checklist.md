@@ -448,6 +448,12 @@ timing evidence.
 
 ## Board state
 
+On 2026-12-10, M2a left the main ESP32-S3 on COM3 with normal firmware
+`0.3.2+g29b00b3` (ELF `c4d1798b93b5af10`) and COM4 available for the console.
+The runner verified the saved layout, disarm and refusal of the bench crash
+command. The bare and standalone UART campaigns each passed 22 cases. The
+explicit-image OTA case stays in M4c. See the [hardware log](hardware-log.md).
+
 On 2026-12-10, M1 left the main ESP32-S3 on COM3 with normal firmware
 `0.3.2+gd496b15` (ELF `43a48e7f516f4f35`), the saved layout restored and
 the board disarmed. The normal image refused the bench crash command.

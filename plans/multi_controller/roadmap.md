@@ -236,7 +236,7 @@ their exact encodings are planned with the user in M4a–M4c.
 
 ## M4 — Wire v13 (on `multi_controller-v13`)
 
-Cut `multi_controller-v13` from `main` after M2 and M3 merge. Each
+Cut `multi_controller-v13` from `main` after M2b and M3 merge. Each
 sub-phase is a PR into it. Firmware, host, vdev, the Python HIL reference
 and `docs/protocol/` change together in each one. Each protocol bumps once
 (D-66): core 13, diag 4 and agent 4 in M4a, the aux link in M4b2.

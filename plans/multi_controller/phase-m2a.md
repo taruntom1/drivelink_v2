@@ -1,6 +1,6 @@
 # M2a — Shared FreeRTOS backend, host link and identity
 
-Next: Run the Windows validation gate and the two bench campaigns.
+Next: Open the draft PR into `main` and link it from status.
 
 M1 merged in [#225](https://github.com/drivelinkorg/drivelink_v2/pull/225).
 M2a prepares the S3 firmware to support another target with the same OS
@@ -36,10 +36,10 @@ and unchanged moves. Difficulty 8, importance 9. M2b is estimated at
   MAC and build ID reads behind a platform source. Check fast DISARM,
   descriptor and identity output, wait-for-drain before OTA reboot, and
   the TX timestamp immediately before writing. Build `fw-s3` and `fw-nolog`.
-- [ ] Update affected paths for validation and HIL selection, the
+- [x] Update affected paths for validation and HIL selection, the
   component READMEs and build instructions. Run `quick`, `fw-s3`,
   `fw-nolog`, `fw-s3-hil-app` and `aux-s3` on Windows at zero warnings.
-- [ ] Run the bare suite and `--suite nightly --only test_uart_comm`
+- [x] Run the bare suite and `--suite nightly --only test_uart_comm`
   under the shared bench lock. Follow the [bench rules](../../docs/bench.md)
   for any pin work. Verify the normal image, restored layout and disarm.
   Log results or record the blocker, pass criteria and later phase.
@@ -63,3 +63,16 @@ and unchanged moves. Difficulty 8, importance 9. M2b is estimated at
   no-log S3 builds passed after migrating the firmware. The native link
   tests passed with partial-frame recovery, callback lifecycle, TX priority
   and backpressure, transmit drain, timestamp CRC and startup failure coverage.
+- Windows `quick`, `fw-s3`, `fw-nolog`, `fw-s3-hil-app` and `aux-s3`
+  passed on the inputs at `29b00b3`. The initial `gen` run failed during
+  Git initialization in temporary test repositories. It passed after
+  removing the chat's Git configuration overrides from the test process.
+  The no-log app also omitted both the shared link and IDF UART log strings.
+- At `29b00b3`, the COM3 bare suite passed 22 cases and the standalone
+  UART campaign passed 22. Both restored the normal image and saved layout,
+  verified disarm, and verified that the normal build refused the bench
+  crash command. The bare suite recorded 1,608 B minimum free stack and 219
+  time samples with zero timeouts. These runs used the existing M1 Windows
+  CLI and probes. See the [hardware log](../hardware-log.md).
+- The explicit-image OTA case stays in M4c. Its criteria are confirmation,
+  interruption and rollback with the saved layout preserved.

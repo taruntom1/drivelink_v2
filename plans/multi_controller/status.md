@@ -24,7 +24,7 @@ phase. The phase's planning stage re-rates it.
 |---|---|---|---|---|---|
 | M0 | Plans: decisions, design, roadmap, status, `/multi-phase` skill | 5 | 9 | merged | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
 | M1 | S3 project move and symmetric check names | 5 | 8 | merged | [#225](https://github.com/drivelinkorg/drivelink_v2/pull/225) |
-| M2a | Shared FreeRTOS backend, host link and identity | 8 | 9 | in progress | |
+| M2a | Shared FreeRTOS backend, host link and identity | 8 | 9 | in review | |
 | M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | planned | |
 | M3 | `hwcaps`: library, generators, boards | 7 | 9 | planned | |
 | M4a | v13: identity, errors, system commands | 6 | 8 | planned | |
@@ -107,6 +107,19 @@ The bare suite passed with restoration verified. The explicit-image OTA
 check is in M4c's gate. See the [firmware README](../../firmware/README.md),
 [development guide](../../docs/development.md) and [hardware log](../hardware-log.md).
 
+**M2a (FreeRTOS and host link).** The S3 uses shared FreeRTOS tasks and
+synchronization, an ESP-IDF clock and task hook, and a link that owns both
+workers above its UART byte transport. CoreLink and the diagnostic reporter
+use that link with fixed frame queues. `core_os::deviceIdentity()` supplies
+the S3 MAC and application build identity for v12 GET_INFO. See
+[core_os](../../firmware/components/core_os/README.md),
+[link](../../firmware/components/link/README.md) and
+[ESP-IDF UART](../../firmware/platforms/esp_idf/uart_comm/README.md).
+CoreLink still has S3 build config, CPU load and bench crash glue.
+M2b owns the bus and HAL moves and remaining header and CMake work.
+Both S3 campaigns passed with the board restored. See the
+[hardware log](../hardware-log.md).
+
 ## Notes for later phases
 
 - **All phases.** Nothing in the repo may be named `aux`, with or without
@@ -140,7 +153,7 @@ check is in M4c's gate. See the [firmware README](../../firmware/README.md),
   The native suite (`firmware/test/native/CMakeLists.txt`, with only the
   `esp_log.h` and `sdkconfig.h` shims) and vdev (`host/vdev/CMakeLists.txt`)
   already build them on a second platform.
-- **M2.** Where IDF leaks into shared code (design §4 has the plan):
+- **M2.** Where IDF leaked into shared code before M2a (design §4 has the plan):
   - `core/src/idf/core_link.cpp` calls `uart_comm::UartComm` and FreeRTOS
     queues directly, and reads the device id from the eFuse MAC and the
     build id from `esp_app_desc`;
