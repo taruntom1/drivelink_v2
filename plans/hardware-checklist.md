@@ -448,6 +448,13 @@ timing evidence.
 
 ## Board state
 
+On 2026-12-10, M1 left the main ESP32-S3 on COM3 with normal firmware
+`0.3.2+gd496b15` (ELF `43a48e7f516f4f35`), the saved layout restored and
+the board disarmed. The normal image refused the bench crash command.
+The bare suite passed 22 cases. The explicit-image OTA case remains in
+M4c's S3 gate for confirmation, interrupted update and rollback with the
+saved layout preserved. See the [hardware log](hardware-log.md).
+
 Phase 7 on 2026-12-06 left COM3 (`1cdbd446ff38`) on normal DriveLink
 `0.3.1+gb9fdadc` (build `841ff1adbe3fddf5`, core v12), disarmed
 with the original loops-only layout, control at 1,000 Hz and sensor at

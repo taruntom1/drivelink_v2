@@ -1,6 +1,6 @@
 # M1 — ESP32-S3 project move
 
-Next: Run the bare ESP32-S3 suite with the relocated build.
+Next: Done. M1 is in review.
 
 M0 and the CI-gate PR are merged. M1 is a behavior-neutral move under D-5,
 D-51 and D-76. Estimated size is 400–700 edited lines, excluding unchanged
@@ -23,11 +23,11 @@ moves. Difficulty 5, importance 8.
 - [x] Update affected-path selection, VS Code and the current instructions.
   Verify the relocated target, shared components, UART HIL app and private
   nightly entry point with `gen`, `hil-unit` and the selection tests.
-- [ ] Compare clean normal images at the same app version and ESP-IDF release.
+- [x] Compare clean normal images at the same app version and ESP-IDF release.
   Verify the effective config, partition table and application sections and
   account for metadata differences. Run the bare S3 suite and verify layout
   restoration and disarm. Log evidence or record a bench blocker and criteria.
-- [ ] Run `quick`, record the handoff and open the draft PR into `main` with
+- [x] Run `quick`, record the handoff and open the draft PR into `main` with
   `ci:full`. Every selected CI job must pass before merge.
 
 ## Evidence
@@ -46,3 +46,10 @@ moves. Difficulty 5, importance 8.
   moved startup, partition and config files, shared components, UART HIL
   app and notices. The HIL test exercises the private nightly command and
   its busy receipt without opening the bench ports.
+- Windows `quick` passed all five checks at `d496b15`, using passing
+  results for the same inputs. The package check also passed after fixing
+  shared license paths in the relocated manifest at `68af00e`.
+- The bare S3 run `20261210-112735-d496b15` passed 22 cases with no reruns
+  and verified the normal image, saved layout, disarm and refusal of the
+  bench crash command. The explicit-image OTA case remains in M4c's S3
+  gate. See the [hardware log](../hardware-log.md).
