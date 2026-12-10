@@ -25,9 +25,9 @@ phase. The phase's planning stage re-rates it.
 | M0 | Plans: decisions, design, roadmap, status, `/multi-phase` skill | 5 | 9 | merged | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
 | M1 | S3 project move and symmetric check names | 5 | 8 | merged | [#225](https://github.com/drivelinkorg/drivelink_v2/pull/225) |
 | M2a | Shared FreeRTOS backend, host link and identity | 8 | 9 | merged | [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226) |
-| M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | in review | [#227](https://github.com/drivelinkorg/drivelink_v2/pull/227) |
-| M3a | `hwcaps`: core library, checker, `vendor/` tool, MCU generator | 7 | 9 | in review | [#228](https://github.com/drivelinkorg/drivelink_v2/pull/228) |
-| M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 7 | 9 | planned | |
+| M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | merged | [#227](https://github.com/drivelinkorg/drivelink_v2/pull/227) |
+| M3a | `hwcaps`: core library, checker, `vendor/` tool, MCU generator | 7 | 9 | merged | [#228](https://github.com/drivelinkorg/drivelink_v2/pull/228) |
+| M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 6 | 9 | in progress | |
 | M4a | v13: identity, errors, system commands | 6 | 8 | planned | |
 | M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | planned | |
 | M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 6 | 7 | planned | |
@@ -271,6 +271,12 @@ Deviation from design: enum string helpers are named `nameOf(...)` rather than
   `bench_fw.py` takes its location from a setting (D-72). Whichever
   of M6 and aux Phase 9 lands first adds the toolchain and `vendor/` (D-6).
   The other builds on it.
+- **M6.** The WeAct board has 2.2 µF on VCAP1 and VCAP2, so it runs the
+  H723 from its LDO (schematic V1.2, checked in M3b). Set the LDO supply
+  configuration before raising the voltage scale.
+- **M7.** VBUS reaches no MCU pin on the WeAct board (schematic V1.2,
+  checked in M3b), so the board can't sense a cable detach. The detach
+  rule relies on the suspend or bus reset it sees (D-73).
 - **M7.** Without a probe, a fault before USB enumerates shows only as the
   LED code. Write the crash record and blink the code before USB starts.
 - **M7, M9.** The WeAct board entered ROM DFU (`0483:DF11`) with BOOT0 held.

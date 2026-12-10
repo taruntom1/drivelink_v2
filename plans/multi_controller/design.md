@@ -534,7 +534,8 @@ gate and dependencies, and the workflow; progress in
 - Which pid.codes test PID, and the pid.codes application (D-75).
 - The NOR partition sizes, and the bootloader state record format.
 - The H723 RAM plan and the capture ring size.
-- Whether the `hwcaps` tests join `native` or get their own check.
+- ~~Whether the `hwcaps` tests join `native` or get their own check.~~
+  (M3a: they join `native`.)
 - Where each target declares its registered-type set, which the describe
   table, `tools/descriptor_hash.py` and `gen/registry.hpp` (one hash
   constant today) follow (M4a).
@@ -545,13 +546,16 @@ gate and dependencies, and the workflow; progress in
     itself was not read);
   - the H723 RAM regions (DTCM, AXI SRAM, ITCM/AXI sharing, SRAM1–4,
     backup SRAM);
-  - the WeAct schematic: external flash parts and pins, the USB-C wiring,
-    the LED, the keys, and the pins the LCD, TF card and camera use;
+  - ~~the WeAct schematic: external flash parts and pins, the USB-C wiring,
+    the LED, the keys, and the pins the LCD, TF card and camera use~~
+    (checked in M3b against schematic V1.2, see
+    [phase-m3b.md](phase-m3b.md));
   - AN2606: the H72x ROM bootloader interfaces (USB DFU, USART, I2C, SPI,
     FDCAN), the system-memory address for reboot-to-loader, and its pins;
   - the H723 pins pulled or driven at reset;
-  - the WeAct board's supply configuration (the H723's LDO setting) and
-    whether it senses VBUS, which the detach rule (§7) relies on;
+  - ~~the WeAct board's supply configuration (the H723's LDO setting) and
+    whether it senses VBUS, which the detach rule (§7) relies on~~
+    (M3b: LDO supply, 2.2 µF on VCAP1/VCAP2; VBUS reaches no MCU pin);
   - the ST-LINK VCP limits (UM2448 §14.2) matter only on a board with an
     ST-LINK, not the WeAct;
   - the STM32_open_pin_data licence and coverage of the H723;
