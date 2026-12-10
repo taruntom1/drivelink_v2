@@ -500,9 +500,12 @@ class HilTest(unittest.TestCase):
         self.assertEqual(aux['only'], 'test_aux or test_hardware_smoke or test_conformance')
         self.assertEqual(aux['notes'], ['aux cases need the aux-pair suite (Phase E); deferred on a bare bench'])
 
-        i2c = hil.select_affected('origin/main', files=['firmware/platforms/esp_idf/bus_master_idf/src/i2c.cpp'])
-        self.assertEqual((i2c['suite'], i2c['only']),
-                         ('bare', 'test_aux or test_imu or test_hardware_smoke or test_conformance'))
+        for path in ('firmware/platforms/esp_idf/bus_master_idf/src/i2c.cpp',
+                     'firmware/components/mod_bus/include/mod_bus/i2c_ports.hpp'):
+            with self.subTest(path=path):
+                selected = hil.select_affected('origin/main', files=[path])
+                self.assertEqual((selected['suite'], selected['only']),
+                                 ('bare', 'test_aux or test_imu or test_hardware_smoke or test_conformance'))
 
         for path in ('firmware/platforms/esp_idf/motor_hal/src/esp_motor.cpp',
                      'firmware/platforms/esp_idf/module_adapters_idf/src/motor_hw_idf.cpp'):
@@ -510,14 +513,19 @@ class HilTest(unittest.TestCase):
                 selected = hil.select_affected('origin/main', files=[path])
                 self.assertEqual((selected['suite'], selected['only']), (motor['suite'], motor['only']))
 
-        # Both the link and its UART adapter affect every case. Test-only changes narrow.
+        # Link and its device dependencies also need the UART app. Test-only changes narrow.
         uart = hil.select_affected('origin/main', files=['firmware/test/uart_comm/pytest_uart_comm.py'])
         self.assertEqual(uart['suite'], 'nightly')
         self.assertIsNone(uart['only'])
         uart_test = hil.select_affected('origin/main', files=['host/test/hil/test_uart_comm.py'])
         self.assertEqual((uart_test['suite'], uart_test['only']), ('nightly', 'test_uart_comm'))
         for path in ('firmware/components/link/src/link.cpp',
-                     'firmware/platforms/esp_idf/uart_comm/src/uart_transport.cpp'):
+                     'firmware/platforms/esp_idf/uart_comm/src/uart_transport.cpp',
+                     'firmware/components/rtos_util/include/rtos_sync.hpp',
+                     'firmware/components/core_os/backend/freertos/src/rtos_sync.cpp',
+                     'firmware/platforms/esp_idf/rtos_util/src/task_platform.cpp',
+                     'firmware/components/core_os/include/core_os/clock.hpp',
+                     'firmware/platforms/esp_idf/core_os/src/clock.cpp'):
             with self.subTest(path=path):
                 selected = hil.select_affected('origin/main', files=[path])
                 self.assertEqual((selected['suite'], selected['only']), ('nightly', None))

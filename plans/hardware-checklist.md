@@ -409,6 +409,20 @@ or injected faults. Keep the raw digital traces and measured resolution.
 | I2C recovery waveforms | Capture SDA held, SDA released during clear, SCL held, and an abort with both lines high. Verify bounded waits, at most nine clear clocks, STOP when the lines permit it, and resumed cyclic traffic. Record clear/reopen counts and recovery times. |
 | Malformed peer reply | With each strap, show a malformed completed reply and a healthy reply in the same recreation window. Verify the healthy reply suppresses reopens and retains cyclic traffic. |
 
+### M2b relocated bus backends
+
+**Status.** Deferred. The [M2b validation](multi_controller/phase-m2b.md#validation)
+used a bare ESP32-S3. Re-run the applicable checks with the relocated
+ESP-IDF backends and record the firmware revision and evidence in the
+[hardware log](hardware-log.md).
+
+| Check | When | Pass evidence |
+|---|---|---|
+| SPI cyclic exchange and teardown | Aux Phase 12 / HIL Phase E, with the two S3 endpoints and a qualified digital fixture | Decode valid cyclic replies. On aligned clocks, match each reported CS timestamp to the falling edge for its own exchange and record the timing error and fixture resolution. Tear down with a transfer pending. The driver relinquishes DMA storage before device removal, and the bus starts and exchanges again. |
+| I2C absent peer | Aux Phase 12 / HIL Phase E | An absent address increments the abort count while a healthy peer keeps exchanging with zero unexpected losses. Clear and reopen counts stay unchanged. |
+| I2C held line | Aux Phase 12 / HIL Phase E | Hold SDA and SCL separately. Each raises the bus fault and triggers bounded clear attempts. After release, the controller reopens, reattaches its peers and resumes cyclic traffic. Capture the clear waveform and record recovery and reopen counts. |
+| BNO055 samples and shared port claim | Next physical BNO055 session, using the [BNO055 setup](#bno055-and-gui-calibration) | Receive fresh, finite NDOF samples. Configure the aux I2C bus first and the IMU second on the same controller port with distinct GPIO pairs. The IMU refuses to start and reports the port and the aux bus's type and instance. Release the aux bus's claim and verify the IMU starts and samples again. |
+
 ### Aux equipment-dependent follow-up
 
 These checks need equipment beyond the digital fixture. Preserve their

@@ -127,6 +127,7 @@ set(TEST_SOURCES
     tests/test_diag_table.cpp
     tests/test_aux_link_engine.cpp
     tests/test_hardware_bus.cpp
+    tests/fake_bus_master.cpp
     tests/test_aux_link_module.cpp
     tests/test_aux_conformance.cpp
     tests/test_aux_types.cpp
@@ -143,7 +144,7 @@ add_executable(native_tests ${TEST_SOURCES} ${GEN_FIXTURE_HEADERS}
 target_link_libraries(native_tests PRIVATE
     drivelink::aux_test_support drivelink_core drivelink_diag drivelink_mod_mock
     drivelink_mod_motor drivelink_mod_servo drivelink_mod_imu_bno055 drivelink_mod_aux_link
-    drivelink_bus_master drivelink_bus_sim drivelink_link drivelink_rtos_util)
+    drivelink_bus_master drivelink_mod_bus drivelink_bus_sim drivelink_link drivelink_rtos_util)
 
 target_include_directories(native_tests PRIVATE
     shim

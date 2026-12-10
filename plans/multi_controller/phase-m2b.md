@@ -48,3 +48,8 @@ moves. Difficulty 7, importance 9.
 - UART run `20261210-134111-bc05c43` passed all 22 cases. Both runs verified
   normal firmware, saved layout restoration, disarm and rejection of the
   bench crash command. See the [hardware log](../hardware-log.md).
+- Connected auxiliary and BNO055 checks are deferred to the sessions in the
+  [M2b hardware checklist](../hardware-checklist.md#m2b-relocated-bus-backends).
+- The review fixes passed Windows `quick` (including the affected-path
+  regressions and the native SPI and I2C module tests) and `--only aux-s3`
+  for both aux board variants. The selected GitHub CI checks are the merge gate.
