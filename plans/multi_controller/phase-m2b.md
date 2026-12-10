@@ -1,6 +1,6 @@
 # M2b — ESP32-S3 platform split
 
-Next: Run the Windows validation gate and both S3 bench campaigns.
+Next: Open the draft PR into `main` and link it from status.
 
 M2a merged in [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226).
 M2b keeps v12 wire behavior, ESP32-S3 timing, diagnostics and safety rules.
@@ -29,10 +29,22 @@ moves. Difficulty 7, importance 9.
 - [x] Remove ESP-IDF dependencies from shared headers, preserve v12 diagnostic
   codes and console settings, share CMake source lists across the IDF,
   native and vdev builds, and update validation paths and READMEs.
-- [ ] Run `quick`, `fw-s3`, `fw-nolog`, `fw-s3-hil-app` and `aux-s3` on
+- [x] Run `quick`, `fw-s3`, `fw-nolog`, `fw-s3-hil-app` and `aux-s3` on
   Windows, with zero build warnings. CI is the merge gate.
-- [ ] Run the bare suite and `--suite nightly --only test_uart_comm` under
+- [x] Run the bare suite and `--suite nightly --only test_uart_comm` under
   the shared lock. Verify the normal firmware, saved layout and disarm.
   Log results or record blockers and deferred pass criteria.
 - [ ] Record the handoff and open a draft PR into `main` with the
   validation results and remaining CI and bench checks.
+
+## Validation
+
+- At `bc05c43`, Windows `quick`, `fw-s3`, `fw-nolog`, `fw-s3-hil-app`,
+  and `aux-s3` passed, including both aux variants. The quick retry cleared
+  the inherited Git config count in the validation process only. The
+  no-console binary omits the NVS startup diagnostic text.
+- Bare run `20261210-132750-bc05c43` passed 22 cases, with the explicit-image
+  OTA case deferred to M4c. Minimum free stack was 1,608 B.
+- UART run `20261210-134111-bc05c43` passed all 22 cases. Both runs verified
+  normal firmware, saved layout restoration, disarm and rejection of the
+  bench crash command. See the [hardware log](../hardware-log.md).
