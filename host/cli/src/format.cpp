@@ -1,6 +1,7 @@
 #include "format.hpp"
 #include "drivelink/protocol/gen/registry.hpp"
 #include <algorithm>
+#include <sstream>
 #include <string>
 namespace cli
 {
@@ -416,5 +417,186 @@ std::string browseLine(const discovery::FoundAgent &v)
     return v.instance + ' ' + (v.address().empty() ? "-" : v.address()) + " protocol " +
            (v.proto ? std::to_string(*v.proto) : "?") + " DriveLink " + (v.version.empty() ? "?" : v.version) + ' ' +
            v.host;
+}
+
+namespace
+{
+Json scalarJson(const ConfigScalar &value)
+{
+    return std::visit([](const auto &scalar) -> Json {
+        if constexpr (std::is_same_v<std::decay_t<decltype(scalar)>, std::monostate>) { return nullptr; }
+        else { return scalar; }
+    }, value);
+}
+
+const char *actionName(ConfigLayoutAction action)
+{
+    switch (action)
+    {
+    case ConfigLayoutAction::Add: return "add";
+    case ConfigLayoutAction::Remove: return "remove";
+    case ConfigLayoutAction::Replace: return "replace";
+    case ConfigLayoutAction::Update: return "update";
+    }
+    return "unknown";
+}
+
+const char *stageName(ConfigApplyStage stage)
+{
+    switch (stage)
+    {
+    case ConfigApplyStage::Preflight: return "preflight";
+    case ConfigApplyStage::Discard: return "discard";
+    case ConfigApplyStage::Operations: return "operations";
+    case ConfigApplyStage::Save: return "save";
+    case ConfigApplyStage::Verify: return "verify";
+    }
+    return "unknown";
+}
+
+const char *rollbackName(ConfigRollbackState state)
+{
+    switch (state)
+    {
+    case ConfigRollbackState::NotNeeded: return "not_needed";
+    case ConfigRollbackState::Restored: return "restored";
+    case ConfigRollbackState::Failed: return "failed";
+    case ConfigRollbackState::SkippedUncertain: return "skipped_uncertain";
+    }
+    return "unknown";
+}
+
+Json paramChanges(const std::vector<ConfigParamChange> &params)
+{
+    Json changes = Json::array();
+    for (const auto &param : params)
+    {
+        Json change{{"name", param.name}};
+        if (param.before) { change["before"] = scalarJson(*param.before); }
+        if (param.after) { change["after"] = scalarJson(*param.after); }
+        changes.push_back(std::move(change));
+    }
+    return changes;
+}
+
+Json layoutChanges(const std::vector<ConfigLayoutChange> &layout)
+{
+    Json changes = Json::array();
+    for (const auto &entry : layout)
+    {
+        Json change{{"action", actionName(entry.action)}, {"label", entry.label}, {"params", paramChanges(entry.params)}};
+        if (entry.before_type) { change["before_type"] = *entry.before_type; }
+        if (entry.after_type) { change["after_type"] = *entry.after_type; }
+        if (entry.before_loop) { change["before_loop"] = *entry.before_loop; }
+        if (entry.after_loop) { change["after_loop"] = *entry.after_loop; }
+        changes.push_back(std::move(change));
+    }
+    return changes;
+}
+} // namespace
+
+Json toJson(const ConfigValidationIssue &issue)
+{
+    return {{"path", issue.path}, {"message", issue.message}};
+}
+
+Json toJson(const ConfigDiff &diff)
+{
+    Json out{{"system", paramChanges(diff.system)}, {"loops", layoutChanges(diff.loops)},
+             {"instances", layoutChanges(diff.instances)}};
+    if (diff.name) { out["name"] = {{"before", diff.name->first}, {"after", diff.name->second}}; }
+    return out;
+}
+
+Json toJson(const ConfigPlan &plan)
+{
+    auto out = toJson(plan.diff);
+    out["has_changes"] = plan.hasChanges();
+    out["reboot_required"] = plan.reboot_required;
+    return out;
+}
+
+Json toJson(const ConfigVerifyResult &verify)
+{
+    return {{"ok", verify.ok()}, {"issues", toJson(verify.issues)}, {"residual", toJson(verify.residual)},
+            {"non_running", toJson(verify.non_running)}, {"new_diagnostics", toJson(verify.new_diagnostics)}};
+}
+
+Json toJson(const ConfigApplyResult &result)
+{
+    Json out{{"completed_operations", result.completed_operations}, {"discarded_pending", result.discarded_pending},
+             {"saved", result.saved}, {"pending_reboot", result.pending_reboot ? Json(*result.pending_reboot) : Json(nullptr)},
+             {"reboot_required", result.reboot_required}, {"diff", toJson(result.diff)},
+             {"issues", toJson(result.issues)}, {"verification", toJson(result.verification)},
+             {"rollback", rollbackName(result.rollback)}, {"warnings", result.warnings}};
+    if (result.failed_stage) { out["failed_stage"] = stageName(*result.failed_stage); }
+    if (const auto &error = result.rollback_error)
+    {
+        out["rollback_error"] = {{"message", error->what()}, {"result", error->result},
+                                 {"detail", error->detail}, {"outcome_unknown", error->outcome_unknown}};
+    }
+    return out;
+}
+
+std::string configDiffText(const ConfigDiff &diff)
+{
+    std::ostringstream out;
+    auto params = [&](std::string_view prefix, const std::vector<ConfigParamChange> &changes) {
+        for (const auto &param : changes)
+        {
+            out << prefix << param.name << ": " << (param.before ? scalarJson(*param.before).dump() : "(unset)")
+                << " -> " << (param.after ? scalarJson(*param.after).dump() : "(unset)") << '\n';
+        }
+    };
+    auto layout = [&](std::string_view kind, const std::vector<ConfigLayoutChange> &changes) {
+        for (const auto &entry : changes)
+        {
+            out << actionName(entry.action) << ' ' << kind << ' ' << Json(entry.label).dump();
+            if (entry.before_type) { out << " from " << *entry.before_type; }
+            if (entry.before_loop) { out << " in " << Json(*entry.before_loop).dump(); }
+            if (entry.after_type) { out << " to " << *entry.after_type; }
+            if (entry.after_loop) { out << " in " << Json(*entry.after_loop).dump(); }
+            out << '\n';
+            params("  ", entry.params);
+        }
+    };
+    if (diff.name)
+    {
+        out << "device.name: " << Json(diff.name->first).dump() << " -> " << Json(diff.name->second).dump() << '\n';
+    }
+    params("system.", diff.system);
+    layout("loop", diff.loops);
+    layout("instance", diff.instances);
+    const auto text = out.str();
+    return text.empty() ? "No configuration changes.\n" : text;
+}
+
+std::string configIssuesText(const ConfigIssues &issues)
+{
+    std::string out;
+    for (const auto &issue : issues)
+    {
+        if (!issue.path.empty()) { out += issue.path + ": "; }
+        out += issue.message + '\n';
+    }
+    return out;
+}
+
+std::string configVerifyText(const ConfigVerifyResult &verify)
+{
+    std::ostringstream out;
+    out << (verify.ok() ? "Configuration verified.\n" : "Configuration verification failed.\n");
+    out << configIssuesText(verify.issues);
+    if (verify.residual) { out << "Remaining changes:\n" << configDiffText(verify.residual->diff); }
+    for (const auto &instance : verify.non_running)
+    {
+        out << "Instance " << Json(instance.label).dump() << " is not Running (state " << unsigned(instance.state) << ").\n";
+    }
+    for (const auto &diag : verify.new_diagnostics)
+    {
+        out << "Warning: newly active diagnostic " << unsigned(diag.source) << ':' << unsigned(diag.instance)
+            << ':' << diag.code << '\n';
+    }
+    return out.str();
 }
 } // namespace cli

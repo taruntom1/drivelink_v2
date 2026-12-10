@@ -333,7 +333,15 @@ def run(cli_path, endpoint, loop_rate=50, report=None, stack_wait=0, stall_ms=0)
         assert abs(position[-1][1]) < .3, position[-5:]
         io.wait_watchdog()
         stopped = io.sample(); assert stopped[2] == 0 and stopped[5] == 0, stopped
-        cli('arm'); io.command(); assert io.sample()[2] == 0
+        # Position hold can correct residual motion after ARM. Start the
+        # mock at rest so any duty here would indicate a stale setpoint.
+        cli('sub-enable', 0, 'false')
+        cli('action', f'{MOCK_ACT}:{motor}:769')  # reset the disarmed mock plant
+        cli('arm'); io.command()
+        cli('sub-enable', 0, 'true')  # a new subscription epoch after ARM
+        rearmed = io.sample()
+        assert rearmed[2] == 0 and rearmed[5] == 0 and rearmed[4] is True, (
+            're-arm at rest with only a keepalive', rearmed)
         cli('disarm')
         if stack_wait:
             time.sleep(stack_wait)

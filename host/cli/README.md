@@ -38,6 +38,27 @@ No write is retried, except that `ota-upload` resends identical WRITE chunks at 
 
 A parameter write that needs a reboot succeeds with `pending_reboot: true`. Layout edits (`add`, `remove`, `label`) also stay pending; `instances pending` shows them. `save` then `reboot` applies additions, removals and reboot-required settings. `get` shows what runs, `get-pending` what `save` writes. `discard` drops pending edits; `revert` restores saved live values and the device name, not pending edits. `name [TEXT]` reads or renames the device and works while armed; `name ""` clears it. See [System](../../docs/protocol/core.md#system-family-1) for name limits and persistence.
 
+## Declarative configuration
+
+Export the connected device to YAML, edit it, then validate and review the diff before applying. Files use schema version `1` and names advertised by the device. Input can be YAML or JSON.
+
+```sh
+drivelink-cli --endpoint serial://COM3 config schema drive.schema.json
+drivelink-cli --endpoint serial://COM3 config export drive.yaml --schema ./drive.schema.json --include-device-id
+drivelink-cli --endpoint serial://COM3 config validate drive.yaml
+drivelink-cli --endpoint serial://COM3 config diff drive.yaml
+drivelink-cli --endpoint serial://COM3 config apply drive.yaml --reboot --wait
+```
+
+- `export` uses running values by default. Use `--pending` for the next-boot layout and values, or `--all-params` to include default-valued writable params. `--include-device-id` adds a guard against applying to a different board. `--force-device` overrides an ID mismatch on `diff` or `apply`.
+- `schema` writes a JSON Schema tied to the connected device's descriptor hash. Generate it again after a firmware update. `--patch` makes layout sections optional. `export --schema URI` links the YAML file to that schema for compatible editors.
+- Full files require `loops` and `instances`. Apply removes unlisted loops and instances. Renaming a label removes the old entry and creates a new one. Use `--patch` to keep unlisted entries. Omitted params keep their values unless `--reset-defaults` is set for the supplied system section or declared entries. Review board-specific wiring and calibration when adapting a file for another board.
+- `diff` exits 0 for valid input, including files with changes. It lists applicable apply guards and whether changes need a reboot. `apply` needs a disarmed device. `--allow-safe-mode` opts in to applying in safe mode. `--discard-pending` discards staged edits and restores saved live values before applying. Through an agent, `--lease` takes the lease if another client holds it. The read-only config commands leave the lease alone.
+- `apply` saves changes by default and verifies the result. With `--no-save`, run `save` before rebooting to keep the edits. `--reboot` requests a reboot only when this apply saves a reboot-required change. It conflicts with `--no-save`. `--wait` reconnects to the same device and verifies the new layout and running states. The default reconnect window is 15,000 ms, adjustable with `--wait-timeout-ms N`.
+- `link.*` uses the [serial link workflow](#serial-link-settings-and-trials). `config apply --reboot` refuses before writing if a serial link change or trial is pending.
+
+With `--json`, `export` returns `data.yaml` and `data.config`, and `schema` returns `data.schema`. Supplying `FILE` also writes the document to disk. `diff` returns `has_changes`, `reboot_required`, structured changes and `guards` in `data`. Apply reports SAVE and REBOOT status, rollback and verification, including failures after SAVE. On an uncertain write, check `config diff` before retrying.
+
 ## Device settings
 
 The system params are the items of type 0, instance 0: `items 0` lists them with range, default and flags, and [the system type](../../docs/protocol/types/system.md) describes them. There is no separate settings command.

@@ -1122,6 +1122,14 @@ def scenario_E_exclusive_ops_cli(ctx):
             expect(refused['detail'] == D_LEASE_REQUIRED and refused['result'] == R_BUSY,
                    f'{command} while another client holds the lease', envelope=refused)
         original = data(via('base', 'get', '0:0:4'))['typed_values'][0]
+        config = ctx['tmp'] / 'lease-config.json'
+        config.write_text(json.dumps({'version': 1, 'system': {'watchdog_ms': 300}}), encoding='utf-8')
+        diff = data(via('base', 'config', 'diff', str(config), '--patch'))
+        expect(diff['has_changes'] and any('lease' in guard for guard in diff['guards']), 'config diff reports the lease')
+        refused = via('base', 'config', 'apply', str(config), '--patch', code=5)
+        expect(refused['detail'] == D_LEASE_REQUIRED and refused['result'] == R_BUSY,
+               'config apply refuses while another client holds the lease', envelope=refused)
+        expect(data(via('base', 'get', '0:0:4'))['typed_values'] == [original], 'config refused before a live write')
         try:
             expect(data(via('base', 'set', '0:0:4=300'))['typed_values'] == [300], 'a live param set is open to all')
         finally:
@@ -1137,7 +1145,7 @@ def scenario_E_exclusive_ops_cli(ctx):
     finally:
         a.close()
     settle(ctx)
-    return 'save/reboot refused (58) while another client holds the lease; live set open; --lease save works; --lease alone is exit 2'
+    return 'save, reboot and config apply require the held lease; live set remains open; --lease save works'
 
 
 def scenario_F_client_list(ctx):
@@ -1522,8 +1530,8 @@ def scenario_Q_group_limits(ctx):
     vdev = Proc('vdev-limits', [ctx['vdev'], '--pty', '--state', str(ctx['tmp'] / 'limits')])
     agent = None
 
-    def run(*command, code=0):
-        return cli(url, *command, device='lim', token=TOKEN, code=code)
+    def run(*command, code=0, lease=False):
+        return cli(url, *command, device='lim', token=TOKEN, code=code, lease=lease)
 
     def capacity():
         g = data(run('groups'))
@@ -1558,11 +1566,20 @@ def scenario_Q_group_limits(ctx):
         run('save')
         run('reboot')
         ready([3, 8])
+        config = ctx['tmp'] / 'reboot-config.json'
+        exported = data(run('config', 'export'))['config']
+        exported.setdefault('system', {})['limits.sub_groups'] = 5
+        config.write_text(json.dumps(exported), encoding='utf-8')
+        applied = data(run('config', 'apply', str(config), '--reboot', '--wait', lease=True))
+        expect(applied['saved'] and applied['rebooted'] and applied['post_reboot_verification']['ok'],
+               'config apply saves and verifies a reboot over a surviving agent connection', applied=applied)
+        ready([5, 8])
+        expect(not data(run('config', 'diff', str(config)))['has_changes'], 'config diff is empty after reboot')
     finally:
         if agent is not None:
             agent.kill()
         vdev.kill()
-    return 'group pools follow limits.sub_groups and limits.cmd_groups across a Boot, larger and smaller'
+    return 'group pools follow system limits across Boot, including config apply with --lease and --wait'
 
 
 def scenario_R_link_trial_pty(ctx):
