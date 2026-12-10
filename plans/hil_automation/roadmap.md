@@ -248,5 +248,5 @@ Merge `hil_automation` into `aux_controller`, or into `main` if
 - Run the full gate.
 
 Done early on 2026-12-10: `hil_automation` merged into `aux_controller`
-(#220), which was promoted into `main`. The private workflow update is
-still open (status, Notes).
+(#220), which was promoted into `main` (#221). The private workflow
+resolves `main` since drivelink-hil-ops#1.
