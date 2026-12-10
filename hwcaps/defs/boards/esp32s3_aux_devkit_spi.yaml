@@ -1,0 +1,49 @@
+# ESP32-S3-DevKitC-1 (N16R8) as an aux, wired like DriveLink's bench: SPI on
+# GPIO 10-13, I2C on GPIO 4/5. Both aux boards keep both buses' pins, the
+# address straps (15/16), the motor-driver enable (14) and the RGB LED pins
+# out of the module pins, so one devkit can sit on both buses and be
+# reflashed to switch. The aux firmware still builds its pin table from
+# aux_controller/targets/esp32s3/boards/devkit.hpp until M4b2; the aux-native
+# tests check the two agree.
+# Regenerate after editing:
+#   python tools/hwcaps/gen.py
+
+name: esp32s3_aux_devkit_spi
+title: ESP32-S3-DevKitC-1 (N16R8), aux on SPI
+mcu: esp32s3
+
+link:
+  transport: spi_slave
+
+pins:
+  GPIO0: {flags: [strap, unsafe_at_reset], label: BOOT}
+  GPIO3: {flags: [strap, unsafe_at_reset], label: JTAG_STRAP}
+  GPIO4: {flags: [reserved], label: I2C_SDA (I2C build)}
+  GPIO5: {flags: [reserved], label: I2C_SCL (I2C build)}
+  GPIO10: {flags: [link_only], label: SPI_CS}
+  GPIO11: {flags: [link_only], label: SPI_MOSI}
+  GPIO12: {flags: [link_only], label: SPI_SCLK}
+  GPIO13: {flags: [link_only], label: SPI_MISO}
+  GPIO14: {flags: [reserved], label: DRIVER_EN}
+  GPIO15: {flags: [reserved], label: I2C_ADDR_STRAP0}
+  GPIO16: {flags: [reserved], label: I2C_ADDR_STRAP1}
+  GPIO19: {flags: [reserved], label: USB_D-}
+  GPIO20: {flags: [reserved], label: USB_D+}
+  GPIO26: {flags: [reserved], label: SPICS1}
+  GPIO27: {flags: [reserved], label: SPIHD}
+  GPIO28: {flags: [reserved], label: SPIWP}
+  GPIO29: {flags: [reserved], label: SPICS0}
+  GPIO30: {flags: [reserved], label: SPICLK}
+  GPIO31: {flags: [reserved], label: SPIQ}
+  GPIO32: {flags: [reserved], label: SPID}
+  GPIO33: {flags: [reserved], label: SPIIO4}
+  GPIO34: {flags: [reserved], label: SPIIO5}
+  GPIO35: {flags: [reserved], label: SPIIO6}
+  GPIO36: {flags: [reserved], label: SPIIO7}
+  GPIO37: {flags: [reserved], label: SPIDQS}
+  GPIO38: {flags: [reserved], label: RGB_LED}
+  GPIO43: {flags: [reserved], label: U0TXD}
+  GPIO44: {flags: [reserved], label: U0RXD}
+  GPIO45: {flags: [strap, unsafe_at_reset], label: VDD_SPI_STRAP}
+  GPIO46: {flags: [strap, unsafe_at_reset], label: ROM_LOG_STRAP}
+  GPIO48: {flags: [reserved], label: RGB_LED}

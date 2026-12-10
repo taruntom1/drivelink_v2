@@ -100,6 +100,7 @@ set(TEST_SOURCES
     ${HWCAPS_DIR}/test/test_registry.cpp
     ${HWCAPS_DIR}/test/test_mcus.cpp
     ${HWCAPS_DIR}/test/test_checker.cpp
+    ${HWCAPS_DIR}/test/test_boards.cpp
     tests/test_core_commands.cpp
     tests/test_core_ota.cpp
     tests/test_core_link.cpp

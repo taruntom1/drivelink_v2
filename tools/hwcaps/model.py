@@ -1,4 +1,4 @@
-"""Load and validate hwcaps/defs/ (registry and MCU specs)."""
+"""Load and validate hwcaps/defs/ (registry, MCU specs and boards)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,18 @@ import stm32_xml
 import yaml
 
 SNAKE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
-PERIPHERALS = ("gpio", "timer", "mcpwm", "pcnt", "ledc", "i2c", "spi", "uart", "pwm_slice", "pio", "hrtim")
+PERIPHERALS = ("gpio", "timer", "mcpwm", "pcnt", "ledc", "i2c", "spi", "uart", "pwm_slice", "pio", "hrtim", "octospi")
+# Board pin flags, in hwcaps::pin_flag bit order.
+PIN_FLAGS = {
+    "reserved": 0x01,
+    "board_used": 0x02,
+    "strap": 0x04,
+    "unsafe_at_reset": 0x08,
+    "input_only": 0x10,
+    "link_only": 0x20,
+}
+LABEL_RE = re.compile(r"^[A-Za-z0-9_ ()./+-]{1,32}$")
+FLASH_BUSES = ("spi", "octospi")
 
 
 class SpecError(Exception):
@@ -238,6 +249,152 @@ def load_mcu(path: Path, vendor_dir: Path, valid_kinds: set[str]) -> dict[str, A
     return mcu
 
 
+def _board_pin(where: str, pins_by_name: dict[str, dict[str, Any]], name: Any) -> dict[str, Any]:
+    if not isinstance(name, str) or name not in pins_by_name:
+        fail(where, f"unknown pin {name!r}")
+    return pins_by_name[name]
+
+
+def _label(where: str, raw: Any) -> str:
+    if not isinstance(raw, str) or not LABEL_RE.match(raw):
+        fail(where, f"label {raw!r} must be 1..32 of A-Z a-z 0-9 _ space ( ) . / + -")
+    return raw
+
+
+def load_board(path: Path, registry: dict[str, Any], mcus: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    doc = _load_yaml(path)
+    where = path.name
+    if not isinstance(doc, dict):
+        fail(where, "must be a mapping")
+    required = {"name", "title", "mcu", "link", "pins"}
+    allowed = required | {"led", "external_flash"}
+    extra = set(doc) - allowed
+    if extra:
+        fail(where, f"unknown keys: {sorted(extra)}")
+    missing = required - set(doc)
+    if missing:
+        fail(where, f"missing keys: {sorted(missing)}")
+
+    name = doc["name"]
+    board_ids = {e["name"]: e for e in registry["board_ids"]}
+    if not isinstance(name, str) or name not in board_ids or name == "unknown":
+        fail(where, f"name {name!r} is not a board id in registry.yaml")
+    if path.stem != name:
+        fail(where, f"file must be named '{name}.yaml'")
+    title = doc["title"]
+    if not isinstance(title, str) or not title or '"' in title or "\\" in title or not title.isascii():
+        fail(where, "'title' must be a non-empty ASCII string without quotes or backslashes")
+    mcu = mcus.get(doc["mcu"]) if isinstance(doc["mcu"], str) else None
+    if mcu is None:
+        fail(where, f"unknown mcu {doc['mcu']!r}")
+    pins_by_name = {p["name"]: p for p in mcu["pins"]}
+
+    raw_pins = doc["pins"]
+    if not isinstance(raw_pins, dict) or not raw_pins:
+        fail(where, "'pins' must be a non-empty mapping of pin name: {flags, label}")
+    overlays: dict[int, dict[str, Any]] = {}
+    for pin_name, entry in raw_pins.items():
+        pw = f"{where}: pins.{pin_name}"
+        pin = _board_pin(pw, pins_by_name, pin_name)
+        if not isinstance(entry, dict) or set(entry) != {"flags", "label"}:
+            fail(pw, "must have exactly 'flags' and 'label'")
+        flags_raw = entry["flags"]
+        if not isinstance(flags_raw, list) or not flags_raw:
+            fail(pw, "'flags' must be a non-empty list")
+        if len(set(map(str, flags_raw))) != len(flags_raw):
+            fail(pw, "duplicate flag")
+        flags = 0
+        for f in flags_raw:
+            if f not in PIN_FLAGS:
+                fail(pw, f"unknown flag {f!r} (one of {sorted(PIN_FLAGS)})")
+            flags |= PIN_FLAGS[f]
+        if flags & PIN_FLAGS["reserved"] and flags != PIN_FLAGS["reserved"]:
+            fail(pw, "'reserved' can't be combined with other flags")
+        overlays[pin["code"]] = {"code": pin["code"], "pin": pin_name, "flags": flags, "label": _label(pw, entry["label"])}
+
+    def overlay_flags(code: int) -> int:
+        return overlays[code]["flags"] if code in overlays else 0
+
+    link = doc["link"]
+    lw = f"{where}: link"
+    if not isinstance(link, dict) or "transport" not in link:
+        fail(lw, "must be a mapping with 'transport'")
+    transports = {e["name"]: e for e in registry["link_transports"]}
+    transport = link["transport"]
+    if transport not in transports:
+        fail(lw, f"unknown transport {transport!r}")
+    link_tx = link_rx = None
+    if transport == "uart":
+        if set(link) != {"transport", "tx", "rx"}:
+            fail(lw, "uart needs exactly 'transport', 'tx' and 'rx'")
+        link_tx = _board_pin(lw, pins_by_name, link["tx"])["code"]
+        link_rx = _board_pin(lw, pins_by_name, link["rx"])["code"]
+        if link_tx == link_rx:
+            fail(lw, "tx and rx must differ")
+    elif set(link) != {"transport"}:
+        fail(lw, f"{transport} takes no pins here; mark its pins 'link_only'")
+    link_only = {c for c, o in overlays.items() if o["flags"] & PIN_FLAGS["link_only"]}
+    if transport == "uart" and link_only != {link_tx, link_rx}:
+        fail(lw, "the uart tx and rx pins must be exactly the 'link_only' pins")
+    if transport in ("none", "usb_cdc") and link_only:
+        fail(lw, f"{transport} has no pins, so no pin may be 'link_only'")
+    if transport in ("spi_slave", "i2c_slave") and not link_only:
+        fail(lw, f"{transport} needs its pins marked 'link_only'")
+
+    led_pin = None
+    led_active_high = True
+    if "led" in doc:
+        led = doc["led"]
+        if not isinstance(led, dict) or set(led) != {"pin", "active"} or led["active"] not in ("high", "low"):
+            fail(f"{where}: led", "must be {pin, active: high|low}")
+        led_pin = _board_pin(f"{where}: led", pins_by_name, led["pin"])["code"]
+        led_active_high = led["active"] == "high"
+        if not overlay_flags(led_pin) & (PIN_FLAGS["reserved"] | PIN_FLAGS["board_used"]):
+            fail(f"{where}: led", "the LED pin must be 'reserved' or 'board_used'")
+
+    flashes: list[dict[str, Any]] = []
+    raw_flash = doc.get("external_flash", [])
+    if not isinstance(raw_flash, list):
+        fail(f"{where}: external_flash", "must be a list")
+    for idx, fl in enumerate(raw_flash):
+        fw = f"{where}: external_flash[{idx}]"
+        if not isinstance(fl, dict) or set(fl) != {"part", "bus", "unit", "size_kb", "pins"}:
+            fail(fw, "must have exactly part, bus, unit, size_kb and pins")
+        if not isinstance(fl["part"], str) or not LABEL_RE.match(fl["part"]):
+            fail(fw, "invalid 'part'")
+        if fl["bus"] not in FLASH_BUSES:
+            fail(fw, f"'bus' must be one of {list(FLASH_BUSES)}")
+        if not is_int(fl["unit"]) or not 0 <= fl["unit"] <= 254:
+            fail(fw, "'unit' must be 0..254")
+        if not is_int(fl["size_kb"]) or not 1 <= fl["size_kb"] <= 1024 * 1024:
+            fail(fw, "'size_kb' must be 1..1048576")
+        if not isinstance(fl["pins"], list) or not fl["pins"]:
+            fail(fw, "'pins' must be a non-empty list")
+        for pn in fl["pins"]:
+            code = _board_pin(fw, pins_by_name, pn)["code"]
+            if overlay_flags(code) != PIN_FLAGS["reserved"]:
+                fail(fw, f"flash pin {pn} must be 'reserved'")
+        flashes.append({"part": fl["part"], "bus": fl["bus"], "unit": fl["unit"], "size_kb": fl["size_kb"]})
+
+    board = {
+        "name": name,
+        "pascal": pascal(name),
+        "title": title,
+        "mcu": mcu["name"],
+        "mcu_pascal": mcu["pascal"],
+        "link_transport": transport,
+        "link_transport_pascal": transports[transport]["pascal"],
+        "link_tx": link_tx,
+        "link_rx": link_rx,
+        "led_pin": led_pin,
+        "led_active_high": led_active_high,
+        "external_flash": flashes,
+        "overlays": [overlays[c] for c in sorted(overlays)],
+    }
+    board["hash"] = canonical_crc32({"registry": registry["hash"], "mcu": mcu["hash"], "board": board})
+    return board
+
+
 def load_hwcaps_defs(defs_dir: Path, vendor_dir: Path) -> dict[str, Any]:
     reg_path = defs_dir / "registry.yaml"
     if not reg_path.is_file():
@@ -263,4 +420,14 @@ def load_hwcaps_defs(defs_dir: Path, vendor_dir: Path) -> dict[str, Any]:
     if not mcus:
         fail("defs", "no MCU specs found under mcus/")
 
-    return {"registry": registry, "mcus": mcus}
+    boards_dir = defs_dir / "boards"
+    if not boards_dir.is_dir():
+        fail("defs", "missing boards/ directory")
+    mcus_by_name = {m["name"]: m for m in mcus}
+    boards = [load_board(p, registry, mcus_by_name) for p in sorted(boards_dir.glob("*.yaml"))]
+    expected = {e["name"] for e in registry["board_ids"]} - {"unknown"}
+    found = {b["name"] for b in boards}
+    if found != expected:
+        fail("defs", f"board files must match registry board_ids; missing {sorted(expected - found)}")
+    boards.sort(key=lambda b: next(e["value"] for e in registry["board_ids"] if e["name"] == b["name"]))
+    return {"registry": registry, "mcus": mcus, "boards": boards}

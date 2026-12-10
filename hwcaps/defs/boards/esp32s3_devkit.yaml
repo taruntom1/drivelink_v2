@@ -1,0 +1,38 @@
+# ESP32-S3-DevKitC-1 (N16R8 module): DriveLink's main S3 board.
+# The module pins are every GPIO the MCU has (0-21, 26-48) except the
+# reserved ones below; GPIO 43/44 carry only the UART host link.
+# Regenerate after editing:
+#   python tools/hwcaps/gen.py
+
+name: esp32s3_devkit
+title: ESP32-S3-DevKitC-1 (N16R8)
+mcu: esp32s3
+
+link:
+  transport: uart
+  tx: GPIO43
+  rx: GPIO44
+
+pins:
+  GPIO0: {flags: [strap, unsafe_at_reset], label: BOOT}
+  GPIO3: {flags: [strap, unsafe_at_reset], label: JTAG_STRAP}
+  GPIO19: {flags: [reserved], label: USB_D-}
+  GPIO20: {flags: [reserved], label: USB_D+}
+  GPIO26: {flags: [reserved], label: SPICS1}
+  GPIO27: {flags: [reserved], label: SPIHD}
+  GPIO28: {flags: [reserved], label: SPIWP}
+  GPIO29: {flags: [reserved], label: SPICS0}
+  GPIO30: {flags: [reserved], label: SPICLK}
+  GPIO31: {flags: [reserved], label: SPIQ}
+  GPIO32: {flags: [reserved], label: SPID}
+  GPIO33: {flags: [reserved], label: SPIIO4}
+  GPIO34: {flags: [reserved], label: SPIIO5}
+  GPIO35: {flags: [reserved], label: SPIIO6}
+  GPIO36: {flags: [reserved], label: SPIIO7}
+  GPIO37: {flags: [reserved], label: SPIDQS}
+  GPIO38: {flags: [board_used], label: RGB_LED (v1.1)}
+  GPIO43: {flags: [link_only], label: U0TXD}
+  GPIO44: {flags: [link_only], label: U0RXD}
+  GPIO45: {flags: [strap, unsafe_at_reset], label: VDD_SPI_STRAP}
+  GPIO46: {flags: [strap, unsafe_at_reset], label: ROM_LOG_STRAP}
+  GPIO48: {flags: [board_used], label: RGB_LED (v1.0)}

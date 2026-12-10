@@ -80,6 +80,7 @@ class SyntheticXmlAndGenTest(unittest.TestCase):
             root = Path(tmp)
             defs = root / "hwcaps" / "defs"
             (defs / "mcus").mkdir(parents=True)
+            (defs / "boards").mkdir()
             vdir = root / "vendor"
             (vdir / "stm32_open_pin_data" / "mcu" / "IP").mkdir(parents=True)
 
@@ -139,6 +140,15 @@ class SyntheticXmlAndGenTest(unittest.TestCase):
             self.assertEqual(gen.run(defs, vdir, out, check=False), 0)
             self.assertFalse(orphan.exists())
 
+            # Orphan board sources and docs are owned too.
+            for rel in ("hwcaps/boards/board_orphan.cpp", "docs/boards/orphan.md"):
+                orphan = out / rel
+                orphan.parent.mkdir(parents=True, exist_ok=True)
+                orphan.write_text("// orphan\n", encoding="utf-8")
+                self.assertEqual(gen.run(defs, vdir, out, check=True), 1)
+                self.assertEqual(gen.run(defs, vdir, out, check=False), 0)
+                self.assertFalse(orphan.exists())
+
     def test_validation_rejects_bad_defs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -152,6 +162,89 @@ class SyntheticXmlAndGenTest(unittest.TestCase):
             )
             with self.assertRaises(model.SpecError):
                 model.load_hwcaps_defs(defs, gen.DEFAULT_VENDOR)
+
+
+S3_MODULE_PINS = set(range(0, 49)) - {19, 20, 22, 23, 24, 25, 43, 44} - set(range(26, 38))
+AUX_MODULE_PINS = {0, 1, 2, 3, 6, 7, 8, 9, 17, 18, 21, 39, 40, 41, 42, 45, 46, 47}
+
+
+def _module_pins(board, mcu):
+    blocked = {o["code"] for o in board["overlays"] if o["flags"] & (model.PIN_FLAGS["reserved"] | model.PIN_FLAGS["link_only"])}
+    return {p["code"] for p in mcu["pins"]} - blocked
+
+
+class BoardsTest(unittest.TestCase):
+    def setUp(self):
+        self.defs = model.load_hwcaps_defs(gen.DEFAULT_DEFS, gen.DEFAULT_VENDOR)
+        self.mcus = {m["name"]: m for m in self.defs["mcus"]}
+        self.boards = {b["name"]: b for b in self.defs["boards"]}
+
+    def test_real_boards(self):
+        self.assertEqual(
+            list(self.boards),
+            ["esp32s3_devkit", "esp32s3_aux_devkit_spi", "esp32s3_aux_devkit_i2c", "weact_mini_stm32h723"],
+        )
+        s3 = self.boards["esp32s3_devkit"]
+        self.assertEqual(_module_pins(s3, self.mcus["esp32s3"]), S3_MODULE_PINS)
+        self.assertEqual((s3["link_transport"], s3["link_tx"], s3["link_rx"]), ("uart", 43, 44))
+        for name in ("esp32s3_aux_devkit_spi", "esp32s3_aux_devkit_i2c"):
+            self.assertEqual(_module_pins(self.boards[name], self.mcus["esp32s3"]), AUX_MODULE_PINS)
+        weact = self.boards["weact_mini_stm32h723"]
+        self.assertEqual(len(_module_pins(weact, self.mcus["stm32h723vgtx"])), 62)
+        self.assertEqual(weact["led_pin"], 0x43)
+        self.assertEqual(len({b["hash"] for b in self.boards.values()}), 4)
+
+    def test_board_hash_follows_the_mcu(self):
+        s3 = self.boards["esp32s3_devkit"]
+        mcu = dict(self.mcus["esp32s3"], hash=self.mcus["esp32s3"]["hash"] ^ 1)
+        reg = self.defs["registry"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "esp32s3_devkit.yaml"
+            shutil.copy(gen.DEFAULT_DEFS / "boards" / "esp32s3_devkit.yaml", path)
+            self.assertEqual(model.load_board(path, reg, self.mcus)["hash"], s3["hash"])
+            self.assertNotEqual(model.load_board(path, reg, {**self.mcus, "esp32s3": mcu})["hash"], s3["hash"])
+
+    def test_docs_list_every_pin(self):
+        doc = (ROOT / "docs" / "boards" / "esp32s3_devkit.md").read_text(encoding="utf-8")
+        self.assertIn("| GPIO19 | 0x13 | no | `reserved` | USB_D- |", doc)
+        self.assertIn("| GPIO43 | 0x2B | link only | `link_only` | U0TXD |", doc)
+        self.assertIn("| Module pins | 29 of 45 |", doc)
+        index = (ROOT / "docs" / "boards" / "README.md").read_text(encoding="utf-8")
+        for name in self.boards:
+            self.assertIn(f"]({name}.md)", index)
+
+    def _expect_error(self, board_file, text, fragment, *, remove=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            defs = Path(tmp) / "defs"
+            shutil.copytree(gen.DEFAULT_DEFS, defs)
+            if remove:
+                (defs / "boards" / remove).unlink()
+            if board_file:
+                (defs / "boards" / board_file).write_text(text, encoding="utf-8")
+            with self.assertRaises(model.SpecError) as ctx:
+                model.load_hwcaps_defs(defs, gen.DEFAULT_VENDOR)
+            self.assertIn(fragment, str(ctx.exception))
+
+    def test_validation_rejects_bad_boards(self):
+        good = (gen.DEFAULT_DEFS / "boards" / "esp32s3_devkit.yaml").read_text(encoding="utf-8")
+        f = "esp32s3_devkit.yaml"
+        self._expect_error(f, good.replace("GPIO48:", "GPIO49:"), "unknown pin 'GPIO49'")
+        self._expect_error(f, good.replace("[board_used], label: RGB_LED (v1.0)", "[shiny], label: X"), "unknown flag")
+        self._expect_error(f, good.replace("GPIO19: {flags: [reserved]", "GPIO19: {flags: [reserved, strap]"), "can't be combined")
+        self._expect_error(f, good.replace("label: USB_D-", 'label: "USB\\"'), "label")
+        self._expect_error(f, good.replace("GPIO44: {flags: [link_only]", "GPIO44: {flags: [board_used]"), "link_only")
+        self._expect_error(f, good.replace("rx: GPIO44", "rx: GPIO43"), "tx and rx must differ")
+        self._expect_error(f, good.replace("transport: uart", "transport: usb_cdc"), "takes no pins")
+        self._expect_error(f, good + "led: {pin: GPIO1, active: high}\n", "LED pin")
+        self._expect_error(f, good + "extra: 1\n", "unknown keys")
+        self._expect_error(f, good.replace("name: esp32s3_devkit", "name: esp32s3_aux_devkit_spi"), "file must be named")
+        self._expect_error(None, "", "board files must match registry", remove="weact_mini_stm32h723.yaml")
+        weact = (gen.DEFAULT_DEFS / "boards" / "weact_mini_stm32h723.yaml").read_text(encoding="utf-8")
+        self._expect_error(
+            "weact_mini_stm32h723.yaml",
+            weact.replace("PB2: {flags: [reserved]", "PB2: {flags: [board_used]"),
+            "flash pin PB2 must be 'reserved'",
+        )
 
 
 if __name__ == "__main__":

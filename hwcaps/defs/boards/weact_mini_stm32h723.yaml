@@ -1,0 +1,82 @@
+# WeAct MiniSTM32H723 (STM32H723VGT6), checked against WeAct's schematic
+# "STM32H7XX Board V1.2" (WeActStudio/MiniSTM32H7xx). The host link is the
+# MCU's own USB on the USB-C socket; VBUS reaches no MCU pin.
+#
+# Reserved: the soldered parts (crystals, both W25Q64 flashes, the LED and
+# the key) and the SWD and USB pins. Board-used: the TFT, MicroSD and camera
+# headers, which stay usable when nothing is plugged in. PA15 stays in its
+# JTDI function with a pull-up after reset (DS13313 §3.10: every GPIO except
+# the debug pins starts in analog mode).
+# Regenerate after editing:
+#   python tools/hwcaps/gen.py
+
+name: weact_mini_stm32h723
+title: WeAct MiniSTM32H723
+mcu: stm32h723vgtx
+
+link:
+  transport: usb_cdc
+
+led: {pin: PE3, active: high}
+
+external_flash:
+  - {part: W25Q64, bus: octospi, unit: 1, size_kb: 8192, pins: [PB2, PB6, PD11, PD12, PE2, PD13]}
+  - {part: W25Q64, bus: spi, unit: 1, size_kb: 8192, pins: [PB3, PB4, PD7, PD6]}
+
+pins:
+  # Crystals: HSE 25 MHz, LSE 32.768 kHz.
+  PH0: {flags: [reserved], label: HSE_IN}
+  PH1: {flags: [reserved], label: HSE_OUT}
+  PC14: {flags: [reserved], label: LSE_IN}
+  PC15: {flags: [reserved], label: LSE_OUT}
+  # Debug and USB.
+  PA13: {flags: [reserved], label: SWDIO}
+  PA14: {flags: [reserved], label: SWCLK}
+  PA15: {flags: [unsafe_at_reset], label: JTDI}
+  PA11: {flags: [reserved], label: USB_DM}
+  PA12: {flags: [reserved], label: USB_DP}
+  # OCTOSPI1 W25Q64.
+  PB2: {flags: [reserved], label: OSPI_CLK}
+  PB6: {flags: [reserved], label: OSPI_NCS}
+  PD11: {flags: [reserved], label: OSPI_IO0}
+  PD12: {flags: [reserved], label: OSPI_IO1}
+  PE2: {flags: [reserved], label: OSPI_IO2}
+  PD13: {flags: [reserved], label: OSPI_IO3}
+  # SPI1 W25Q64 (CS through SB3).
+  PB3: {flags: [reserved], label: FLASH_SCK}
+  PB4: {flags: [reserved], label: FLASH_MISO}
+  PD7: {flags: [reserved], label: FLASH_MOSI}
+  PD6: {flags: [reserved], label: FLASH_CS}
+  # LED (active high through an NPN) and key K1 (pressed reads high).
+  PE3: {flags: [reserved], label: LED}
+  PC13: {flags: [reserved], label: KEY}
+  # TFT header.
+  PE10: {flags: [board_used], label: LCD_LED}
+  PE11: {flags: [board_used], label: LCD_CS}
+  PE12: {flags: [board_used], label: LCD_SCL}
+  PE13: {flags: [board_used], label: LCD_WR_RS}
+  PE14: {flags: [board_used], label: LCD_SDA}
+  # MicroSD (SDMMC1); card detect through SB2.
+  PC8: {flags: [board_used], label: SD_D0}
+  PC9: {flags: [board_used], label: SD_D1}
+  PC10: {flags: [board_used], label: SD_D2}
+  PC11: {flags: [board_used], label: SD_D3}
+  PC12: {flags: [board_used], label: SD_CK}
+  PD2: {flags: [board_used], label: SD_CMD}
+  PD4: {flags: [board_used], label: SD_CD (SB2)}
+  # Camera (DCMI) header; PWDN through SB1.
+  PC6: {flags: [board_used], label: DCMI_D0}
+  PC7: {flags: [board_used], label: DCMI_D1}
+  PE0: {flags: [board_used], label: DCMI_D2}
+  PE1: {flags: [board_used], label: DCMI_D3}
+  PE4: {flags: [board_used], label: DCMI_D4}
+  PD3: {flags: [board_used], label: DCMI_D5}
+  PE5: {flags: [board_used], label: DCMI_D6}
+  PE6: {flags: [board_used], label: DCMI_D7}
+  PB7: {flags: [board_used], label: DCMI_VSYNC}
+  PA4: {flags: [board_used], label: DCMI_HSYNC}
+  PA6: {flags: [board_used], label: DCMI_PIXCLK}
+  PA8: {flags: [board_used], label: DCMI_XCLK (MCO1)}
+  PB8: {flags: [board_used], label: CAM_SCL}
+  PB9: {flags: [board_used], label: CAM_SDA}
+  PA7: {flags: [board_used], label: DCMI_PWDN (SB1)}

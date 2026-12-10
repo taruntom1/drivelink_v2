@@ -8,20 +8,25 @@ shared by firmware, the host (`libdrivelink` solver), `vdev`, and aux targets.
 - **Pure C++20** (`-std=c++20` without GNU extensions, `-Wall -Wextra -Werror`).
 - No ESP-IDF, FreeRTOS, HAL, or OS headers.
 - No exceptions, no RTTI, and **zero heap allocations** in lookup and checker paths.
-- Never hand-edit generated files under `hwcaps/include/drivelink/hwcaps/gen/`
-  or `hwcaps/mcus/`.
+- Never hand-edit generated files under `hwcaps/include/drivelink/hwcaps/gen/`,
+  `hwcaps/mcus/`, `hwcaps/boards/` or `docs/boards/`.
 
 ## Contents
 
 - `defs/registry.yaml`: permanent `McuKind`, `BoardId`, and `LinkTransport` enums.
 - `defs/mcus/*.yaml`: MCU definitions (`esp32s3` manual; `stm32h723vgtx` and
   `stm32f411ceux` parsed from `vendor/stm32_open_pin_data/`).
+- `defs/boards/*.yaml`: one board per registry `BoardId` (part, pin overlay with
+  flags and labels, host link, LED, external flash). The generator emits
+  `boards/board_*.cpp`, `gen/boards.hpp` (`kAllBoards`, `findBoard()`) and the
+  pin tables in [`docs/boards/`](../docs/boards/README.md). A board's `hash` is
+  a CRC-32 over the registry, its MCU table and the board.
 - `include/drivelink/hwcaps/`:
   - `types.hpp`: `stm32Pin()`, `pin_flag`, `PinFunction`, `PeripheralKind`, `PinAltFunc`, `PinDesc`, `PeripheralPool`.
   - `mcu.hpp`: `Mcu` descriptor and lookup helpers (`findPin`, `findPool`, `findAltFunc`, `pinSupportsFunction`).
-  - `board.hpp`: `Board`, `PinOverlay`, overlay helpers (`pinFlags`, `pinLabel`, `isModulePinAllowed`, `isLinkPinAllowed`).
+  - `board.hpp`: `Board`, `PinOverlay`, `ExternalFlash`, overlay helpers (`pinFlags`, `pinLabel`, `isModulePinAllowed`, `isLinkPinAllowed`).
   - `checker.hpp`: bounded stack-only `checkInstance()`, `checkLayout()`, `isValidUartLink()`.
-  - `registry.hpp`: generated registry enums and MCU table exports.
+  - `registry.hpp`: generated registry enums, MCU and board table exports.
 
 ## Pin encoding (`uint8_t`)
 
@@ -39,6 +44,6 @@ shared by firmware, the host (`libdrivelink` solver), `vdev`, and aux targets.
 ## Generators
 
 ```bash
-python tools/hwcaps/gen.py            # regenerate registry and MCU tables
+python tools/hwcaps/gen.py            # regenerate registry, MCU and board tables and docs/boards/
 python tools/hwcaps/gen.py --check    # verify generated files are current (runs in `gen`)
 ```

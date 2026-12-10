@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
-# Pure C++20 hardware capabilities library: registry, generated MCU tables,
-# board model, and bounded allocation-free resource checker.
+# Pure C++20 hardware capabilities library: registry, generated MCU and board
+# tables, and bounded allocation-free resource checker.
 # No ESP-IDF, FreeRTOS, HAL, or OS dependency.
 
 set(DRIVELINK_HWCAPS_SOURCES
@@ -10,6 +10,10 @@ set(DRIVELINK_HWCAPS_SOURCES
     mcus/mcu_esp32s3.cpp
     mcus/mcu_stm32f411ceux.cpp
     mcus/mcu_stm32h723vgtx.cpp
+    boards/board_esp32s3_devkit.cpp
+    boards/board_esp32s3_aux_devkit_spi.cpp
+    boards/board_esp32s3_aux_devkit_i2c.cpp
+    boards/board_weact_mini_stm32h723.cpp
 )
 
 if(ESP_PLATFORM)
