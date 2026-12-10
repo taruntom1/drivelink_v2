@@ -24,8 +24,8 @@ phase. The phase's planning stage re-rates it.
 |---|---|---|---|---|---|
 | M0 | Plans: decisions, design, roadmap, status, `/multi-phase` skill | 5 | 9 | merged | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
 | M1 | S3 project move and symmetric check names | 5 | 8 | merged | [#225](https://github.com/drivelinkorg/drivelink_v2/pull/225) |
-| M2a | Shared FreeRTOS backend, host link and identity | 8 | 9 | in review | [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226) |
-| M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | planned | |
+| M2a | Shared FreeRTOS backend, host link and identity | 8 | 9 | merged | [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226) |
+| M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | in progress | |
 | M3 | `hwcaps`: library, generators, boards | 7 | 9 | planned | |
 | M4a | v13: identity, errors, system commands | 6 | 8 | planned | |
 | M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | planned | |

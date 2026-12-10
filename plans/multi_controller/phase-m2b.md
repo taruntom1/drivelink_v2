@@ -1,0 +1,38 @@
+# M2b — ESP32-S3 platform split
+
+Next: Extract the SPI and I2C master interfaces and migrate their clients.
+
+M2a merged in [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226).
+M2b keeps v12 wire behavior, ESP32-S3 timing, diagnostics and safety rules.
+Estimate: 1,800–2,600 edited lines excluding generated files and unchanged
+moves. Difficulty 7, importance 9.
+
+## Agreed decisions
+
+- The auxiliary bus and BNO055 use the same I2C master backend. They keep
+  their own retry, recovery and timing policies. SPI has a separate interface.
+- Move the ESP-IDF HALs as separate components, retaining their existing
+  names and the auxiliary builds' existing dependency boundaries.
+- Use the roadmap's bare-board and UART bench campaigns. Connected auxiliary
+  and BNO055 runs are outside M2b.
+- The user accepted the plan and explicitly requested implementation.
+
+## Checklist
+
+- [ ] Extract the bus interfaces. Keep shared bus policy in `mod_bus`, move
+  SDK calls into the ESP-IDF platform and migrate the BNO055 adapter. Preserve
+  port claims, diagnostics, bounded I2C recovery and SPI DMA retirement.
+  Run the native bus and IMU regressions.
+- [ ] Relocate the three HALs and module backends into `platforms/esp_idf`,
+  preserving component names. Update main and aux project discovery and
+  build both aux board variants.
+- [ ] Remove ESP-IDF dependencies from shared headers, preserve v12 diagnostic
+  codes and console settings, share CMake source lists across the IDF,
+  native and vdev builds, and update validation paths and READMEs.
+- [ ] Run `quick`, `fw-s3`, `fw-nolog`, `fw-s3-hil-app` and `aux-s3` on
+  Windows, with zero build warnings. CI is the merge gate.
+- [ ] Run the bare suite and `--suite nightly --only test_uart_comm` under
+  the shared lock. Verify the normal firmware, saved layout and disarm.
+  Log results or record blockers and deferred pass criteria.
+- [ ] Record the handoff and open a draft PR into `main` with the
+  validation results and remaining CI and bench checks.
