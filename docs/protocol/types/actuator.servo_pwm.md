@@ -40,6 +40,17 @@ Standard positional RC PWM servo driven via ESP32-S3 LEDC (14-bit, 50-333 Hz).
 |---|---|---|---|---|---|---|---|
 | 0x0200 | `position_sp` | f32 | rad | -6.28318548 .. 6.28318548 |  | testgen | Target servo angle. |
 
+## Pin needs
+
+What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
+Pins of one group share one peripheral unit.
+
+| Param | Function | Group |
+|---|---|---|
+| `pwm_pin` | `servo_pwm` |  |
+
+`pwm_freq_hz` sets the PWM frequency; pins on a shared timer must agree on it.
+
 ## Actions
 
 | Id | Name | Runs in | Args | Results | Blob | Description |

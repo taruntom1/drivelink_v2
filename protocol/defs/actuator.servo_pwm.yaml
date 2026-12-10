@@ -3,8 +3,8 @@ type_id: 0x23
 realtime: any
 description: Standard positional RC PWM servo driven via ESP32-S3 LEDC (14-bit, 50-333 Hz).
 items:
-  - {id: 1, kind: param, name: pwm_pin, type: u8, flags: [reboot_required], gpio: true, description: "Servo PWM output pin. Uses one of 8 LEDC channels sharing up to 4 frequency timers."}
-  - {id: 2, kind: param, name: pwm_freq_hz, type: u16, unit: Hz, min: 50, max: 333, default: 50, flags: [reboot_required], description: "LEDC PWM refresh frequency."}
+  - {id: 1, kind: param, name: pwm_pin, type: u8, flags: [reboot_required], gpio: true, function: servo_pwm, description: "Servo PWM output pin. Uses one of 8 LEDC channels sharing up to 4 frequency timers."}
+  - {id: 2, kind: param, name: pwm_freq_hz, type: u16, unit: Hz, min: 50, max: 333, default: 50, flags: [reboot_required], frequency: true, description: "LEDC PWM refresh frequency."}
   - {id: 3, kind: param, name: min_pulse_us, type: u16, unit: us, min: 300, max: 2700, default: 1000, flags: [locked_while_armed], description: "Calibrated minimum pulse width."}
   - {id: 4, kind: param, name: max_pulse_us, type: u16, unit: us, min: 300, max: 2700, default: 2000, flags: [locked_while_armed], description: "Calibrated maximum pulse width."}
   - {id: 5, kind: param, name: min_angle, type: f32, unit: rad, min: -6.2831855, max: 6.2831855, default: -1.5707964, flags: [locked_while_armed], description: "Angle corresponding to min_pulse_us (before invert)."}

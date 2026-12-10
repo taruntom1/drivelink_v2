@@ -185,6 +185,23 @@ def type_doc(t: dict) -> str:
                 f"{value_text(i, 'default')} | {', '.join(flags)} | {md_cell(i['description'])} |"
             )
 
+    pins = [i for i in live if i["kind"] == "param" and i["function"] is not None]
+    if pins:
+        out += [
+            "",
+            "## Pin needs",
+            "",
+            "What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).",
+            "Pins of one group share one peripheral unit.",
+            "",
+            "| Param | Function | Group |",
+            "|---|---|---|",
+        ]
+        out += [f"| `{i['name']}` | `{i['function']}` | {i['group'] or ''} |" for i in pins]
+        freq = [i for i in live if i["frequency"]]
+        if freq:
+            out += ["", f"`{freq[0]['name']}` sets the PWM frequency; pins on a shared timer must agree on it."]
+
     actions = [i for i in live if i["kind"] == "action"]
     if actions:
         out += [

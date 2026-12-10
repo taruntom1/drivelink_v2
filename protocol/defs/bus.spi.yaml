@@ -3,13 +3,13 @@ type_id: 0x40
 description: "ESP32-S3 SPI master for aux links. Each node claims one configured CS slot."
 realtime: required
 items:
-  - {id: 1, kind: param, name: sclk, type: u8, gpio: true, flags: [reboot_required]}
-  - {id: 2, kind: param, name: mosi, type: u8, gpio: true, flags: [reboot_required]}
-  - {id: 3, kind: param, name: miso, type: u8, gpio: true, flags: [reboot_required]}
-  - {id: 4, kind: param, name: cs0, type: u8, gpio: true, flags: [reboot_required]}
-  - {id: 5, kind: param, name: cs1, type: u8, gpio: true, flags: [reboot_required]}
-  - {id: 6, kind: param, name: cs2, type: u8, gpio: true, flags: [reboot_required]}
-  - {id: 7, kind: param, name: cs3, type: u8, gpio: true, flags: [reboot_required]}
-  - {id: 8, kind: param, name: boot0, type: u8, gpio: true, flags: [reboot_required], description: "Optional shared BOOT0 output, held low."}
+  - {id: 1, kind: param, name: sclk, type: u8, gpio: true, function: spi_sclk, group: bus, flags: [reboot_required]}
+  - {id: 2, kind: param, name: mosi, type: u8, gpio: true, function: spi_mosi, group: bus, flags: [reboot_required]}
+  - {id: 3, kind: param, name: miso, type: u8, gpio: true, function: spi_miso, group: bus, flags: [reboot_required]}
+  - {id: 4, kind: param, name: cs0, type: u8, gpio: true, function: gpio_out, flags: [reboot_required]}
+  - {id: 5, kind: param, name: cs1, type: u8, gpio: true, function: gpio_out, flags: [reboot_required]}
+  - {id: 6, kind: param, name: cs2, type: u8, gpio: true, function: gpio_out, flags: [reboot_required]}
+  - {id: 7, kind: param, name: cs3, type: u8, gpio: true, function: gpio_out, flags: [reboot_required]}
+  - {id: 8, kind: param, name: boot0, type: u8, gpio: true, function: gpio_out, flags: [reboot_required], description: "Optional shared BOOT0 output, held low."}
   - {id: 9, kind: param, name: spi_mode, type: u8, min: 0, max: 3, default: 0, flags: [reboot_required]}
   - {id: 10, kind: param, name: clock_hz, type: u32, unit: Hz, min: 1000000, max: 60000000, default: 10000000, flags: [reboot_required]}

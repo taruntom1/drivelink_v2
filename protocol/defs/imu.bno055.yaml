@@ -7,6 +7,8 @@ items:
   name: sda_pin
   type: u8
   gpio: true
+  function: i2c_sda
+  group: bus
   flags:
   - reboot_required
 - id: 2
@@ -14,6 +16,8 @@ items:
   name: scl_pin
   type: u8
   gpio: true
+  function: i2c_scl
+  group: bus
   flags:
   - reboot_required
 - id: 3

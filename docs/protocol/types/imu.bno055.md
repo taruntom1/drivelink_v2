@@ -91,6 +91,16 @@ Type id `0x30`. Loops: non_realtime.
 | 0x011E | `available` | u16 |  |  |  |  |  |
 | 0x011F | `actual_mode` | u8 |  |  |  |  |  |
 
+## Pin needs
+
+What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
+Pins of one group share one peripheral unit.
+
+| Param | Function | Group |
+|---|---|---|
+| `sda_pin` | `i2c_sda` | bus |
+| `scl_pin` | `i2c_scl` | bus |
+
 ## Actions
 
 | Id | Name | Runs in | Args | Results | Blob | Description |

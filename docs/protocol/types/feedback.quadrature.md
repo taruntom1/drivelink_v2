@@ -24,3 +24,13 @@ Type id `0x22`. Loops: realtime.
 | 0x0102 | `count` | i32 |  |  |  |  |  |
 | 0x0100 | `velocity` | f32 | rad/s |  |  |  |  |
 | 0x0101 | `position` | f32 | rad |  |  |  |  |
+
+## Pin needs
+
+What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
+Pins of one group share one peripheral unit.
+
+| Param | Function | Group |
+|---|---|---|
+| `pin_a` | `encoder_a` | enc |
+| `pin_b` | `encoder_b` | enc |
