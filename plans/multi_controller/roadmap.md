@@ -236,7 +236,7 @@ Splits into M3a and M3b (~5,300–7,200 non-generated lines combined).
   - Type-need annotations in `protocol/defs/` and their generated `hwcaps` data (D-18, D-29).
   - `hwcaps/package.xml` and ROS/Debian packaging integration (`tools/ros_packages.py`, `tools/package_ros.py`, `tools/version.py`).
   - Add `STM32_open_pin_data` (BSD-3-Clause) to firmware and host notices when S3/host link `hwcaps`; link `hwcaps` into `aux-native` (strict C++20 without extensions).
-  - Core checks pins with the S3 board's table in place of `gpio_policy` (behaviour-neutral: same allowed pins), and the IMU bus's pin and port limits go to the checker.
+  - Core checks pins with the S3 board's table in place of `gpio_policy` (behaviour-neutral: same allowed pins), and the IMU bus checks its pins and port on the board (`mod_imu_bno055/src/bus.cpp`); the full checker is M4b1.
 - **Gate:** CI with `ci:full` (a new ROS package). Locally `gen`, `native`, `fw-s3`, `host-win`, `aux-native`, `quick`; `ros`, `ros-deb`, `deb`, and `ros-deb-install` left to CI if WSL can't run them. The bare suite on the S3 (pin refusals unchanged).
 - **Depends on:** M3a.
 
@@ -252,7 +252,8 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
 - **Scope:** design §6 items 1 (GET_INFO identity, the length-prefixed
   device id), 2 (registered types, per-target hash), 3 (loop core
   validation), 5 (portable errors), 7 (reboot to loader, on the S3: ROM
-  download mode), 9 (link settings on USB). Host: CLI `info`, GUI identity
+  download mode), 9 (link settings on USB: the link pin checks and the
+  factory link's closed pins follow the board's link transport). Host: CLI `info`, GUI identity
   and pin names, agent (its device and Online records and its history
   format), ROS, vdev `--board` (D-54). Docs: `core.md`, `agent.md`,
   `diag.md`, `imu.md`.
@@ -268,8 +269,9 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
     a detail per conflict; the S3 pools take explicit units only (D-68),
     and the aux's existing CONFIGURE planner passes the unit it picks until
     M4b2; the S3 factory layout gains units and moves into the S3 board's YAML
-    as its default layout (D-83). A v12 layout falls to factory;
-    no migration (D-69).
+    as its default layout (D-83); the I2C `port` of `bus.i2c` and
+    `imu.bno055` becomes the hwcaps unit (STM32 numbers from 1). A v12
+    layout falls to factory; no migration (D-69).
   - **M4b2:** item 11: the aux HELLO with board id and hash, CONFIGURE
     records with explicit units, `kAnyUnit` gone, the aux link bump (D-25,
     D-29, D-68), `aux_common` on `hwcaps`, the aux devkit boards with

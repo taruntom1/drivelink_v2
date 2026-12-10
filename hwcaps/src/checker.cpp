@@ -174,6 +174,31 @@ CheckResult checkPinBasics(const Board &board, const LayoutState &state, const L
     return {};
 }
 
+/// Number of distinct units `delta` adds to `state` when committed, and whether
+/// `(pkind, unit)` is already one of them.
+size_t newUnitsInDelta(const LayoutState &state, const LocalDelta &delta, PeripheralKind pkind, uint8_t unit,
+                       bool &already_added) noexcept
+{
+    size_t added = 0;
+    already_added = false;
+    for (size_t i = 0; i < delta.unit_count; ++i) {
+        const LocalUnitOp &op = delta.units[i];
+        if (state.findUnit(op.peripheral, op.unit) != nullptr) {
+            continue;
+        }
+        bool seen = false;
+        for (size_t j = 0; j < i && !seen; ++j) {
+            seen = delta.units[j].peripheral == op.peripheral && delta.units[j].unit == op.unit;
+        }
+        if (seen) {
+            continue;
+        }
+        ++added;
+        already_added = already_added || (op.peripheral == pkind && op.unit == unit);
+    }
+    return added;
+}
+
 /// Check if claiming `(pkind, unit, channel, freq, exclusive)` for `(caller, group)`
 /// conflicts with existing `state` or earlier `delta` ops in the same instance.
 CheckResult checkUnitAvailable(const LayoutState &state, const LocalDelta &delta, uint8_t caller, uint8_t group,
@@ -196,8 +221,14 @@ CheckResult checkUnitAvailable(const LayoutState &state, const LocalDelta &delta
         if (existing->frequency_hz != 0U && freq_hz != 0U && existing->frequency_hz != freq_hz) {
             return fail(ConflictKind::FrequencyConflict, claim_idx, pin, pkind, unit, existing->owner);
         }
-    } else if (state.unit_count >= kMaxUnitClaims) {
-        return fail(ConflictKind::TooManyClaims, claim_idx, pin, pkind, unit);
+    } else {
+        // commitDelta appends one entry per distinct new unit, so units this
+        // instance already adds count against the limit too.
+        bool already_added = false;
+        const size_t added = newUnitsInDelta(state, delta, pkind, unit, already_added);
+        if (!already_added && state.unit_count + added >= kMaxUnitClaims) {
+            return fail(ConflictKind::TooManyClaims, claim_idx, pin, pkind, unit);
+        }
     }
 
     // 2. Check earlier operations in this instance (`delta`).

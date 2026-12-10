@@ -840,7 +840,9 @@ CHECKS = [
           inputs=('host/test', 'tools/hil.py', 'tools/bench_fw.py', 'tools/wsl_serial.py',
                   'tools/tests/hil', 'tools/tests/test_bench_fw.py', 'tools/tests/test_wsl_serial.py',
                   'tools/validate.py', 'docs/bench.example.toml',
-                  'firmware/test/uart_comm', f'{FW_S3}/partitions.csv', 'protocol')),
+                  'firmware/test/uart_comm', f'{FW_S3}/partitions.csv', 'protocol',
+                  # the inventory test reads the S3 board's generated pin table
+                  'hwcaps/defs/boards')),
     Check('guide', 'user guide build, search, links and unit tests', plan_guide, reads_docs=True,
           inputs=('guide', 'protocol/defs', 'tools/gen', 'tools/guide.py', 'tools/version.py',
                   'tools/setup_linux.sh', 'tools/validate.py', 'host/gui/theme', 'packaging/apt',

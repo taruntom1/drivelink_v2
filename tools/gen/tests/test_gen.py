@@ -390,6 +390,11 @@ class RegistryErrors(TempCase):
         (self.defs / "registry.yaml").write_text("a: [unclosed\n", encoding="utf-8")
         self.assertSpecError("registry.yaml", "invalid YAML")
 
+    def test_duplicate_key(self) -> None:
+        # PyYAML would keep the last value; a repeated key is an error instead.
+        self.mutate("registry.yaml", "system_type_id: 0x00\n", "system_type_id: 0x00\nsystem_type_id: 0x01\n")
+        self.assertSpecError("registry.yaml", "duplicate key 'system_type_id'")
+
 
 class TypeErrors(TempCase):
     FULL = "fixture.full.yaml"
@@ -634,6 +639,12 @@ class PinNeeds(TempCase):
         t = self.read("hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp")
         self.assertIn("{0x06U, type_needs_detail::kFixtureWired, 0x0020U}, // fixture.wired", t)
         self.assertIn("`gain` sets the PWM frequency", self.read("docs/protocol/types/fixture.wired.md"))
+
+    def test_group_needs_one_peripheral(self) -> None:
+        w = self.WIRED
+        self.mutate(w, "function: gpio_in, name: pin_a", "function: i2c_sda, group: bus, name: pin_a")
+        self.mutate(w, "function: gpio_in, name: pin_b", "function: spi_sclk, group: bus, name: pin_b")
+        self.assertSpecError(w, "group 'bus' mixes peripherals (i2c, spi)")
 
 
 class EmergencyStop(TempCase):

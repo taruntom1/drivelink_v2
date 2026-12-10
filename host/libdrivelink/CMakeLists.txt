@@ -7,7 +7,8 @@ find_package(Threads REQUIRED)
 if(NOT TARGET drivelink::protocol)
   find_package(drivelink_protocol REQUIRED)
 endif()
-# The board and MCU tables (hwcaps/): the host checks layouts against them.
+# The board and MCU tables (hwcaps/), for the host's layout checks (M12); no
+# host source uses them yet.
 if(NOT TARGET drivelink::hwcaps)
   find_package(drivelink_hwcaps REQUIRED)
 endif()

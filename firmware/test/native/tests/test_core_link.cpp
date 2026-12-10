@@ -12,6 +12,7 @@
 
 #include "core/boot.hpp"
 #include "core/command_service.hpp"
+#include "core/config_blob.hpp"
 #include "core/core.hpp"
 #include "core/link_settings.hpp"
 #include "core_os/boot_info.hpp"
@@ -494,6 +495,75 @@ TEST_CASE("Link: damaged records read as the factory link and no trial")
     d.boot();
     CHECK(d.running() == kFactory);
     CHECK_FALSE(d.link.trial);
+}
+
+namespace {
+
+/// Write a well-formed confirmed record (correct format and CRC) for `link`.
+void putConfirmed(core_os::KvStore &store, uint32_t gen, const LinkSettings &link)
+{
+    std::array<uint8_t, 12> b{1, static_cast<uint8_t>(gen), static_cast<uint8_t>(gen >> 8U),
+                              static_cast<uint8_t>(gen >> 16U), static_cast<uint8_t>(gen >> 24U), link.baud,
+                              link.tx_pin, link.rx_pin};
+    const uint32_t crc = core::crc32(b.data(), 8);
+    for (size_t i = 0; i < 4U; ++i) {
+        b[8U + i] = static_cast<uint8_t>(crc >> (8U * i));
+    }
+    REQUIRE(store.set(linkstore::kNamespace, linkstore::kConfirmedKeys[gen & 1U], b.data(), b.size()) ==
+            core_os::kOk);
+}
+
+/// Write a well-formed armed trial record for `link`.
+void putTrial(core_os::KvStore &store, const LinkSettings &link)
+{
+    std::array<uint8_t, 9> b{1, static_cast<uint8_t>(linkstore::TrialState::Armed), link.baud, link.tx_pin,
+                             link.rx_pin};
+    const uint32_t crc = core::crc32(b.data(), 5);
+    for (size_t i = 0; i < 4U; ++i) {
+        b[5U + i] = static_cast<uint8_t>(crc >> (8U * i));
+    }
+    REQUIRE(store.set(linkstore::kNamespace, linkstore::kTrialKey, b.data(), b.size()) == core_os::kOk);
+}
+
+} // namespace
+
+TEST_CASE("Link: a saved link on a pin the board refuses reads as missing")
+{
+    Device d;
+    d.boot();
+
+    // Well-formed records with good pins load: the framing below is right.
+    putConfirmed(d.store, 1, {5, 10, 11});
+    putTrial(d.store, {5, 12, 14});
+    linkstore::Records good = d.records();
+    CHECK(good.confirmed == LinkSettings{5, 10, 11});
+    CHECK(good.gen == 1U);
+    CHECK(good.state == linkstore::TrialState::Armed);
+    CHECK(good.trial == LinkSettings{5, 12, 14});
+
+    // GPIO 30 is flash and 22 does not exist on the S3: both read as missing.
+    putConfirmed(d.store, 1, {5, 30, 11});
+    putTrial(d.store, {5, 10, 22});
+    const linkstore::Records bad = d.records();
+    CHECK(bad.confirmed == kFactory);
+    CHECK(bad.gen == 0U);
+    CHECK(bad.state == linkstore::TrialState::None);
+    d.boot();
+    CHECK(d.running() == kFactory);
+    CHECK_FALSE(d.link.trial);
+}
+
+TEST_CASE("Link: saved link pins are checked against the board load is given")
+{
+    core_os::KvStore store;
+    putConfirmed(store, 2, {5, 13, 14}); // GPIO 13 is reserved on the test board only
+    putTrial(store, {5, 12, 13});
+    const linkstore::Records s3 = linkstore::load(store, drivelink::hwcaps::kBoardEsp32s3Devkit);
+    CHECK(s3.confirmed == LinkSettings{5, 13, 14});
+    CHECK(s3.state == linkstore::TrialState::Armed);
+    const linkstore::Records other = linkstore::load(store, test_board::kBoard);
+    CHECK(other.confirmed == kFactory);
+    CHECK(other.state == linkstore::TrialState::None);
 }
 
 TEST_CASE("Link: SAVE of the confirmed link drops a saved change; DISCARD alone does not")
