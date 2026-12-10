@@ -11,7 +11,9 @@ The firmware core and virtual device use the same [public adapter headers](inclu
 | [OneShotTimer](include/core_os/one_shot.hpp) | Cancellation stops a pending timer. A callback already running can outlive cancellation. Its context must stay valid until it finishes. | Cancellation wakes and joins the worker, including a callback already in progress. |
 | [Event](include/core_os/event.hpp) and [clock](include/core_os/clock.hpp) | A static binary semaphore coalesces signals. A positive timeout rounds up to ticks with an extra tick for the minimum delay. Time comes from the monotonic ESP timer. | A flag and condition variable coalesce signals. Signalling briefly acquires the event mutex. Time comes from a steady clock. |
 
-The owner serializes task and timer lifecycle calls. On ESP32-S3, a task started with no affinity can become pinned after using the FPU. The [bench affinity observer](backend/idf/include/core_os/bench_affinity.hpp) exposes initial and post-callback placement in instrumented builds. Read observations outside the real-time path.
+The owner serializes task and timer lifecycle calls. On ESP32-S3, a task started with no affinity can become pinned after using the FPU. The [bench affinity observer](../../platforms/esp_idf/core_os/include/core_os/bench_affinity.hpp) exposes initial and post-callback placement in instrumented builds. Read observations outside the real-time path.
+
+The [shared FreeRTOS backend](backend/freertos/) supplies tasks, mutexes, events and fixed queues. The [ESP-IDF backend](../../platforms/esp_idf/core_os/) supplies the clock, timers, watchdog, storage and memory. The task hook maps affinity and reports bytes on the S3. The native build selects its own task and synchronization implementation.
 
 ## Tick-safe operations and instrumentation
 

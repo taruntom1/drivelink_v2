@@ -4,14 +4,11 @@
 #include <cstdint>
 #include <functional>
 
-#include "esp_err.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
-#include "freertos/task.h"
+#include "rtos_sync.hpp"
 
 namespace rtos_util {
 
-/// A FreeRTOS task with a cooperative stop and a real join.
+/// A task with a cooperative stop and a real join.
 ///
 /// The task body runs until it returns. To stop it, the owner calls
 /// `stop()`: this sets a stop flag, wakes the body if it is sleeping in
@@ -42,12 +39,12 @@ public:
     StoppableTask& operator=(StoppableTask&&) = delete;
 
     /// Create the task and run `body` on it.
-    /// @param core_id  Core to pin the task to, or tskNO_AFFINITY (default).
+    /// @param core_id  Core to pin the task to, or -1 for no affinity.
     /// @return ESP_OK, ESP_ERR_INVALID_STATE if already running,
     ///         ESP_ERR_INVALID_ARG if `body` is empty or `core_id` is invalid,
     ///         ESP_ERR_NO_MEM if the task could not be created.
-    esp_err_t start(const char* name, uint32_t stack_size, UBaseType_t priority, Body body,
-                    BaseType_t core_id = tskNO_AFFINITY);
+    int32_t start(const char* name, uint32_t stack_bytes, uint32_t priority, Body body,
+                  int32_t core_id = -1);
 
     /// Ask the body to return and wake it if it is sleeping. Does not wait.
     /// Safe to call when not running.
@@ -66,6 +63,9 @@ public:
     /// Wake the task (xTaskNotifyGive). No-op when not running.
     void notify();
 
+    /// Consume pending notifications or wait for one. Call from the body.
+    void waitForNotification(Tick timeout);
+
     /// Smallest amount of stack that has been free since the task started, in
     /// bytes, or 0 if the task is not running. For diagnostics. Like notify(),
     /// call it only while the owner is not concurrently calling stop().
@@ -73,23 +73,21 @@ public:
 
     /// Sleep for `ticks`, returning early if a stop is requested.
     /// Call only from the body. @return false if a stop was requested.
-    bool sleepFor(TickType_t ticks);
+    bool sleepFor(Tick ticks);
 
     /// Fixed-rate sleep with vTaskDelayUntil() semantics, returning early if
     /// a stop is requested. A `period` of 0 is treated as 1 tick, so it can't
     /// spin. Call only from the body.
     /// @return false if a stop was requested.
-    bool sleepUntil(TickType_t& last_wake, TickType_t period);
+    bool sleepUntil(Tick& last_wake, Tick period);
 
 private:
     static void entry(void* arg);
 
     Body m_body;
-    std::atomic<TaskHandle_t> m_handle;
-    std::atomic<bool> m_stop_requested;
-    StaticSemaphore_t m_done_storage;
-    SemaphoreHandle_t m_done;
-    const char* m_name;
+    detail::TaskState m_state;
+    std::atomic<bool> m_stop_requested{false};
+    const char* m_name = "";
 };
 
 } // namespace rtos_util

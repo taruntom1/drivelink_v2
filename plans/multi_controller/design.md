@@ -128,7 +128,7 @@ aux_controller/         unchanged layout; its board data moves to hwcaps/boards/
 | Seam | Today | Change |
 |---|---|---|
 | `core_os` | IDF and native backends | A **shared FreeRTOS backend** (tasks, mutex, events, queues; core affinity through a small platform hook) used by IDF and STM32. Clock, one-shot timers, KV, OTA, boot info, memory and atomics are per platform (D-31). |
-| Host link | `uart_comm` mixes Scanner framing, dispatch and the IDF UART driver | A **pure link layer** in `components/link/` (Scanner framing, callback registry, stream slots, nonblocking TX queueing, counters, the real-time rules) over a **byte-transport seam**: IDF UART, STM32 USB CDC, later STM32 UART (D-32). `core_link.cpp` stops calling `uart_comm` and FreeRTOS queues directly. |
+| Host link | `uart_comm` mixes Scanner framing, dispatch and the IDF UART driver | A **pure link layer** in `components/link/` owns the RX and TX workers, Scanner framing, callback registry, stream slots, nonblocking TX queues and counters. Its **byte-transport seam** supports IDF UART, STM32 USB CDC and later STM32 UART (D-32, D-79). `core_link.cpp` calls the shared link and queue APIs. |
 | SPI and I2C master | `bus.spi`/`bus.i2c` are whole IDF classes; `SPI2_HOST`/`SPI3_HOST` hard-coded | A master seam under the pure `hardware_bus_logic`, with backends per platform |
 | Motor, encoder, servo | `PwmDirOutput`, `QuadratureCounter`, servo `hardware.hpp` | Kept; STM32 backends on the shared TIM drivers |
 | IMU bus, aux reset line | exist | Kept; the IMU bus loses its 48-pin and port-0/1 limits (checked by `hwcaps` instead) |

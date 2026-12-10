@@ -146,6 +146,7 @@ set(TEST_SOURCES
     tests/test_core_commands.cpp
     tests/test_core_ota.cpp
     tests/test_core_link.cpp
+    tests/test_firmware_link.cpp
     tests/test_core_groups.cpp
     tests/test_core_capture.cpp
     tests/test_core_testgen.cpp
@@ -185,8 +186,14 @@ set(TEST_SOURCES
     tests/test_aux_types_module.cpp
 )
 
+add_subdirectory(${COMPONENTS_DIR}/rtos_util ${CMAKE_CURRENT_BINARY_DIR}/rtos_util)
+target_compile_options(drivelink_rtos_util PRIVATE -Wall -Wextra -Werror)
+add_subdirectory(${COMPONENTS_DIR}/link ${CMAKE_CURRENT_BINARY_DIR}/link)
+target_compile_options(drivelink_link PRIVATE -Wall -Wextra -Werror)
+
 add_executable(native_tests ${TEST_SOURCES} ${CORE_SOURCES} ${FIRMWARE_SOURCES} ${GEN_FIXTURE_HEADERS})
-target_link_libraries(native_tests PRIVATE drivelink::protocol drivelink::aux_test_support Threads::Threads)
+target_link_libraries(native_tests PRIVATE drivelink::protocol drivelink::aux_test_support
+    drivelink_link drivelink_rtos_util Threads::Threads)
 
 target_include_directories(native_tests PRIVATE
     shim

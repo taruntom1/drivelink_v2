@@ -2,12 +2,12 @@
 #include <cstddef>
 #include <memory>
 #include <cstdint>
-namespace uart_comm { class UartComm; }
+namespace drivelink::link { class Link; }
 namespace core {
 class Core;
 class CoreLink {
 public:
-    CoreLink(Core &core,uart_comm::UartComm &uart);
+    CoreLink(Core &core, drivelink::link::Link &uart);
     ~CoreLink();
     bool isValid() const;
     uint32_t stackHighWater() const;

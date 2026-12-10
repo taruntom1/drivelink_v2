@@ -11,18 +11,20 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
-#include "freertos/queue.h"
 #include "stoppable_task.hpp"
 #include "tick_util.hpp"
-#include "uart_comm.hpp"
+#include "drivelink/link.hpp"
+#include "rtos_sync.hpp"
 
 static const char *const TAG = "diag";
 
 namespace diag {
+namespace link = drivelink::link;
 
 namespace {
 
 constexpr size_t kMaxPayload = CONFIG_UART_COMM_MAX_PAYLOAD;
+using QueryFrame = link::FrameBuffer<kMaxPayload>;
 static_assert(kMaxPayload >= protocol::kMaxFixedEventSize,
               "CONFIG_UART_COMM_MAX_PAYLOAD is too small for a diag Record event");
 static_assert(kMaxPayload >= protocol::kMaxInfoResponseSize,
@@ -47,12 +49,13 @@ bool inRange(uint8_t value, uint8_t lo, uint8_t hi)
 } // namespace
 
 struct Reporter::Impl {
-    Impl(uart_comm::UartComm &uart_in, const ReporterConfig &config_in) : uart(uart_in), config(config_in) {}
+    Impl(link::Link &uart_in, const ReporterConfig &config_in) : uart(uart_in), config(config_in) {}
 
-    uart_comm::UartComm &uart;
+    link::Link &uart;
     const ReporterConfig config;
-    QueueHandle_t query_queue = nullptr;
-    uart_comm::CallbackRegistration query_registration;
+    std::array<uint8_t, CONFIG_DIAG_QUERY_QUEUE_DEPTH * QueryFrame::storage_bytes> query_storage{};
+    rtos_util::Queue query_queue{query_storage, QueryFrame::storage_bytes};
+    link::CallbackRegistration query_registration;
     rtos_util::StoppableTask task;
     bool valid = false;
 
@@ -63,16 +66,16 @@ struct Reporter::Impl {
     std::array<uint32_t, detail::kRuntimeSlots> last_sent{};
     std::array<detail::SlotSnapshot,detail::kRuntimeSlots> snaps{};
     std::array<uint32_t,detail::kRuntimeSlots> now{};
-    uart_comm::ErrorCounters uart_last{};
+    link::ErrorCounters uart_last{};
 
     // Reporter-task buffers, each about MAX_PAYLOAD (1 KB). They live here,
     // allocated once with the Impl, not on the task's stack. tx_buf holds one
     // outgoing payload at a time (an event, or a query response).
-    uart_comm::RxFrame query_frame{};
+    QueryFrame query_frame{};
     std::array<uint8_t, kMaxResponseBody> resp_body{};
     std::array<uint8_t, kMaxPayload> tx_buf{};
 
-    void onQueryFrame(const uart_comm::RxFrame &frame);
+    void onQueryFrame(const link::RxFrame &frame);
     void taskLoop();
 
     bool sendEvent(const uint8_t *payload, size_t len);
@@ -80,7 +83,7 @@ struct Reporter::Impl {
     void drainEvents();
     void drainLatched();
     void handleQueries();
-    void handleQuery(const uart_comm::RxFrame &frame);
+    void handleQuery(const QueryFrame &frame);
     size_t encodeInfo(uint8_t *out, size_t cap) const;
     size_t encodeEntriesPage(uint8_t start, uint8_t *out, size_t cap);
     void applyClear(uint8_t what);
@@ -90,14 +93,14 @@ struct Reporter::Impl {
 
 // ── Construction / destruction ──────────────────────────────────────────
 
-Reporter::Reporter(uart_comm::UartComm &uart, const ReporterConfig &config)
+Reporter::Reporter(link::Link &uart, const ReporterConfig &config)
     : m_impl(std::make_unique<Impl>(uart, config))
 {
     init();
     Impl &d = *m_impl;
 
-    if (!uart.isValid()) {
-        ESP_LOGE(TAG, "UartComm is invalid; diag reporter not started");
+    if (!uart.isValid() || uart.maxPayload() != kMaxPayload) {
+        ESP_LOGE(TAG, "Invalid link or payload capacity; diag reporter not started");
         return;
     }
     if (!inRange(config.event_msg_type, 0xC0, 0xFE) || !inRange(config.query_msg_type, 0x01, 0x3F) ||
@@ -108,23 +111,17 @@ Reporter::Reporter(uart_comm::UartComm &uart, const ReporterConfig &config)
         return;
     }
 
-    d.query_queue = xQueueCreate(CONFIG_DIAG_QUERY_QUEUE_DEPTH, sizeof(uart_comm::RxFrame));
-    if (d.query_queue == nullptr) {
-        ESP_LOGE(TAG, "Failed to create query queue (depth=%d)", CONFIG_DIAG_QUERY_QUEUE_DEPTH);
-        return;
-    }
-
     Impl *const impl = &d;
-    esp_err_t ret = uart.registerCallback(
-        config.query_msg_type, [impl](const uart_comm::RxFrame &frame) { impl->onQueryFrame(frame); },
+    const auto registered = uart.registerCallback(
+        config.query_msg_type, [impl](const link::RxFrame &frame) { impl->onQueryFrame(frame); },
         d.query_registration);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to register query callback (msg=0x%02X): %s", config.query_msg_type,
-                 esp_err_to_name(ret));
+    if (registered != link::Result::Ok) {
+        ESP_LOGE(TAG, "Failed to register query callback (msg=0x%02X): %d", config.query_msg_type,
+                 static_cast<int>(registered));
         return;
     }
 
-    ret = d.task.start("diag", config.task_stack_size, config.task_priority, [impl]() { impl->taskLoop(); });
+    const auto ret = d.task.start("diag", config.task_stack_size, config.task_priority, [impl]() { impl->taskLoop(); });
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to start reporter task: %s", esp_err_to_name(ret));
         d.query_registration.reset();
@@ -141,15 +138,11 @@ Reporter::~Reporter()
     }
     m_impl->query_registration.reset();
     m_impl->task.stop();
-    if (m_impl->query_queue != nullptr) {
-        vQueueDelete(m_impl->query_queue);
-        m_impl->query_queue = nullptr;
-    }
 }
 
 size_t Reporter::ramBytes()
 {
-    return sizeof(Impl) + CONFIG_DIAG_TASK_STACK + (CONFIG_DIAG_QUERY_QUEUE_DEPTH * sizeof(uart_comm::RxFrame));
+    return sizeof(Impl) + CONFIG_DIAG_TASK_STACK;
 }
 
 bool Reporter::isValid() const
@@ -159,10 +152,10 @@ bool Reporter::isValid() const
 
 // ── RX task ─────────────────────────────────────────────────────────────
 
-void Reporter::Impl::onQueryFrame(const uart_comm::RxFrame &frame)
+void Reporter::Impl::onQueryFrame(const link::RxFrame &frame)
 {
     // RX task: hand off without blocking.
-    if (xQueueSend(query_queue, &frame, 0) != pdTRUE) {
+    if (!query_queue.send(frame.storage)) {
         DIAG_COUNT(codes::diag::kQueryDropped);
         return;
     }
@@ -212,7 +205,7 @@ bool Reporter::Impl::sendEvent(const uint8_t *payload, size_t len)
     if (len == 0U || len > kMaxPayload) {
         return false;
     }
-    if (uart.sendCommand(config.event_msg_type, payload, len) != ESP_OK) {
+    if (uart.sendCommand(config.event_msg_type, payload, len) != link::Result::Ok) {
         tx_backoff_until_us = esp_timer_get_time() + kTxBackoffUs;
         return false;
     }
@@ -309,14 +302,14 @@ void Reporter::Impl::drainLatched() {
 void Reporter::Impl::handleQueries()
 {
     for (int i = 0; i < CONFIG_DIAG_QUERY_QUEUE_DEPTH; ++i) {
-        if (xQueueReceive(query_queue, &query_frame, 0) != pdTRUE) {
+        if (!query_queue.receive(&query_frame)) {
             return;
         }
         handleQuery(query_frame);
     }
 }
 
-void Reporter::Impl::handleQuery(const uart_comm::RxFrame &frame)
+void Reporter::Impl::handleQuery(const QueryFrame &frame)
 {
     protocol::QueryHeader header{};
     const uint8_t *body = nullptr;
@@ -324,7 +317,7 @@ void Reporter::Impl::handleQuery(const uart_comm::RxFrame &frame)
     protocol::ResultCode result = protocol::ResultCode::InvalidArgument;
     size_t resp_body_len = 0;
 
-    if (protocol::decodeQueryHeader(frame.payload, frame.len, header, body, body_len)) {
+    if (protocol::decodeQueryHeader(frame.payload.data(), frame.header.len, header, body, body_len)) {
         switch (static_cast<protocol::QuerySubcommand>(header.subcommand)) {
             case protocol::QuerySubcommand::GetInfo:
                 if (protocol::decodeGetInfo(body, body_len)) {
@@ -356,7 +349,7 @@ void Reporter::Impl::handleQuery(const uart_comm::RxFrame &frame)
 
     const size_t len = protocol::encodeQueryResponse(header, result, resp_body.data(), resp_body_len, tx_buf.data(),
                                                      tx_buf.size());
-    if (len == 0U || uart.sendCommand(config.query_response_msg_type, tx_buf.data(), len) != ESP_OK) {
+    if (len == 0U || uart.sendCommand(config.query_response_msg_type, tx_buf.data(), len) != link::Result::Ok) {
         DIAG_COUNT(codes::diag::kEventTxDropped);
     }
 }
@@ -408,10 +401,10 @@ void Reporter::Impl::applyClear(uint8_t what)
 
 void Reporter::Impl::foldUartCounters()
 {
-    // getErrorCounters() is cumulative since UartComm started; fold in the
+    // getErrorCounters() is cumulative since the link started; fold in the
     // change since the last read. uart_last starts at zero, so link errors
     // from before the reporter started are counted too.
-    const uart_comm::ErrorCounters now = uart.getErrorCounters();
+    const link::ErrorCounters now = uart.getErrorCounters();
     detail::SlotTable &table = detail::table();
     auto fold = [&table](const Code &code, uint32_t value, uint32_t &last) {
         table.add(code.slot, value - last);

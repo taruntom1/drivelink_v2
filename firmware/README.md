@@ -7,8 +7,9 @@ The ESP-IDF project is in [`targets/esp32s3/`](targets/esp32s3/). Its [`main.cpp
 | Component | Owns |
 |---|---|
 | [core](components/core/README.md) | Module lifecycle, loop execution, device configuration, safety and device services. |
-| [core_os](components/core_os/README.md) | Platform interfaces with ESP-IDF and native backends. |
-| [uart_comm](components/uart_comm/README.md) | UART driver, RX dispatch, command buffers and TX stream slots. Shared codecs and frame scanning live in [protocol](../protocol/README.md). |
+| [core_os](components/core_os/README.md) | Platform interfaces, shared FreeRTOS tasks and synchronization, and native backends. |
+| [link](components/link/README.md) | RX dispatch, command buffers and TX stream slots. Shared codecs and frame scanning live in [protocol](../protocol/README.md). |
+| [uart_comm](platforms/esp_idf/uart_comm/README.md) | ESP-IDF UART byte transport for the host link. |
 | [diag](components/diag/README.md) | Diagnostic records, counters and reporting to the host. |
 | [rtos_util](components/rtos_util/README.md) | FreeRTOS task, timer and delay helpers. |
 | [mod_motor](components/mod_motor/README.md) | Motor actuator, encoder feedback and cascade controller module types. |
@@ -26,7 +27,7 @@ The ESP-IDF project is in [`targets/esp32s3/`](targets/esp32s3/). Its [`main.cpp
 
 | Change | Source of truth |
 |---|---|
-| UART port, queue depths or task stacks | The owning component's Kconfig, for example [uart_comm/Kconfig](components/uart_comm/Kconfig). |
+| UART port, queue depths or task stacks | The owning component's Kconfig, for example [uart_comm/Kconfig](platforms/esp_idf/uart_comm/Kconfig). |
 | Wire message or stream channel ID | [Protocol registry](../protocol/defs/registry.yaml). |
 | Serial link rate and pins, capacity limits, diagnostic timing, device loop rates, persistent module parameters or layout | Device configuration, edited over UART and saved to NVS. See the [core configuration contract](../docs/protocol/core.md). |
 

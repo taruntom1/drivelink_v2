@@ -22,8 +22,8 @@ Build/test commands, ESP-IDF setup, build traps and hardware commands are in
   serialize timer operations and fence `destroy()` before stopping the task.
 - FreeRTOS ticks are 10 ms. Use `msToTicksCeil` for small/configurable delays;
   add one tick where a delay must be a minimum (sensor settling).
-- UART registrations are RAII: reset them first in destructors, before state or
-  `UartComm` dies. Callbacks hand off work without blocking. Open stream slots
+- Link registrations are RAII: reset them first in destructors, before
+  releasing callback state or the `Link`. Callbacks hand off work without blocking. Open stream slots
   at setup; `sendData` stays nonblocking and allocation-free.
 - Every task must retain more than 1 KB free; add new non-loop tasks to main's
   stack-log list. An `RxFrame`/maximum payload is about 1 KB; check stack marks

@@ -500,12 +500,17 @@ class HilTest(unittest.TestCase):
         self.assertEqual(aux['only'], 'test_aux or test_hardware_smoke or test_conformance')
         self.assertEqual(aux['notes'], ['aux cases need the aux-pair suite (Phase E); deferred on a bare bench'])
 
-        # uart_comm is under every case: the full nightly suite; its own test alone narrows.
+        # Both the link and its UART adapter affect every case. Test-only changes narrow.
         uart = hil.select_affected('origin/main', files=['firmware/test/uart_comm/pytest_uart_comm.py'])
         self.assertEqual(uart['suite'], 'nightly')
         self.assertIsNone(uart['only'])
         uart_test = hil.select_affected('origin/main', files=['host/test/hil/test_uart_comm.py'])
         self.assertEqual((uart_test['suite'], uart_test['only']), ('nightly', 'test_uart_comm'))
+        for path in ('firmware/components/link/src/link.cpp',
+                     'firmware/platforms/esp_idf/uart_comm/src/uart_transport.cpp'):
+            with self.subTest(path=path):
+                selected = hil.select_affected('origin/main', files=[path])
+                self.assertEqual((selected['suite'], selected['only']), ('nightly', None))
 
         mock = hil.select_affected('origin/main', files=['firmware/components/mod_mock/src/modules.cpp'])
         self.assertEqual(mock['suite'], 'bare')

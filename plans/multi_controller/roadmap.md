@@ -178,28 +178,34 @@ their exact encodings are planned with the user in M4a–M4c.
 
 ## M2 — Platform layer on the S3 (behaviour-neutral)
 
-- **Scope:**
-  - Create `firmware/platforms/esp_idf/` and move into it the IDF backends:
-    `core_os/backend/idf`, `motor_hal`, `rotary_encoder_hal`, `servo_hal`,
-    the IDF parts of `mod_bus`, and each module's `src/idf/`.
-  - Add the shared FreeRTOS `core_os` backend (D-31).
-  - Split `uart_comm` into the pure link layer (`components/link/`) and
-    the IDF UART transport (D-32); `core_link.cpp` uses the seam.
-  - Add the SPI/I2C master seam, and a platform identity source (device id,
-    build id).
-  - Take IDF out of shared headers (`diag.hpp`, `rtos_util`, `core_os::Err`
-    users comparing with `ESP_OK`).
-  - Extend the components' CMake files to the three-build pattern.
-  - Update the aux S3 target's `EXTRA_COMPONENT_DIRS`.
+### M2a — FreeRTOS backend, host link and identity
 
-  No wire change: the error category waits for v13.
-- **Gate:** `fw-s3`, `fw-s3-hil-app`, `fw-nolog` (logging moves to a
-  platform macro), `native` (new link-layer tests), `host-win` (vdev builds
-  the components), `aux-s3`, `aux-native`. The bare
-  suite on the S3 and the UART HIL campaign
-  (`--suite nightly --only test_uart_comm`).
-- **Depends on:** M1. Likely splits into M2a (`core_os` and the link layer)
-  and M2b (buses, HAL moves, header cleanup).
+[Implementation checklist](phase-m2a.md).
+
+- **Scope:**
+  - Add the shared FreeRTOS `core_os` backend (D-31) and move IDF-specific
+    `core_os` sources to `firmware/platforms/esp_idf/`.
+  - Split `uart_comm` into `components/link/` and the IDF UART transport.
+    The link owns its RX and TX workers (D-32, D-79).
+  - Migrate `CoreLink`, the diagnostics reporter, startup and the
+    standalone UART app. Add the platform identity source and make the
+    CMake and validation paths discover the new sources.
+- **Gate:** `quick`, `fw-s3`, `fw-nolog`, `fw-s3-hil-app`, `aux-s3`, the
+  bare suite and the UART HIL campaign (`--suite nightly --only test_uart_comm`).
+- **Depends on:** M1.
+
+### M2b — Buses, HAL and module backends, header and build cleanup
+
+- **Scope:** add the SPI/I2C master seam. Move `motor_hal`,
+  `rotary_encoder_hal`, `servo_hal`, the IDF parts of `mod_bus` and the
+  remaining module `src/idf/` backends into `firmware/platforms/esp_idf/`.
+  Finish removing IDF types and logging from shared headers, extend the
+  remaining CMake files to the three-build pattern, and update the aux S3
+  component paths. The wire error category waits for v13.
+- **Gate:** `quick`, `fw-s3`, `fw-s3-hil-app`, `fw-nolog`, `aux-s3`, the
+  bare suite and the UART HIL campaign. The main and both aux S3 builds
+  pass with the relocated backends.
+- **Depends on:** M2a.
 
 ## M3 — `hwcaps`
 
@@ -230,7 +236,7 @@ their exact encodings are planned with the user in M4a–M4c.
 
 ## M4 — Wire v13 (on `multi_controller-v13`)
 
-Cut `multi_controller-v13` from `main` after M2 and M3 merge. Each
+Cut `multi_controller-v13` from `main` after M2b and M3 merge. Each
 sub-phase is a PR into it. Firmware, host, vdev, the Python HIL reference
 and `docs/protocol/` change together in each one. Each protocol bumps once
 (D-66): core 13, diag 4 and agent 4 in M4a, the aux link in M4b2.

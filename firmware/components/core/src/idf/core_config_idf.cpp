@@ -9,7 +9,7 @@
 #include "diag_reporter.hpp"
 #include "drivelink/protocol/core_codec.hpp"
 #include "sdkconfig.h"
-#include "uart_comm.hpp"
+#include "drivelink/link.hpp"
 
 namespace core {
 
@@ -23,7 +23,7 @@ CoreConfig coreConfigFromKconfig()
     CoreConfig cfg;
     cfg.group_entries_cap = drivelink::protocol::core_wire::groupEntryCapacity(CONFIG_UART_COMM_MAX_PAYLOAD, kMaxGroupEntries);
     cfg.capture_refs_cap = drivelink::protocol::core_wire::captureRefCapacity(CONFIG_UART_COMM_MAX_PAYLOAD, kMaxCaptureRefs);
-    cfg.ram.stream_slot_bytes = uart_comm::UartComm::streamSlotBytes(0);
+    cfg.ram.stream_slot_bytes = drivelink::link::Link::streamSlotBytes(0);
     cfg.ram.after_core_bytes = CoreLink::ramBytes() + diag::Reporter::ramBytes() + kAfterCoreExtra +
                                (core_os::captureUsesInternalRam() ? core_os::kCaptureFallbackBytes : 0U);
     return cfg;

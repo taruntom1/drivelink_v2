@@ -25,8 +25,32 @@
 #include "core_os/one_shot.hpp"
 #include "core_os/periodic_task.hpp"
 #include "drivelink/protocol/gen/diag_codes.hpp"
+#include "rtos_sync.hpp"
+
+#include <array>
 
 using namespace std::chrono_literals;
+
+TEST_CASE("Fixed RTOS queue copies values, reports full and preserves FIFO order after wrap")
+{
+    std::array<uint8_t, 2 * sizeof(uint32_t)> storage{};
+    rtos_util::Queue queue(storage, sizeof(uint32_t));
+    uint32_t item = 1;
+    REQUIRE(queue.send(&item));
+    item = 2;
+    REQUIRE(queue.send(&item));
+    CHECK_FALSE(queue.send(&item));
+    CHECK(queue.size() == 2);
+    REQUIRE(queue.receive(&item));
+    CHECK(item == 1);
+    item = 3;
+    REQUIRE(queue.send(&item));
+    REQUIRE(queue.receive(&item));
+    CHECK(item == 2);
+    REQUIRE(queue.receive(&item));
+    CHECK(item == 3);
+    CHECK_FALSE(queue.receive(&item));
+}
 
 namespace {
 
