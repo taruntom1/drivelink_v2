@@ -30,7 +30,7 @@ sub-phases gets one row per sub-phase (`3a`, `3b`, …) in place of its own.
 | 10 | Aux bootloader and updates (the next core version) | paused (no F411 yet) | |
 | 11 | ROM recovery | paused (no F411 yet) | |
 | 12 | Three-microcontroller HIL and powered closed-loop acceptance | paused (no F411 or RP2350 yet) | |
-| Promote | `aux_controller` → `main`, early, after Phase 8 | in review | |
+| Promote | `aux_controller` → `main`, early, after Phase 8 | merged | [#221](https://github.com/drivelinkorg/drivelink_v2/pull/221) |
 
 ## Handoffs
 
