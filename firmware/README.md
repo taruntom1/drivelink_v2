@@ -12,11 +12,13 @@ The ESP-IDF project is in [`targets/esp32s3/`](targets/esp32s3/). Its [`main.cpp
 | [uart_comm](platforms/esp_idf/uart_comm/README.md) | ESP-IDF UART byte transport for the host link. |
 | [diag](components/diag/README.md) | Diagnostic records, counters and reporting to the host. |
 | [rtos_util](components/rtos_util/README.md) | FreeRTOS task, timer and delay helpers. |
+| [bus_master](components/bus_master/README.md) | Separate I2C and SPI master interfaces for shared firmware. |
+| [mod_bus](components/mod_bus/README.md) | Auxiliary bus timing, node attachment and I2C recovery policy. |
 | [mod_motor](components/mod_motor/README.md) | Motor actuator, encoder feedback and cascade controller module types. |
-| [motor_hal](components/motor_hal/README.md) | MCPWM peripheral allocation and motor output. |
+| [motor_hal](platforms/esp_idf/motor_hal/README.md) | MCPWM peripheral allocation and motor output. |
 | [mod_servo](components/mod_servo/README.md) | Positional RC PWM servo actuator module type (`actuator.servo_pwm`). |
-| [servo_hal](components/servo_hal/README.md) | LEDC peripheral pool and 14-bit servo PWM output. |
-| [rotary_encoder_hal](components/rotary_encoder_hal/README.md) | PCNT peripheral allocation and quadrature counting. |
+| [servo_hal](platforms/esp_idf/servo_hal/README.md) | LEDC peripheral pool and 14-bit servo PWM output. |
+| [rotary_encoder_hal](platforms/esp_idf/rotary_encoder_hal/README.md) | PCNT peripheral allocation and quadrature counting. |
 | [pid](components/pid/README.md) | Header-only PID kernel used by the controller. |
 | [cascade](components/cascade/README.md) | Cascade control logic of `controller.cascade_pid`, shared with the aux controller. |
 | [velocity_estimator](components/velocity_estimator/README.md) | Encoder velocity estimator, shared with the aux controller. |

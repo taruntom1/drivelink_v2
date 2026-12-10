@@ -6,7 +6,12 @@ cmake_minimum_required(VERSION 3.16)
 # this IDF project. Keep protocol first, as it was before the move.
 get_filename_component(firmware_dir "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 set(EXTRA_COMPONENT_DIRS "${firmware_dir}/../protocol" "${firmware_dir}/components"
-                         "${firmware_dir}/platforms/esp_idf/uart_comm")
+                         "${firmware_dir}/platforms/esp_idf/uart_comm"
+                         "${firmware_dir}/platforms/esp_idf/bus_master_idf"
+                         "${firmware_dir}/platforms/esp_idf/module_adapters_idf"
+                         "${firmware_dir}/platforms/esp_idf/motor_hal"
+                         "${firmware_dir}/platforms/esp_idf/rotary_encoder_hal"
+                         "${firmware_dir}/platforms/esp_idf/servo_hal")
 # Build only main and what it REQUIRES, not every IDF component. A component
 # must list each IDF component it uses in its REQUIRES or PRIV_REQUIRES.
 # esp_vfs_console is named here because no component requires it: it brings in

@@ -74,7 +74,7 @@ CoreConfig normalizedConfig(CoreConfig config);
 /// and the link pins they name closed to modules.
 CoreConfig withSystemSettings(CoreConfig base, std::span<const uint32_t> values);
 
-/// The config from Kconfig. Defined in `src/idf/core_config_idf.cpp`, which
+/// The config from Kconfig. Defined by the ESP-IDF platform, which
 /// only the IDF build compiles.
 CoreConfig coreConfigFromKconfig();
 

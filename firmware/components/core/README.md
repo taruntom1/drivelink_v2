@@ -8,11 +8,11 @@ Core owns the device layout, module lifecycle, configuration transactions and lo
 |---|---|
 | Lifecycle and module binding | [Core facade](include/core/core.hpp), [instance context](include/core/instance.hpp), [boot stages](include/core/boot.hpp), [boot](src/core.cpp), [wiring order](src/wiring_order.cpp) |
 | Capacity limits and the RAM check | [System settings](../../../protocol/defs/system.yaml), [CoreConfig](include/core/core_config.hpp), [estimate](src/ram_estimate.cpp) |
-| Platform configuration | [Kconfig](Kconfig) (the config task), [IDF translation and GPIO policy](src/idf/core_config_idf.cpp) |
+| Platform configuration | [Kconfig](Kconfig) (the config task), [IDF translation and GPIO policy](../../platforms/esp_idf/core/src/core_config_idf.cpp) |
 | Serial link settings and trial | [Records and boot decision](include/core/link_settings.hpp), [trial](include/core/link_service.hpp) |
 | Pending layout and parameters | [Layout validation](src/layout_validation.cpp), [pending copy](src/pending_layout.cpp), [parameter service](src/param_service.cpp) |
 | Persistent state | [Blob codec](src/config_blob.cpp), [generation selection and commit](src/persistence.cpp) |
-| Command ingress | [CoreLink UART adapter](src/idf/core_link.cpp), [command service](src/command_service.cpp) |
+| Command ingress | [CoreLink UART adapter](../../platforms/esp_idf/core/src/core_link.cpp), [command service](src/command_service.cpp) |
 | Loop execution and arming | [Tick](src/loop.cpp), [arm state](include/core/arm_state.hpp), [safety monitor](src/safety.cpp) |
 | Loop services | [Groups](src/group_service.cpp), [sources](src/source_service.cpp), [capture](src/capture_service.cpp), [test generation](src/testgen_service.cpp) |
 | Firmware updates | [OTA service](src/ota_service.cpp), [platform adapter](../core_os/include/core_os/ota.hpp) |

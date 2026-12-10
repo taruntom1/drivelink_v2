@@ -51,7 +51,9 @@ result is ready at the next `poll`.
 
 ## ESP32-S3 hardware buses
 
-Both drivers hold their optional BOOT0 low during operation. At the end of
+Both bus modules use the [shared master interfaces](../bus_master/README.md)
+with the [ESP-IDF backend](../../platforms/esp_idf/bus_master_idf/README.md).
+Both hold their optional BOOT0 low during operation. At the end of
 module ticks the core measures elapsed runtime. The bus adds the packed
 estimates for every attached node and raises `BusOverloaded` when the sum
 exceeds half the remaining period. Sampling continues while armed and the

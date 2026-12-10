@@ -11,6 +11,7 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "sdkconfig.h"
 #include "stoppable_task.hpp"
 #include "tick_util.hpp"
 #include "drivelink/link.hpp"
@@ -20,6 +21,9 @@ static const char *const TAG = "diag";
 
 namespace diag {
 namespace link = drivelink::link;
+
+uint32_t ReporterConfig::defaultStackSize() { return CONFIG_DIAG_TASK_STACK; }
+uint32_t ReporterConfig::defaultPriority() { return CONFIG_DIAG_TASK_PRIO; }
 
 namespace {
 

@@ -29,6 +29,6 @@ An `esp_timer` with task dispatch and `skip_unhandled_events` whose callback onl
 
 Calls may come in any order between `create()` and `destroy()`. The owner serializes them; the callback is safe alongside any of them.
 
-## Ticks ([`tick_util.hpp`](include/tick_util.hpp))
+## Ticks ([`tick_util.hpp`](../core_os/backend/freertos/include/tick_util.hpp))
 
 `msToTicksCeil(ms)` rounds up, so any `ms > 0` waits at least one tick. `pdMS_TO_TICKS` rounds down, and with the 10 ms tick any value below 10 ms becomes no wait at all.

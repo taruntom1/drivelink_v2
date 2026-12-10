@@ -12,9 +12,9 @@ set(EXTRA_COMPONENT_DIRS
     "${DRIVELINK_ROOT}/firmware/components/cascade"
     "${DRIVELINK_ROOT}/firmware/components/pid"
     "${DRIVELINK_ROOT}/firmware/components/velocity_estimator"
-    "${DRIVELINK_ROOT}/firmware/components/motor_hal"
-    "${DRIVELINK_ROOT}/firmware/components/rotary_encoder_hal"
-    "${DRIVELINK_ROOT}/firmware/components/servo_hal"
+    "${DRIVELINK_ROOT}/firmware/platforms/esp_idf/motor_hal"
+    "${DRIVELINK_ROOT}/firmware/platforms/esp_idf/rotary_encoder_hal"
+    "${DRIVELINK_ROOT}/firmware/platforms/esp_idf/servo_hal"
     "${DRIVELINK_ROOT}/firmware/components/rtos_util"
 )
 # Build only main and what it REQUIRES.

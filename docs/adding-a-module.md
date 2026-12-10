@@ -65,7 +65,7 @@ never renumber or reuse it.
       a factory, an `Instance` that binds the generated ids to its storage in
       `start()`, and `tick()`.
 - [ ] Keep its logic pure (only `core`, `core_os`, `protocol/` and std) and
-      reach hardware through a small backend seam in `src/idf/`, so the native
+      reach hardware through a small backend in `firmware/platforms/esp_idf/`, so the native
       tests can run it against a fake.
 - [ ] Follow the real-time rules in `tick()` if the type may run in a
       real-time loop: no allocation, no blocking, no logging, bounded work

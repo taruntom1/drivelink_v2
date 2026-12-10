@@ -1,6 +1,6 @@
 # Firmware diagnostics
 
-The [code registry](../../../protocol/defs/diag_codes.yaml) defines each diagnostic’s kind, severity and safety flags. Use the [reporting macros](include/diag.hpp) at firmware call sites for compile-time checks. The [core_os diagnostic sink](../core_os/include/core_os/diag_sink.hpp) passes instance identity through to the same diagnostic table.
+The [code registry](../../../protocol/defs/diag_codes.yaml) defines each diagnostic’s kind, severity and safety flags. Use the [reporting macros](include/diag.hpp) for counters and latched conditions and the [ESP-IDF logging macros](../../platforms/esp_idf/diag/include/diag_log.hpp) for records with console text. The [core_os diagnostic sink](../core_os/include/core_os/diag_sink.hpp) passes instance identity through to the same diagnostic table.
 
 ## Reporting context
 
@@ -12,7 +12,7 @@ The [code registry](../../../protocol/defs/diag_codes.yaml) defines each diagnos
 
 ## Reporter and backpressure
 
-The [reporter](src/diag_reporter.cpp) sends startup and diagnostic events, answers host queries, and folds UART error counters into periodic updates. Message formats and query semantics live in the [diagnostic wire contract](../../../docs/protocol/diag.md).
+The [ESP-IDF reporter](../../platforms/esp_idf/diag/src/diag_reporter.cpp) sends startup and diagnostic events, answers host queries, and folds UART error counters into periodic updates. Message formats and query semantics live in the [diagnostic wire contract](../../../docs/protocol/diag.md).
 
 - **Queued records and record clears:** the reporter peeks at the head and removes it only after UART TX accepts it. A full TX queue leaves that event pending for the next pass. The diagnostic queue itself is bounded, so a new record can still be dropped at admission.
 - **Latched transitions:** each slot tracks pending raise and clear bits. Repeated transitions coalesce. If both bits are pending, the reporter emits the current state last. If TX fills partway through, it restores only the unsent bits.

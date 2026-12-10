@@ -817,6 +817,9 @@ def plan_aux_s3(jobs):
     return idf_build(app, *AUX_S3_SPI)(jobs) + idf_build(app, *AUX_S3_I2C)(jobs)
 
 # Per-check input pathspecs so unchanged subsystems reuse their last pass.
+AUX_MOTOR_INPUTS = (
+    'firmware/components/cascade', 'firmware/components/pid', 'firmware/components/velocity_estimator',
+)
 HOST_COMMON_INPUTS = (
     'host/superbuild', 'host/cmake', 'host/libdrivelink', 'host/config_yaml', 'host/vdev', 'host/cli', 'host/test',
     'protocol', 'firmware/components', 'aux_controller/common', 'firmware/test/uart_comm/protocol.py',
@@ -844,6 +847,7 @@ CHECKS = [
                   'aux_controller/test/support', 'tools/gen', 'tools/setup_linux.sh', 'tools/validate.py')),
     Check('aux-native', 'aux firmware native tests (aux_controller/test/native)', plan_aux_native,
           inputs=('aux_controller', 'protocol', 'firmware/test/native/third_party/doctest',
+                  *AUX_MOTOR_INPUTS,
                   'firmware/components/core/include/core/gpio_policy.hpp',
                   'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/setup_linux.sh', 'tools/validate.py')),
     Check('host-win', 'host build and tests, Qt MinGW', plan_host_win, windows_only=True,
@@ -918,10 +922,11 @@ CHECKS = [
                   'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
     Check('aux-s3', 'ESP32-S3 aux target builds (SPI and I2C board), zero warnings', plan_aux_s3,
           build_dir=ROOT / 'aux_controller/targets/esp32s3/build',
-          inputs=('aux_controller/targets/esp32s3', 'aux_controller/common', 'protocol',
-                  'firmware/components/motor_hal', 'firmware/components/rotary_encoder_hal',
-                  'firmware/components/servo_hal', 'firmware/components/rtos_util',
+          inputs=('aux_controller/targets/esp32s3', 'aux_controller/common', 'protocol', *AUX_MOTOR_INPUTS,
+                  'firmware/platforms/esp_idf/motor_hal', 'firmware/platforms/esp_idf/rotary_encoder_hal',
+                  'firmware/platforms/esp_idf/servo_hal', 'firmware/components/rtos_util',
                   'firmware/components/core_os/backend/freertos', 'firmware/platforms/esp_idf/rtos_util',
+                  'firmware/components/core_os/include/core_os/clock.hpp',
                   'firmware/platforms/esp_idf/core_os/src/clock.cpp',
                   'cmake/DriveLinkVersion.cmake', 'VERSION', 'tools/validate.py')),
     Check('fw-s3-package', 'ESP32-S3 release package (merged image, parts, OTA app, notices)',
