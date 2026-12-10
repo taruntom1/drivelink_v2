@@ -179,7 +179,7 @@ TEST_CASE("declarative configuration validates typed scalars and file scope")
         REQUIRE_FALSE(mismatch);
         CHECK(issueAt(mismatch.error(), "device.id", "mismatch"));
         CHECK(planConfig(device, config, {.patch = true, .force_device = true}));
-        config.id = "abcdef";
+        config.id = "abcde";
         CHECK(issueAt(validateConfig(device, config, {.patch = true}), "device.id", "hexadecimal"));
     }
     SUBCASE("UTF-8 label and name rules")

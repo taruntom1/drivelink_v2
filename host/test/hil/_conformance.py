@@ -81,10 +81,15 @@ ACTION_POLICY: dict[tuple[str, str], Run | Skip] = {
     ('imu.bno055', 'calibration_apply'): Skip('writes calibration to the sensor; full IMU checks are Phase D2'),
 }
 
-# Types in kTypeTable that each target does not register, so `add` refuses them with
-# UnknownType. vdev registers its list in host/vdev/src/main.cpp; the bench firmware
-# registers every hardware type but not the simulated bus. check_accounting() fails when
-# a type outside this list is unregistered or a listed type starts registering.
+# Catalog for the real targets. Describe only reports registered types, so check
+# discovery against this list even when a campaign selects only a subset.
+MODULE_CATALOG = frozenset({
+    'actuator.aux_pwm_dir', 'actuator.aux_servo_pwm', 'actuator.mock', 'actuator.pwm_dir',
+    'actuator.servo_pwm', 'bus.i2c', 'bus.sim', 'bus.spi', 'controller.aux_cascade_pid',
+    'controller.cascade_pid', 'feedback.aux_quadrature', 'feedback.mock', 'feedback.quadrature',
+    'fusion.mock', 'imu.bno055', 'imu.mock', 'link.aux',
+})
+
 EXPECTED_UNREGISTERED: dict[str, frozenset[str]] = {
     'vdev': frozenset({'actuator.pwm_dir', 'feedback.quadrature', 'bus.spi', 'bus.i2c', 'imu.bno055'}),
     'bench': frozenset({'bus.sim'}),
@@ -803,6 +808,7 @@ def run_conformance_suite(
     mode: str = 'all',
     pins: Iterable[int] = (),
     action_policy: dict[tuple[str, str], Run | Skip] | None = None,
+    catalog: Iterable[str] = (),
 ) -> dict[str, object]:
     """Discover registered module types and run descriptor conformance on `target`."""
     if mode not in ('all', 'pinless', 'gpio'):
@@ -814,7 +820,6 @@ def run_conformance_suite(
     pin_tuple = tuple(pins) if target == 'bench' else VDEV_SYNTHETIC_GPIOS
 
     excluded: dict[str, str] = {}
-    unregistered: dict[str, str] = {}
     skipped_pins: dict[str, dict[str, int]] = {}
     not_selected: dict[str, str] = {}
 
@@ -822,6 +827,8 @@ def run_conformance_suite(
     # recovery record, so the record names every instance the run may create.
     types_raw = cli('types')
     hostable = [t for t in types_raw if t['type'] not in BUILTIN_TYPES and t['loop_mask'] != 0]
+    advertised = {t['name'] for t in hostable}
+    unregistered = dict.fromkeys(sorted(set(catalog) - advertised), 'absent from Describe')
     types_by_id = {t['type']: t for t in hostable}
     items_by_type = {t['type']: cli('items', t['type']) for t in hostable}
     enums_by_type: dict[int, dict[int, list[dict]]] = {}
@@ -868,25 +875,21 @@ def run_conformance_suite(
     tested: list[dict[str, object]] = []
     with preserve_layout(cli, info, snapshot, message=''):
         for plan in plans:
-            try:
-                result = run_type_conformance(
-                    cli,
-                    plan,
-                    items_by_type=items_by_type,
-                    enums_by_type=enums_by_type,
-                    baseline_keys=baseline_keys,
-                    pins=pin_tuple,
-                    action_policy=policy,
-                )
-            except UnregisteredTypeError:
-                unregistered[plan.target_type['name']] = 'not registered in target firmware (UnknownType)'
-                continue
+            result = run_type_conformance(
+                cli,
+                plan,
+                items_by_type=items_by_type,
+                enums_by_type=enums_by_type,
+                baseline_keys=baseline_keys,
+                pins=pin_tuple,
+                action_policy=policy,
+            )
             tested.append(result.to_dict())
 
     return {
         'target': target,
         'mode': mode,
-        'hostable': sorted(t['name'] for t in hostable),
+        'hostable': sorted(advertised | unregistered.keys()),
         'tested': tested,
         'excluded': excluded,
         'unregistered': unregistered,

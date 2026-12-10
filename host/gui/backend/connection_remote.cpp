@@ -39,7 +39,7 @@ QVariantMap LocalConnection::lease() const {
 
 QVariantMap LocalConnection::agent() const {
     if(!m_agent) {return {};}
-    const bool hasId=std::any_of(m_agentRecord.device_id.begin(),m_agentRecord.device_id.end(),[](uint8_t b){return b!=0;});
+    const bool hasId=!m_agentRecord.device_id.empty();
     return {{"address",m_agent->address},{"device",m_agent->device},
         {"deviceId",hasId?QString::fromStdString(drivelink::agent::formatDeviceId(m_agentRecord.device_id)):QString()},
         {"deviceName",QString::fromStdString(m_agentRecord.name)},{"link",QString::fromStdString(m_agentRecord.endpoint)},

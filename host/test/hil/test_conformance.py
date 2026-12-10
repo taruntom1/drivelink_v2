@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from bench import Device, as_endpoint, write_json
-from hil._conformance import CONFORMANCE_ELIGIBLE_GPIOS, check_accounting, run_conformance_suite
+from hil._conformance import CONFORMANCE_ELIGIBLE_GPIOS, MODULE_CATALOG, check_accounting, run_conformance_suite
 
 # Pinless types every target registers; guards against discovery itself shrinking.
 CORE_PINLESS_TYPES = frozenset({
@@ -23,7 +23,7 @@ def test_conformance_pinless(request, bench, evidence):
     endpoint = endpoint_for(request, bench)
     cli = Device(bench.cli_path, endpoint)
     mode = 'all' if bench.target == 'vdev' else 'pinless'
-    summary = run_conformance_suite(cli, target=bench.target, mode=mode)
+    summary = run_conformance_suite(cli, target=bench.target, mode=mode, catalog=MODULE_CATALOG)
     write_json(evidence.path('conformance_pinless.json'), summary)
     evidence.metric('tested_count', len(summary['tested']))
     evidence.metric('excluded_count', len(summary['excluded']))
@@ -43,7 +43,7 @@ def test_conformance_gpio(bench, evidence):
     assert bench.protocol_port is not None and bench.inventory is not None
     pins = bench.inventory.pool_pins(CONFORMANCE_ELIGIBLE_GPIOS)
     cli = Device(bench.cli_path, as_endpoint(bench.protocol_port))
-    summary = run_conformance_suite(cli, target='bench', mode='gpio', pins=pins)
+    summary = run_conformance_suite(cli, target='bench', mode='gpio', pins=pins, catalog=MODULE_CATALOG)
     write_json(evidence.path('conformance_gpio.json'), summary)
     evidence.metric('tested_count', len(summary['tested']))
     evidence.metric('skipped_insufficient_pins', summary['skipped_insufficient_pins'])

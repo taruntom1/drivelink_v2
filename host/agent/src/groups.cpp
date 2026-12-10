@@ -35,6 +35,7 @@ Route classify(uint8_t msg_type, uint8_t family, uint8_t op)
         case defs::SystemOp::Revert:
         case defs::SystemOp::FactoryReset:
         case defs::SystemOp::Reboot:
+        case defs::SystemOp::RebootToLoader:
         case defs::SystemOp::ExitSafeMode:
         case defs::SystemOp::SetName:
         case defs::SystemOp::LinkConfirm: // confirms a running link trial

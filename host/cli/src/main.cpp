@@ -56,7 +56,7 @@ constexpr const char *kHelp = R"(drivelink-cli --endpoint tcp://127.0.0.1:8765|s
   config apply FILE [--patch] [--reset-defaults] [--force-device] [--discard-pending]
                     [--allow-safe-mode] [--no-save | --reboot [--wait [--wait-timeout-ms N]]]
   action REF [ARG...] [--blob HEX]
-  save | revert | factory-reset | reboot | exit-safe-mode | link-confirm
+  save | revert | factory-reset | reboot | reboot-to-loader | exit-safe-mode | link-confirm
   arm | disarm | ack-fault
   status [COUNT] | events [COUNT] | diag-info | diag-entries | diag-clear
   groups | sub-config GROUP LOOP DIVIDER [REF...] | cmd-config GROUP LOOP [REF...]
@@ -340,7 +340,8 @@ Json run(Client &client, Session &session, const std::vector<std::string> &args,
         return out;
     }
     const std::map<std::string, uint8_t> ops{{"arm", 2}, {"disarm", 3}, {"ack-fault", 4}, {"save", 5}, {"revert", 6}, {"factory-reset", 7},
-                                             {"exit-safe-mode", 9}, {"bench-crash", 254}};
+                                             {"exit-safe-mode", 9}, {"bench-crash", 254},
+                                             {"reboot-to-loader", static_cast<uint8_t>(protocol::defs::SystemOp::RebootToLoader)}};
     if (auto it = ops.find(cmd); it != ops.end())
     {
         count(0);

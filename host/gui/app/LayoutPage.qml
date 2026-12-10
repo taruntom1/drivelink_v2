@@ -364,6 +364,7 @@ Item {
                             required description
                             required editor
                             required valueText
+                            required pinName
                             required pendingText
                             required isPending
                             required unsaved

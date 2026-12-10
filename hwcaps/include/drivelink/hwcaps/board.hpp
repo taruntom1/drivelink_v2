@@ -53,7 +53,9 @@ const char *pinLabel(const Board &board, uint8_t code) noexcept;
 /// True if `code` exists on `board.mcu` and neither `kReserved` nor `kLinkOnly` is set.
 bool isModulePinAllowed(const Board &board, uint8_t code) noexcept;
 
-/// True if `code` exists on `board.mcu` and `kReserved` is not set (`kLinkOnly` is permitted).
+inline bool usesUartLink(const Board &board) noexcept { return board.link_transport == LinkTransport::Uart; }
+
+/// On UART boards, true if `code` exists and is not reserved (`kLinkOnly` is permitted).
 bool isLinkPinAllowed(const Board &board, uint8_t code) noexcept;
 
 } // namespace drivelink::hwcaps

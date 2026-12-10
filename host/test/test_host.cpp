@@ -171,9 +171,10 @@ TEST_CASE("config apply splits SET at the payload cap and stops on an uncertain 
         REQUIRE(request.size() == 4);
         CHECK(request[2] == 1);
         CHECK(request[3] == 1);
-        Bytes info(29, 0);
+        Bytes info(39, 0);
         info.front() = protocol::core_wire::kVersion;
         info[13] = max_payload;
+        info[18] = 6;
         answer(socket, request, info);
         for (uint8_t count : {3, 2})
         {
@@ -599,7 +600,7 @@ TEST_CASE("diagnostic pages cannot end before their advertised total")
         [](Socket &socket)
         {
             auto request = readFrame(socket);
-            sendFrame(socket, 0x63, {3, request[1], 2, 0, 1, 255, 0});
+            sendFrame(socket, 0x63, {protocol::diag_wire::kVersion, request[1], 2, 0, 1, 255, 0});
         });
     Session session(device.endpoint(),testOptions());
     Client client(session);
@@ -611,7 +612,8 @@ TEST_CASE("diagnostic event decoding preserves instance identity and exact lengt
     Session session(device.endpoint(),testOptions());
     Client client(session);
     std::array<uint8_t, 1024> buffer{};
-    diag::protocol::RecordEvent report{123456789, 2, 112, 7, 42, -1, 99, 101};
+    diag::protocol::RecordEvent report{123456789, 2, 112, 7, 42, -1, 99, 101,
+                                       protocol::diag_wire::ErrorCategory::Fail};
     auto n = diag::protocol::encodeRecordEvent(65535, 0, report, buffer.data(), buffer.size());
     Frame frame{192, Bytes(buffer.begin(), buffer.begin() + n)};
     auto decoded = std::get<DiagRecord>(client.event(frame));
@@ -653,7 +655,7 @@ TEST_CASE("status v5 carries sparse loop ids and rejects duplicate ids and bad c
     payload[17]=2;payload.push_back(0);CHECK_THROWS_AS(client.event({128,payload}),Error);
 }
 
-TEST_CASE("GET_INFO v5 validates sparse ids, loop flags and duplicate loop identities")
+TEST_CASE("GET_INFO validates sparse ids, loop flags and duplicate loop identities")
 {
     auto body=[](bool duplicate, bool bad_flags) {
         Bytes bytes(256);protocol::wire::Writer w(bytes.data(),bytes.size());
@@ -661,7 +663,8 @@ TEST_CASE("GET_INFO v5 validates sparse ids, loop flags and duplicate loop ident
         w.appendU32Le(1);w.appendU32Le(0);w.appendU16Le(1024);w.appendU8(2);w.appendU8(0);w.appendU8(2);
         w.appendU8(3);protocol::core_wire::string(w,"first");w.appendU32Le(1000);w.appendU8(1);
         w.appendU8(duplicate?3:19);protocol::core_wire::string(w,"second");w.appendU32Le(100);w.appendU8(bad_flags?2:0);
-        const uint8_t id[6]={2,0x44,0x4c,0,0,1};w.appendBytes(id,6);w.appendU8(0);w.appendU32Le(0);
+        protocol::writeDeviceId(w, {2,0x44,0x4c,0,0,1});w.appendU8(0);w.appendU32Le(0);
+        protocol::writePlatformIdentity(w, {1,2,1,123,1});
         bytes.resize(w.size());return bytes;
     };
     FakeDevice device([&](Socket &socket) {
@@ -748,7 +751,8 @@ TEST_CASE("host capture decodes STATUS, pages READ within the payload and decode
         Bytes info(64);protocol::wire::Writer iw(info.data(),info.size());
         iw.appendU8(protocol::core_wire::kVersion);protocol::core_wire::string(iw,"t");protocol::core_wire::string(iw,"b");
         iw.appendU32Le(1);iw.appendU32Le(65536);iw.appendU16Le(28);iw.appendU8(0);iw.appendU8(0);iw.appendU8(0);
-        const uint8_t id[6]={2,0x44,0x4c,0,0,1};iw.appendBytes(id,6);iw.appendU8(0);iw.appendU32Le(0);
+        protocol::writeDeviceId(iw, {2,0x44,0x4c,0,0,1});iw.appendU8(0);iw.appendU32Le(0);
+        protocol::writePlatformIdentity(iw, {1,2,1,123,1});
         info.resize(iw.size());
         answer(socket,readFrame(socket),info);
         answer(socket,readFrame(socket),status(2,1));
@@ -850,13 +854,14 @@ TEST_CASE("GET_INFO requires complete identity and trial time, and validates nam
         protocol::core_wire::string(w,"test");protocol::core_wire::string(w,"id");
         w.appendU32Le(1);w.appendU32Le(0);w.appendU16Le(1024);
         w.appendU8(0);w.appendU8(8);w.appendU8(0);
-        const uint8_t id[]{2,4,6,8,10,12};w.appendBytes(id,6);
-        (void)protocol::writeDeviceName(w,"robot");w.appendU32Le(29500);b.resize(w.size());return b;
+        protocol::writeDeviceId(w, {2,4,6,8,10,12});
+        (void)protocol::writeDeviceName(w,"robot");w.appendU32Le(29500);
+        protocol::writePlatformIdentity(w, {1,2,1,123,1});b.resize(w.size());return b;
     };
     FakeDevice device([&](Socket &socket) {
         auto good=info();answer(socket,readFrame(socket),good);
         auto b=good;b.pop_back();answer(socket,readFrame(socket),b);
-        b=good;b[b.size()-5]=0;answer(socket,readFrame(socket),b);
+        b=good;b[b.size()-14]=0;answer(socket,readFrame(socket),b);
         b=good;b.push_back(0);answer(socket,readFrame(socket),b);
         b=good;b.resize(b.size()-4);answer(socket,readFrame(socket),b);
         b=good;b.resize(b.size()-16);answer(socket,readFrame(socket),b);

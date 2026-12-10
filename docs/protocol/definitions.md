@@ -183,7 +183,18 @@ For each type, `gen/type_<type with . replaced by _>.hpp` holds, in namespace `d
 
 ## The descriptor hash
 
-`kDescriptorHash` in `gen/registry.hpp` is a CRC-32 (IEEE, `zlib.crc32`) over the canonical JSON of the normalized registry, diag codes and module types: sorted keys, no whitespace, every default filled in. The generator computes it. It changes when a definition changes, including a description, and does not change for a comment or for the order of keys in the YAML. Msg types are sorted by value and types by type id before hashing. Diag codes, items and enum values keep their YAML order, which is part of their meaning.
+`kDescriptorHash` is the generated CRC-32 of the complete definitions. The
+generator also computes a common hash over the registry and diagnostic codes
+and one hash per type over its normalized definition, including pin needs.
+All three use canonical JSON with sorted keys, defaults filled in, and no
+whitespace. Comments and YAML key order have no effect. Items and enum values
+keep their YAML order.
+
+GET_INFO uses the common hash as the starting CRC and folds in each type
+in ascending ID order. The types are the running registry plus system and
+loop, exactly as in Describe. Each entry contributes its ID byte, generated
+type hash (LE u32) and an override flag byte. A live descriptor override
+also contributes its advertised fields and enum values.
 
 `GET_INFO` (F3b) reports the hash, so the host can tell that the firmware's definitions changed.
 

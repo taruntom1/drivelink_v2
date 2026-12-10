@@ -1,6 +1,6 @@
 # Phase M4a — Identity, errors and system commands
 
-Next: Implement and test the shared codecs, registry definitions and version bumps.
+Next: Finish the Windows and firmware validation, then run the guarded S3 bench campaigns.
 
 Approved 2026-12-11. Base: `main` at `f104ef3`, including the M3 review
 fixes. Target the `multi_controller-v13` integration branch. Estimated
@@ -26,7 +26,7 @@ fixes. Target the `multi_controller-v13` integration branch. Estimated
 
 ## Checklist
 
-- [ ] Update definitions, codecs, generator and Python HIL codec. Verify
+- [x] Update definitions, codecs, generator and Python HIL codec. Verify
   wire bytes, malformed IDs, version refusals and hash inputs.
 - [ ] Implement firmware and vdev support. Test registered types and paging,
   single-core factory and refusal paths, USB pin policy, and loader dispatch.

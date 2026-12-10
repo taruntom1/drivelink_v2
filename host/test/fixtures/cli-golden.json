@@ -5,7 +5,7 @@
     ],
     "json": false,
     "code": 0,
-    "stdout": "build_id: <identity>\ncapture_capacity: 4194304\ndescriptor_hash: 247680503\ndevice_id: 02444c000001\nfirmware_version: <identity>\nflags: 0\nlink_trial_ms: 0\nloops:\n  [0]\n    flags: 1\n    id: 0\n    name: control\n    rate_hz: 1000\n    realtime: true\n  [1]\n    flags: 0\n    id: 1\n    name: sensor\n    rate_hz: 100\n    realtime: false\nmax_payload: 1024\nname: \nprotocol_version: 12\nrunning_instances: 2\n",
+    "stdout": "board_id: 1\nbuild_id: <identity>\ncapture_capacity: 4194304\ncore_count: 2\ndescriptor_hash: 3001519377\ndevice_id: 02444c000001\nfirmware_version: <identity>\nflags: 0\nhwcaps_hash: 2672063432\nlink_transport: 1\nlink_trial_ms: 0\nloops:\n  [0]\n    flags: 1\n    id: 0\n    name: control\n    rate_hz: 1000\n    realtime: true\n  [1]\n    flags: 0\n    id: 1\n    name: sensor\n    rate_hz: 100\n    realtime: false\nmax_payload: 1024\nmcu_kind: 1\nname: \nprotocol_version: 13\nrunning_instances: 2\n",
     "stderr": ""
   },
   {
@@ -14,7 +14,7 @@
     ],
     "json": false,
     "code": 0,
-    "stdout": "[0]\n  loop_mask: 0\n  name: system\n  type: 0\n[1]\n  loop_mask: 0\n  name: loop\n  type: 5\n[2]\n  loop_mask: 1\n  name: controller.cascade_pid\n  type: 32\n[3]\n  loop_mask: 1\n  name: actuator.pwm_dir\n  type: 33\n[4]\n  loop_mask: 1\n  name: feedback.quadrature\n  type: 34\n[5]\n  loop_mask: 3\n  name: actuator.servo_pwm\n  type: 35\n[6]\n  loop_mask: 1\n  name: actuator.aux_pwm_dir\n  type: 36\n[7]\n  loop_mask: 1\n  name: feedback.aux_quadrature\n  type: 37\n[8]\n  loop_mask: 3\n  name: actuator.aux_servo_pwm\n  type: 38\n[9]\n  loop_mask: 3\n  name: controller.aux_cascade_pid\n  type: 39\n[10]\n  loop_mask: 2\n  name: imu.bno055\n  type: 48\n[11]\n  loop_mask: 1\n  name: bus.spi\n  type: 64\n[12]\n  loop_mask: 2\n  name: bus.i2c\n  type: 65\n[13]\n  loop_mask: 3\n  name: bus.sim\n  type: 66\n[14]\n  loop_mask: 3\n  name: link.aux\n  type: 72\n[15]\n  loop_mask: 1\n  name: actuator.mock\n  type: 112\n[16]\n  loop_mask: 1\n  name: feedback.mock\n  type: 113\n[17]\n  loop_mask: 2\n  name: imu.mock\n  type: 114\n[18]\n  loop_mask: 3\n  name: fusion.mock\n  type: 115\n",
+    "stdout": "[0]\n  loop_mask: 0\n  name: system\n  type: 0\n[1]\n  loop_mask: 0\n  name: loop\n  type: 5\n[2]\n  loop_mask: 1\n  name: controller.cascade_pid\n  type: 32\n[3]\n  loop_mask: 3\n  name: actuator.servo_pwm\n  type: 35\n[4]\n  loop_mask: 1\n  name: actuator.aux_pwm_dir\n  type: 36\n[5]\n  loop_mask: 1\n  name: feedback.aux_quadrature\n  type: 37\n[6]\n  loop_mask: 3\n  name: actuator.aux_servo_pwm\n  type: 38\n[7]\n  loop_mask: 3\n  name: controller.aux_cascade_pid\n  type: 39\n[8]\n  loop_mask: 3\n  name: bus.sim\n  type: 66\n[9]\n  loop_mask: 3\n  name: link.aux\n  type: 72\n[10]\n  loop_mask: 1\n  name: actuator.mock\n  type: 112\n[11]\n  loop_mask: 1\n  name: feedback.mock\n  type: 113\n[12]\n  loop_mask: 2\n  name: imu.mock\n  type: 114\n[13]\n  loop_mask: 3\n  name: fusion.mock\n  type: 115\n",
     "stderr": ""
   },
   {
@@ -297,12 +297,16 @@
     "code": 0,
     "stdout": {
       "data": {
+        "board_id": 1,
         "build_id": "<identity>",
         "capture_capacity": 4194304,
-        "descriptor_hash": 247680503,
+        "core_count": 2,
+        "descriptor_hash": 3001519377,
         "device_id": "02444c000001",
         "firmware_version": "<identity>",
         "flags": 0,
+        "hwcaps_hash": 2672063432,
+        "link_transport": 1,
         "link_trial_ms": 0,
         "loops": [
           {
@@ -321,8 +325,9 @@
           }
         ],
         "max_payload": 1024,
+        "mcu_kind": 1,
         "name": "",
-        "protocol_version": 12,
+        "protocol_version": 13,
         "running_instances": 2
       },
       "ok": true
@@ -353,16 +358,6 @@
           "type": 32
         },
         {
-          "loop_mask": 1,
-          "name": "actuator.pwm_dir",
-          "type": 33
-        },
-        {
-          "loop_mask": 1,
-          "name": "feedback.quadrature",
-          "type": 34
-        },
-        {
           "loop_mask": 3,
           "name": "actuator.servo_pwm",
           "type": 35
@@ -386,21 +381,6 @@
           "loop_mask": 3,
           "name": "controller.aux_cascade_pid",
           "type": 39
-        },
-        {
-          "loop_mask": 2,
-          "name": "imu.bno055",
-          "type": 48
-        },
-        {
-          "loop_mask": 1,
-          "name": "bus.spi",
-          "type": 64
-        },
-        {
-          "loop_mask": 2,
-          "name": "bus.i2c",
-          "type": 65
         },
         {
           "loop_mask": 3,

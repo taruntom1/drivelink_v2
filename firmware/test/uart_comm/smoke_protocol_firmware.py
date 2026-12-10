@@ -8,7 +8,7 @@ the uart_comm test app. Flash it, then run from firmware/test/uart_comm/:
     python smoke_protocol_firmware.py --port COM5            (921600 baud by default)
 
 It checks, each with the protocol version the firmware must speak:
-  - diag      GetInfo (0x23) -> response on 0x63, diag v3
+  - diag      GetInfo (0x23) -> response on 0x63, diag v4
   - diag      GetEntries(0) -> response on 0x63 (the diag task's largest stack use)
   - time ping host request 0x02 -> stamped response 0x42, independent v1
 
@@ -28,7 +28,7 @@ import serial
 
 from protocol import UartCommProto
 
-DIAG_QUERY, DIAG_RESPONSE, DIAG_VERSION = 0x23, 0x63, 0x03
+DIAG_QUERY, DIAG_RESPONSE, DIAG_VERSION = 0x23, 0x63, 0x04
 TIME_REQUEST, TIME_RESPONSE, TIME_VERSION = 0x02, 0x42, 1
 
 

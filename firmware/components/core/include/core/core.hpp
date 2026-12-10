@@ -196,6 +196,7 @@ public:
     const Registry &registry() const { return m_registry; }
     /// The system type's descriptor (type id 0x00).
     const defs::TypeDesc &systemType() const { return *m_config.system_type; }
+    const drivelink::hwcaps::Board &board() const { return *m_config.board; }
 
     /// Running layout instances, loops included (system excluded).
     size_t instanceCount() const;

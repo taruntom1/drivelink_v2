@@ -18,7 +18,8 @@ inline constexpr uint8_t kSystemTypeId = 0x00;
 inline constexpr uint8_t kLoopTypeId = 0x05;
 
 /// CRC-32 over all definitions (registry, diag codes, module types); see docs/protocol/definitions.md.
-inline constexpr uint32_t kDescriptorHash = 0x0EC34DF7;
+inline constexpr uint32_t kDescriptorHash = 0xDDE1BF26;
+inline constexpr uint32_t kDescriptorCommonHash = 0xCFC1FDCD;
 
 enum class Result : uint8_t {
     Ok = 0,
@@ -96,6 +97,21 @@ enum class Detail : uint8_t {
     LinkTrialActive = 59,
     NoLinkTrial = 60,
     NotEnoughMemory = 61,
+    LoopCoreUnavailable = 62,
+    UartSettingsUnavailable = 63,
+};
+
+enum class ErrorCategory : uint8_t {
+    Ok = 0,
+    Fail = 1,
+    NoMem = 2,
+    InvalidArg = 3,
+    InvalidState = 4,
+    Timeout = 5,
+    Busy = 6,
+    NotFound = 7,
+    NotSupported = 8,
+    Io = 9,
 };
 
 enum class Family : uint8_t {
@@ -122,6 +138,7 @@ enum class SystemOp : uint8_t {
     ExitSafeMode = 9,
     SetName = 10,
     LinkConfirm = 11,
+    RebootToLoader = 12,
     BenchStall = 253,
     BenchCrash = 254,
 };

@@ -175,6 +175,13 @@ TEST_CASE("Only explicit SYSTEM REBOOT asks to commit a prepared image after the
     CHECK(f.service.handle(exit_safe,response)==6);CHECK(response[4]==0);
     CHECK(f.service.takeAfterReply()==core::AfterReply::Reboot);
     REQUIRE(f.core.ota().refresh().ok());CHECK(f.core.ota().bootInfo().selected==0);
+    core::DeviceInfo info;
+    info.rom_loader = true;
+    core::CommandService loader(f.core, info);
+    const std::array<uint8_t,4> load{p::core_wire::kVersion,8,1,12};
+    CHECK(loader.handle(load,response)==6);CHECK(response[4]==0);
+    CHECK(loader.takeAfterReply()==core::AfterReply::RebootToLoader);
+    REQUIRE(f.core.ota().refresh().ok());CHECK(f.core.ota().bootInfo().selected==0);
     const std::array<uint8_t,4> reboot{p::core_wire::kVersion,7,1,8};
     CHECK(f.service.handle(reboot,response)==6);CHECK(response[4]==0);
     CHECK(f.service.takeAfterReply()==core::AfterReply::CommitAndReboot);

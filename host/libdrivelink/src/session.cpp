@@ -584,7 +584,7 @@ struct Session::Impl
         // Sized once: GCC 13 at -O2 reports a false -Wstringop-overflow for the
         // grow-then-insert path of a two-byte vector (seen in ros-jazzy, H4a).
         Bytes payload;payload.reserve(4+r->body.size());
-        payload.push_back(static_cast<uint8_t>(core?p::core_wire::kVersion:3));payload.push_back(r->seq);
+        payload.push_back(core ? p::core_wire::kVersion : p::diag_wire::kVersion);payload.push_back(r->seq);
         if(core) { payload.push_back(r->family); }payload.push_back(r->op);
         payload.insert(payload.end(),r->body.begin(),r->body.end());
         if(payload.size()>maxPayload()) { complete(r,std::unexpected(error(r,ErrorKind::Usage,"request exceeds device payload cap")));return; }
@@ -833,7 +833,7 @@ struct Session::Impl
         writes.push_back({bytes,{},false,false});if(writes.size()==1) {write();}
     }
     void receive(const p::Scanner::Frame &f) {
-        if(f.msg_type==msg::kDiagEvent && f.len==17 && f.payload[0]==3 && f.payload[3]==4) {
+        if(f.msg_type==msg::kDiagEvent && f.len==17 && f.payload[0]==p::diag_wire::kVersion && f.payload[3]==4) {
             {std::lock_guard lock(mutex);boot_generation=next_clock_generation.fetch_add(1);clock={};}
             estimator.reset();started_us=monotonicUs();have_device_model=false;
             for(auto &[id,buffer]:buffers) {(void)id;buffer->invalidate();}buffers.clear();
@@ -868,9 +868,9 @@ struct Session::Impl
             auto it=pending.find(f.payload[1]);if(it==pending.end()) {return;}auto r=it->second;
             const bool core=r->kind!=msg::kDiagQuery;
             if(f.msg_type!=(core?msg::kCoreResponse:msg::kDiagQueryResponse)) {return;}
-            if(f.len<(core?6U:4U) || f.payload[0]!=(core?p::core_wire::kVersion:3)) {
+            const uint8_t expected=core ? p::core_wire::kVersion : p::diag_wire::kVersion;
+            if(f.len<(core?6U:4U) || f.payload[0]!=expected) {
                 auto failure=error(r,ErrorKind::Protocol,"incompatible protocol version or truncated response header");
-                const uint8_t expected=core?p::core_wire::kVersion:3;
                 if(f.len>=1 && f.payload[0]!=expected) {
                     failure.peer_version=f.payload[0];
                 }

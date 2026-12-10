@@ -1,4 +1,4 @@
-# Core protocol v12 (issue 105)
+# Core protocol v13
 
 F4b adds arming, faults, the independent safety monitor and runtime limits.
 F4c adds source params and their generated value/age signals. F7a (v6) adds
@@ -9,13 +9,14 @@ H1c (v9) adds factory device identity and a live, persisted device name.
 H2e-1 (v10) widens the item descriptor flags to u16 and adds the `Tune` flag.
 Issue 105 (v11) adds pending system settings and reserves LINK_CONFIRM and
 three details; v12 adds the link settings, LINK_CONFIRM and the trial time in
-GET_INFO. Firmware, host library, CLI, agent, GUI, ROS and vdev use v12
-together; older peers are incompatible. Diagnostic framing remains v3 and time remains v1. NVS layout
+GET_INFO. M4a (v13) adds platform identity, Describe for registered types,
+USB link policy and REBOOT_TO_LOADER. Firmware and host tools use v13
+together. Diagnostic records use v4, and time remains v1. NVS layout
 format 3 includes the name; LP format 2 loads with an empty name.
 F8 adds the independent [time protocol v1](time.md) on 0x02/0x42; core stays v7.
 
 Commands use registry MSG_TYPE `core_command` (0x01); responses use
-`core_response` (0x41). All integers are little-endian. Version is 12.
+`core_response` (0x41). All integers are little-endian. Version is 13.
 Request: `version u8 | seq u8 | family u8 | op u8 | body`.
 Response: `version u8 | seq u8 | family u8 | op u8 | result u8 | detail u8 | body`.
 A malformed header uses family/op 0xFF; seq is echoed if parsed with a valid
@@ -69,10 +70,15 @@ Requests have empty bodies except SET_NAME and the bench stall below. GET_INFO (
 descriptor_hash u32 | capture_capacity u32 | max_payload u16 |
 running_instances u8 | flags u8 | loop_count u8`, followed by
 `loop_id u8 | name string | rate_hz u32 | loop_flags u8` per running loop,
-then `device_id[6] | name_len u8 | name bytes | link_trial_ms u32`. The id is the read-only factory
-MAC in native byte order, not a little-endian integer. The name is 0..16 UTF-8
-bytes without a terminator, empty by default; display the id when unnamed.
-CLI JSON formats the id as 12 lowercase hex digits. Names need not be unique.
+then `id_len u8 | device_id bytes | name_len u8 | name bytes | link_trial_ms u32 |
+mcu_kind u8 | core_count u8 | board_id u16 | hwcaps_hash u32 | link_transport u8`.
+The ID contains 1–16 opaque bytes. The S3 reports its six factory MAC bytes
+in native order. CLI JSON prints two lowercase hex digits per byte. The name
+is 0–16 UTF-8 bytes without a terminator, empty by default. Display the ID
+when unnamed. Names need not be unique.
+The platform values use the `hwcaps` registry. The hash identifies the board
+table. An unknown board ID or hash still permits normal operations. Pin planning
+requires a matching table on the host.
 Loop flags: bit 0 `realtime`; the other bits are reserved and zero. A loop id
 can have gaps and is not its position in this list. Safe mode has zero running loops.
 `running_instances` includes running loop instances, excluding the system.
@@ -100,6 +106,15 @@ clears it. Identity remains readable in safe mode.
 
 LINK_CONFIRM (11) ends a [link trial](#link-settings-and-trial): empty body,
 empty success body. Details 54 to 58 are the agent's.
+On USB CDC, UART setting changes and LINK_CONFIRM return
+`InvalidArgument/UartSettingsUnavailable` (detail 63). Factory UART pins
+are only reserved when the board uses UART for its host link.
+
+REBOOT_TO_LOADER (12) has an empty request and success body. It is refused
+while armed. On the S3 it enters ROM download mode after the reply transmits
+and TX drains. A send or drain failure cancels loader entry. The command does
+not commit an OTA candidate. Targets without a loader action return
+`InvalidArgument/Unsupported`.
 
 ## Layout (family 2)
 
@@ -123,6 +138,10 @@ view until reboot or discard. A pending view contains the effective values
 that SAVE will write, including live values from original records.
 
 ## Describe (family 3)
+
+GET_TYPES lists system, loop and the running target's registered module types
+in type-ID order. GET_ITEMS and GET_ENUM resolve types from the same list.
+GET_INFO's descriptor hash covers that set and its pin requirements.
 
 Every response starts with `total u16 | next u16 | count u8`. The cursor is
 an index, 0xFFFF means complete. Cursors past total are rejected. A page
@@ -569,6 +588,10 @@ Existing saved 0/1 values retain their placement. A saved record missing this
 param uses the descriptor default, as other missing params do. The descriptor
 type, enum choices, default and hash change; the existing enum/scalar wire
 encoding and core version do not.
+
+A single-core board rejects `core_1` as
+`InvalidArgument/LoopCoreUnavailable` (detail 62). Its factory control loop
+uses `core_0`.
 
 A blank store, factory reset or incompatible old layout creates control (id 0,
 1000 Hz, real-time, core 1, priority 20) and sensor (id 1, 100 Hz, non-real-time,

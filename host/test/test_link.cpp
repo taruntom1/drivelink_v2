@@ -79,9 +79,10 @@ struct LinkDevice
             w.appendU8(0);
             w.appendU8(flags);
             w.appendU8(0);
-            w.appendBytes(id.data(), id.size());
+            p::writeDeviceId(w, id);
             w.appendU8(0);
             w.appendU32Le(trial_ms);
+            p::writePlatformIdentity(w, {1,2,1,123,1});
         }
         else if (request[2] == 4 && (request[3] == 1 || request[3] == 3)) { put(w, request[3] == 1 ? running : next); }
         else if (request[2] == 1 && request[3] == 11)

@@ -83,6 +83,9 @@ Flickable {
                 value: qsTr("%1 baud").arg(page.backend.baud)
             }
             InfoRow { label: qsTr("Firmware"); value: page.backend.info.firmware || "" }
+            InfoRow { label: qsTr("Board"); value: page.backend.info.board || qsTr("Unknown") }
+            InfoRow { label: qsTr("MCU"); value: page.backend.info.mcu || qsTr("Unknown") }
+            InfoRow { label: qsTr("Transport"); value: page.backend.info.transport || qsTr("Unknown") }
             InfoRow { label: qsTr("Build id"); value: page.backend.info.buildId || ""; mono: true }
             InfoRow { label: qsTr("Core protocol"); value: "v" + (page.backend.info.protocol || "") }
             InfoRow { label: qsTr("Last reset"); value: page.backend.info.resetReason || qsTr("Unknown") }

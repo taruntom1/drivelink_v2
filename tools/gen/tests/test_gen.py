@@ -337,6 +337,16 @@ class DescriptorHash(TempCase):
                           sort_keys=True, separators=(",", ":"))
         self.assertEqual(descriptor_hash.descriptor_hash(defs), zlib.crc32(text.encode()) & 0xFFFFFFFF)
 
+    def test_pin_need_change_only_changes_its_type_fingerprint(self) -> None:
+        before = model.load_defs(self.defs)
+        self.mutate("fixture.wired.yaml", "function: gpio_in, name: pin_a,",
+                    "function: gpio_out, name: pin_a,")
+        after = model.load_defs(self.defs)
+        self.assertEqual(descriptor_hash.common_hash(before), descriptor_hash.common_hash(after))
+        changed = [old["name"] for old, new in zip(before["types"], after["types"], strict=True)
+                   if descriptor_hash.type_hash(old) != descriptor_hash.type_hash(new)]
+        self.assertEqual(len(changed), 1)
+
 
 class UsableChannels(TempCase):
     def test_count_is_the_whole_range(self) -> None:

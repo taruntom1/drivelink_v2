@@ -1,6 +1,7 @@
 #include "doctest.h"
 
 #include "drivelink/protocol/wire_codec.hpp"
+#include "drivelink/protocol/identity_codec.hpp"
 
 #include <array>
 #include <cmath>
@@ -8,6 +9,39 @@
 
 using drivelink::protocol::wire::Reader;
 using drivelink::protocol::wire::Writer;
+
+TEST_CASE("Device IDs are length-prefixed and preserve leading zeroes")
+{
+    namespace p = drivelink::protocol;
+    for (const size_t size : {6U, 12U, 16U}) {
+        const std::array<uint8_t, 16> bytes{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+        p::DeviceId input;
+        REQUIRE(input.assign(std::span{bytes}.first(size)));
+        std::array<uint8_t, 17> encoded{};
+        Writer w(encoded.data(), encoded.size());
+        REQUIRE(p::writeDeviceId(w, input));
+        CHECK(encoded[0] == size);
+        CHECK(w.size() == size + 1);
+        Reader r(encoded.data(), w.size());
+        p::DeviceId output;
+        REQUIRE(p::readDeviceId(r, output));
+        CHECK(r.done());
+        CHECK(input == output);
+        Reader truncated(encoded.data(), w.size() - 1);
+        CHECK_FALSE(p::readDeviceId(truncated, output));
+        CHECK(output == input);
+    }
+    const std::array<uint8_t, 18> oversized{17};
+    Reader bad(oversized.data(), oversized.size());
+    p::DeviceId output{1};
+    CHECK_FALSE(p::readDeviceId(bad, output));
+    CHECK(output == p::DeviceId{1});
+    const uint8_t empty = 0;
+    Reader required(&empty, 1), optional(&empty, 1);
+    CHECK_FALSE(p::readDeviceId(required, output));
+    CHECK(p::readDeviceId(optional, output, true));
+    CHECK(output.empty());
+}
 
 TEST_CASE("Writer encodes little-endian fields")
 {
