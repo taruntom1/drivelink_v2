@@ -138,6 +138,18 @@ passed again from a clean tree: run `20261208-112614-04187c9` (`dirty: false`).
 
 ## Notes for later phases
 
+- **Multi-controller support (planned 2026-12-10,
+  [design](../multi_controller/design.md), [roadmap](../multi_controller/roadmap.md)).**
+  - Neither main MCU keeps a text console (D-38). Multi-controller M4c
+    moves the A3 stack gate and the loop-affinity smoke from COM4 onto
+    structured data read over the link, and M5 removes the S3 console.
+  - M8 changes the inventory to several main boards (the S3 and a WeAct
+    STM32H723) with one lock per board, flashing per board kind, and the
+    nightly covering both.
+  - M1 moves the S3 IDF project to `firmware/targets/esp32s3/` and renames
+    the firmware checks (`fw-s3`, …), which touches `tools/hil.py`,
+    `bench_fw.py` and drivelink-hil-ops.
+
 - **Promoted early (2026-12-10).** The work so far reached `main` through
   the `aux_controller` promote; `hil_automation` and its CI push trigger are
   retired. Remaining phases branch from `main`, with no sync step. Aux

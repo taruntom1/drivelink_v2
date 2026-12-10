@@ -1,0 +1,231 @@
+# Multi-controller support — Status
+
+[Design](design.md) · [Roadmap](roadmap.md) · [Decisions](decisions.md) ·
+[Planning aid](planning.md). Each phase is a PR
+into `main` from `multi_controller-phase-<id>`, branched from `main`. The
+exception is the M4 sub-phases: they are PRs into the short-lived
+`multi_controller-v13` branch, which is promoted into `main` once (D-56).
+The `multi_controller` branch carried only the planning PR.
+
+States: planned, in progress, in review, merged. A phase split into
+sub-phases gets one row per sub-phase, each with its own ratings.
+
+Ratings (1–10) are planning estimates, to choose the agent and model for a
+phase. The phase's planning stage re-rates it.
+- **Difficulty (D):** how hard it is to get right. It weighs reasoning depth,
+  how subtle the failure modes are (concurrency, real time, wire layout,
+  power loss), how much is new to the repo, and whether bugs can only be
+  found on hardware without a debugger. Mechanical work rates low.
+- **Importance (I):** what rides on it. It weighs how many later phases
+  build on it, and the cost of a mistake that ships (safety, the wire, a
+  bricked board, a rewrite).
+
+| Phase | Scope | D | I | State | PR |
+|---|---|---|---|---|---|
+| M0 | Plans: decisions, design, roadmap, status, `/multi-phase` skill | 5 | 9 | in review | [#223](https://github.com/drivelinkorg/drivelink_v2/pull/223) |
+| M1 | S3 project move and symmetric check names | 5 | 8 | planned | |
+| M2 | Platform layer on the S3 (behaviour-neutral) | 8 | 9 | planned | |
+| M3 | `hwcaps`: library, generators, boards | 7 | 9 | planned | |
+| M4a | v13: identity, errors, system commands | 6 | 8 | planned | |
+| M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | planned | |
+| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 6 | 7 | planned | |
+| M4c | v13: app descriptor, OTA identity, structured diagnostics | 7 | 8 | planned | |
+| M4 promote | `multi_controller-v13` → `main` | 3 | 8 | planned | |
+| M5 | Retire the S3 console | 4 | 4 | planned | |
+| M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | planned | |
+| M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | planned | |
+| M8 | Bench and HIL with two main boards | 5 | 7 | planned | |
+| M9 | H723 bootloader and OTA | 8 | 8 | planned | |
+| M10 | STM32 TIM drivers and types on the H723 | 7 | 9 | planned | |
+| M11 | H723 buses | 7 | 7 | planned | |
+| M12 | Host allocation solver and `config plan` | 7 | 7 | planned | |
+| M13 | GUI pin pickers and auto-assign | 5 | 5 | planned | |
+| M14 | H723 UART host link | 4 | 4 | planned | |
+
+Why the highest ratings:
+- **M7 (9, 10):** the first real firmware on the H723 with no debugger:
+  TinyUSB, the RTOS, littlefs, the watchdog and the detach-DISARM rule at
+  once. Every later H723 phase builds on it.
+- **M2, M4b1 (8, 9):** behaviour-neutral refactors of the link layer and
+  `core_os` under real-time rules (M2), and changing how every layout claims
+  hardware (M4b1). Subtle regressions are easy to miss.
+- **M6, M9 (8):** bare-metal startup, linker, clocks, caches and the loader
+  without a probe (M6); power-safe install and rollback (M9). A mistake can
+  leave the board needing the BOOT0 key.
+- **M3, M10 (I 9):** `hwcaps` is the data every checker and solver reads;
+  M10 carries the reworded force rule (D-67), a safety rule.
+- **M5, M14 (4):** mostly removal (M5) or a second transport on an existing
+  seam (M14).
+
+## Decisions
+
+Every decision is logged with its id in [decisions.md](decisions.md) (D-0a
+to D-77, 2026-12-10). D-65 to D-77 settle an independent review's open
+points. The most consequential:
+
+- **No release from `main` until this line is done; correctness and
+  minimal rewrites come first** (D-65). No v12 layout migration (D-69).
+
+- **Three layers** (platform, target, board), with the S3 project moved to
+  `firmware/targets/esp32s3/` and one STM32 platform shared with the F411
+  aux (D-4 to D-7).
+- **`hwcaps`**, a new shared library of MCU tables (generated from ST's
+  open pin data), board YAML and a checker. The host ships it (D-17, D-21,
+  D-26, D-27, D-40, D-41).
+- **Explicit pins and units on the device**, which only checks; a host
+  solver and `config plan` fill in "auto" (D-19, D-20, D-22 to D-24).
+- **Types self-described, hardware identified** by board id and table hash
+  (D-29).
+- **One bump per protocol** on a short-lived branch: core 13, diag 4,
+  agent 4, the aux link's next version (D-15, D-56, D-66).
+- **STM32 timers are shared**, with an interrupt-masked force and a
+  reworded force-register rule (D-67).
+- **USB CDC first, a new safety rule that a USB detach DISARMs, no text
+  console on either MCU** (D-2, D-36, D-38).
+- **H723 updates:** our own install-and-rollback bootloader, staging and
+  littlefs on external NOR, ROM DFU recovery through a reboot-to-loader
+  command, a minimal loader from M6, STM32CubeProgrammer for DFU (D-14,
+  D-37, D-42, D-43, D-71, D-72).
+
+## Handoffs
+
+One short note per finished phase or sub-phase: what later phases can now
+use (with links to the READMEs), known limits, and deviations from the
+design.
+
+**M0 (plans).** The design, the roadmap, this status file, the decision log
+and the `/multi-phase` skill. An independent review checked them against
+the code; its fixes are in, and its open points are D-65 to D-77. Nothing
+to build on yet.
+
+## Notes for later phases
+
+- **All phases.** Nothing in the repo may be named `aux`, with or without
+  an extension: Windows reserves the name. Never use a bare `git stash` in
+  worktrees.
+- **All phases.** Aux Phases 9–12 and HIL C1–E also PR into `main`. Expect
+  conflicts with them in `tools/validate.py`, `docs/bench.md`, `host/test/`
+  and `aux_controller/`. M1's path move touches nearly everything, so land
+  it while few PRs are open, and tell the user before starting.
+- **M1.** drivelink-hil-ops names firmware paths and check names. Open its
+  PR alongside and merge them together, so the nightly doesn't break.
+- **M1, M7.** Host tools that assume the ESP32 (checked 2026-12-10):
+  - `host/agent/src/ports.cpp` recognises only `303a:1001` (S3 native USB)
+    and `1a86:55d3` (CH343), and names devices `esp-*`;
+  - `tools/package_fw.py` uses `esptool merge_bin` and the Xtensa
+    `addr2line`;
+  - `tools/bench_fw.py` uses `idf.py` and esptool, checks for `ESP32-S3`
+    and reads `partitions.csv`;
+  - `tools/validate.py`, `tools/dev.py`, `tools/jtag.py` and
+    `tools/version.py` also reference IDF or esptool.
+
+  The S3's `firmware/sdkconfig.defaults` sets the target, octal PSRAM, 16 MB
+  flash, rollback and the USB-Serial-JTAG console (the console part changes
+  in M5).
+- **M2.** What was already platform-free on 2026-12-10, about 74 % of
+  first-party firmware lines:
+  - `pid`, `cascade`, `velocity_estimator` and `mod_mock`;
+  - `core` except `src/idf/`, and module logic except each `src/idf/`;
+  - the `diag` protocol and table, and `protocol/`.
+
+  The native suite (`firmware/test/native/CMakeLists.txt`, with only the
+  `esp_log.h` and `sdkconfig.h` shims) and vdev (`host/vdev/CMakeLists.txt`)
+  already build them on a second platform.
+- **M2.** Where IDF leaks into shared code (design §4 has the plan):
+  - `core/src/idf/core_link.cpp` calls `uart_comm::UartComm` and FreeRTOS
+    queues directly, and reads the device id from the eFuse MAC and the
+    build id from `esp_app_desc`;
+  - `mod_bus/src/idf/hardware_bus.hpp` and `bus_spi.cpp` are whole IDF
+    classes, and `bus_spi.cpp` hard-codes `SPI2_HOST`/`SPI3_HOST`; only
+    `mod_bus/priv_include/hardware_bus_logic.hpp` is pure;
+  - `core/src/link_settings.cpp` (lines 81 and 182) checks
+    `gpio_policy::kEsp32s3Allowed`, and `core_config.hpp` defaults to the
+    S3 masks;
+  - `diag/include/diag.hpp` includes `esp_err.h`, `esp_log.h` and
+    `sdkconfig.h`; the public headers of `rtos_util` (`stoppable_task.hpp`,
+    `task_timer.hpp`, `tick_util.hpp`) and `uart_comm` use `esp_err_t`,
+    `esp_timer`, FreeRTOS and `sdkconfig.h`;
+  - `motor_hw_idf.cpp` compares `core_os::Err` with `ESP_OK`;
+  - `core/src/idf/core_config_idf.cpp` maps Kconfig into `CoreConfig`.
+- **M2.** `aux_controller/targets/esp32s3/CMakeLists.txt` pulls
+  `firmware/components/motor_hal`, `rotary_encoder_hal`, `servo_hal`,
+  `rtos_util`, `pid`, `cascade` and `velocity_estimator`. Moved paths must
+  be updated there, and `aux-s3` is in the gate.
+- **M3.** The ESP32-S3 pins today: GPIO 0–48, none at 22–25; reserved 19/20
+  (USB) and 26–37 (flash and PSRAM); UART0 on 43/44 is never a module pin
+  (`core/gpio_policy.hpp`). The S3 board's YAML must reproduce exactly this
+  allowed set, or M3 stops being behaviour-neutral.
+- **M3, M4b2.** The aux model being replaced:
+  - `aux_common::Board` (`aux_controller/common/include/drivelink/aux_common/board.hpp`)
+    with `checkBoard()` and `checkConfigure()`;
+  - HELLO's `PinEntry`/`Capability` (`protocol/include/drivelink/protocol/aux_link/session.hpp`);
+  - `PeripheralKind` (`aux_link/channels.hpp`).
+- **M4.** Where v12 is S3-shaped (checked 2026-12-10):
+  - GET_INFO is in `docs/protocol/core.md` (System, family 1);
+    `device_id` is `std::array<uint8_t, 6>` in
+    `protocol/include/drivelink/protocol/identity_codec.hpp`;
+  - describe walks the whole `defs::kTypeTable` in
+    `core/src/command_service.cpp`, and `tools/gen/descriptor_hash.py`
+    gives one hash for every build;
+  - pins are checked through a `uint64_t` mask in
+    `core/src/layout_validation.cpp` (`checkPins`), and the gpio flag rules
+    are in `tools/gen/model.py` (`GPIO_NONE = 0xFF`);
+  - the loop `core` enum is in `protocol/defs/loop.yaml` and
+    `core/include/core/loop_instance.hpp` (`LoopCore`);
+  - the default link pins 43/44 appear in `protocol/defs/system.yaml` and
+    `host/libdrivelink/include/drivelink/link.hpp`;
+  - some defs descriptions state S3 counts ("MCPWM… at most 6", "PCNT… at
+    most 4");
+  - the diag record's `esp_err i32` is in `docs/protocol/diag.md`, and
+    `docs/protocol/imu.md` refers to it;
+  - OTA: `protocol/include/drivelink/protocol/ota_image.hpp` parses the ESP
+    image (magic `0xE9`, chip id, `esp_app_desc`, ELF SHA) and fixes
+    `kOtaSlotBytes` at 4 MiB; `host/libdrivelink/src/ota.cpp` expects "a
+    complete unsigned ESP32-S3 application .bin"; `docs/protocol/ota.md`
+    defines the running hash as `app_elf_sha256` and the error field as an
+    `esp_err_t`;
+  - when a v13 change touches what the Python HIL reference
+    (`firmware/test/uart_comm/protocol.py`) implements, it changes in the
+    same PR (`protocol/CLAUDE.md`).
+- **M4a.** The bench flashes the S3 through COM3's CH343 with DTR/RTS
+  (`docs/bench.md`), and COM4 is the native USB. Reboot-to-loader enters ROM
+  download mode from firmware; check which port the ROM then serves on and
+  how the bench reconnects afterwards.
+- **M4b1, M4b2.** S3 pools today assign units dynamically at start
+  (`pcnt_pool` `kMaxUnits = 4`, `ledc_pool` 8 channels and 4 timers,
+  `mcpwm_pool` 6 operators). With explicit units they take the layout's
+  choice and check it (D-68). The aux S3 target links the same pools
+  (`aux_controller/targets/esp32s3/CMakeLists.txt`), and the aux picks
+  units today through `kAnyUnit`
+  (`protocol/include/drivelink/protocol/aux_link/channels.hpp`, the aux
+  devkit board files, `configure_check.cpp`): in M4b1 that planner passes
+  its pick to the pools, and M4b2 removes it.
+- **M4c, M5.** The A3 stack gate reads stack marks from COM4 with
+  `diag.stack_log_s` at 1 s (`docs/bench.md`, `host/test/bench/console.py`),
+  and `test_loop_affinity.py` reads placement from the console. Both move to
+  the link in M4c, before M5 removes the console.
+- **M6.** No Arm toolchain, OpenOCD or dfu-util was installed on the PC on
+  2026-12-10, and `vendor/` didn't exist. STM32CubeProgrammer 2.24.0 is
+  installed outside `PATH`
+  (`E:\programs\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe`);
+  `bench_fw.py` takes its location from a setting (D-72). Whichever
+  of M6 and aux Phase 9 lands first adds the toolchain and `vendor/` (D-6).
+  The other builds on it.
+- **M7.** Without a probe, a fault before USB enumerates shows only as the
+  LED code. Write the crash record and blink the code before USB starts.
+- **M7, M9.** The WeAct board entered ROM DFU (`0483:DF11`) with BOOT0 held.
+  Reboot-to-loader needs the H72x system-memory address from AN2606
+  (unverified).
+- **M7.** The detach test disables the board's USB device from the PC
+  (D-73). Whether Windows then stops sending frames, so the board sees a
+  suspend or reset, is unverified: if not, stop and ask.
+- **M8.** HIL design §6 has one main board and one lock today
+  ([HIL design](../hil_automation/design.md)). The inventory change touches
+  `host/test/bench/inventory.py` and its tests.
+- **M9.** Aux Phase 10 also needs a bootloader. Its pure part (image
+  checks, slot state machine) is shared (D-42). Whichever phase comes first
+  writes it.
+- **M10.** Aux Phase 9's F411 timers use the same TIM driver (D-6);
+  whichever phase comes first writes it. The force contract to keep is in
+  `motor_hal/include/esp_motor.hpp` (`forceLow()` holds whatever `write()`
+  does, register writes only, no lock), now with shared timers (D-67).
