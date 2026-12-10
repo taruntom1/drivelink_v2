@@ -1,5 +1,6 @@
 #include "drivelink/config.hpp"
 #include "drivelink/protocol/gen/registry.hpp"
+#include "drivelink/protocol/gen/type_actuator_servo_pwm.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
 #include "test_options.hpp"
 #include <algorithm>
@@ -262,14 +263,38 @@ void verifyFailedServo(Client &client)
     check(!verify.ok() && verify.residual && verify.non_running.size() == 1 &&
           verify.non_running.front().label == "failed-servo" && !verify.new_diagnostics.empty(),
           "verify reports residual, failed instance and new diagnostics");
-    const auto result = applyConfig(client, before, config, patch, {.no_save = true});
+    const auto live = applyConfig(client, before, config, patch);
+    checkApplied(live);
+    check(live.saved && live.verification && live.verification->non_running.empty() &&
+          live.verification->new_diagnostics.empty() && get(client, watchdog) == 500,
+          "an unrelated existing failure allows a live-only apply");
+
+    const auto servo = verify.non_running.front();
+    const Ref speed{servo.type, servo.instance, defs::actuator_servo_pwm::kMaxSpeed};
+    auto touched = overlay();
+    touched.instances = std::map<std::string, InstanceConfig>{
+        {servo.label, {"actuator.servo_pwm", "sensor", {{"max_speed", {10.0, {}}}}}}};
+    const auto result = applyConfig(client, snapshot(client), touched, patch, {.no_save = true});
     checkRefused(result, ConfigApplyStage::Verify, "verification failed");
-    check(result.verification && result.verification->new_diagnostics.empty() &&
-          result.rollback == ConfigRollbackState::Restored && get(client, watchdog) == 200,
-          "live-only no-save verification rolls back");
-    const auto saved = applyConfig(client, snapshot(client), config, patch);
+    check(result.verification && result.verification->non_running.size() == 1 &&
+          result.verification->non_running.front().label == servo.label &&
+          result.rollback == ConfigRollbackState::Restored && get(client, speed) == valueBits(0.0F),
+          "touching an offline instance fails verification and rolls back with no-save");
+
+    auto was_running = snapshot(client);
+    // Simulate a same-boot instance failure between the baseline and reload.
+    was_running.configured.at({servo.type, servo.instance}).instance.state = 0;
+    const auto transition = applyConfig(client, was_running, overlay({{"watchdog_ms", {uint64_t{600}, {}}}}),
+                                        patch, {.no_save = true});
+    checkRefused(transition, ConfigApplyStage::Verify, "verification failed");
+    check(transition.verification && transition.verification->non_running.size() == 1 &&
+          transition.verification->non_running.front().label == servo.label &&
+          transition.rollback == ConfigRollbackState::Restored && get(client, watchdog) == 500,
+          "verification reports an instance that stopped after the baseline");
+
+    const auto saved = applyConfig(client, snapshot(client), touched, patch);
     checkRefused(saved, ConfigApplyStage::Verify, "verification failed");
-    check(saved.saved && saved.rollback == ConfigRollbackState::NotNeeded && get(client, watchdog) == 500,
+    check(saved.saved && saved.rollback == ConfigRollbackState::NotNeeded && get(client, speed) == valueBits(10.0F),
           "verification failure preserves accepted SAVE");
 }
 } // namespace

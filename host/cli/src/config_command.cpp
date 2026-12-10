@@ -181,24 +181,18 @@ std::string leaseMessage(const std::string &holder)
 }
 
 ConfigCommandResult diffFile(Client &client, const DeviceSnapshot &snapshot, const DeviceConfig &config,
-                             const Arguments &args, bool take_lease)
+                             const Arguments &args)
 {
     const auto plan = planConfig(snapshot, config, args.config);
     if (!plan) { return invalid(plan.error()); }
     const auto info = client.info();
-    const Ref rate{defs::system::kTypeId, 0, defs::system::kStatusRateHz};
-    const auto hz = client.get(std::span{&rate, 1}).values.front();
-    if (hz < 1 || hz > 100) { throw Error(ErrorKind::Protocol, "invalid device status rate"); }
-    const auto status = client.waitForFreshStatus(milliseconds((1000 + hz - 1) / hz));
+    const auto status = client.waitForFreshStatusAtDeviceRate();
     std::vector<std::string> guards;
     if (status.arm_state != kDisarmed) { guards.emplace_back("device must be disarmed"); }
     if (info.flags & kSafeMode) { guards.emplace_back("device is in safe mode. Use --allow-safe-mode to override"); }
     if (status.flags & kDirty) { guards.emplace_back("device has unsaved edits. Use --discard-pending to discard them"); }
     if (info.link_trial_ms) { guards.emplace_back("a link trial is active. Confirm it or let it revert"); }
-    if (!take_lease)
-    {
-        if (const auto holder = otherLeaseHolder(client.session())) { guards.push_back(leaseMessage(*holder)); }
-    }
+    if (const auto holder = otherLeaseHolder(client.session())) { guards.push_back(leaseMessage(*holder)); }
     if (client.session().generation() != snapshot.generation)
     {
         throw Error(ErrorKind::Protocol, "device rebooted while computing the config diff");
@@ -398,6 +392,7 @@ ConfigCommandResult runConfig(const std::vector<std::string> &command, const std
                               const SessionOptions &options, bool take_lease, bool json)
 {
     const auto args = parseArguments(command);
+    if (take_lease && args.command != Command::Apply) { usage("--lease only applies to config apply"); }
     DeviceConfig config;
     if (args.command != Command::Export && args.command != Command::Schema)
     {
@@ -420,7 +415,7 @@ ConfigCommandResult runConfig(const std::vector<std::string> &command, const std
         if (!issues.empty()) { return invalid(issues); }
         return {{{"valid", true}}, "Configuration is valid.\n", {}};
     }
-    if (args.command == Command::Diff) { return diffFile(client, *snapshot, config, args, take_lease); }
+    if (args.command == Command::Diff) { return diffFile(client, *snapshot, config, args); }
     if (const auto holder = otherLeaseHolder(session))
     {
         throw Error(ErrorKind::Rejected, leaseMessage(*holder), static_cast<uint8_t>(defs::Result::Busy),

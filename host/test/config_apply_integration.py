@@ -13,7 +13,7 @@ import time
 @contextmanager
 def vdev(args, state, *options, pty=False):
     transport = ['--pty'] if pty else ['--port', '0']
-    with subprocess.Popen([args.vdev, '--state', str(state), *transport, '--test-fast-status', *options],
+    with subprocess.Popen([args.vdev, '--state', str(state), *transport, *options],
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
         lines = queue.Queue()
 

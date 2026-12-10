@@ -182,14 +182,15 @@ struct ConfigApplyResult
     bool ok() const { return !failed_stage; }
 };
 
-// Re-plan an already refreshed snapshot. Set require_running after reboot or
-// when checking a live-only change on the same boot.
+// Re-plan an already refreshed snapshot. Set require_running to check every
+// configured instance, for example after reboot.
 ConfigVerifyResult verifyConfig(const DeviceSnapshot &snapshot, const DeviceConfig &config,
                                 const ConfigOptions &options = {}, bool require_running = false,
                                 std::span<const DiagEntry> previous_diagnostics = {});
 
 // Synchronous, single-caller operation. Supply a current, complete snapshot
 // from this client and coordinate other configuration writers and arming.
+// Live-only verification checks instances that were running or received a write.
 // On an agent connection, the caller must handle the lease before calling.
 ConfigApplyResult applyConfig(Client &client, const DeviceSnapshot &snapshot, const DeviceConfig &config,
                               const ConfigOptions &options = {}, const ConfigApplyOptions &apply_options = {});

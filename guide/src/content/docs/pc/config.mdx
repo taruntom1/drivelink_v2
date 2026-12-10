@@ -31,7 +31,7 @@ Use a YAML file to keep a copy of your device's layout and settings. You need [t
 3. Apply the edit. The CLI reports how many operations ran, whether it saved, and the verification result.
 
    <Aside type="caution" title="Review removals before applying">
-     A full file removes unlisted loops and instances. Renaming a label removes and recreates the entry. Use `--patch` to keep unlisted entries. `--discard-pending` drops unsaved changes already on the board and restores saved live values before applying the file.
+     A full file removes unlisted loops and instances. Renaming a label removes and recreates the entry. Use `--patch` to keep unlisted entries. `--discard-pending` drops unsaved changes already on the board and restores saved live values before planning. If planning fails after this cleanup, those edits stay discarded and the file is unapplied.
    </Aside>
 
    ```sh
@@ -39,7 +39,7 @@ Use a YAML file to keep a copy of your device's layout and settings. You need [t
    drivelink-cli --endpoint serial://COM3 config diff drive.yaml
    ```
 
-   The second diff should show no changes. When applying a layout edit that needs a reboot, you can add `--reboot --wait`. It verifies the same device after it comes back and checks that configured instances are running. Use `--no-save` to stage changes without saving. Save them before rebooting to keep them.
+   The second diff should show no changes. When applying a layout edit that needs a reboot, you can add `--reboot --wait`. It verifies the same device after it comes back and checks that every configured instance is running. For a live-only edit, verification checks instances that were running or received a parameter write. If another agent client holds the lease, `config diff` reports it. Use the global `--lease` option with `config apply` to take the lease. Use `--no-save` to stage changes without saving. Save them before rebooting to keep them.
 
 </Steps>
 

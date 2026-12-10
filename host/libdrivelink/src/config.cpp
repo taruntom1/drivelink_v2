@@ -805,7 +805,8 @@ ConfigLayoutChange layoutChange(const ModelLayout &view, const std::string &labe
 
 bool differentPendingRecord(const Node &node, const ModelInstance &configured)
 {
-    if (node.isNew() || configured.instance.loop != node.before->instance.loop) { return true; }
+    if (node.isNew() || configured.instance.label != node.before->instance.label ||
+        configured.instance.loop != node.before->instance.loop) { return true; }
     // GET_PENDING uses the live values for records with a configured origin.
     return std::ranges::any_of(node.params, [&](const auto &entry) {
         const auto id = entry.first;

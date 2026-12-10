@@ -1,6 +1,7 @@
 #include "drivelink/client.hpp"
 #include "drivelink/protocol/gen/registry.hpp"
 #include "drivelink/protocol/core_codec.hpp"
+#include "drivelink/protocol/gen/type_system.hpp"
 #include "drivelink/protocol/wire_codec.hpp"
 #include <algorithm>
 
@@ -85,6 +86,19 @@ StatusFrame Client::waitForFreshStatus(std::chrono::milliseconds timeout)
 {
     return std::get<StatusFrame>(decodeEvent(m_session.waitForStatusFrame(timeout)));
 }
+StatusFrame Client::waitForFreshStatusAtDeviceRate()
+{
+    using namespace std::chrono_literals;
+    namespace system = protocol::defs::system;
+    const Ref rate{system::kTypeId, 0, system::kStatusRateHz};
+    const auto hz = get(std::span{&rate, 1}).values.front();
+    if (hz < 1 || hz > 100) { throw Error(ErrorKind::Protocol, "invalid device status rate"); }
+    const auto period = std::chrono::milliseconds((1000 + hz - 1) / hz);
+    // At 1 Hz even a single period needs some room beyond the usual cap.
+    const auto cap = std::max(1000ms, period + 250ms);
+    return waitForFreshStatus(std::min(2 * period + 250ms, cap));
+}
+
 Reply Client::accepted(uint8_t family, uint8_t op, std::span<const uint8_t> body)
 {
     auto reply = m_session.requestInGeneration(family, op, body, m_generation);

@@ -75,7 +75,7 @@ See [Configure from a file](/drivelink_v2/pc/config/) for the workflow and edito
 | `config diff` | `FILE [--patch] [--reset-defaults] [--force-device]` | Show changes and apply guards. A valid diff exits 0 even with changes. |
 | `config apply` | `FILE [--patch] [--reset-defaults] [--force-device] [--discard-pending] [--allow-safe-mode] [--no-save \| --reboot [--wait [--wait-timeout-ms N]]]` | Apply and save. `--reboot` only reboots when this apply saves reboot-required changes. `--wait` verifies the rebooted device. The default reconnect window is 15 seconds. |
 
-Full files replace the layout. Use `--patch` to keep unlisted loops and instances. `--discard-pending` discards unsaved layout edits and restores saved live values before planning. Config files exclude `link.*`. Finish any pending serial link change before using `config apply --reboot`.
+Full files replace the layout. Use `--patch` to keep unlisted loops and instances. `--discard-pending` discards unsaved layout edits and restores saved live values before planning. If planning fails after cleanup, those edits stay discarded and the file is unapplied. A live-only apply checks that instances that were running or received a parameter write are running afterward. `--reboot --wait` checks every configured instance after reboot. Through an agent, `config diff` shows the lease guard and `config apply` accepts `--lease`. Config files exclude `link.*`. Finish any pending serial link change before using `config apply --reboot`.
 
 ### System, arming, and safety
 

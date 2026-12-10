@@ -27,6 +27,8 @@ class Client
     // Wait for a status frame received after this call starts, on the current
     // boot. Independent of the event queue and application dispatcher.
     StatusFrame waitForFreshStatus(std::chrono::milliseconds timeout);
+    // Read the live status rate and allow time for frame scheduling delays.
+    StatusFrame waitForFreshStatusAtDeviceRate();
     std::vector<TypeDescriptor> types();
     std::vector<ItemDescriptor> items(uint8_t type);
     std::vector<EnumEntry> enums(uint8_t type, uint16_t item);

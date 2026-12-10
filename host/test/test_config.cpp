@@ -330,6 +330,24 @@ TEST_CASE("declarative configuration orders limit changes and symbolic loop crea
     CHECK(std::get<ConfigWrite>(result->operations[2]).item == defs::system::kLimitsLoops);
 }
 
+TEST_CASE("declarative configuration detects an already pending replacement with matching values")
+{
+    auto device = snapshot();
+    add(device, loop, 0, 255, "control");
+    add(device, motor, 0, 0, "next-drive");
+    device.configured = device.pending;
+    device.configured.at({motor, 0}).instance.label = "old-drive";
+
+    auto config = exportConfig(device, {.pending = true});
+    REQUIRE(config);
+    auto unchanged = planConfig(device, *config);
+    REQUIRE(unchanged);
+    CHECK_FALSE(unchanged->hasChanges());
+
+    config->instances->at("next-drive").params["tune.gain"] = value(3.0);
+    CHECK(issueAt(validateConfig(device, *config), "instances.next-drive.params.tune.gain", "reuses"));
+}
+
 TEST_CASE("declarative configuration checks refs and safely stages replacement")
 {
     auto device = snapshot();

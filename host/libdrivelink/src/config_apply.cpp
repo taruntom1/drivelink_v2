@@ -3,6 +3,7 @@
 #include "drivelink/protocol/gen/type_system.hpp"
 #include <algorithm>
 #include <ranges>
+#include <set>
 #include <tuple>
 
 namespace drivelink
@@ -52,10 +53,7 @@ bool checkState(Client &client, const DeviceSnapshot &snapshot, const ConfigAppl
     {
         guardRefusal("device is in safe mode. Use --allow-safe-mode to override");
     }
-    const Ref rate{defs::system::kTypeId, 0, defs::system::kStatusRateHz};
-    const uint32_t hz = client.get(std::span{&rate, 1}).values.front();
-    if (hz < 1 || hz > 100) { throw Error(ErrorKind::Protocol, "invalid device status rate"); }
-    const auto status = client.waitForFreshStatus(std::chrono::milliseconds((1000 + hz - 1) / hz));
+    const auto status = client.waitForFreshStatusAtDeviceRate();
     detail::requireConfigGeneration(client, snapshot.generation);
     if (status.arm_state != kDisarmed) { guardRefusal("device must be disarmed before applying configuration"); }
     const bool dirty = (status.flags & kStatusDirty) != 0;
@@ -281,6 +279,29 @@ void Executor::rollback()
     }
 }
 
+void verifyLiveInstances(ConfigVerifyResult &result, const DeviceSnapshot &baseline,
+                         const DeviceSnapshot &after, const ConfigPlan &plan)
+{
+    std::set<InstanceKey> written;
+    for (const auto &operation : plan.operations)
+    {
+        const auto *write = std::get_if<ConfigWrite>(&operation);
+        if (write && write->target.type != defs::system::kTypeId && write->target.instance)
+        {
+            written.emplace(write->target.type, *write->target.instance);
+        }
+    }
+    for (const auto &[key, entry] : after.configured)
+    {
+        if (entry.instance.state == kRunning) { continue; }
+        const auto before = baseline.configured.find(key);
+        if (written.contains(key) || (before != baseline.configured.end() && before->second.instance.state == kRunning))
+        {
+            result.non_running.push_back(entry.instance);
+        }
+    }
+}
+
 void reportError(ConfigApplyResult &result, ConfigApplyStage stage, const Error &error)
 {
     result.failed_stage = stage;
@@ -394,8 +415,11 @@ ConfigApplyResult applyConfig(Client &caller, const DeviceSnapshot &snapshot, co
             stage = ConfigApplyStage::Verify;
             const auto after = detail::refreshConfigSnapshot(client, baseline);
             result.pending_reboot = (after.info.flags & kInfoPendingReboot) != 0;
-            result.verification = verifyConfig(after, config, options, plan->hasChanges() && !plan->reboot_required,
-                                               snapshot.diagnostics);
+            result.verification = verifyConfig(after, config, options, false, snapshot.diagnostics);
+            if (plan->hasChanges() && !plan->reboot_required)
+            {
+                verifyLiveInstances(*result.verification, baseline, after, *plan);
+            }
             if (!result.verification->ok()) { guardRefusal("configuration verification failed"); }
         }
         catch (const Error &error)

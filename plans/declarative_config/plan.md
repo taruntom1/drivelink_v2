@@ -51,7 +51,7 @@ The review after the v12 / servo / guide merges from `main` settled:
 | Unsaved edits guard | Refuse (exit 5) when `nvs_dirty` is set (unsaved staged edits or unsaved live edits) unless `--discard-pending`, which sends `DISCARD_PENDING` then `REVERT` before planning. Never silently persist someone else's unsaved edits. |
 | Rollback scope | **All-or-nothing up to `SAVE`.** Any failure before `SAVE` completes (staging, layout ops, live writes, `SET_NAME`, a refused `SAVE`) rolls back with `DISCARD_PENDING` + `REVERT`. If the device was saved-not-rebooted, the rollback report warns that the earlier saved changes still boot from NVS and the pending view shows boot values until a reboot, so reboot before editing again. |
 | Step split | `DC1` splits into `DC1a` (pure model/export/validate/plan) and `DC1b` (apply, guards, rollback, verify, vdev tests). Four PRs: `DC1a`, `DC1b`, `DC2`, `DC3`. |
-| Post-apply verify | After apply (and after `--reboot --wait`), reload and re-plan: residual changes must be zero, every configured instance must be `Running` (after a reboot or for live-only changes), and newly active diag codes are reported. Residual changes or a non-running instance exit 5. |
+| Post-apply verify | Reload and re-plan after apply and after `--reboot --wait`. After a live-only apply, require `Running` for instances that ran at the pre-write baseline or received a parameter write (PR #219 review decision). After reboot, check every configured instance. Residual changes or a failed running-state check exit 5. Report newly active diagnostics. |
 | `config schema` | New subcommand: generate a JSON Schema (draft 2020-12) from the connected device's descriptors for editor autocompletion (VS Code YAML / `yaml-language-server`). |
 | Not chosen | `diff --exit-code`, `export --exclude GLOB` (possible follow-ups). |
 
@@ -172,7 +172,7 @@ layout against the refreshed snapshot after the discard.
 3. Wiring `ref` category and same-loop checks, plus cycle detection on both dependency (`ref`) and tick-order (`ItemFlag::RefTicksAfter`) graphs, plus same-loop `source` cycle detection.
 4. GPIO uniqueness across all desired instances (no pin claimed twice), and no module pin equal to the running or pending `link.tx_pin` / `link.rx_pin` or GPIO 43/44. Board GPIO policy stays authoritative in firmware (`GpioNotAllowed` during staging).
 5. Pending limits sanity (`loops.size() <= effective limits.loops`, `instances.size() <= effective limits.instances`), noting that RAM and board-specific GPIO policy are still authoritatively checked by the firmware during staging.
-6. Device state guards on `apply` (from `GET_INFO` and a **fresh status frame**, since `arm_state` and `nvs_dirty` only travel in the status stream; wait up to one status period, at most 1 s at the minimum 1 Hz rate):
+6. Device state guards on `apply` (from `GET_INFO` and a **fresh status frame**, since `arm_state` and `nvs_dirty` only travel in the status stream; both `diff` and `apply` allow two status periods plus 250 ms, capped at 1 s except for 1 Hz, which allows 1.25 s):
    - Refuse if `arm_state != Disarmed` (exit 5 — never auto-disarm).
    - Refuse if `safe_mode` unless `--allow-safe-mode` (exit 5).
    - Refuse if `nvs_dirty` (unsaved staged or live edits) unless `--discard-pending` (exit 5).
@@ -183,7 +183,7 @@ layout against the refreshed snapshot after the discard.
 ### Deterministic execution order
 The planner produces a typed, inspectable `ConfigPlan` (used by both `diff` and `apply`) split into ordered steps so firmware constraints hold at every intermediate op:
 
-1. **Optional discard:** if `--discard-pending` and `nvs_dirty` is set, send `DISCARD_PENDING` then `REVERT`, reload the snapshot, and re-plan. If `REVERT` returns `NoSavedConfig`, stop before applying or saving the file and report that live edits may remain.
+1. **Optional discard:** if `--discard-pending` and `nvs_dirty` is set, send `DISCARD_PENDING` then `REVERT`, reload the snapshot, and re-plan. If planning fails after cleanup, the earlier edits remain discarded and no changes from the file are applied. If `REVERT` returns `NoSavedConfig`, stop before applying or saving the file and report that live edits may remain.
 2. **Raise `limits.*` (reboot-required system params that increase):** staged first so subsequent `ADD_INSTANCE` calls see the higher pending limits in the same session.
 3. **Clear pins / break references & remove instances:**
    - Unwire refs/sources on kept instances that point to removed/replaced instances (so `REMOVE_INSTANCE` is never blocked by `Referenced`).
@@ -216,7 +216,7 @@ The planner produces a typed, inspectable `ConfigPlan` (used by both `diff` and 
 ### Post-apply verify
 After step 9 (or step 10 with `--wait`), reload the model (`refreshConfigAsync`, or a full reload after a reboot) and run `planConfig` again with the same options:
 - Residual changes must be zero; any residual change is listed and exits 5.
-- Every configured instance must be `Running` after a reboot, and for applies that changed only live params; `Failed`, `Invalid` or `DependencyMissing` exits 5. Without a reboot, staged layout entries are only checked to be present in the pending view.
+- After reboot, every configured instance must be `Running`. For a live-only apply, require `Running` for each instance that was running or received a parameter write. Use the refreshed baseline after any discard. A failed running-state check exits 5. Before reboot, verify staged layout entries in the pending view.
 - Diag entries active after the apply that were not active before are reported (warnings, not a failure). This catches cross-field module checks the descriptors cannot express, such as `actuator.servo_pwm` `min_pulse_us >= max_pulse_us`.
 
 ## CLI surface
@@ -329,7 +329,7 @@ board.
   `SYSTEM` and check release builds.
 - **Status-frame state.** `arm_state` and `nvs_dirty` only travel in the status
   stream; `pending_reboot` and safe mode are also in `GET_INFO` flags. Guards
-  read a fresh status frame (up to 1 s at the minimum status rate).
+  read a fresh status frame (up to 1.25 s at the minimum status rate).
 - **Firmware quirk** (core.md, pending system settings). After `SAVE` then
   `DISCARD_PENDING`, `GET_PENDING` shows the boot values while NVS keeps the
   saved ones and `pending_reboot` stays set. Rollback in the saved-not-rebooted
@@ -381,7 +381,7 @@ board.
 ### Step 3 (`DC3`): `drivelink-cli config` subcommands, integration tests, and docs
 
 - Wire `config export | schema | validate | diff | apply` into `host/cli/src/main.cpp` and `host/cli/src/format.cpp` (readable text + `--json` envelopes; existing CLI golden/replay fixtures untouched). Link `drivelink_config_yaml` only into the CLI.
-- Agent lease preflight (agent client list) before any write; `--lease` takes it first.
+- Agent lease preflight (agent client list) before any write. `config apply` accepts `--lease` and takes the lease first. Read-only config commands reject `--lease` with exit 2.
 - Implement `--reboot` and `--wait` (reconnect over serial, TCP or agent until the device is back, then verify).
 - Integration tests in `host/test/` exercising:
   - Direct vdev (TCP and Linux PTY): `export` → edit → `validate` → `diff` → `apply --reboot --wait` → second `diff` shows zero changes.

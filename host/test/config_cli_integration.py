@@ -10,12 +10,14 @@ import time
 from config_apply_integration import vdev
 
 
-def command(args, endpoint, *words, code=0, json_output=True, timeout_ms=None):
+def command(args, endpoint, *words, code=0, json_output=True, timeout_ms=None, agent_lease=False):
     argv = [args.cli, '--endpoint', endpoint]
     if json_output:
         argv.append('--json')
     if timeout_ms is not None:
         argv.extend(['--timeout-ms', str(timeout_ms)])
+    if agent_lease:
+        argv.extend(['--device', 'config-test', '--token', 'unused', '--lease'])
     process = subprocess.run([*argv, *map(str, words)], capture_output=True, encoding='utf-8', timeout=23)
     assert process.returncode == code, (words, code, process.returncode, process.stdout, process.stderr)
     if not json_output:
@@ -128,6 +130,17 @@ def guard_workflow(run, root):
     result = run('config', 'apply', config, '--patch', '--discard-pending')['data']
     assert result['discarded_pending'] and result['saved'] and setting(run) == 123, result
 
+    run('add', 5, 'discard-me')
+    run('set', '0:0:4=600')
+    file(config, system={'watchdog_ms': 456},
+         instances={'new-servo': {'type': 'actuator.servo_pwm', 'loop': 'discard-me'}})
+    assert run('config', 'diff', config, '--patch')['data']['has_changes']
+    failure = run('config', 'apply', config, '--patch', '--discard-pending', code=2)['data']
+    assert failure['discarded_pending'] and failure['completed_operations'] == 0 and not failure['saved'], failure
+    assert any(issue['path'] == 'instances.new-servo.loop' for issue in failure['issues']), failure
+    assert setting(run) == 123
+    assert all(entry['label'] not in ('discard-me', 'new-servo') for entry in run('instances', 'pending')['data'])
+
     file(config, device={'id': '000000000001'}, system={'watchdog_ms': 456})
     run('config', 'validate', config, '--patch')
     run('config', 'diff', config, '--patch', code=2)
@@ -160,6 +173,55 @@ def guard_workflow(run, root):
     assert run('info')['data']['link_trial_ms'] > 0
     assert 'link-confirm' in run('config', 'apply', config, '--patch', '--reboot', code=5)['error']
     assert setting(run) == 456 and setting(run, '0:0:16') == 4
+
+
+def status_rates(run, root):
+    path = root / 'status-rate.json'
+    for rate, watchdog in ((1, 250), (100, 300)):
+        run('set', f'0:0:3={rate}')
+        run('save')
+        # The first frame can still be scheduled at the old cadence.
+        run('status', json_output=False)
+        file(path, system={'watchdog_ms': watchdog})
+        assert run('config', 'diff', path, '--patch')['data']['has_changes']
+        applied = run('config', 'apply', path, '--patch')['data']
+        assert applied['saved'] and applied['completed_operations'] == 1, applied
+        assert setting(run) == watchdog
+
+
+def pending_replacement(run, root):
+    path = file(root / 'pending-replacement.json',
+                instances={'old-drive': {'type': 'actuator.mock', 'loop': 'control'}})
+    run('config', 'apply', path, '--patch', '--reboot', '--wait')
+    original = next(entry for entry in run('instances')['data'] if entry['label'] == 'old-drive')
+    instance = original['instance']
+    run('remove', 112, instance)
+    run('add', 112, 'next-drive', original['loop'])
+    run('save')
+    replacement = next(entry for entry in run('instances', 'pending')['data'] if entry['label'] == 'next-drive')
+    assert replacement['instance'] == instance, replacement
+    gain = f'112:{instance}:2'
+    assert setting(run, gain) == 10
+    assert run('get-pending', gain)['data']['typed_values'] == [10]
+
+    file(path, instances={'next-drive': {'type': 'actuator.mock', 'loop': 'control', 'params': {'gain': 35}}})
+    for verb in ('validate', 'diff', 'apply'):
+        rejected = run('config', verb, path, '--patch', code=2)['data']
+        assert any(issue['path'] == 'instances.next-drive.params.gain' and 'reuses' in issue['message']
+                   for issue in rejected['issues']), rejected
+        if verb == 'apply':
+            assert rejected['completed_operations'] == 0 and not rejected['saved'], rejected
+    assert setting(run, gain) == 10
+    assert run('get-pending', gain)['data']['typed_values'] == [10]
+
+
+def verify_reboot_failure(run, root):
+    config = file(root / 'reboot-failure.json',
+                  instances={'failed-servo': {'type': 'actuator.servo_pwm', 'loop': 'sensor'}})
+    failed = run('config', 'apply', config, '--patch', '--reboot', '--wait', code=5)['data']
+    assert failed['saved'] and failed['rebooted'], failed
+    non_running = failed['post_reboot_verification']['non_running']
+    assert [entry['label'] for entry in non_running] == ['failed-servo'], failed
 
 
 def reboot_timeout(run, root, control):
@@ -195,11 +257,17 @@ def main():
         assert '--no-save and --reboot' in rejected['error'], rejected
         for flags in [('--wait',), ('--reboot', '--wait-timeout-ms', '3'), ('--patch', '--patch')]:
             command(args, unused, 'config', 'apply', root / 'missing.yaml', *flags, code=2)
+        for verb in ('export', 'schema', 'validate', 'diff'):
+            rejected = command(args, unused, 'config', verb, root / 'missing.yaml', agent_lease=True, code=2)
+            assert '--lease only applies to config apply' in rejected['error'], rejected
         for transport in (False, True) if sys.platform.startswith('linux') else (False,):
             with vdev(args, root / ('pty' if transport else 'layout'), pty=transport) as endpoint:
                 layout_workflow(lambda *words, **kw: command(args, endpoint, *words, **kw), root)
         with vdev(args, root / 'guards', '--link-trial-ms', '15000') as endpoint:
             guard_workflow(lambda *words, **kw: command(args, endpoint, *words, **kw), root)
+        for workflow in (status_rates, pending_replacement, verify_reboot_failure):
+            with vdev(args, root / workflow.__name__) as endpoint:
+                workflow(lambda *words, **kw: command(args, endpoint, *words, **kw), root)
         control = root / 'control.txt'
         with vdev(args, root / 'timeout', '--scenario-file', str(control)) as endpoint:
             reboot_timeout(lambda *words, **kw: command(args, endpoint, *words, **kw), root, control)

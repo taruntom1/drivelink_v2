@@ -125,6 +125,39 @@ TEST_CASE("fresh status ignores a queued frame and leaves the event queue intact
     CHECK(queued.type == 0x80);
 }
 
+TEST_CASE("status wait at the device rate allows a late fresh frame")
+{
+    bool send_status = true;
+    SUBCASE("a late frame is accepted") { send_status = true; }
+    SUBCASE("a missing frame still times out") { send_status = false; }
+    FakeDevice device([send_status](Socket &socket) {
+        const auto request = readFrame(socket);
+        answer(socket, request, {1, 100, 0, 0, 0}); // One value, status rate 100 Hz.
+        if (send_status)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(70));
+            Bytes status(19, 0);
+            status.front() = protocol::core_wire::kVersion;
+            sendFrame(socket, 0x80, status);
+        }
+        std::array<uint8_t, 1> byte{};
+        asio::error_code error;
+        CHECK(socket.read_some(asio::buffer(byte), error) == 0);
+    });
+    Session session(device.endpoint(), testOptions());
+    Client client(session);
+    if (send_status) { CHECK(client.waitForFreshStatusAtDeviceRate().arm_state == 0); }
+    else
+    {
+        try
+        {
+            client.waitForFreshStatusAtDeviceRate();
+            FAIL("accepted an absent status frame");
+        }
+        catch (const Error &error) { CHECK(error.kind == ErrorKind::Timeout); }
+    }
+}
+
 TEST_CASE("config apply splits SET at the payload cap and stops on an uncertain reply")
 {
     bool malformed = false;

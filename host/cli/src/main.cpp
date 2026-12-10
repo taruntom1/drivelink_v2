@@ -87,6 +87,7 @@ The token may come from DRIVELINK_AGENT_TOKEN; --client-name defaults to driveli
 --lease takes the device's control lease (preempting a holder) before the command; it
 ends when this process exits, and the agent then disarms the device and clears this
 client's command groups. Exclusive operations (arm, save, reboot, ...) need the lease.
+Among config commands, only config apply accepts --lease.
 Exit: 0 success, 1 internal, 2 usage, 3 connection, 4 timeout, 5 rejection, 6 protocol.
 )";
 [[noreturn]] void usage(const std::string &message)
