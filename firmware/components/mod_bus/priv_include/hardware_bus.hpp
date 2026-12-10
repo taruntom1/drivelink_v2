@@ -2,7 +2,6 @@
 
 #include "core/instance.hpp"
 #include "core_os/diag_sink.hpp"
-#include "driver/gpio.h"
 #include "hardware_bus_logic.hpp"
 
 namespace mod_bus {
@@ -66,49 +65,6 @@ private:
     uint8_t m_instance = 0;
     bool m_over = false;
     bool m_fault = false;
-};
-
-class Boot0 {
-public:
-    Boot0() = default;
-    ~Boot0() { reset(); }
-    Boot0(const Boot0 &) = delete;
-    Boot0 &operator=(const Boot0 &) = delete;
-
-    void reset()
-    {
-        if (m_pin != GPIO_NUM_NC) {
-            (void)gpio_reset_pin(m_pin);
-            m_pin = GPIO_NUM_NC;
-        }
-    }
-
-    esp_err_t holdLow(uint8_t pin)
-    {
-        if (pin == core::defs::kNoGpio) {
-            return ESP_OK;
-        }
-        if (!GPIO_IS_VALID_OUTPUT_GPIO(pin)) {
-            return ESP_ERR_INVALID_ARG;
-        }
-        // Load the output latch before enabling the output.
-        m_pin = static_cast<gpio_num_t>(pin);
-        esp_err_t err = gpio_set_level(m_pin, 0);
-        if (err == ESP_OK) {
-            const gpio_config_t config{
-                .pin_bit_mask = uint64_t{1} << pin,
-                .mode = GPIO_MODE_OUTPUT,
-                .pull_up_en = GPIO_PULLUP_DISABLE,
-                .pull_down_en = GPIO_PULLDOWN_DISABLE,
-                .intr_type = GPIO_INTR_DISABLE,
-            };
-            err = gpio_config(&config);
-        }
-        return err;
-    }
-
-private:
-    gpio_num_t m_pin = GPIO_NUM_NC;
 };
 
 } // namespace mod_bus

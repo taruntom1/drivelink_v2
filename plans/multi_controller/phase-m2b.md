@@ -1,6 +1,6 @@
 # M2b — ESP32-S3 platform split
 
-Next: Extract the SPI and I2C master interfaces and migrate their clients.
+Next: Relocate the HALs and remaining module backends.
 
 M2a merged in [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226).
 M2b keeps v12 wire behavior, ESP32-S3 timing, diagnostics and safety rules.
@@ -19,10 +19,10 @@ moves. Difficulty 7, importance 9.
 
 ## Checklist
 
-- [ ] Extract the bus interfaces. Keep shared bus policy in `mod_bus`, move
+- [x] Extract the bus interfaces. Keep shared bus policy in `mod_bus`, move
   SDK calls into the ESP-IDF platform and migrate the BNO055 adapter. Preserve
   port claims, diagnostics, bounded I2C recovery and SPI DMA retirement.
-  Run the native bus and IMU regressions.
+  Native bus and IMU regressions and `fw-s3` passed on Windows.
 - [ ] Relocate the three HALs and module backends into `platforms/esp_idf`,
   preserving component names. Update main and aux project discovery and
   build both aux board variants.

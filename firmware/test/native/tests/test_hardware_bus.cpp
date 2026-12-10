@@ -3,6 +3,7 @@
 #include <array>
 #include <vector>
 
+#include "bus_master/spi_transfer.hpp"
 #include "core/ram_estimate.hpp"
 #include "core/registry.hpp"
 #include "drivelink/protocol/gen/type_bus_i2c.hpp"
@@ -116,12 +117,12 @@ TEST_CASE("The bus overload latch clears only after consecutive in-budget ticks"
 TEST_CASE("SPI CS timestamps require one in-transaction edge, including across wrap")
 {
     constexpr int64_t wrap = int64_t{1} << 32U;
-    CHECK(mod_bus::spiEdgeTime(11, 12, 110, 100, 130) == 110);
-    CHECK_FALSE(mod_bus::spiEdgeTime(11, 11, 110, 100, 130));
-    CHECK_FALSE(mod_bus::spiEdgeTime(11, 13, 110, 100, 130));
-    CHECK_FALSE(mod_bus::spiEdgeTime(11, 12, 99, 100, 130));
-    CHECK_FALSE(mod_bus::spiEdgeTime(11, 12, 1, 0, wrap + 5));
-    CHECK(mod_bus::spiEdgeTime(UINT32_MAX, 0, UINT32_MAX - 2, wrap - 8, wrap + 9) == wrap - 3);
+    CHECK(bus_master::spiEdgeTime(11, 12, 110, 100, 130) == 110);
+    CHECK_FALSE(bus_master::spiEdgeTime(11, 11, 110, 100, 130));
+    CHECK_FALSE(bus_master::spiEdgeTime(11, 13, 110, 100, 130));
+    CHECK_FALSE(bus_master::spiEdgeTime(11, 12, 99, 100, 130));
+    CHECK_FALSE(bus_master::spiEdgeTime(11, 12, 1, 0, wrap + 5));
+    CHECK(bus_master::spiEdgeTime(UINT32_MAX, 0, UINT32_MAX - 2, wrap - 8, wrap + 9) == wrap - 3);
 }
 
 TEST_CASE("SPI teardown retains DMA storage until the driver relinquishes it")
@@ -133,12 +134,12 @@ TEST_CASE("SPI teardown retains DMA storage until the driver relinquishes it")
     Slot *owned_by_driver = slot.get();
     unsigned removals = 0;
     const auto remove = [&] { ++removals; return true; };
-    CHECK_FALSE(mod_bus::retireSpiDevice(slot, true, [] { return false; }, remove));
+    CHECK_FALSE(bus_master::retireSpiDevice(slot, true, [] { return false; }, remove));
     CHECK_FALSE(slot);
     CHECK(removals == 0);
     slot.reset(owned_by_driver); // the fake driver eventually relinquishes it
     CHECK(slot->dma[0] == 7);
-    CHECK(mod_bus::retireSpiDevice(slot, true, [] { return true; }, remove));
+    CHECK(bus_master::retireSpiDevice(slot, true, [] { return true; }, remove));
     CHECK(slot);
     CHECK(removals == 1);
 }
@@ -176,12 +177,12 @@ TEST_CASE("I2C recovery owns the clear and re-open sequence across retries")
 {
     mod_bus::I2cRecovery recovery;
     FakeI2c driver;
-    recovery.requestClear(mod_bus::kSdaLow);
-    driver.clear = {-1, mod_bus::kSdaLow};
+    recovery.requestClear(bus_master::kSdaLow);
+    driver.clear = {-1, bus_master::kSdaLow};
     const auto held = recovery.service(10, 1000, driver);
     CHECK(held.clocked);
-    CHECK(held.before == mod_bus::kSdaLow);
-    CHECK(held.clear.low == mod_bus::kSdaLow);
+    CHECK(held.before == bus_master::kSdaLow);
+    CHECK(held.clear.low == bus_master::kSdaLow);
     CHECK_FALSE(held.reopened);
     CHECK(recovery.blocked());
     CHECK_FALSE(recovery.service(11, 1000, driver).clocked);
@@ -204,19 +205,19 @@ TEST_CASE("Open-drain clear clocks a target free and bounds either held line")
 {
     FakeClearPins pins;
     SUBCASE("target releases SDA") {
-        CHECK(mod_bus::clockI2cClear(pins));
+        CHECK(bus_master::clockI2cClear(pins));
         CHECK(pins.pulses == 3);
         CHECK(pins.stops == 1);
     }
     SUBCASE("SDA stays low") {
         pins.release_after = 10;
-        CHECK_FALSE(mod_bus::clockI2cClear(pins));
+        CHECK_FALSE(bus_master::clockI2cClear(pins));
         CHECK(pins.pulses == 9);
         CHECK(pins.stops == 0);
     }
     SUBCASE("SCL stays low") {
         pins.hold_scl = true;
-        CHECK_FALSE(mod_bus::clockI2cClear(pins));
+        CHECK_FALSE(bus_master::clockI2cClear(pins));
         CHECK(pins.waited_us == 100);
         CHECK(pins.stops == 0);
     }

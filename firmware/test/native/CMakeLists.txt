@@ -190,10 +190,11 @@ add_subdirectory(${COMPONENTS_DIR}/rtos_util ${CMAKE_CURRENT_BINARY_DIR}/rtos_ut
 target_compile_options(drivelink_rtos_util PRIVATE -Wall -Wextra -Werror)
 add_subdirectory(${COMPONENTS_DIR}/link ${CMAKE_CURRENT_BINARY_DIR}/link)
 target_compile_options(drivelink_link PRIVATE -Wall -Wextra -Werror)
+add_subdirectory(${COMPONENTS_DIR}/bus_master ${CMAKE_CURRENT_BINARY_DIR}/bus_master)
 
 add_executable(native_tests ${TEST_SOURCES} ${CORE_SOURCES} ${FIRMWARE_SOURCES} ${GEN_FIXTURE_HEADERS})
 target_link_libraries(native_tests PRIVATE drivelink::protocol drivelink::aux_test_support
-    drivelink_link drivelink_rtos_util Threads::Threads)
+    drivelink_bus_master drivelink_link drivelink_rtos_util Threads::Threads)
 
 target_include_directories(native_tests PRIVATE
     shim
