@@ -2069,14 +2069,12 @@ closed-loop disarmed checks pending.
   - The Arm toolchain and `vendor/` (committed untouched with
     `vendor/MANIFEST`) are added by whichever of this phase and
     multi-controller M6 lands first; the other builds on them.
-  - The F411 board data is YAML in `hwcaps/boards/`, its MCU table is
-    generated from ST's open pin data, and `aux_common` uses `hwcaps` for
-    its board model.
-  - Multi-controller M4b2 changes the aux HELLO to name the board id and
-    the `hwcaps` table hash instead of carrying a pin table, and CONFIGURE
-    records to carry explicit units (`kAnyUnit` goes), with one aux link
-    version bump; this phase builds on that. The F411 board files name
-    their units.
+  - The F411 board data is YAML in `hwcaps/defs/boards/`, using the MCU
+    table generated from ST's open pin data. The target sets
+    `aux_common::Board::hardware` to the generated table.
+  - Build on aux link v3 from M4b2. HELLO reports the table's board ID and
+    CRC-32. CONFIGURE carries explicit timer units for the motor, encoder
+    and servo. The F411 sends 0xFF in the servo's LEDC timer field.
   - Shared timers on the F411 follow the interrupt-masked force rule of
     multi-controller D-67.
   - Check names stay `aux-f411`.

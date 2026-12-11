@@ -423,16 +423,15 @@ ESP-IDF backends and record the firmware revision and evidence in the
 | I2C held line | Aux Phase 12 / HIL Phase E | Hold SDA and SCL separately. Each raises the bus fault and triggers bounded clear attempts. After release, the controller reopens, reattaches its peers and resumes cyclic traffic. Capture the clear waveform and record recovery and reopen counts. |
 | BNO055 samples and shared port claim | Next physical BNO055 session, using the [BNO055 setup](#bno055-and-gui-calibration) | Receive fresh, finite NDOF samples. Configure the aux I2C bus first and the IMU second on the same controller port with distinct GPIO pairs. The IMU refuses to start and reports the port and the aux bus's type and instance. Release the aux bus's claim and verify the IMU starts and samples again. |
 
-### M4b1 explicit units on the aux pair
+### M4b2 aux link v3 on the devkit pair
 
-**Status.** Deferred to M4b2, whose gate runs the same two-devkit smoke.
-M4b1's S3 pools take only the units they are given, and the aux S3 target
-passes its planner's `unit` and `freq_slot` (`s3_hal.cpp`). `aux-native` and
-`aux-s3` pass, but the aux devkit (COM5) was not connected on 2026-12-11.
+**Status.** Deferred to M4 promote. COM5 was absent on 2026-12-11
+during M4b2 validation. Use matching v3 main and aux images, with the
+driver supply off and the outputs unloaded.
 
 | Check | When | Pass evidence |
 |---|---|---|
-| Two-devkit steady, reset and servo cases, disarmed | M4b2 bench gate, with the [Phase 7 setup](../docs/bench.md#auxiliary-controller-phase-7) | The aux starts its full devkit CONFIGURE (motor, encoder, two servos) on the units its planner picks: 10,000 clean SPI exchanges at 10 MHz / 1 kHz, a disarmed reset that recovers cyclic, and servo pulses on the unloaded pads, with more than 1 KiB free on both aux stacks. |
+| Two-devkit steady, reset and servo cases, disarmed | M4 promote, with the [Phase 7 setup](../docs/bench.md#auxiliary-controller-phase-7) | SPI and I2C each report the matching board ID and table CRC-32 and start the requested explicit units. Verify 10,000 clean exchanges (SPI 10 MHz at 1 kHz and matched jumper I2C 100 kHz at 50 Hz), a disarmed reset that recovers cyclic, expected servo pulses on the unloaded pads and more than 1 KiB free on both aux task stacks. |
 
 ### Aux equipment-dependent follow-up
 
