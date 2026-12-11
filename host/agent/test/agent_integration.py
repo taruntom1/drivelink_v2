@@ -1565,7 +1565,8 @@ def scenario_S_aux_layout(ctx):
         prefix = f'{cascade}:{pid}'
         pins = dict(node=(link << 8) | node, pwm_pin=1, dir_pin=2, pin_a=3, pin_b=4, motor_unit=0, encoder_unit=0)
         run('set', f'{link}:{node}:1={(bus_sim << 8) | bus}', f'{servo}:{arm}:14={(link << 8) | node}',
-            f'{servo}:{arm}:1=5', *(f'{prefix}:{items[name]}={value}' for name, value in pins.items()))
+            f'{servo}:{arm}:1=5', f'{servo}:{arm}:15=0', f'{servo}:{arm}:16=0',
+            *(f'{prefix}:{items[name]}={value}' for name, value in pins.items()))
         run('save')
         run('reboot')
         # The node raises LinkDown at start and clears it once the link is

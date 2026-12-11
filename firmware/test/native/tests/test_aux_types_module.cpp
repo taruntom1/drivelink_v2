@@ -279,7 +279,7 @@ bool active(defs::diag::Code code, uint8_t instance = 0)
     auto &table = core_os::native::diagTable();
     const auto slot = table.resolve(code.slot, instance);
     if (slot >= diag::detail::kRuntimeSlots) {
-        return code.disarms ? core_os::diagDisarmsActive() : core_os::diagBlocksArm();
+        return table.safetyOverflowActive(code, instance);
     }
     return (table.read(slot).state & diag::protocol::kStateActive) != 0;
 }

@@ -1185,10 +1185,11 @@ private slots:
             const auto bus=client.add(busType,"bus",0).instance;
             const auto node=client.add(nodeType,"node",0).instance;
             drive=client.add(type,"aux_drive",0).instance;
-            const std::array<Ref,8> setup{{{busType,bus,1},{nodeType,node,1},{nodeType,node,2},
+            const std::array<Ref,10> setup{{{busType,bus,1},{nodeType,node,1},{nodeType,node,2},
                 {type,drive,aux::kNode},{type,drive,aux::kPwmPin},{type,drive,aux::kDirPin},
-                {type,drive,aux::kPinA},{type,drive,aux::kPinB}}};
-            const std::array<uint32_t,8> values{{2,uint32_t(busType)<<8|bus,8,uint32_t(nodeType)<<8|node,1,2,3,4}};
+                {type,drive,aux::kPinA},{type,drive,aux::kPinB},
+                {type,drive,aux::kMotorUnit},{type,drive,aux::kEncoderUnit}}};
+            const std::array<uint32_t,10> values{{2,uint32_t(busType)<<8|bus,8,uint32_t(nodeType)<<8|node,1,2,3,4,0,0}};
             client.set(setup,values);
             const std::array<Ref,1> loopRate{{{5,0,1}}};
             const std::array<Ref,1> nodeTimeout{{{nodeType,node,4}}};

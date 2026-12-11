@@ -173,6 +173,19 @@ public:
         }
     }
     void resetSafetyOverflow() { for (auto &word : m_overflow) { word.store(0); } }
+    bool safetyOverflowActive(Code code, uint8_t instance) const
+    {
+        size_t index = 0;
+        for (const auto &meta : kCodeTable) {
+            if (!meta.clears || !(meta.blocks_arm || meta.disarms)) { continue; }
+            if (meta.slot == code.slot) {
+                const uint32_t bit = uint32_t{1} << (instance % 32);
+                return (m_overflow[index * 8 + instance / 32].load(std::memory_order_acquire) & bit) != 0U;
+            }
+            ++index;
+        }
+        return false;
+    }
 private:
     std::array<std::atomic<uint32_t>,kRuntimeSlots> m_keys{};
     std::array<std::atomic<uint32_t>,kRuntimeSlots> m_dirty{};
