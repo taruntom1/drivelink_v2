@@ -518,8 +518,4 @@ The Phase A2 pytest bench run on COM3 (`5B5E053328`) verified the same
 firmware and disarmed 1,000/100 Hz loops-only layout after cleanup; COM4 and
 COM5 were absent during the A2 run. See the [hardware log](hardware-log.md).
 
-A WeAct MiniSTM32H723 (STM32H723VGT6) is on the bench for multi-controller
-support ([roadmap](multi_controller/roadmap.md)). On 2026-12-10 it was
-connected over USB and enumerated in ROM DFU as `0483:DF11` ("STM32
-Bootloader"). Nothing has been flashed to it for DriveLink and nothing is
-wired to it. The S3 boards were not attached at that moment.
+A WeAct MiniSTM32H723 V1.2 (STM32H723VGT6, Device ID `0x483`, SN `357334493035`) is on the bench for multi-controller support ([roadmap](multi_controller/roadmap.md)). On 2026-12-11, M6 (`88f6e0d`) read default option bytes (`RDP=0xAA`, `TCM_AXI_SHARED=0x0`, `IWDG1_SW=0x1`, `BOOT_CM7_ADD0=0x8000000`), flashed `drivelink_h723_loader` (`0x08000000`) and `drivelink_h723_app` (`0x08020000`) via ROM USB DFU (`tools/bench_fw.py h723`), verified all 7 bring-up checks (`LoaderNoValidApp` 2 blinks, `NRST` and `-s 0x08000000` boot paths, USB power-cycle POR/BOR SRAM4 guard, K1 `UDF #0` 7 blinks + `NRST` recovery, and K1 `>= 2 s` software jump to `0x1FF09800` staying in DFU past ~4 s IWDG), and left the board bare running the healthy `1 Hz` heartbeat app. See [hardware-log.md](hardware-log.md).

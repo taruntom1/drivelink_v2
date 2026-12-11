@@ -553,9 +553,10 @@ gate and dependencies, and the workflow; progress in
     the LED, the keys, and the pins the LCD, TF card and camera use~~
     (checked in M3b against schematic V1.2, see
     [phase-m3b.md](phase-m3b.md));
-  - AN2606: the H72x ROM bootloader interfaces (USB DFU, USART, I2C, SPI,
+  - ~~AN2606: the H72x ROM bootloader interfaces (USB DFU, USART, I2C, SPI,
     FDCAN), the system-memory address (`0x1FF09800`, Pattern 10, 16 KB RAM from
-    `0x24000000`) for reboot-to-loader, and its pins (confirmed on hardware in M6);
+    `0x24000000`) for reboot-to-loader, and its pins~~ (confirmed on hardware
+    in M6 via software DFU jump + USB1 enumeration + `-s 0x08000000`);
   - ~~the H723 pins pulled or driven at reset;~~ (M6: DS13313 / RM0468 / AN5419:
     `PA13`/`PA15`/`PB4` pull-up, `PA14` pull-down, `PB3` floating, `NRST` weak
     pull-up, `BOOT0` external pull-down on WeAct V1.2, all other GPIOs analog/High-Z.)
@@ -568,7 +569,7 @@ gate and dependencies, and the workflow; progress in
     BSD-3-Clause in `vendor/MANIFEST` and H723 notices; H723VG pin table in `hwcaps`.)
   - which `debugprobe` releases support RP2350 boards;
   - RM0468: OCxM is not preloaded on general-purpose timers, and CCPC stays
-    off on advanced timers (D-67, M10); a system reset stops a
-    software-started IWDG (D-71, RM0468 §50, confirmed on hardware in M6);
+    off on advanced timers (D-67, M10); ~~a system reset stops a
+    software-started IWDG (D-71, RM0468 §50, confirmed on hardware in M6);~~
   - whether disabling the board's USB device with `pnputil` makes the board
     see a suspend or bus reset (D-73, M7).
