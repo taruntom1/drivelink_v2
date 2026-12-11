@@ -113,26 +113,6 @@ Flickable {
         }
 
         Card {
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignTop
-            title: qsTr("System diagnostics")
-            actions: DLButton {
-                text: qsTr("Read diagnostics")
-                enabled: page.backend.ready
-                onClicked: page.backend.readSystemDiagnostics()
-            }
-            InfoRow { visible: page.crashSummary !== ""; label: qsTr("Last crash"); value: page.crashSummary }
-            Repeater {
-                model: page.diagnosticTasks
-                InfoRow {
-                    required property var modelData
-                    label: modelData.name
-                    value: modelData.detail
-                }
-            }
-        }
-
-        Card {
             objectName: "armCard"
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
@@ -495,6 +475,27 @@ Flickable {
             }
             InfoRow { label: qsTr("max payload"); value: (page.backend.info.maxPayload || 0) + " bytes" }
             InfoRow { label: qsTr("capture memory"); value: Math.round((page.backend.info.captureCapacity || 0) / 1024) + " KiB" }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            Layout.columnSpan: grid.columns
+            Layout.alignment: Qt.AlignTop
+            title: qsTr("System diagnostics")
+            actions: DLButton {
+                text: qsTr("Read diagnostics")
+                enabled: page.backend.ready
+                onClicked: page.backend.readSystemDiagnostics()
+            }
+            InfoRow { visible: page.crashSummary !== ""; label: qsTr("Last crash"); value: page.crashSummary }
+            Repeater {
+                model: page.diagnosticTasks
+                InfoRow {
+                    required property var modelData
+                    label: modelData.name
+                    value: modelData.detail
+                }
+            }
         }
     }
 }

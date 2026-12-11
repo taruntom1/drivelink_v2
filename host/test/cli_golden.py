@@ -14,7 +14,7 @@ COMMANDS = [
     ['info'], ['types'], ['items', '0'], ['items', '5'], ['items', '112'],
     ['enums', '5', '4'], ['codes'], ['instances'], ['instances', 'pending'],
     ['groups'], ['get', '0:0:4'], ['capture-status'], ['testgen-status', '0'],
-    ['ota-status'], ['diag-info'], ['diag-entries'], ['diag-clear'],
+    ['ota-status'], ['task-stats'], ['crash-record'], ['diag-info'], ['diag-entries'], ['diag-clear'],
     ['add', '112', 'golden'], ['instances', 'pending'], ['label', '112', '0', 'renamed'],
     ['remove', '112', '0'], ['discard'], ['revert'], ['disarm'],
     ['set', '0:0:4=200'], ['get', '0:0:4'],

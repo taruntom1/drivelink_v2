@@ -193,6 +193,7 @@ TEST_CASE("SDK OTA honors reduced payload limits including batch acknowledgement
 TEST_CASE("OTA image description reads the app descriptor and both digests") {
     auto bytes=otaFixture(4096,9);
     std::copy_n("1.2.3-rc",9,bytes.data()+48);std::copy_n("drivelink_v2",13,bytes.data()+80);
+    std::copy_n(bytes.data()+48,32,bytes.data()+304);
     std::copy_n("12:00:00",9,bytes.data()+112);std::copy_n("Nov 17 2026",12,bytes.data()+128);
     // Re-seal the edited descriptor: checksum over the segment, then the appended SHA.
     const size_t end=bytes.size()-32;uint8_t checksum=0xef;
