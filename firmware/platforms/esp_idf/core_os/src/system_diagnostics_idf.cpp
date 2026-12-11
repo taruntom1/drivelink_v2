@@ -43,8 +43,10 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t *info)
     retained_checksum = 0;
     const auto *frame = static_cast<const XtExcFrame *>(info->frame);
     retained.pc = frame ? reinterpret_cast<uintptr_t>(esp_cpu_pc_to_addr(frame->pc)) : 0;
-    retained.cause = frame ? frame->exccause : 0;
-    retained.address = frame ? frame->excvaddr : 0;
+    // The watchdog and explicit abort paths need not supply exception registers.
+    const bool exception = frame && info->exception == PANIC_EXCEPTION_FAULT && !info->pseudo_excause && !g_panic_abort;
+    retained.cause = exception ? frame->exccause : 0;
+    retained.address = exception ? frame->excvaddr : 0;
     retained.cpu = static_cast<uint32_t>(info->core);
     for (size_t i=0;i<sizeof(running_elf);++i) { retained.elf[i] = running_elf[i]; }
     const auto task = xTaskGetCurrentTaskHandle();

@@ -157,6 +157,7 @@ def main():
                 state(c,0)
                 record = decode_crash_record(c.request(1, 14))
                 assert record['kind'] == 2 and record['pc'] and int(record['elf_sha256'], 16), record
+                assert not record['cause'] and not record['address'], record
                 print('PASS Task WDT reboot and crash record over the link', record, flush=True)
             else:
                 c.request(1, 3, msg_type=0x03)
@@ -165,6 +166,7 @@ def main():
                 c.connect()
                 record = decode_crash_record(c.request(1, 14))
                 assert record['kind'] == 1 and record['pc'] and int(record['elf_sha256'], 16), record
+                assert not record['cause'] and not record['address'], record
                 print('PASS guarded panic and crash record over the link', record, flush=True)
         else:
             c.request(1,253,struct.pack('<BH',control['id'],10),accepted=(1,))

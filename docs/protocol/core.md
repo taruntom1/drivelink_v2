@@ -112,6 +112,7 @@ cpu u8 | pc u32 | cause u32 | fault_address u32 | crashed_elf_sha256[32] | task_
 
 The task name is zero-padded when shorter than 16 bytes and all zero when
 unavailable. S3 reset reasons and fault fields come from ESP-IDF and Xtensa.
+The S3 reports zero for the cause and fault address of watchdogs and explicit aborts.
 The bounded record is retained across a panic reboot and served from the boot
 snapshot. A later reset without a captured fault returns a reset reason alone.
 Use the crashed ELF SHA-256 to select the ELF for address decoding.
