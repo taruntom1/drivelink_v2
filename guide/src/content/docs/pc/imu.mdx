@@ -24,7 +24,7 @@ You need the Adafruit BNO055 breakout, a drive layout, and the app connected. Ke
 
 2. In **Layout**, choose **Add → Instance**. Select `imu.bno055`, label it `imu`, and choose the sensor loop. It should appear as a pending instance on that loop.
 
-3. In **Params**, set `sda_pin` to `8`, `scl_pin` to `9`, and check that `address` is `40` (hexadecimal `0x28`). Use **Review**, then **Save and reboot**. When the app reconnects, the instance should be running on the sensor loop.
+3. In **Params**, set `sda_pin` to `8`, `scl_pin` to `9` and `unit` (the I²C controller) to `0`, and check that `address` is `40` (hexadecimal `0x28`). Use **Review**, then **Save and reboot**. When the app reconnects, the instance should be running on the sensor loop.
 
 4. Select **imu**, then **Calibration**. You should see four calibration levels and an orientation preview. Gently tilt the sensor and check that the displayed pose changes. If the panel has no live data, check the wiring and address before continuing.
 

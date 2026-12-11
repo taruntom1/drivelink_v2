@@ -41,7 +41,7 @@ You need a standard positional [RC servo](/drivelink_v2/concepts/glossary/) (ana
 
 1. Open **Layout** and select **Add → Instance**. Choose `actuator.servo_pwm`, enter a label such as `pan_servo`, and pick a loop (for example the control loop or the sensor loop). The instance should appear staged under that loop.
 
-2. Select **pan_servo** and open **Params**. Set `pwm_pin` to your chosen GPIO (for example `14`). Keep `pwm_freq_hz` at `50` for standard analog servos, or raise it up to `333` Hz only if your digital servo’s datasheet supports higher refresh rates. Press **Enter** after each value. Both settings should show pending changes that require a reboot.
+2. Select **pan_servo** and open **Params**. Set `pwm_pin` to your chosen GPIO (for example `14`), `unit` to a free LEDC channel (`0` to `7`, for example `0`) and `ledc_timer` to `0`. Servos on one timer (`0` to `3`) share its frequency, so give a servo with a different `pwm_freq_hz` its own timer. Keep `pwm_freq_hz` at `50` for standard analog servos, or raise it up to `333` Hz only if your digital servo’s datasheet supports higher refresh rates. Press **Enter** after each value. Each setting should show a pending change that requires a reboot.
 
 3. Keep `min_pulse_us` at `1000`, `max_pulse_us` at `2000`, and `disarm_mode` at `stop_pwm` for the first test. Those conservative defaults avoid jamming the servo against its mechanical end-stops.
 

@@ -1,6 +1,6 @@
 # Phase M4b1 — Explicit units, type needs, the device checker, S3 pools
 
-Next: step 7, the docs (drafts are in core.md, imu.md, bench.md and roadmap.md).
+Next: step 8, the local checks and the S3 bench gate.
 
 Approved 2026-12-11. Base: `multi_controller-v13` at `750142b` (M4a merged;
 `main` unchanged since `f104ef3`). The PR targets `multi_controller-v13`.
@@ -118,9 +118,14 @@ Logged as D-86 to D-96 in [decisions.md](decisions.md).
   smokes' pool checks now expect SET refusals (`InvalidUnit`,
   `UnitBusy`, `FrequencyConflict`) instead of a failed start. The golden
   output changed only in the descriptor and hwcaps hashes.
-- [ ] 7. Docs: `core.md`, `definitions.md`, `imu.md`, type pages,
+- [x] 7. Docs: `core.md`, `definitions.md`, `imu.md`, type pages,
   `hwcaps` and core READMEs, `docs/bench.md`, the guide data. Later
   scopes: M4b2, M7, M12.
+  `core.md` gained a "Pins and units" table of the layout refusals and
+  the board's factory layout. The guide's layout, servo and IMU walkthroughs
+  set units, and its servo troubleshooting rows describe SET refusals. The
+  generated guide data needed no change. M13 also changed (GUI unit names).
+  The guide check needs Node, which this PC lacks: CI runs it.
 - [ ] 8. Local checks (`gen`, `native`, `fw-s3`, `fw-s3-hil-app`,
   `fw-nolog`, `aux-native`, `aux-s3`, `host-win`, `hil-unit`, `agent`,
   `ros`, `host-linux` as the PC allows, then `quick`) and the S3 bench
