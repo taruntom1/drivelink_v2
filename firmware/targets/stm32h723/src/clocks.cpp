@@ -366,9 +366,12 @@ ClockRates queryClockRates() noexcept {
     LL_RCC_ClocksTypeDef clocks{};
     LL_RCC_GetSystemClocksFreq(&clocks);
 
+    const uint32_t d1cpre_shift =
+        D1CorePrescTable[(RCC->D1CFGR & RCC_D1CFGR_D1CPRE) >> RCC_D1CFGR_D1CPRE_Pos] & 0x1Fu;
+
     ClockRates rates{};
     rates.sysclk_hz = clocks.SYSCLK_Frequency;
-    rates.cpu_hz = clocks.CPUCLK_Frequency;
+    rates.cpu_hz = clocks.SYSCLK_Frequency >> d1cpre_shift;
     rates.hclk_hz = clocks.HCLK_Frequency;
     rates.pclk1_hz = clocks.PCLK1_Frequency;
     rates.pclk2_hz = clocks.PCLK2_Frequency;

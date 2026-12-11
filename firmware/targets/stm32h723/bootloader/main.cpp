@@ -11,16 +11,6 @@
 #include "target/memory_map.hpp"
 #include "target_config.hpp"
 
-namespace {
-
-volatile uint32_t g_ms_ticks = 0u;
-
-}  // namespace
-
-extern "C" void SysTick_Handler(void) {
-    g_ms_ticks = g_ms_ticks + 1u;
-}
-
 extern "C" void loaderEarlyCheck(void) {
     // Minimal register-only entry: must not rely on .data, .bss, or PWR_CR3 writes.
     const uint32_t rsr = RCC->RSR;
@@ -75,17 +65,33 @@ int main() {
         stm32_cm7::jumpToVectorTable(target_stm32h723::mem::kAppFlashOrigin);
     }
 
-    // No valid app in sector 1: blink LoaderNoValidApp code at current SYSCLK.
+    // No valid app in sector 1: quiesce ROM state, set VTOR, and poll SysTick at current SYSCLK.
+    __disable_irq();
+    SysTick->CTRL = 0u;
+    for (uint32_t i = 0u; i < (sizeof(NVIC->ICER) / sizeof(NVIC->ICER[0])); ++i) {
+        NVIC->ICER[i] = 0xFFFFFFFFu;
+        NVIC->ICPR[i] = 0xFFFFFFFFu;
+    }
+    SCB->VTOR = target_stm32h723::mem::kLoaderFlashOrigin;
+    __DSB();
+    __ISB();
+
     target_stm32h723::boardIoInit();
     SystemCoreClockUpdate();
-    const uint32_t reload = (SystemCoreClock >= 1000u) ? (SystemCoreClock / 1000u) : 64'000u;
-    SysTick_Config(reload);
-    __enable_irq();
+    uint32_t reload = (SystemCoreClock >= 1000u) ? (SystemCoreClock / 1000u) : 64'000u;
+    if (reload > 0x01000000u) {
+        reload = 0x01000000u;
+    }
+    SysTick->LOAD = reload - 1u;
+    SysTick->VAL = 0u;
+    SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_ENABLE_Msk;
 
+    uint32_t elapsed_ms = 0u;
     for (;;) {
-        const uint32_t elapsed = g_ms_ticks;
+        if ((SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk) != 0u) {
+            ++elapsed_ms;
+        }
         target_stm32h723::ledSet(
-            stm32_boot::ledStateAt(stm32_boot::LedCode::LoaderNoValidApp, elapsed));
-        __WFI();
+            stm32_boot::ledStateAt(stm32_boot::LedCode::LoaderNoValidApp, elapsed_ms));
     }
 }
