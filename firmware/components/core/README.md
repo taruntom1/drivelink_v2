@@ -9,7 +9,7 @@ Core owns the device layout, module lifecycle, configuration transactions and lo
 | Lifecycle and module binding | [Core facade](include/core/core.hpp), [instance context](include/core/instance.hpp), [boot stages](include/core/boot.hpp), [boot](src/core.cpp), [wiring order](src/wiring_order.cpp) |
 | Capacity limits and the RAM check | [System settings](../../../protocol/defs/system.yaml), [CoreConfig](include/core/core_config.hpp), [estimate](src/ram_estimate.cpp) |
 | Platform configuration | [Kconfig](Kconfig) (the config task), [IDF translation and board](../../platforms/esp_idf/core/src/core_config_idf.cpp) |
-| Pins | `CoreConfig::board`, a [hwcaps board](../../../hwcaps/README.md) ([pin tables](../../../docs/boards/README.md)): a `gpio` param must name one of its module pins, the link its link pins; `closed_pins` ([pin set](include/core/pin_set.hpp)) adds the link's pins |
+| Pins | `CoreConfig::board`, a [hwcaps board](../../../hwcaps/README.md) ([pin tables](../../../docs/boards/README.md)): a `gpio` param must name one of its module pins, the link its link pins; `closed_pins` ([pin set](../../../hwcaps/include/drivelink/hwcaps/pin_set.hpp)) adds the link's pins |
 | Serial link settings and trial | [Records and boot decision](include/core/link_settings.hpp), [trial](include/core/link_service.hpp) |
 | Pending layout and parameters | [Layout validation](src/layout_validation.cpp), [pending copy](src/pending_layout.cpp), [parameter service](src/param_service.cpp) |
 | Persistent state | [Blob codec](src/config_blob.cpp), [generation selection and commit](src/persistence.cpp) |

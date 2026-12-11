@@ -39,9 +39,9 @@ Status invalid(Detail detail)
 /// The pins of entry `e` (each `gpio` param other than kNoGpio): checks them
 /// against the board and the closed pins, each other, and `claimed`. Adds
 /// them to `mine`.
-Status checkPins(const LayoutEntry &e, const ValidationConfig &config, const PinSet &claimed, PinSet &mine)
+Status checkPins(const LayoutEntry &e, const ValidationConfig &config, const drivelink::hwcaps::PinSet &claimed, drivelink::hwcaps::PinSet &mine)
 {
-    mine = PinSet{};
+    mine = drivelink::hwcaps::PinSet{};
     for (size_t k = 0; k < e.desc->items.size(); ++k) {
         const defs::ItemDesc &item = e.desc->items[k];
         if (item.kind != defs::ItemKind::Param || !defs::hasFlag(item, defs::ItemFlag::Gpio)) {
@@ -176,7 +176,7 @@ std::vector<RefLink> refLinks(std::span<const LayoutEntry> entries, size_t i)
 size_t validateLayout(std::span<const LayoutEntry> entries, const ValidationConfig &config, std::span<Status> out)
 {
     const size_t n = entries.size();
-    PinSet claimed;
+    drivelink::hwcaps::PinSet claimed;
     size_t loops = 0, modules = 0;
 
     // 1. Each entry on its own and against the earlier ones.
@@ -229,7 +229,7 @@ size_t validateLayout(std::span<const LayoutEntry> entries, const ValidationConf
                 }
             }
         }
-        PinSet mine;
+        drivelink::hwcaps::PinSet mine;
         if (st.ok()) {
             st = checkPins(e, config, claimed, mine);
         }

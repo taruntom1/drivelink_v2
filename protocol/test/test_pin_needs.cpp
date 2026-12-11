@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include "drivelink/hwcaps/claims.hpp"
 #include "drivelink/hwcaps/types.hpp"
 #include "drivelink/protocol/gen/types.hpp"
 
@@ -41,6 +42,7 @@ static_assert(sameFunction(defs::PinFunction::UartTx, hw::PinFunction::UartTx));
 static_assert(sameFunction(defs::PinFunction::UartRx, hw::PinFunction::UartRx));
 static_assert(defs::kNoUnit == hw::kNoUnit);
 static_assert(defs::kNoGpio == hw::kNoPin);
+static_assert(defs::kNoParam == hw::kNoParamId);
 
 } // namespace
 
@@ -118,6 +120,7 @@ TEST_CASE("pin needs: match the descriptors' gpio and unit flags")
             }
         }
         CHECK(t->pin_needs.size() == gpio_params);
+        CHECK(t->pin_needs.size() <= hw::kMaxPinsPerInstance); // one checker instance holds them
         for (const defs::PinNeed &p : t->pin_needs) {
             CAPTURE(p.param_id);
             if (p.unit_param_id != defs::kNoParam) {
@@ -132,4 +135,23 @@ TEST_CASE("pin needs: match the descriptors' gpio and unit flags")
             }
         }
     }
+}
+
+TEST_CASE("pin needs: claimsFor reads a descriptor's needs")
+{
+    namespace servo = defs::actuator_servo_pwm;
+    const auto value = [](uint16_t id) -> uint32_t {
+        switch (id) {
+            case servo::kPwmPin: return 4U;
+            case servo::kUnit: return 1U;
+            default: return defs::findItem(servo::kDesc, id)->default_bits;
+        }
+    };
+    std::array<hw::PinClaimRequest, hw::kMaxPinsPerInstance> claims{};
+    REQUIRE(hw::claimsFor(servo::kDesc.pin_needs, servo::kDesc.frequency_param_id, value, claims) == 1U);
+    CHECK(claims[0].pin == 4U);
+    CHECK(claims[0].fn == hw::PinFunction::ServoPwm);
+    CHECK(claims[0].unit == 1U);
+    CHECK(claims[0].sub_unit == hw::kNoUnit); // ledc_timer left at its default
+    CHECK(claims[0].frequency_hz == defs::findItem(servo::kDesc, servo::kPwmFreqHz)->default_bits);
 }

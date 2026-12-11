@@ -1,6 +1,6 @@
 # Phase M4b1 — Explicit units, type needs, the device checker, S3 pools
 
-Next: step 2, the `hwcaps` checker.
+Next: step 3, the board default layouts.
 
 Approved 2026-12-11. Base: `multi_controller-v13` at `750142b` (M4a merged;
 `main` unchanged since `f104ef3`). The PR targets `multi_controller-v13`.
@@ -17,9 +17,12 @@ Logged as D-86 to D-96 in [decisions.md](decisions.md).
    0..254 descriptor range. A peripheral pin without its unit is refused
    with `UnitRequired`. The device never picks a unit. Tests, scripts and
    conformance set units until M12 (D-87, D-69).
-3. **Checker memory.** `hwcaps::CheckWorkspace` is caller-provided (layout
-   state, delta, claim arrays). Core owns one, allocated at setup and shared
-   by boot and the config task. No task stack grows (D-88).
+3. **Checker memory.** The workspace is caller-provided (layout state and
+   one instance's delta). Core owns one, allocated at setup and shared by
+   boot and the config task. No task stack grows (D-88). Built as the
+   incremental `hwcaps::LayoutChecker` (`reset`, `check`, `commit`), since
+   the core validates entry by entry and keeps only valid entries; the
+   claim arrays stay on the stack.
 4. **Default layouts.** Every main board's YAML carries `default_layout`.
    The S3 keeps today's two loops. The WeAct gets the same loops on core 0
    now, and M7 adds its modules. Core's factory lambda goes (D-89).
@@ -66,10 +69,10 @@ Logged as D-86 to D-96 in [decisions.md](decisions.md).
   fixture annotations. The modules bind their unit params already (the
   core refuses unbound params at start); using them is step 5. Tests:
   `tools/gen/tests/test_gen.py`, `protocol/test/test_pin_needs.cpp`.
-- [ ] 2. `hwcaps` checker: `CheckWorkspace`, `require_explicit_units` and
+- [x] 2. `hwcaps` checker: `LayoutChecker`, `require_explicit_units` and
   `UnitRequired`, full frequency table reported, sub-unit on an MCU
   without frequency pools refused, a hwcaps 256-bit pin set for extra
-  reserved pins, `claimsFor()`. Tests: `hwcaps/test/test_checker.cpp`,
+  reserved pins (core's `PinSet` moved there), `claimsFor()`. Tests: `hwcaps/test/test_checker.cpp`,
   including zero allocations.
 - [ ] 3. Board `default_layout` in the YAML, generator and `Board`. The S3
   and WeAct layouts, and the board docs. Tests:

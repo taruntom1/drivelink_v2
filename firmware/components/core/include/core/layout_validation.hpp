@@ -27,7 +27,7 @@ struct LayoutEntry {
 /// What validation checks against.
 struct ValidationConfig {
     const drivelink::hwcaps::Board *board; ///< a pin must be one of its module pins
-    PinSet closed_pins;                    ///< and not one of these (the link's)
+    drivelink::hwcaps::PinSet closed_pins;                    ///< and not one of these (the link's)
     size_t max_instances;       ///< the layout's capacity
     size_t max_loops = 4;
     size_t link_values = 32;     ///< distinct values per ordered pair of different loops

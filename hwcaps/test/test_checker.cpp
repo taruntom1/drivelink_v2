@@ -4,6 +4,7 @@
 
 #include "core_os/realtime.hpp"
 #include "drivelink/hwcaps/checker.hpp"
+#include "drivelink/hwcaps/claims.hpp"
 #include "drivelink/hwcaps/registry.hpp"
 
 using namespace drivelink::hwcaps;
@@ -90,9 +91,9 @@ TEST_CASE("hwcaps checker: pin flags, existence, extra reserved, and link pins")
     CHECK(checkInstance(kTestS3Board, {0U, c_link}).conflict == ConflictKind::PinReserved);
 
     // Extra reserved pins (active UART link pins).
-    const std::array extra{uint8_t{17U}, uint8_t{18U}};
     CheckOptions opts;
-    opts.extra_reserved_pins = extra;
+    opts.extra_reserved_pins.insert(17U);
+    opts.extra_reserved_pins.insert(18U);
     const std::array c_extra{PinClaimRequest{17U, PinFunction::GpioOut}};
     CHECK(checkInstance(kTestS3Board, {0U, c_extra}, opts).conflict == ConflictKind::PinReserved);
 
@@ -283,7 +284,8 @@ constexpr std::array<PinDesc, kWidePins> makeWidePins()
 }
 
 constexpr std::array<PinDesc, kWidePins> kWidePinTable = makeWidePins();
-constexpr std::array<PeripheralPool, 1> kWidePools{{{PeripheralKind::I2c, 0U, 100U, 0U, 0U, true}}};
+constexpr std::array<PeripheralPool, 2> kWidePools{{{PeripheralKind::I2c, 0U, 100U, 0U, 0U, true},
+                                                     {PeripheralKind::Ledc, 0U, 100U, 0U, 40U, true}}};
 
 const Mcu kWideMcu{McuKind::Unknown, "wide", 1U, 0U, 0U, true, 0U, kWidePinTable, kWidePools};
 const Board kWideBoard{BoardId::Unknown, "wide", &kWideMcu, LinkTransport::None, kNoPin, kNoPin, kNoPin, 0U, {}};
@@ -326,7 +328,183 @@ TEST_CASE("hwcaps checker: the unit limit counts every new unit of the instance"
     }
 }
 
-TEST_CASE("hwcaps checker: zero heap allocations on checkInstance, checkLayout, and isValidUartLink")
+TEST_CASE("hwcaps checker: a full frequency table is refused, not dropped")
+{
+    std::array<std::array<PinClaimRequest, 1>, kMaxFreqClaims + 1U> servos{};
+    std::array<InstanceRequest, kMaxFreqClaims + 1U> insts{};
+    for (uint8_t i = 0; i <= kMaxFreqClaims; ++i) {
+        servos[i] = {{{i, PinFunction::ServoPwm, 0U, PeripheralKind::None, i, i, 50U}}};
+        insts[i] = InstanceRequest{i, servos[i]};
+    }
+    std::array<CheckResult, kMaxFreqClaims + 1U> out{};
+    CHECK(checkLayout(kWideBoard, insts, out) == 1U);
+    CHECK(out[kMaxFreqClaims - 1U].ok());
+    CHECK(out[kMaxFreqClaims].conflict == ConflictKind::TooManyClaims);
+    CHECK(out[kMaxFreqClaims].unit == kMaxFreqClaims);
+
+    // A timer already in the table still takes another channel.
+    servos[kMaxFreqClaims][0].sub_unit = 0U;
+    CHECK(checkLayout(kWideBoard, insts, out) == 0U);
+}
+
+TEST_CASE("hwcaps checker: explicit units are required when asked (D-87)")
+{
+    CheckOptions strict;
+    strict.require_explicit_units = true;
+
+    // An S3 motor without its MCPWM unit: picked by default, refused when strict.
+    const std::array no_unit{PinClaimRequest{1U, PinFunction::MotorPwm, 0U, PeripheralKind::None, kNoUnit, kNoUnit,
+                                             25000U}};
+    CHECK(checkInstance(kTestS3Board, {0U, no_unit}).ok());
+    const CheckResult r = checkInstance(kTestS3Board, {0U, no_unit}, strict);
+    CHECK(r.conflict == ConflictKind::UnitRequired);
+    CHECK(r.peripheral == PeripheralKind::Mcpwm);
+    CHECK(r.pin == 1U);
+
+    // An LEDC channel needs its timer too.
+    const std::array no_timer{PinClaimRequest{1U, PinFunction::ServoPwm, 0U, PeripheralKind::None, 3U, kNoUnit, 50U}};
+    CHECK(checkInstance(kTestS3Board, {0U, no_timer}, strict).conflict == ConflictKind::UnitRequired);
+    const std::array servo{PinClaimRequest{1U, PinFunction::ServoPwm, 0U, PeripheralKind::None, 3U, 1U, 50U}};
+    std::array<ResolvedPin, 1> res{};
+    REQUIRE(checkInstance(kTestS3Board, {0U, servo}, strict, res).ok());
+    CHECK(res[0].peripheral == PeripheralKind::Ledc);
+    CHECK(res[0].unit == 3U);
+    CHECK(res[0].sub_unit == 1U);
+
+    // An encoder group on a named PCNT unit; plain GPIO claims need no unit.
+    const std::array enc{PinClaimRequest{4U, PinFunction::EncoderA, 1U, PeripheralKind::None, 2U},
+                         PinClaimRequest{5U, PinFunction::EncoderB, 1U, PeripheralKind::None, 2U},
+                         PinClaimRequest{6U, PinFunction::GpioOut}};
+    std::array<ResolvedPin, 3> enc_res{};
+    REQUIRE(checkInstance(kTestS3Board, {0U, enc}, strict, enc_res).ok());
+    CHECK(enc_res[0].peripheral == PeripheralKind::Pcnt);
+    CHECK(enc_res[1].unit == 2U);
+    CHECK(enc_res[2].peripheral == PeripheralKind::Gpio);
+
+    // A fixed-AF group without a unit: picked by default, refused when strict.
+    const std::array i2c_any{PinClaimRequest{stm32Pin('B', 9), PinFunction::I2cSda, 1U},
+                             PinClaimRequest{stm32Pin('B', 8), PinFunction::I2cScl, 1U}};
+    CHECK(checkInstance(kTestH7Board, {0U, i2c_any}).ok());
+    CHECK(checkInstance(kTestH7Board, {0U, i2c_any}, strict).conflict == ConflictKind::UnitRequired);
+    const std::array i2c1{PinClaimRequest{stm32Pin('B', 9), PinFunction::I2cSda, 1U, PeripheralKind::None, 1U},
+                          PinClaimRequest{stm32Pin('B', 8), PinFunction::I2cScl, 1U, PeripheralKind::None, 1U}};
+    CHECK(checkInstance(kTestH7Board, {0U, i2c1}, strict).ok());
+}
+
+TEST_CASE("hwcaps checker: sub-units exist only on frequency-unit pools")
+{
+    // MCPWM units own their frequency.
+    const std::array mcpwm_sub{PinClaimRequest{1U, PinFunction::MotorPwm, 0U, PeripheralKind::None, 0U, 0U, 25000U}};
+    CHECK(checkInstance(kTestS3Board, {0U, mcpwm_sub}).conflict == ConflictKind::InvalidUnit);
+    // The S3 has LEDC timers 0..3.
+    const std::array bad_timer{PinClaimRequest{1U, PinFunction::ServoPwm, 0U, PeripheralKind::None, 0U, 4U, 50U}};
+    CHECK(checkInstance(kTestS3Board, {0U, bad_timer}).conflict == ConflictKind::InvalidUnit);
+    // STM32 timers have none.
+    const std::array h7_sub{PinClaimRequest{stm32Pin('A', 8), PinFunction::ServoPwm, 0U, PeripheralKind::None, 1U, 0U,
+                                            50U}};
+    const CheckResult r = checkInstance(kTestH7Board, {0U, h7_sub});
+    CHECK(r.conflict == ConflictKind::InvalidUnit);
+    CHECK(r.unit == 0U);
+}
+
+TEST_CASE("hwcaps checker: a LayoutChecker reserves only what is committed (D-88)")
+{
+    CheckOptions opts;
+    opts.require_explicit_units = true;
+    opts.extra_reserved_pins.insert(17U);
+    const std::array m0{PinClaimRequest{1U, PinFunction::MotorPwm, 0U, PeripheralKind::None, 0U, kNoUnit, 25000U}};
+    const std::array m0_pin2{PinClaimRequest{2U, PinFunction::MotorPwm, 0U, PeripheralKind::None, 0U, kNoUnit, 25000U}};
+    const std::array m1{PinClaimRequest{1U, PinFunction::MotorPwm, 0U, PeripheralKind::None, 1U, kNoUnit, 25000U}};
+    const std::array on_link{PinClaimRequest{17U, PinFunction::GpioOut}};
+
+    LayoutChecker checker;
+    CHECK(checker.check({0U, m0}).conflict == ConflictKind::NoSuchPin); // no board yet
+    checker.reset(kTestS3Board, opts);
+    CHECK(checker.check({0U, on_link}).conflict == ConflictKind::PinReserved);
+
+    // A check that is not committed reserves nothing.
+    REQUIRE(checker.check({0U, m0}).ok());
+    REQUIRE(checker.check({1U, m0_pin2}).ok());
+    checker.commit();
+    checker.commit(); // a second commit is a no-op
+
+    const CheckResult busy = checker.check({2U, m0});
+    CHECK(busy.conflict == ConflictKind::UnitBusy);
+    CHECK(busy.conflict_with_instance == 1U);
+    checker.commit(); // nothing pending after a failure
+    REQUIRE(checker.check({3U, m1}).ok()); // pin 1 stayed free
+    checker.commit();
+    const CheckResult taken = checker.check({4U, m1});
+    CHECK(taken.conflict == ConflictKind::PinConflict);
+    CHECK(taken.conflict_with_instance == 3U);
+
+    // reset() forgets every instance.
+    checker.reset(kTestS3Board, opts);
+    CHECK(checker.check({0U, m0_pin2}).ok());
+}
+
+namespace {
+
+struct TestNeed {
+    uint16_t param_id;
+    PinFunction function;
+    uint8_t group;
+    uint16_t unit_param_id;
+    uint16_t sub_unit_param_id;
+};
+
+uint32_t testValue(uint16_t id)
+{
+    switch (id) {
+        case 1: return 5U;      // servo pin
+        case 2: return 6U;      // encoder A
+        case 3: return kNoPin;  // encoder B, unset
+        case 4: return 7U;      // gpio
+        case 9: return 3U;      // encoder unit
+        case 14: return 2U;     // servo unit
+        case 15: return 1U;     // LEDC timer
+        case 20: return 50U;    // frequency
+        default: return 0U;
+    }
+}
+
+} // namespace
+
+TEST_CASE("hwcaps checker: claimsFor builds claims from pin needs")
+{
+    const std::array<TestNeed, 4> needs{{
+        {1U, PinFunction::ServoPwm, 0U, 14U, 15U},
+        {2U, PinFunction::EncoderA, 1U, 9U, kNoParamId},
+        {3U, PinFunction::EncoderB, 1U, 9U, kNoParamId},
+        {4U, PinFunction::GpioOut, 0U, kNoParamId, kNoParamId},
+    }};
+    std::array<PinClaimRequest, kMaxPinsPerInstance> claims{};
+    const size_t n = claimsFor(std::span<const TestNeed>(needs), 20U, testValue, claims);
+    REQUIRE(n == 4U);
+    CHECK(claims[0].pin == 5U);
+    CHECK(claims[0].fn == PinFunction::ServoPwm);
+    CHECK(claims[0].unit == 2U);
+    CHECK(claims[0].sub_unit == 1U);
+    CHECK(claims[0].frequency_hz == 50U);
+    CHECK(claims[1].group == 1U);
+    CHECK(claims[1].unit == 3U);
+    CHECK(claims[1].sub_unit == kNoUnit);
+    CHECK(claims[1].frequency_hz == 0U);
+    CHECK(claims[2].pin == kNoPin);
+    CHECK(claims[3].unit == kNoUnit);
+
+    CheckOptions strict;
+    strict.require_explicit_units = true;
+    CHECK(checkInstance(kTestS3Board, {0U, std::span<const PinClaimRequest>(claims.data(), n)}, strict).ok());
+
+    // No frequency param; an output span too small.
+    CHECK(claimsFor(std::span<const TestNeed>(needs), kNoParamId, testValue, claims) == 4U);
+    CHECK(claims[0].frequency_hz == 0U);
+    std::array<PinClaimRequest, 3> small{};
+    CHECK(claimsFor(std::span<const TestNeed>(needs), 20U, testValue, small) == 0U);
+}
+
+TEST_CASE("hwcaps checker: zero heap allocations on the checks and a LayoutChecker")
 {
     const std::array i2c1{PinClaimRequest{stm32Pin('B', 9), PinFunction::I2cSda, 1U, PeripheralKind::I2c, 1U},
                           PinClaimRequest{stm32Pin('B', 8), PinFunction::I2cScl, 1U, PeripheralKind::I2c, 1U}};
@@ -336,16 +514,23 @@ TEST_CASE("hwcaps checker: zero heap allocations on checkInstance, checkLayout, 
     const std::array insts{InstanceRequest{0U, i2c1}, InstanceRequest{1U, pwm1}};
     std::array<CheckResult, 2> out{};
     std::array<ResolvedPin, 2> resolved{};
+    static LayoutChecker checker;
 
     const uint64_t before = core_os::realtimeViolations();
     const bool prev = core_os::enterRealtime(true);
     const CheckResult single = checkInstance(kTestH7Board, insts[0], {}, resolved);
     const size_t failed = checkLayout(kTestH7Board, insts, out);
     const bool uart_ok = isValidUartLink(kTestS3Board, 43U, 44U);
+    checker.reset(kTestH7Board);
+    const CheckResult first = checker.check(insts[0], resolved);
+    checker.commit();
+    const CheckResult second = checker.check(insts[1]);
     core_os::leaveRealtime(prev);
 
     CHECK(core_os::realtimeViolations() == before);
     CHECK(single.ok());
     CHECK(failed == 0U);
     CHECK(uart_ok);
+    CHECK(first.ok());
+    CHECK(second.ok());
 }
