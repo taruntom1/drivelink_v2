@@ -12,13 +12,13 @@
 
 namespace drivelink::protocol::defs::actuator_servo_pwm {
 
-/// Standard positional RC PWM servo driven via ESP32-S3 LEDC (14-bit, 50-333 Hz).
+/// Standard positional RC PWM servo (50-333 Hz).
 /// Module type id of actuator.servo_pwm.
 inline constexpr uint8_t kTypeId = 0x23;
 
-/// param pwm_pin: Servo PWM output pin. Uses one of 8 LEDC channels sharing up to 4 frequency timers.
+/// param pwm_pin: Servo PWM output pin.
 inline constexpr uint16_t kPwmPin = 0x0001;
-/// param pwm_freq_hz: LEDC PWM refresh frequency.
+/// param pwm_freq_hz: PWM refresh frequency. Servos sharing a frequency timer share this frequency.
 inline constexpr uint16_t kPwmFreqHz = 0x0002;
 /// param min_pulse_us: Calibrated minimum pulse width.
 inline constexpr uint16_t kMinPulseUs = 0x0003;
@@ -42,11 +42,15 @@ inline constexpr uint16_t kParkPosition = 0x000B;
 inline constexpr uint16_t kTrim = 0x000C;
 /// param max_speed: Optional slew-rate limit (0 = unlimited).
 inline constexpr uint16_t kMaxSpeed = 0x000D;
+/// param unit: The PWM unit serving pwm_pin, numbered as the board's MCU table names it (an LEDC channel, or a timer).
+inline constexpr uint16_t kUnit = 0x000E;
+/// param ledc_timer: The LEDC frequency timer on a board with LEDC; channels on one timer share its frequency. None elsewhere.
+inline constexpr uint16_t kLedcTimer = 0x000F;
 /// signal target_position: Clamped target position after soft limits (0.0 when inactive/waiting).
 inline constexpr uint16_t kTargetPosition = 0x0100;
 /// signal applied_position: Position currently being output after slew limiting (0.0 when stopped).
 inline constexpr uint16_t kAppliedPosition = 0x0101;
-/// signal applied_pulse_us: Pulse width written to the LEDC driver (0.0 when stopped).
+/// signal applied_pulse_us: Pulse width written to the PWM output (0.0 when stopped).
 inline constexpr uint16_t kAppliedPulseUs = 0x0102;
 /// signal output_active: True when PWM pulses are actively driven; false when forced low.
 inline constexpr uint16_t kOutputActive = 0x0103;
@@ -64,9 +68,12 @@ inline constexpr std::array<EnumValue, 2> kValues000A{{
     {"stop_pwm", 0},
     {"hold_park", 1},
 }};
+inline constexpr std::array<PinNeed, 1> kPinNeeds{{
+    {0x0001U, PinFunction::ServoPwm, 0U, 0x000EU, 0x000FU}, // pwm_pin
+}};
 } // namespace detail
 
-inline constexpr std::array<ItemDesc, 21> kItems{{
+inline constexpr std::array<ItemDesc, 23> kItems{{
     ItemDesc{
         .id = 0x0001,
         .kind = ItemKind::Param,
@@ -74,7 +81,7 @@ inline constexpr std::array<ItemDesc, 21> kItems{{
         .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::Gpio),
         .name = "pwm_pin",
         .unit = "",
-        .description = "Servo PWM output pin. Uses one of 8 LEDC channels sharing up to 4 frequency timers.",
+        .description = "Servo PWM output pin.",
         .min_bits = 0x00000000,
         .max_bits = 0x00000000,
         .default_bits = 0x000000FF,
@@ -94,7 +101,7 @@ inline constexpr std::array<ItemDesc, 21> kItems{{
         .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist),
         .name = "pwm_freq_hz",
         .unit = "Hz",
-        .description = "LEDC PWM refresh frequency.",
+        .description = "PWM refresh frequency. Servos sharing a frequency timer share this frequency.",
         .min_bits = 0x00000032,
         .max_bits = 0x0000014D,
         .default_bits = 0x00000032,
@@ -328,6 +335,46 @@ inline constexpr std::array<ItemDesc, 21> kItems{{
         .blob = BlobDir::None,
     },
     ItemDesc{
+        .id = 0x000E,
+        .kind = ItemKind::Param,
+        .type = ValueType::U8,
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "unit",
+        .unit = "",
+        .description = "The PWM unit serving pwm_pin, numbered as the board's MCU table names it (an LEDC channel, or a timer).",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
+    ItemDesc{
+        .id = 0x000F,
+        .kind = ItemKind::Param,
+        .type = ValueType::U8,
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "ledc_timer",
+        .unit = "",
+        .description = "The LEDC frequency timer on a board with LEDC; channels on one timer share its frequency. None elsewhere.",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
+    ItemDesc{
         .id = 0x0100,
         .kind = ItemKind::Signal,
         .type = ValueType::F32,
@@ -374,7 +421,7 @@ inline constexpr std::array<ItemDesc, 21> kItems{{
         .flags = flagBits(),
         .name = "applied_pulse_us",
         .unit = "us",
-        .description = "Pulse width written to the LEDC driver (0.0 when stopped).",
+        .description = "Pulse width written to the PWM output (0.0 when stopped).",
         .min_bits = 0x00000000,
         .max_bits = 0x00000000,
         .default_bits = 0x00000000,
@@ -495,6 +542,8 @@ inline constexpr TypeDesc kDesc{
     .loops = loopMask(LoopClass::Realtime, LoopClass::NonRealtime),
     .items = kItems,
     .emergency_stop = true,
+    .pin_needs = detail::kPinNeeds,
+    .frequency_param_id = 0x0002U,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of actuator.servo_pwm share an id");

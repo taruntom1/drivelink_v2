@@ -4,14 +4,14 @@
 
 Type id `0x23`. Loops: realtime, non_realtime. On the core's emergency-stop list (as an actuator).
 
-Standard positional RC PWM servo driven via ESP32-S3 LEDC (14-bit, 50-333 Hz).
+Standard positional RC PWM servo (50-333 Hz).
 
 ## Params
 
 | Id | Name | Type | Unit | Range | Default | Flags | Description |
 |---|---|---|---|---|---|---|---|
-| 0x0001 | `pwm_pin` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | Servo PWM output pin. Uses one of 8 LEDC channels sharing up to 4 frequency timers. |
-| 0x0002 | `pwm_freq_hz` | u16 | Hz | 50 .. 333 | 50 | reboot_required, persist | LEDC PWM refresh frequency. |
+| 0x0001 | `pwm_pin` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | Servo PWM output pin. |
+| 0x0002 | `pwm_freq_hz` | u16 | Hz | 50 .. 333 | 50 | reboot_required, persist | PWM refresh frequency. Servos sharing a frequency timer share this frequency. |
 | 0x0003 | `min_pulse_us` | u16 | us | 300 .. 2700 | 1000 | persist, locked_while_armed | Calibrated minimum pulse width. |
 | 0x0004 | `max_pulse_us` | u16 | us | 300 .. 2700 | 2000 | persist, locked_while_armed | Calibrated maximum pulse width. |
 | 0x0005 | `min_angle` | f32 | rad | -6.28318548 .. 6.28318548 | -1.57079637 | persist, locked_while_armed | Angle corresponding to min_pulse_us (before invert). |
@@ -23,6 +23,8 @@ Standard positional RC PWM servo driven via ESP32-S3 LEDC (14-bit, 50-333 Hz).
 | 0x000B | `park_position` | f32 | rad | -6.28318548 .. 6.28318548 | 0 | persist, locked_while_armed | Safe/park angle used by hold_park and the park action. |
 | 0x000C | `trim` | f32 | rad | -0.5 .. 0.5 | 0 | persist | Mechanical horn offset applied before mapping; pulse stays within [min_pulse_us, max_pulse_us]. |
 | 0x000D | `max_speed` | f32 | rad/s | 0 .. 100 | 0 | persist | Optional slew-rate limit (0 = unlimited). |
+| 0x000E | `unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit | The PWM unit serving pwm_pin, numbered as the board's MCU table names it (an LEDC channel, or a timer). |
+| 0x000F | `ledc_timer` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit | The LEDC frequency timer on a board with LEDC; channels on one timer share its frequency. None elsewhere. |
 
 ## Signals
 
@@ -30,7 +32,7 @@ Standard positional RC PWM servo driven via ESP32-S3 LEDC (14-bit, 50-333 Hz).
 |---|---|---|---|---|---|---|---|
 | 0x0100 | `target_position` | f32 | rad |  |  |  | Clamped target position after soft limits (0.0 when inactive/waiting). |
 | 0x0101 | `applied_position` | f32 | rad |  |  |  | Position currently being output after slew limiting (0.0 when stopped). |
-| 0x0102 | `applied_pulse_us` | f32 | us |  |  |  | Pulse width written to the LEDC driver (0.0 when stopped). |
+| 0x0102 | `applied_pulse_us` | f32 | us |  |  |  | Pulse width written to the PWM output (0.0 when stopped). |
 | 0x0103 | `output_active` | bool |  |  |  |  | True when PWM pulses are actively driven; false when forced low. |
 | 0x0104 | `waiting_for_command` | bool |  |  |  |  | True while armed and waiting for a fresh position_sp command or park action. |
 
@@ -42,12 +44,12 @@ Standard positional RC PWM servo driven via ESP32-S3 LEDC (14-bit, 50-333 Hz).
 
 ## Pin needs
 
-What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
-Pins of one group share one peripheral unit.
+What layout validation checks on the board (the descriptor's `pin_needs`, off the wire).
+Pins of one group share one peripheral unit, which the unit param names.
 
-| Param | Function | Group |
-|---|---|---|
-| `pwm_pin` | `servo_pwm` |  |
+| Param | Function | Group | Unit param |
+|---|---|---|---|
+| `pwm_pin` | `servo_pwm` |  | `unit`, `ledc_timer` (timer) |
 
 `pwm_freq_hz` sets the PWM frequency; pins on a shared timer must agree on it.
 

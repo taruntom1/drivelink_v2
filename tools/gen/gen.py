@@ -62,7 +62,6 @@ def generate(defs_dir: Path, out_dir: Path) -> dict[str, str]:
         f"{gen}/registry.hpp": emit_cpp.gen_registry(defs, hash_value, descriptor_hash.common_hash(defs)),
         f"{gen}/diag_codes.hpp": emit_cpp.gen_diag(defs),
         f"{gen}/types.hpp": emit_cpp.gen_types(defs, {t["type_id"]: descriptor_hash.type_hash(t) for t in defs["types"]}),
-        emit_cpp.TYPE_NEEDS_HEADER: emit_cpp.gen_type_needs(defs),
     }
     for t in defs["types"]:
         outputs[f"{gen}/{emit_cpp.type_header_name(t)}"] = emit_cpp.gen_type(t)

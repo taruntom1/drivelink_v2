@@ -12,12 +12,12 @@
 
 namespace drivelink::protocol::defs::bus_i2c {
 
-/// ESP32-S3 I2C master for aux links. Each node claims one 7-bit address.
+/// I2C master for aux links. Each node claims one 7-bit address.
 /// Module type id of bus.i2c.
 inline constexpr uint8_t kTypeId = 0x41;
 
-/// param port
-inline constexpr uint16_t kPort = 0x0001;
+/// param unit: The I2C unit serving sda and scl, numbered as the board's MCU table names it.
+inline constexpr uint16_t kUnit = 0x0001;
 /// param sda
 inline constexpr uint16_t kSda = 0x0002;
 /// param scl
@@ -30,6 +30,11 @@ inline constexpr uint16_t kClockHz = 0x0005;
 inline constexpr uint16_t kTimeoutMs = 0x0006;
 
 namespace detail {
+inline constexpr std::array<PinNeed, 3> kPinNeeds{{
+    {0x0002U, PinFunction::I2cSda, 1U, 0x0001U, kNoParam}, // sda
+    {0x0003U, PinFunction::I2cScl, 1U, 0x0001U, kNoParam}, // scl
+    {0x0004U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // boot0
+}};
 } // namespace detail
 
 inline constexpr std::array<ItemDesc, 6> kItems{{
@@ -37,15 +42,15 @@ inline constexpr std::array<ItemDesc, 6> kItems{{
         .id = 0x0001,
         .kind = ItemKind::Param,
         .type = ValueType::U8,
-        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist),
-        .name = "port",
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "unit",
         .unit = "",
-        .description = "",
+        .description = "The I2C unit serving sda and scl, numbered as the board's MCU table names it.",
         .min_bits = 0x00000000,
-        .max_bits = 0x00000001,
-        .default_bits = 0x00000000,
-        .has_min = true,
-        .has_max = true,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
         .enum_values = {},
         .ref = nullptr,
         .runs_in = ActionPlacement::None,
@@ -161,6 +166,7 @@ inline constexpr TypeDesc kDesc{
     .loops = loopMask(LoopClass::NonRealtime),
     .items = kItems,
     .emergency_stop = false,
+    .pin_needs = detail::kPinNeeds,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of bus.i2c share an id");

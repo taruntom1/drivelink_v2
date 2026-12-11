@@ -15,7 +15,7 @@ namespace drivelink::protocol::defs::feedback_quadrature {
 /// Module type id of feedback.quadrature.
 inline constexpr uint8_t kTypeId = 0x22;
 
-/// param pin_a: Encoder channel A. One PCNT unit per instance; at most 4.
+/// param pin_a: Encoder channel A.
 inline constexpr uint16_t kPinA = 0x0001;
 /// param pin_b: Encoder channel B.
 inline constexpr uint16_t kPinB = 0x0002;
@@ -31,6 +31,8 @@ inline constexpr uint16_t kVelocityCutoff = 0x0006;
 inline constexpr uint16_t kInvert = 0x0007;
 /// param glitch_ns: Glitch filter on A and B: shorter pulses are ignored. 0 turns it off.
 inline constexpr uint16_t kGlitchNs = 0x0008;
+/// param unit: The counter unit serving pin_a and pin_b, numbered as the board's MCU table names it (a PCNT unit, or an encoder timer).
+inline constexpr uint16_t kUnit = 0x0009;
 /// signal count
 inline constexpr uint16_t kCount = 0x0102;
 /// signal velocity
@@ -39,9 +41,13 @@ inline constexpr uint16_t kVelocity = 0x0100;
 inline constexpr uint16_t kPosition = 0x0101;
 
 namespace detail {
+inline constexpr std::array<PinNeed, 2> kPinNeeds{{
+    {0x0001U, PinFunction::EncoderA, 1U, 0x0009U, kNoParam}, // pin_a
+    {0x0002U, PinFunction::EncoderB, 1U, 0x0009U, kNoParam}, // pin_b
+}};
 } // namespace detail
 
-inline constexpr std::array<ItemDesc, 11> kItems{{
+inline constexpr std::array<ItemDesc, 12> kItems{{
     ItemDesc{
         .id = 0x0001,
         .kind = ItemKind::Param,
@@ -49,7 +55,7 @@ inline constexpr std::array<ItemDesc, 11> kItems{{
         .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::Gpio),
         .name = "pin_a",
         .unit = "",
-        .description = "Encoder channel A. One PCNT unit per instance; at most 4.",
+        .description = "Encoder channel A.",
         .min_bits = 0x00000000,
         .max_bits = 0x00000000,
         .default_bits = 0x000000FF,
@@ -203,6 +209,26 @@ inline constexpr std::array<ItemDesc, 11> kItems{{
         .blob = BlobDir::None,
     },
     ItemDesc{
+        .id = 0x0009,
+        .kind = ItemKind::Param,
+        .type = ValueType::U8,
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "unit",
+        .unit = "",
+        .description = "The counter unit serving pin_a and pin_b, numbered as the board's MCU table names it (a PCNT unit, or an encoder timer).",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
+    ItemDesc{
         .id = 0x0102,
         .kind = ItemKind::Signal,
         .type = ValueType::I32,
@@ -270,6 +296,7 @@ inline constexpr TypeDesc kDesc{
     .loops = loopMask(LoopClass::Realtime),
     .items = kItems,
     .emergency_stop = false,
+    .pin_needs = detail::kPinNeeds,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of feedback.quadrature share an id");

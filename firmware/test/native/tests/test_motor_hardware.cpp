@@ -39,7 +39,7 @@ constexpr float kTwoPi = 6.28318530717958647692F;
 // with measured timing) and other diag codes.
 std::unique_ptr<mod_motor::hw::PwmDirOutput> openTestPwm(core::InstanceContext &ctx, mod_motor::PwmDirHw &hw) {
     if (!ctx.bindParam(pwm::kPwmPin, &hw.pwm_pin) || !ctx.bindParam(pwm::kDirPin, &hw.dir_pin) ||
-        !ctx.bindParam(pwm::kPwmFreqHz, &hw.pwm_freq_hz)) { return nullptr; }
+        !ctx.bindParam(pwm::kPwmFreqHz, &hw.pwm_freq_hz) || !ctx.bindParam(pwm::kUnit, &hw.unit)) { return nullptr; }
     core_os::Err err = 0;
     auto out = mod_motor::hw::openPwmDir(hw.pwm_pin, hw.dir_pin, 12345, err);
     if (!out) { ctx.fail(9, err); }
@@ -47,7 +47,7 @@ std::unique_ptr<mod_motor::hw::PwmDirOutput> openTestPwm(core::InstanceContext &
 }
 std::unique_ptr<mod_motor::hw::QuadratureCounter> openTestQuad(core::InstanceContext &ctx, mod_motor::QuadratureHw &hw) {
     if (!ctx.bindParam(quad::kPinA, &hw.pin_a) || !ctx.bindParam(quad::kPinB, &hw.pin_b) ||
-        !ctx.bindParam(quad::kPullup, &hw.pullup) || !ctx.bindParam(quad::kGlitchNs, &hw.glitch_ns)) { return nullptr; }
+        !ctx.bindParam(quad::kPullup, &hw.pullup) || !ctx.bindParam(quad::kGlitchNs, &hw.glitch_ns) || !ctx.bindParam(quad::kUnit, &hw.unit)) { return nullptr; }
     core_os::Err err = 0;
     fake_motor_hw::next_measured = true;
     auto counter = mod_motor::hw::openQuadrature(hw.pin_a, hw.pin_b, hw.pullup, hw.glitch_ns, err);

@@ -19,7 +19,7 @@ constexpr uint32_t kStartStageDriver = 2;
 /// The local type's hardware: GPIO pins on the PCNT backend.
 std::unique_ptr<hw::QuadratureCounter> openLocal(core::InstanceContext &ctx, QuadratureHw &hw) {
     const bool bound = ctx.bindParam(d::kPinA, &hw.pin_a) && ctx.bindParam(d::kPinB, &hw.pin_b) &&
-        ctx.bindParam(d::kPullup, &hw.pullup) && ctx.bindParam(d::kGlitchNs, &hw.glitch_ns);
+        ctx.bindParam(d::kPullup, &hw.pullup) && ctx.bindParam(d::kGlitchNs, &hw.glitch_ns) && ctx.bindParam(d::kUnit, &hw.unit);
     if (!bound) { return nullptr; }
     if (hw.pin_a == defs::kNoGpio || hw.pin_b == defs::kNoGpio) {
         ctx.fail(kStartStagePins, -1);

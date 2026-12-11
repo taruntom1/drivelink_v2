@@ -41,7 +41,7 @@ struct Fixture {
         std::array<core::persist::StoredInstance,2> layout{};
         layout[0] = {5,1,255,"sensor",{{1,100},{2,0}}};
         layout[1] = {type,0,1,"imu",std::move(extra)};
-        if (real) { layout[1].pairs.push_back({1,8}); layout[1].pairs.push_back({2,9}); }
+        if (real) { layout[1].pairs.push_back({1,8}); layout[1].pairs.push_back({2,9}); layout[1].pairs.push_back({7,0}); }
         REQUIRE(core::persist::saveConfig(store,1,layout,{}).ok());
         fake_imu_bus::devices[0].regs[0x3A] = sys_error;
         if (sys_error) { fake_imu_bus::devices[0].regs[0x39] = 1; }

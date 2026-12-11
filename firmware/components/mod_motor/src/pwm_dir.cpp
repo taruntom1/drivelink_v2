@@ -20,7 +20,7 @@ constexpr uint32_t kStartStageDriver = 2;
 /// The local type's hardware: GPIO pins on the MCPWM backend.
 std::unique_ptr<hw::PwmDirOutput> openLocal(core::InstanceContext &ctx, PwmDirHw &hw) {
     const bool bound = ctx.bindParam(d::kPwmPin, &hw.pwm_pin) && ctx.bindParam(d::kDirPin, &hw.dir_pin) &&
-        ctx.bindParam(d::kPwmFreqHz, &hw.pwm_freq_hz);
+        ctx.bindParam(d::kPwmFreqHz, &hw.pwm_freq_hz) && ctx.bindParam(d::kUnit, &hw.unit);
     if (!bound) { return nullptr; }
     if (hw.pwm_pin == defs::kNoGpio || hw.dir_pin == defs::kNoGpio) {
         ctx.fail(kStartStagePins, -1);

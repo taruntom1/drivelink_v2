@@ -41,7 +41,7 @@ public:
     bool start(core::InstanceContext &ctx) override
     {
         bindContext(ctx);
-        if (!ctx.bindParam(d::kPort, &m_port) || !ctx.bindParam(d::kSda, &m_sda) ||
+        if (!ctx.bindParam(d::kUnit, &m_port) || !ctx.bindParam(d::kSda, &m_sda) ||
             !ctx.bindParam(d::kScl, &m_scl) || !ctx.bindParam(d::kBoot0, &m_boot0_pin) ||
             !ctx.bindParam(d::kClockHz, &m_clock_hz) || !ctx.bindParam(d::kTimeoutMs, &m_timeout_ms)) {
             return false;

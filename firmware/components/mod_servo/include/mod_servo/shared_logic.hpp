@@ -19,6 +19,8 @@ namespace mod_servo {
 /// Storage for a servo type's own hardware params, bound by its `open`.
 struct ServoHw {
     uint8_t pwm_pin = drivelink::protocol::defs::kNoGpio;
+    uint8_t unit = drivelink::protocol::defs::kNoUnit;       ///< the PWM unit (D-87), validated by the core
+    uint8_t ledc_timer = drivelink::protocol::defs::kNoUnit; ///< the LEDC timer where the MCU has one (D-70)
     uint32_t node = 0; ///< the aux type's `node` ref (wiringRef), unused locally
 };
 

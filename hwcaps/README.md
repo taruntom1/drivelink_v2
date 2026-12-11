@@ -50,10 +50,13 @@ python tools/hwcaps/gen.py            # regenerate registry, MCU and board table
 python tools/hwcaps/gen.py --check    # verify generated files are current (runs in `gen`)
 ```
 
-`gen/type_needs.hpp` (the pin function each `gpio` param of a module type
-needs, its peripheral groups and its frequency param) comes from
-`protocol/defs/` through `tools/gen/gen.py`, so hwcaps needs no protocol
-dependency.
+A module type's pin needs (the function of each `gpio` param, its group,
+its unit and sub-unit params and its frequency param) live in the type
+descriptor, `protocol::defs::TypeDesc::pin_needs`, generated from
+`protocol/defs/` by `tools/gen/gen.py` (D-96). hwcaps has no protocol
+dependency: callers turn needs into `PinClaimRequest`s.
+`protocol::defs::PinFunction` mirrors `PinFunction` here, checked by
+`protocol/test/test_pin_needs.cpp`.
 
 ## Consumers and packaging
 

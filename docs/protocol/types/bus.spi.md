@@ -4,7 +4,7 @@
 
 Type id `0x40`. Loops: realtime.
 
-ESP32-S3 SPI master for aux links. Each node claims one configured CS slot.
+SPI master for aux links. Each node claims one configured CS slot.
 
 ## Params
 
@@ -20,19 +20,20 @@ ESP32-S3 SPI master for aux links. Each node claims one configured CS slot.
 | 0x0008 | `boot0` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | Optional shared BOOT0 output, held low. |
 | 0x0009 | `spi_mode` | u8 |  | 0 .. 3 | 0 | reboot_required, persist |  |
 | 0x000A | `clock_hz` | u32 | Hz | 1000000 .. 60000000 | 10000000 | reboot_required, persist |  |
+| 0x000B | `unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit | The SPI unit serving sclk, mosi and miso, numbered as the board's MCU table names it. |
 
 ## Pin needs
 
-What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
-Pins of one group share one peripheral unit.
+What layout validation checks on the board (the descriptor's `pin_needs`, off the wire).
+Pins of one group share one peripheral unit, which the unit param names.
 
-| Param | Function | Group |
-|---|---|---|
-| `sclk` | `spi_sclk` | bus |
-| `mosi` | `spi_mosi` | bus |
-| `miso` | `spi_miso` | bus |
-| `cs0` | `gpio_out` |  |
-| `cs1` | `gpio_out` |  |
-| `cs2` | `gpio_out` |  |
-| `cs3` | `gpio_out` |  |
-| `boot0` | `gpio_out` |  |
+| Param | Function | Group | Unit param |
+|---|---|---|---|
+| `sclk` | `spi_sclk` | bus | `unit` |
+| `mosi` | `spi_mosi` | bus | `unit` |
+| `miso` | `spi_miso` | bus | `unit` |
+| `cs0` | `gpio_out` |  |  |
+| `cs1` | `gpio_out` |  |  |
+| `cs2` | `gpio_out` |  |  |
+| `cs3` | `gpio_out` |  |  |
+| `boot0` | `gpio_out` |  |  |

@@ -1,9 +1,9 @@
 type: bus.i2c
 type_id: 0x41
-description: "ESP32-S3 I2C master for aux links. Each node claims one 7-bit address."
+description: "I2C master for aux links. Each node claims one 7-bit address."
 realtime: forbidden
 items:
-  - {id: 1, kind: param, name: port, type: u8, min: 0, max: 1, default: 0, flags: [reboot_required]}
+  - {id: 1, kind: param, name: unit, type: u8, unit_of: bus, flags: [reboot_required], description: "The I2C unit serving sda and scl, numbered as the board's MCU table names it."}
   - {id: 2, kind: param, name: sda, type: u8, gpio: true, function: i2c_sda, group: bus, flags: [reboot_required]}
   - {id: 3, kind: param, name: scl, type: u8, gpio: true, function: i2c_scl, group: bus, flags: [reboot_required]}
   - {id: 4, kind: param, name: boot0, type: u8, gpio: true, function: gpio_out, flags: [reboot_required], description: "Optional shared BOOT0 output, held low."}

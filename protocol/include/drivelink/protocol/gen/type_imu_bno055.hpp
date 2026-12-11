@@ -27,8 +27,8 @@ inline constexpr uint16_t kBusHz = 0x0004;
 inline constexpr uint16_t kTimeoutMs = 0x0005;
 /// param startup_mode
 inline constexpr uint16_t kStartupMode = 0x0006;
-/// param port
-inline constexpr uint16_t kPort = 0x0007;
+/// param unit: The I2C unit serving sda_pin and scl_pin, numbered as the board's MCU table names it.
+inline constexpr uint16_t kUnit = 0x0007;
 /// param calibration.valid
 inline constexpr uint16_t kCalibrationValid = 0x0040;
 /// param calibration.has_sic
@@ -182,6 +182,10 @@ namespace detail {
 inline constexpr std::array<ActionArg, 1> kArgs0305{{
     {"mode", ValueType::U8, ""},
 }};
+inline constexpr std::array<PinNeed, 2> kPinNeeds{{
+    {0x0001U, PinFunction::I2cSda, 1U, 0x0007U, kNoParam}, // sda_pin
+    {0x0002U, PinFunction::I2cScl, 1U, 0x0007U, kNoParam}, // scl_pin
+}};
 } // namespace detail
 
 inline constexpr std::array<ItemDesc, 81> kItems{{
@@ -309,15 +313,15 @@ inline constexpr std::array<ItemDesc, 81> kItems{{
         .id = 0x0007,
         .kind = ItemKind::Param,
         .type = ValueType::U8,
-        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist),
-        .name = "port",
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "unit",
         .unit = "",
-        .description = "",
+        .description = "The I2C unit serving sda_pin and scl_pin, numbered as the board's MCU table names it.",
         .min_bits = 0x00000000,
-        .max_bits = 0x00000001,
-        .default_bits = 0x00000000,
-        .has_min = true,
-        .has_max = true,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
         .enum_values = {},
         .ref = nullptr,
         .runs_in = ActionPlacement::None,
@@ -1813,6 +1817,7 @@ inline constexpr TypeDesc kDesc{
     .loops = loopMask(LoopClass::NonRealtime),
     .items = kItems,
     .emergency_stop = false,
+    .pin_needs = detail::kPinNeeds,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of imu.bno055 share an id");

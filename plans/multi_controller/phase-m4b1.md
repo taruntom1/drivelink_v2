@@ -1,6 +1,6 @@
 # Phase M4b1 — Explicit units, type needs, the device checker, S3 pools
 
-Next: step 1, definitions and generator.
+Next: step 2, the `hwcaps` checker.
 
 Approved 2026-12-11. Base: `multi_controller-v13` at `750142b` (M4a merged;
 `main` unchanged since `f104ef3`). The PR targets `multi_controller-v13`.
@@ -9,7 +9,7 @@ D 8, I 9.
 
 ## Agreed decisions
 
-Logged as D-86 to D-95 in [decisions.md](decisions.md).
+Logged as D-86 to D-96 in [decisions.md](decisions.md).
 
 1. **Wire flag.** `ItemFlag::HwUnit = 0x0200` marks unit params, inside
    the core v13 bump. Hosts treat it like `Gpio` (D-86).
@@ -49,16 +49,23 @@ Logged as D-86 to D-95 in [decisions.md](decisions.md).
 10. **Bench gate.** The bare suite, the UART HIL campaign, the Phase 7
     two-devkit aux smoke (disarmed), and the `core_cfg` and `main` stack
     marks after a SAVE with a full layout (D-95).
+11. **Pin needs live in the type descriptors** (asked during step 1).
+    `TypeDesc` carries `pin_needs` (`PinNeed{param_id, function, group,
+    unit_param_id, sub_unit_param_id}`) and `frequency_param_id`, so test
+    and fixture types get needs too. `hwcaps/gen/type_needs.hpp` goes, and
+    `protocol::defs::PinFunction` mirrors `hwcaps::PinFunction`, checked by
+    `protocol/test/test_pin_needs.cpp` (D-96).
 
 ## Checklist
 
 - [x] 0. Branch, this plan, status rows, decisions D-86 to D-95, roadmap
   link, design §5.
-- [ ] 1. Definitions and generator: `unit_of`/`sub_unit_of` keys,
-  required `function`, the `HwUnit` flag, unit ids in `type_needs.hpp`,
+- [x] 1. Definitions and generator: `unit_of`/`sub_unit_of` keys,
+  required `function`, the `HwUnit` flag, pin needs in `TypeDesc` (D-96),
   unit params on the types, S3 counts out of descriptions, details 64–73,
-  fixture annotations. Tests: `tools/gen/tests/test_gen.py`,
-  `hwcaps/test/test_type_needs.cpp`.
+  fixture annotations. The modules bind their unit params already (the
+  core refuses unbound params at start); using them is step 5. Tests:
+  `tools/gen/tests/test_gen.py`, `protocol/test/test_pin_needs.cpp`.
 - [ ] 2. `hwcaps` checker: `CheckWorkspace`, `require_explicit_units` and
   `UnitRequired`, full frequency table reported, sub-unit on an MCU
   without frequency pools refused, a hwcaps 256-bit pin set for extra

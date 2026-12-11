@@ -75,6 +75,9 @@ inline constexpr std::array<EnumValue, 3> kValues010A{{
     {"bootloader", 1},
     {"unknown", 255},
 }};
+inline constexpr std::array<PinNeed, 1> kPinNeeds{{
+    {0x0003U, PinFunction::GpioOpenDrain, 0U, kNoParam, kNoParam}, // nrst
+}};
 } // namespace detail
 
 inline constexpr std::array<ItemDesc, 17> kItems{{
@@ -426,6 +429,7 @@ inline constexpr TypeDesc kDesc{
     .loops = loopMask(LoopClass::Realtime, LoopClass::NonRealtime),
     .items = kItems,
     .emergency_stop = false,
+    .pin_needs = detail::kPinNeeds,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of link.aux share an id");

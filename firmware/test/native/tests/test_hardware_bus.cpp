@@ -79,7 +79,7 @@ struct BusFixture {
 };
 
 struct I2cFixture : BusFixture {
-    I2cFixture() : BusFixture(mod_bus::kI2cType, false, {{defs::bus_i2c::kSda, 4}, {defs::bus_i2c::kScl, 5}}) {}
+    I2cFixture() : BusFixture(mod_bus::kI2cType, false, {{defs::bus_i2c::kUnit, 0}, {defs::bus_i2c::kSda, 4}, {defs::bus_i2c::kScl, 5}}) {}
 };
 
 struct FakeI2c {
