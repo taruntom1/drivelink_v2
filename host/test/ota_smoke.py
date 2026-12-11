@@ -15,6 +15,7 @@ import tempfile
 import time
 
 from bench import Device, is_vdev
+from ota_fixture import ota_fixture
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'firmware/test/uart_comm'))
 from protocol import CORE_PROTOCOL_VERSION
@@ -128,30 +129,14 @@ def simulated(cli_path, endpoint):
     """Same campaign with structurally valid non-executable native fixtures."""
     info = OtaDevice(cli_path, endpoint)('info')
     assert info['firmware_version'] == VDEV_VERSION, 'synthetic images require a fresh vdev baseline'
-    def fixture(seed):
-        data = bytearray(4176)
-        data[0] = 0xe9; data[1] = 1; data[12] = 9; data[23] = 1
-        struct.pack_into('<II', data, 24, 0x3c000020, 4096)
-        struct.pack_into('<I', data, 32, 0xabcd5432)
-        data[48:64] = b'native-candidate'
-        data[176:208] = bytes((seed + i) & 255 for i in range(32))
-        data[288:298] = b'DLAPP\0\r\n\x01\x01'
-        struct.pack_into('<HI', data, 298, info['board_id'], info['hwcaps_hash'])
-        data[304:336] = data[48:80]
-        data[336:344] = data[176:184]
-        data[344:376] = data[176:208]
-        checksum = 0xef
-        for value in data[32:4128]:
-            checksum ^= value
-        data[4143] = checksum
-        data[4144:] = hashlib.sha256(data[:4144]).digest()
-        return data
     with tempfile.TemporaryDirectory(prefix='ota-fixtures-') as folder:
         # Exercise the real CLI file-open boundary outside Windows ANSI paths.
         unicode_dir = Path(folder) / '\u00e9-\U0001f697'
         unicode_dir.mkdir()
         baseline, candidate = Path(folder) / 'native-a.bin', unicode_dir / 'firmw\u00e9.bin'
-        baseline.write_bytes(fixture(11)); candidate.write_bytes(fixture(77))
+        for path, seed in ((baseline, 11), (candidate, 77)):
+            path.write_bytes(ota_fixture(seed, 'native-candidate', 4096,
+                                         board_id=info['board_id'], hwcaps_hash=info['hwcaps_hash']))
         OtaDevice(cli_path, endpoint)('ota-upload', baseline, timeout=OTA_WRITE_TIMEOUT)
         run(cli_path, endpoint, baseline, candidate)
         if endpoint.startswith('tcp://'):
