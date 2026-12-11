@@ -174,8 +174,8 @@ the run folders referenced by the hardware log. The report holds every attempt
 and points to pytest output, JUnit XML, stack captures, and bounded CLI
 transcripts. The run's summary line and drafted log row count the tests that
 passed only after a rerun; such a run still exits 0.
-The stack floor is more than 1,024 free bytes. After collecting comparable
-normal and bench COM4 captures, commit both maps in the HIL stack baseline
+The stack floor is more than 1,024 free bytes. The normal and guarded S3 builds
+report stack marks through `task-stats` on the DriveLink connection. Commit both maps in the HIL stack baseline
 with their run IDs in the hardware log. An empty map allows baseline
 collection and still applies the absolute floor. A seeded map additionally
 allows a decrease of up to 256 bytes.

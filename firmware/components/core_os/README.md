@@ -33,6 +33,7 @@ Use the [atomic capability check](include/core_os/atomics.hpp) for shared words.
 | [Memory](include/core_os/memory.hpp) | The free internal heap, recorded once at boot for the core's RAM check. | Unlimited, or the value a test sets. |
 | [Capture memory](include/core_os/capture_memory.hpp) | Capacity is capped by the requested limit and largest free PSRAM block, or a 32 KiB internal-memory allowance on boards without PSRAM. Allocate the ring at configuration time. | Heap-backed with an adjustable capacity and an injectable allocation failure. |
 | [OTA](include/core_os/ota.hpp) | The app-update API writes sequentially to the inactive slot. Finish validates the upload. Select commits boot metadata. Confirm marks the pending running image valid. `otaImageUnconfirmed()` reads that state before the core exists. Adapter errors preserve the IDF cause. | Isolated in-memory slots by default. Vdev can persist selection, pending verification and rollback in atomically replaced metadata. Prepared uploads expire on reset. Corrupt metadata fails closed. The simulation exercises boot state and identity without executing the image. |
+| [System diagnostics](include/core_os/system_diagnostics.hpp) | Samples the fixed task list on the config owner. Publishes a boot snapshot of the last reset and the small retained fault record when available. | Exposes configured loop rows without physical stack measurements. |
 
 ## Native test controls
 

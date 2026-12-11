@@ -4,6 +4,7 @@
 
 #include "core_os/detail/backend_types.hpp"
 #include "core_os/types.hpp"
+#include "drivelink/protocol/system_diagnostics.hpp"
 
 namespace core_os {
 
@@ -48,6 +49,7 @@ public:
     /// The least free stack since the task started, in bytes (0 when not
     /// running, and natively).
     uint32_t stackHighWaterMark() const;
+    drivelink::protocol::TaskPlacement placement() const;
 
 private:
     detail::PeriodicTaskState m_state;

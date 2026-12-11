@@ -30,6 +30,12 @@ endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(drivelink_v2)
 
+idf_build_get_property(idf_python PYTHON)
+add_custom_command(TARGET gen_project_binary POST_BUILD
+    COMMAND "${idf_python}" "${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/stamp_app_descriptor.py"
+            "${CMAKE_BINARY_DIR}/${PROJECT_NAME}.bin"
+    VERBATIM)
+
 # CONFIG_DIAG_CONSOLE_LOG=n: compile out every ESP_LOGx in the first-party
 # components (components/, platforms/esp_idf/ and main/), not only the text part of the DIAG_*
 # macros. ESP-IDF's own components keep CONFIG_LOG_DEFAULT_LEVEL.

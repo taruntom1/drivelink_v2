@@ -675,7 +675,8 @@ python tools/jtag.py break core::Loop::applyStaged --count 3 --dump xTickCount
   searches `firmware/targets/esp32s3/build*` and the older `firmware/build*`
   in every worktree. No match is refused (exit 2);
   `--elf FILE --allow-mismatch` overrides. `decode` does the same with the
-  SHA prefix in the panic. A released image has no local ELF: build and flash it.
+  full SHA-256 in a `drivelink-cli --json crash-record` response or the SHA
+  prefix in a panic log. A released image has no local ELF: build and flash it.
 - **Normal or debug build.** Debug the normal firmware by default. It is `-Og` with
   symbols. Its stack watchpoint uses one of the two hardware watchpoints. `bench_fw.py
   debug` frees it and adds heap and stack checks.

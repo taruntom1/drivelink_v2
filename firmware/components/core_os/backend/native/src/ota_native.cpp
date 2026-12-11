@@ -8,6 +8,10 @@
 #include <vector>
 
 namespace core_os {
+drivelink::protocol::defs::ErrorCategory otaErrorCategory(Err error) {
+    using Category=drivelink::protocol::defs::ErrorCategory;
+    return error==kOk ? Category::Ok : Category::Fail;
+}
 namespace p=drivelink::protocol;
 namespace {
 std::filesystem::path directory;
@@ -101,10 +105,10 @@ Err Ota::read(uint32_t offset,std::span<uint8_t> bytes) {
 }
 Err Ota::finish() {
     auto &d=*m_impl;if (!d.open) { return -1; }d.open=false;
-    p::Sha256Digest identity;
-    if (d.failed("finish") || !p::otaImageIdentity(d.image,identity)) { return -1; }
-    auto &slot=d.slots[1-d.running];slot.elf=identity;
-    std::copy_n(d.image.data()+32+16,32,slot.version.data());slot.version[32]=0;
+    p::AppDescriptor descriptor;
+    if (d.failed("finish") || !p::otaImageDescriptor(d.image,descriptor)) { return -1; }
+    auto &slot=d.slots[1-d.running];slot.elf=descriptor.elf_sha256;
+    slot.version=descriptor.version;
     d.finished=true;return kOk;
 }
 Err Ota::select() {

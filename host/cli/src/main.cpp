@@ -65,6 +65,7 @@ constexpr const char *kHelp = R"(drivelink-cli --endpoint tcp://127.0.0.1:8765|s
   sub-csv GROUP COUNT | cmd-run GROUP PERIOD_MS COUNT [VALUE...]
   keepalive GROUP PERIOD_MS COUNT
   bench-stall LOOP DURATION_MS (bench-enabled firmware only)
+  task-stats | crash-record
   capture-config LOOP DIVIDER SAMPLES PRE_TRIGGER TRIGGER REF...
     TRIGGER: manual | value_change REF | threshold REF rising|falling VALUE
   capture-arm | capture-trigger | capture-abort | capture-status
@@ -218,6 +219,28 @@ Json run(Client &client, Session &session, const std::vector<std::string> &args,
         if (args.size() > 2) { usage("name takes zero or one argument"); }
         if (args.size() == 2) { (void)client.setName(args[1]); }
         return Json{{"name", client.info().name}};
+    }
+    if (cmd=="task-stats") {
+        count(0);
+        Json rows = Json::array();
+        for (const auto &row : client.taskStats()) {
+            const auto name = row.kind==protocol::TaskKind::Loop ? "core_loop_"+std::to_string(row.loop)
+                : protocol::kFixedTaskNames[static_cast<uint8_t>(row.kind)];
+            const auto &p=row.placement;
+            rows.push_back({{"name",name},{"free_bytes",row.free_stack},{"requested",p.requested},
+                            {"initial",p.initial},{"initial_cpu",p.initial_cpu},{"effective",p.effective},{"cpu",p.cpu}});
+        }
+        return rows;
+    }
+    if (cmd=="crash-record") {
+        count(0);
+        const auto record=client.crashRecord();
+        Json out={{"reset_reason",record.reset_reason},{"kind",static_cast<uint8_t>(record.kind)}};
+        if (record.kind!=protocol::CrashKind::Reset) {
+            out.update(Json{{"cpu",record.cpu},{"pc",record.pc},{"cause",record.cause},{"address",record.address},
+                            {"task",record.task.data()},{"elf_sha256",hex(record.elf_sha256)}});
+        }
+        return out;
     }
     if (cmd=="ota-status") { count(0);return toJson(client.otaStatus()); }
     if (cmd=="ota-abort") { count(0);return Json{{"aborted",client.otaAbort().ok}}; }

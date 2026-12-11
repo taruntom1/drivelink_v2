@@ -260,6 +260,7 @@ Json toJson(const OtaStatus &v)
             {"capacity", v.capacity},
             {"chunk_bytes", v.chunk_bytes},
             {"window", v.window},
+            {"error_category", static_cast<uint8_t>(v.error_category)},
             {"backend_error", v.backend_error},
             {"stage", v.stage},
             {"sha256", hex(v.sha256)},

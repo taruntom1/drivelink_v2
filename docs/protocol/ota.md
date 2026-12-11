@@ -14,7 +14,7 @@ encrypted: SHA-256 checks integrity, not authenticity.
 | FINISH 3 | empty | empty |
 | ABORT 4 | empty | empty |
 | CONFIRM 5 | empty | empty |
-| STATUS 6 | empty | 88 bytes, below |
+| STATUS 6 | empty | 89 bytes, below |
 
 Exact lengths are required. WRITE length is 1..512; size is 1..slot capacity
 (4 MiB on F9). An overrun is rejected, never clamped. Response space is checked
@@ -36,11 +36,14 @@ A duplicate wholly below next_offset is acknowledged only if its bytes match
 flash. It neither writes nor hashes them again. A gap, different duplicate,
 partial overlap or write beyond the declared size returns
 InvalidArgument/OtaOffset (detail 49) **with next_offset u32 as the error body**.
-All other rejected commands have empty bodies. Offsets are not sequence IDs;
+Fault/OtaBackend (detail 52) carries `error_category u8 | backend_error i32 | stage u8`.
+Other rejected commands have empty bodies. Offsets are separate from sequence IDs;
 retried requests use fresh ordinary correlation IDs and identical chunk data.
 
-FINISH needs all declared bytes and the expected complete-file SHA, then IDF
-image validation. It prepares the candidate and leaves boot selection untouched.
+FINISH needs all declared bytes, the expected complete-file SHA, and a valid app
+descriptor matching the running MCU and board ID. A missing, invalid or wrong-target
+descriptor returns OtaImage and remains Receiving until ABORT. The S3 also runs
+ESP-IDF image validation. FINISH prepares the candidate and leaves boot selection untouched.
 It does not reboot. Repeating FINISH in Ready succeeds without another write.
 Incomplete data returns WrongState; a hash mismatch returns OtaHash and remains
 Receiving until ABORT. Backend/IDF image failures enter Error with a diagnostic.
@@ -60,8 +63,9 @@ acceptance, not proof of commit or reboot. Query STATUS after an uncertain
 outcome; never automatically repeat REBOOT. Other reset paths, including
 EXIT_SAFE_MODE, do not commit a prepared image; a physical reset before commit
 keeps the confirmed baseline. The new app boots pending confirmation.
-The host reconnects, checks GET_INFO/core v13, the running slot, and the full
-ELF hash against its uploaded app descriptor, then sends CONFIRM. Firmware
+The host reconnects, checks GET_INFO/core v13, the running slot, and the MCU,
+board ID, `hwcaps` hash and full ELF hash against its uploaded app descriptor,
+then sends CONFIRM. Firmware
 never confirms itself at startup. The next reset without confirmation rolls
 back; there is no confirmation timeout. CONFIRM is idempotent on an already
 confirmed image. Do not repeat REBOOT merely because its reply was lost: a
@@ -74,7 +78,7 @@ The successful body is exactly:
 ```
 state u8 | running_slot u8 | boot_slot u8 | pending_confirm u8
 size u32 | next_offset u32 | slot_capacity u32
-chunk_bytes u16 | window u8 | backend_error i32 | stage u8
+chunk_bytes u16 | window u8 | error_category u8 | backend_error i32 | stage u8
 expected_file_sha256[32] | running_elf_sha256[32]
 ```
 
@@ -91,14 +95,28 @@ the last known values and must not be trusted to confirm an image.
 
 Stages: None 0, Info 1, Begin 2, Write 3, Read 4, Finish 5, Select 6,
 Abort 7, Confirm 8. Non-error state has error/stage zero. Error retains the
-platform error (ESP-IDF esp_err_t on hardware, -1 natively) and stage.
+portable error category, raw backend error and stage. Categories match
+[diagnostics](diag.md). The raw field is an ESP-IDF `esp_err_t` on S3 and -1 natively.
 `core.OtaFailed` (0x0107) reports the same stage in arg0 and offset in arg1.
 
-The running ELF hash is the full 32-byte `esp_app_desc_t.app_elf_sha256`.
-GET_INFO build_id remains its first eight bytes, encoded as 16 hex characters.
-This hash is distinct from both the SHA of the whole upload and IDF's
-`esp_partition_get_sha256` image digest. The host preflights complete unsigned
-ESP32-S3 app binaries; IDF performs the authoritative chip/revision validation.
+## App descriptor
+
+The first 4,096 bytes contain exactly one complete 88-byte DriveLink descriptor.
+The decoder finds it by its eight-byte magic `44 4C 41 50 50 00 0D 0A`, followed by:
+
+```text
+format u8 (1) | mcu_kind u8 | board_id u16 | hwcaps_hash u32
+firmware_version[32] (NUL-terminated) | build_id[8] | elf_sha256[32]
+```
+
+The MCU and board use values from the `hwcaps` registry. The build ID is the
+first eight bytes of the ELF SHA-256. GET_INFO renders it as 16 hex characters.
+The file SHA, ELF SHA and ESP image digest represent three different byte ranges.
+The SDK checks the descriptor and live device identity before upload. A change
+to the capability table is allowed when MCU and board ID match. The SDK uses
+the advertised slot capacity. On S3 the build stamps the descriptor immediately
+after `esp_app_desc_t`, and the ESP and DriveLink fields share the ELF SHA-256.
+ESP-IDF remains the authoritative S3 chip and revision validator.
 
 ## Safety, recovery and host behavior
 

@@ -86,7 +86,7 @@ TEST_CASE("OTA matching malformed response and explicit close wake all waiters")
 TEST_CASE("OTA status parser rejects invalid states limits and truncated payloads") {
     Device device([](Socket &s) {
         for (unsigned mode=0;mode<5;++mode) {
-            const auto req=readFrame(s);Bytes out{p::core_wire::kVersion,req[1],9,6,0,0};Bytes b(88);
+            const auto req=readFrame(s);Bytes out{p::core_wire::kVersion,req[1],9,6,0,0};Bytes b(89);
             p::wire::Writer w(b.data(),b.size());
             w.appendU8(mode==1?9:0);w.appendU8(0);w.appendU8(0);w.appendU8(mode==2?2:0);
             w.appendU32Le(0);w.appendU32Le(0);w.appendU32Le(p::kOtaSlotBytes);w.appendU16Le(512);w.appendU8(mode==3?5:4);
@@ -207,14 +207,16 @@ TEST_CASE("OTA image description reads the app descriptor and both digests") {
 }
 TEST_CASE("OTA boot classification confirms only the uploaded build in the new slot") {
     const auto image=describeOtaImage(otaFixture(4096,5));
-    const OtaCandidate candidate{image.elf_sha256,0};
-    DeviceInfo info;info.build_id=image.buildId();
+    const OtaCandidate candidate{image.elf_sha256,0,image.platform};
+    DeviceInfo info;info.build_id=image.buildId();info.platform=image.platform;
     OtaStatus s;s.running_slot=1;s.boot_slot=1;s.pending_confirm=true;s.elf_sha256=image.elf_sha256;
     CHECK(classifyOtaBoot(candidate,info,s)==OtaBoot::Confirmable);
     s.pending_confirm=false;CHECK(classifyOtaBoot(candidate,info,s)==OtaBoot::Confirmed);
     CHECK(otaBootProblem(OtaBoot::Confirmed).empty());
     auto wrongBuild=info;wrongBuild.build_id="0000000000000000";
     CHECK(classifyOtaBoot(candidate,wrongBuild,s)==OtaBoot::Mismatch);
+    auto wrongTable=info;wrongTable.platform.hwcaps_hash^=1;
+    CHECK(classifyOtaBoot(candidate,wrongTable,s)==OtaBoot::Mismatch);
     auto other=s;other.elf_sha256[0]^=1;CHECK(classifyOtaBoot(candidate,info,other)==OtaBoot::Mismatch);
     auto split=s;split.boot_slot=0;CHECK(classifyOtaBoot(candidate,info,split)==OtaBoot::Mismatch);
     auto busy=s;busy.state=1;CHECK(classifyOtaBoot(candidate,info,busy)==OtaBoot::Mismatch);
@@ -263,7 +265,8 @@ TEST_CASE("OTA confirmation sends nothing for an idle device that never ran the 
     });
     Session session(device.endpoint(),testOptions());Client client(session);
     const auto running=client.otaStatus();
-    const auto result=confirmOtaCandidate(client,{describeOtaImage(otaFixture(4096,3)).elf_sha256,running.running_slot},true);
+    const auto image=describeOtaImage(otaFixture(4096,3));
+    const auto result=confirmOtaCandidate(client,{image.elf_sha256,running.running_slot,image.platform},true);
     CHECK(result.verdict==OtaBoot::RolledBack);CHECK_FALSE(result.confirmed);CHECK(confirms==0);
     session.close();
 }

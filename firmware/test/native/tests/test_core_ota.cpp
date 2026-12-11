@@ -100,6 +100,20 @@ TEST_CASE("Native OTA models confirmed boot rollback and partial upload reset") 
     REQUIRE(ota.begin(1000)==0);REQUIRE(ota.write(std::span(image).first(100))==0);core_os::native::rebootOta(ota);
     REQUIRE(ota.info(info)==0);CHECK(info.running==1);CHECK_FALSE(info.pending);
 }
+
+TEST_CASE("OTA rejects another board but accepts changes to this board's capability table") {
+    Fixture f;
+    auto &ota=f.core.ota();
+    f.image=otaFixture(512,1,4);
+    f.upload();
+    CHECK(ota.finish().detail==core::Detail::OtaImage);
+    CHECK(ota.bootInfo().selected==ota.bootInfo().running);
+    REQUIRE(ota.abort().ok());
+    f.image=otaFixture(512,1,1,0x12345678);
+    f.upload();
+    REQUIRE(ota.finish().ok());
+    CHECK(ota.state()==p::defs::OtaState::Ready);
+}
 TEST_CASE("Native OTA persists selection and fails closed on torn metadata") {
     Manual manual;const auto directory=std::filesystem::temp_directory_path()/"drivelink-native-ota-test";
     std::filesystem::remove_all(directory);std::filesystem::create_directories(directory);core_os::native::setOtaDirectory(directory);

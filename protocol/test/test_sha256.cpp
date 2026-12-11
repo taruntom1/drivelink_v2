@@ -35,3 +35,17 @@ TEST_CASE("OTA image preflight validates structural bounds checksums and identit
     }
     image.push_back(0);CHECK_FALSE(p::otaImageIdentity(image,identity));
 }
+
+TEST_CASE("app descriptor is unique and wholly contained in the first 4 KiB") {
+    auto image=otaFixture();
+    p::AppDescriptor desc;
+    REQUIRE(p::findAppDescriptor(image,desc));
+    CHECK(desc.mcu_kind==1);
+    CHECK(desc.board_id==1);
+    CHECK_FALSE(p::findAppDescriptor(std::span(image).first(375),desc));
+    std::ranges::copy(p::kAppMagic,image.begin()+1000);
+    CHECK_FALSE(p::findAppDescriptor(image,desc));
+    std::array<uint8_t,4100> beyond{};
+    std::copy_n(image.begin()+288,p::kAppDescriptorBytes,beyond.begin()+4009);
+    CHECK_FALSE(p::findAppDescriptor(beyond,desc));
+}

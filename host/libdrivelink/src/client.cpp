@@ -176,6 +176,37 @@ try
     m_session.setMaxPayload(cap);
     return j;
 } catch(Error &e) { contextualize(e,1,1,false);throw; }
+
+std::vector<protocol::TaskStats> Client::taskStats() try
+{
+    constexpr auto operation = static_cast<uint8_t>(protocol::defs::SystemOp::GetTaskStats);
+    const auto reply = accepted(1, operation);
+    Reader reader(reply.body.data(), reply.body.size());
+    const auto count = reader.readU8();
+    if (count > protocol::kMaxTaskStats) { malformed(); }
+    std::array<bool, 256> loops{};
+    std::array<bool, protocol::kFixedTaskCount> fixed{};
+    std::vector<protocol::TaskStats> rows(count);
+    for (auto &row : rows) {
+        if (!protocol::readTaskStats(reader, row)) { malformed(); }
+        auto &seen = row.kind == protocol::TaskKind::Loop ? loops[row.loop] : fixed[static_cast<uint8_t>(row.kind)];
+        if (seen) { malformed(); }
+        seen = true;
+    }
+    exact(reader);
+    return rows;
+} catch (Error &e) { contextualize(e, 1, static_cast<uint8_t>(protocol::defs::SystemOp::GetTaskStats), false); throw; }
+
+protocol::CrashRecord Client::crashRecord() try
+{
+    constexpr auto operation = static_cast<uint8_t>(protocol::defs::SystemOp::GetCrashRecord);
+    const auto reply = accepted(1, operation);
+    Reader reader(reply.body.data(), reply.body.size());
+    protocol::CrashRecord record;
+    if (!protocol::readCrashRecord(reader, record)) { malformed(); }
+    return record;
+} catch (Error &e) { contextualize(e, 1, static_cast<uint8_t>(protocol::defs::SystemOp::GetCrashRecord), false); throw; }
+
 template<class T> std::vector<T> Client::pages(uint8_t family, uint8_t op, const Bytes &prefix)
 try
 {

@@ -1,4 +1,4 @@
-"""Loop placement and console stack HIL tests."""
+"""Loop placement and stack HIL tests over the firmware link."""
 from __future__ import annotations
 
 import os
@@ -18,12 +18,9 @@ def test_loop_affinity(request, bench, evidence):
 
 
 def observe(bench, evidence):
-    if bench.console_port is None:
-        evidence.defer('main console unavailable')
     report = evidence.path('loop_affinity.json')
-    loop_affinity_smoke.run(bench.cli_path, endpoint_for(None, bench), console=bench.console_port,
-                           stack_seconds=35, bench=bench.image == 'bench', report=str(report),
-                           console_log=evidence.path('console.log'))
+    loop_affinity_smoke.run(bench.cli_path, endpoint_for(None, bench), check_stacks=True,
+                           stack_seconds=35, bench=bench.image == 'bench', report=str(report))
     free = read_json(report)['stacks']
     evidence.metric('stacks', free)
     path = os.environ.get('DRIVELINK_HIL_STACK_BASELINE')
@@ -32,13 +29,13 @@ def observe(bench, evidence):
     stacks.require_baseline(free, baseline)
 
 
-@pytest.mark.hil(needs=('bare', 'console'), image='normal', targets=('bench',),
+@pytest.mark.hil(needs=('bare',), image='normal', targets=('bench',),
                  checklist=('HIL-STACK-NORMAL',))
-def test_loop_affinity_console(bench, evidence):
+def test_loop_affinity_link(bench, evidence):
     observe(bench, evidence)
 
 
-@pytest.mark.hil(needs=('bare', 'console'), image='bench', targets=('bench',),
+@pytest.mark.hil(needs=('bare',), image='bench', targets=('bench',),
                  checklist=('HIL-STACK-BENCH',))
 def test_loop_affinity_bench(bench, evidence):
     observe(bench, evidence)

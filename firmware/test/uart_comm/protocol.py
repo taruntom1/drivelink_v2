@@ -24,6 +24,17 @@ DIAG_PROTOCOL_VERSION = 4
 TIME_PROTOCOL_VERSION = 1
 
 
+def decode_crash_record(payload: bytes) -> dict:
+    """Decode SYSTEM GetCrashRecord, including reset-only replies."""
+    if len(payload) == 2 and payload[1] == 0:
+        return {'reset_reason': payload[0], 'kind': 0}
+    if len(payload) != 63 or payload[1] not in (1, 2):
+        raise ValueError('invalid crash record length or kind')
+    reason, kind, cpu, pc, cause, address, elf, task = struct.unpack('<BBBIII32s16s', payload)
+    return {'reset_reason': reason, 'kind': kind, 'cpu': cpu, 'pc': pc, 'cause': cause, 'address': address,
+            'elf_sha256': elf.hex(), 'task': task.split(b'\0', 1)[0].decode('ascii', errors='replace')}
+
+
 def time_ping_payload(ident: int) -> bytes:
     return struct.pack('<BH', TIME_PROTOCOL_VERSION, ident)
 

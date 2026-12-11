@@ -1,4 +1,5 @@
 #pragma once
+#include "drivelink/protocol/system_diagnostics.hpp"
 #include "drivelink/session.hpp"
 #include "drivelink/types.hpp"
 #include <functional>
@@ -24,6 +25,8 @@ class Client
     Session &session() const { return m_session; }
     SystemResult setName(std::string_view name);
     DeviceInfo info(); // validates the core protocol version, learns payload cap
+    std::vector<protocol::TaskStats> taskStats();
+    protocol::CrashRecord crashRecord();
     // Wait for a status frame received after this call starts, on the current
     // boot. Independent of the event queue and application dispatcher.
     StatusFrame waitForFreshStatus(std::chrono::milliseconds timeout);

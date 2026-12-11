@@ -1,6 +1,7 @@
 #pragma once
 #include "core_os/types.hpp"
 #include "drivelink/protocol/sha256.hpp"
+#include "drivelink/protocol/gen/registry.hpp"
 #include <memory>
 #include <span>
 
@@ -17,6 +18,7 @@ struct OtaBootInfo {
 // The running image waits for its confirmation (or that cannot be told). At
 // boot, before an Ota exists.
 bool otaImageUnconfirmed();
+drivelink::protocol::defs::ErrorCategory otaErrorCategory(Err error);
 // One config caller. The platform owns image validation and boot selection.
 // Setup/BEGIN may allocate; all chunk scratch belongs to the caller.
 class Ota {

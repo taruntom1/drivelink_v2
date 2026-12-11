@@ -1,5 +1,7 @@
 #include "core_os/ota.hpp"
 #include "core_os/diag_sink.hpp"
+#include "app_descriptor_idf.hpp"
+#include "diag_error_category.hpp"
 #include "drivelink/protocol/gen/diag_codes.hpp"
 #include "drivelink/protocol/gen/registry.hpp"
 #include "esp_ota_ops.h"
@@ -12,6 +14,7 @@
 #endif
 
 namespace core_os {
+drivelink::protocol::defs::ErrorCategory otaErrorCategory(Err error) { return diag::errorCategory(error); }
 struct Ota::Impl {
     const esp_partition_t *target = nullptr;
     esp_ota_handle_t handle = 0;
@@ -52,9 +55,10 @@ Err Ota::info(OtaBootInfo &out) {
     out.selected=selected->subtype-ESP_PARTITION_SUBTYPE_APP_OTA_0;
     out.pending=state==ESP_OTA_IMG_PENDING_VERIFY;
     out.capacity=next->size;
-    const auto *desc=esp_app_get_description();
-    std::copy_n(desc->app_elf_sha256,32,out.elf.data());
-    std::copy_n(desc->version,32,out.version.data());out.version[32]=0;
+    drivelink::protocol::AppDescriptor descriptor;
+    if (!readS3AppDescriptor(running, *esp_app_get_description(), descriptor)) { return ESP_ERR_INVALID_STATE; }
+    out.elf=descriptor.elf_sha256;
+    out.version=descriptor.version;
     return kOk;
 }
 Err Ota::begin(uint32_t size) {
@@ -73,7 +77,13 @@ Err Ota::read(uint32_t offset,std::span<uint8_t> bytes) {
 }
 Err Ota::finish() {
     auto &d=*m_impl;if (!d.open) { return ESP_ERR_INVALID_STATE; }
-    const auto err=esp_ota_end(d.handle);d.open=false;d.finished=err==ESP_OK;return err;
+    const auto err=esp_ota_end(d.handle);d.open=false;
+    if (err!=ESP_OK) { return err; }
+    esp_app_desc_t esp_desc{};
+    drivelink::protocol::AppDescriptor descriptor;
+    if (esp_ota_get_partition_description(d.target,&esp_desc)!=ESP_OK ||
+        !readS3AppDescriptor(d.target,esp_desc,descriptor)) { return ESP_ERR_OTA_VALIDATE_FAILED; }
+    d.finished=true;return ESP_OK;
 }
 Err Ota::select() {
     return m_impl->finished ? esp_ota_set_boot_partition(m_impl->target) : ESP_ERR_INVALID_STATE;

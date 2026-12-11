@@ -36,7 +36,9 @@ def identity(image):
     data = Path(image).read_bytes()
     assert len(data) >= 288 and data[0] == 0xe9 and struct.unpack_from('<H', data, 12)[0] == 9
     assert struct.unpack_from('<I', data, 32)[0] == 0xabcd5432
-    return data, data[176:208].hex()
+    assert data[288:298] == b'DLAPP\0\r\n\x01\x01'
+    assert data[344:376] == data[176:208]
+    return data, data[344:376].hex()
 
 
 def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
@@ -116,7 +118,8 @@ def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
 
 def simulated(cli_path, endpoint):
     """Same campaign with structurally valid non-executable native fixtures."""
-    assert OtaDevice(cli_path, endpoint)('info')['firmware_version'] == VDEV_VERSION, 'synthetic images require a fresh vdev baseline'
+    info = OtaDevice(cli_path, endpoint)('info')
+    assert info['firmware_version'] == VDEV_VERSION, 'synthetic images require a fresh vdev baseline'
     def fixture(seed):
         data = bytearray(4176)
         data[0] = 0xe9; data[1] = 1; data[12] = 9; data[23] = 1
@@ -124,6 +127,11 @@ def simulated(cli_path, endpoint):
         struct.pack_into('<I', data, 32, 0xabcd5432)
         data[48:64] = b'native-candidate'
         data[176:208] = bytes((seed + i) & 255 for i in range(32))
+        data[288:298] = b'DLAPP\0\r\n\x01\x01'
+        struct.pack_into('<HI', data, 298, info['board_id'], info['hwcaps_hash'])
+        data[304:336] = data[48:80]
+        data[336:344] = data[176:184]
+        data[344:376] = data[176:208]
         checksum = 0xef
         for value in data[32:4128]:
             checksum ^= value

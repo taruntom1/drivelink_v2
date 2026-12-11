@@ -139,6 +139,11 @@ def main(argv=None):
         chip = meta['extra_esptool_args']['chip']
         full = version.full()
         image = (build / f'{PROJECT}.bin').read_bytes()
+        from stamp_app_descriptor import stamp
+        if stamp(image) != image:
+            raise Failure('the firmware image is missing its stamped DriveLink app descriptor')
+        if hashlib.sha256((build / f'{PROJECT}.elf').read_bytes()).digest() != image[176:208]:
+            raise Failure('the firmware image descriptor and ELF SHA-256 disagree')
         app_version, project, idf = app_desc(image)
         if project != PROJECT:
             raise Failure(f'the app image is {project!r}, expected {PROJECT!r}')

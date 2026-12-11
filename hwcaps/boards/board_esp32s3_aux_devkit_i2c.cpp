@@ -63,7 +63,7 @@ const Board kBoardEsp32s3AuxDevkitI2c{
     kNoPin,
     kNoPin,
     kNoPin,
-    0xA4CC6594U,
+    kBoardEsp32s3AuxDevkitI2cHash,
     kOverlays,
     true,
     std::span<const ExternalFlash>{},

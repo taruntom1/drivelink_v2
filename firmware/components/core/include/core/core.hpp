@@ -216,6 +216,7 @@ public:
 
     /// The loop task's least free stack, in bytes (0 natively or when stopped).
     uint32_t loopStackHighWater(uint8_t id) const;
+    drivelink::protocol::TaskPlacement loopPlacement(uint8_t id) const;
 
 private:
     std::array<char, drivelink::protocol::kDeviceNameBytes + 1> m_name{};

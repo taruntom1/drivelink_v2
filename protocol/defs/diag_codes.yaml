@@ -562,7 +562,9 @@ codes:
     clears: false
     arg0: OtaStage (1 info, 2 begin, 3 write, 4 read, 5 finish, 6 select, 7 abort, 8 confirm)
     arg1: expected upload offset
-    description: OTA backend operation failed; esp_err carries the cause. ARM remains blocked until explicit recovery.
+    description: OTA backend operation failed. The diagnostic carries the portable category and raw backend error. ARM remains blocked until explicit recovery.
+
+  - {source: core, code: 264, name: UsbLinkLost, severity: warning, kind: record, clears: false, arg0: unused, arg1: unused, description: "The USB host link was lost during detach, bus reset or suspend."}
 
   # F6 instance diagnostics
   - source: imu_bno055
