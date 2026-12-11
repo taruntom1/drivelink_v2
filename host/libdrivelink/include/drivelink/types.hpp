@@ -307,6 +307,7 @@ struct OtaStatus
     uint8_t stage = 0;
     protocol::Sha256Digest sha256{};
     protocol::Sha256Digest elf_sha256{};
+    protocol::defs::ErrorCategory error_category{};
 };
 // Upload progress: bytes the device acknowledged, and how many chunks were
 // sent again after a missing or rejected reply (identical data each time).

@@ -258,6 +258,7 @@ public:
     Q_INVOKABLE virtual void arm()=0;
     Q_INVOKABLE virtual void disarm()=0;
     Q_INVOKABLE virtual void acknowledge()=0;
+    Q_INVOKABLE virtual void readSystemDiagnostics() {}
     Q_INVOKABLE virtual void rename(const QString &name)=0;
     Q_INVOKABLE virtual void save()=0;
     Q_INVOKABLE virtual void revert()=0;
@@ -291,6 +292,7 @@ public:
     Q_INVOKABLE QString nameProblem(const QString &name) const;
 signals:
     void changed();
+    void systemDiagnosticsRead(QVariantList tasks, QString crash);
     void notification(QString text,int tone);
     void disconnected();
     // The device refused ARM; the shell shows the refusal under the Arm button.
@@ -446,6 +448,7 @@ public:
     void arm() override;
     void disarm() override;
     void acknowledge() override;
+    void readSystemDiagnostics() override;
     void rename(const QString &) override;
     void save() override;
     void revert() override;

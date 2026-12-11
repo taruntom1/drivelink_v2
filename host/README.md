@@ -121,6 +121,8 @@ drivelink-cli --endpoint serial://COM3 ota-upload firmware/targets/esp32s3/build
 drivelink-cli --endpoint serial://COM3 ota-status
 ```
 
+The candidate must carry a DriveLink app descriptor for the connected MCU and board. The host uses the device's advertised slot capacity and verifies the candidate's ELF and hardware capability hashes after reboot before confirming.
+
 After upload and reboot, verify the running image identity before confirmation. For a prepared image (`--upload-only`), use `ota-abort` to cancel before boot selection. With `--no-confirm`, reset the unconfirmed candidate to roll back. If reboot acceptance is uncertain, read STATUS and reconcile the running image and slot before acting. Never automatically repeat REBOOT. See the [OTA recovery contract](../docs/protocol/ota.md) and [CLI commands](cli/README.md).
 
 Bare-board regression (normal firmware; no motors/IMU):

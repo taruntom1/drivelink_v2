@@ -289,6 +289,8 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
 
 ### M4c — App descriptor, OTA identity and structured diagnostics
 
+[Approved checklist](phase-m4c.md).
+
 - **Scope:** design §6 items 6 (app descriptor, platform-neutral OTA image
   check, error body) and 8 (task stats, loop placement, crash record), and
   10's diag code (USB link loss, used by M7). The A3 stack gate and the

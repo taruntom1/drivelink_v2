@@ -8,7 +8,7 @@ from collections import deque
 import struct
 import time
 
-from protocol import CORE_PROTOCOL_VERSION, command_group_payload
+from protocol import CORE_PROTOCOL_VERSION, command_group_payload, decode_crash_record
 from smoke_core_firmware import Client
 
 
@@ -155,7 +155,19 @@ def main():
                 info = c.connect()
                 assert info['count']==original['count']+1 and not info['flags']&8,info
                 state(c,0)
-                print('PASS Task WDT reboot; verify Task watchdog panic on the console log',flush=True)
+                record = decode_crash_record(c.request(1, 14))
+                assert record['kind'] == 2 and record['pc'] and int(record['elf_sha256'], 16), record
+                assert not record['cause'] and not record['address'], record
+                print('PASS Task WDT reboot and crash record over the link', record, flush=True)
+            else:
+                c.request(1, 3, msg_type=0x03)
+                c.request(1, 254)
+                time.sleep(2)
+                c.connect()
+                record = decode_crash_record(c.request(1, 14))
+                assert record['kind'] == 1 and record['pc'] and int(record['elf_sha256'], 16), record
+                assert not record['cause'] and not record['address'], record
+                print('PASS guarded panic and crash record over the link', record, flush=True)
         else:
             c.request(1,253,struct.pack('<BH',control['id'],10),accepted=(1,))
         if args.stack_wait:

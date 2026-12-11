@@ -9,12 +9,13 @@
 // synchronously through otaUpdate(); the GUI runs the same steps on its own
 // connection, which owns the reboot expectation and the reconnect window.
 namespace drivelink {
-// A validated unsigned ESP32-S3 application image and its app descriptor.
+// A validated application image and its embedded DriveLink descriptor.
 struct OtaImage
 {
     Bytes bytes;
-    protocol::Sha256Digest elf_sha256{}; // the build identity (esp_app_desc_t)
+    protocol::Sha256Digest elf_sha256{}; // the build identity
     protocol::Sha256Digest sha256{};     // the whole file, as BEGIN declares it
+    protocol::PlatformIdentity platform;
     std::string version, project, date, time, idf_version;
     std::string buildId() const; // first eight ELF bytes in hex, as GET_INFO reports
 };
@@ -36,6 +37,7 @@ struct OtaCandidate
 {
     protocol::Sha256Digest elf_sha256{};
     uint8_t previous_slot = 0; // running slot before the upload
+    protocol::PlatformIdentity platform;
 };
 OtaBoot classifyOtaBoot(const OtaCandidate &candidate, const DeviceInfo &info, const OtaStatus &status);
 // The CLI's message for a verdict that must not be confirmed (empty otherwise).

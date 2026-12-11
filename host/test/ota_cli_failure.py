@@ -57,8 +57,8 @@ def check(cli_path, endpoint, image, mismatch=False, hold_commit=False, boot_rec
                         seen['boot_injected'] = True
                         continue
                     if incoming and kind == 0x41 and len(body) >= 6 and body[2] == 9 and body[4:6] == bytes((0, 0)):
-                        if mismatch and body[3] == 6 and len(body) == 94 and body[9] == 1:
-                            body = bytearray(body); body[62] ^= 1; seen['mismatch'] = True
+                        if mismatch and body[3] == 6 and len(body) == 95 and body[9] == 1:
+                            body = bytearray(body); body[-32] ^= 1; seen['mismatch'] = True
                         elif not mismatch and not hold_commit and body[3] in (1, 2, 3, 5) and body[3] not in dropped:
                             dropped.add(body[3]); continue
                     if incoming:

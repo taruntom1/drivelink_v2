@@ -177,6 +177,8 @@ wire_enums:
     SetName: 10
     LinkConfirm: 11
     RebootToLoader: 12
+    GetTaskStats: 13
+    GetCrashRecord: 14
     BenchStall: 253
     BenchCrash: 254
   LayoutOp:

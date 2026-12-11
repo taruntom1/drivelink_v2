@@ -73,7 +73,7 @@ const Board kBoardEsp32s3Devkit{
     0x2BU,
     0x2CU,
     kNoPin,
-    0x12708C46U,
+    kBoardEsp32s3DevkitHash,
     kOverlays,
     true,
     std::span<const ExternalFlash>{},

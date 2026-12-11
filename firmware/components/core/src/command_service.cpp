@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include "core_os/clock.hpp"
+#include "core_os/system_diagnostics.hpp"
 
 namespace core {
 size_t fastDisarm(Core &core, std::span<const uint8_t> request, std::span<uint8_t> response) {
@@ -129,13 +130,14 @@ Status CommandService::ota(cw::Header h,wire::Reader &r,wire::Writer &w)
     case defs::OtaOp::Confirm:if (!r.done()) { return bad(); }return ota.confirm();
     case defs::OtaOp::Status: {
         if (!r.done()) { return bad(); }
-        if (w.remaining()<88) { return bad(Detail::BufferTooSmall); }
+        if (w.remaining()<89) { return bad(Detail::BufferTooSmall); }
         // STATUS is still readable on an error; its state/error explain it.
         (void)ota.refresh();const auto &boot=ota.bootInfo();
         w.appendU8(static_cast<uint8_t>(ota.state()));w.appendU8(boot.running);w.appendU8(boot.selected);w.appendU8(boot.pending);
         w.appendU32Le(ota.size());w.appendU32Le(ota.offset());w.appendU32Le(boot.capacity);
         w.appendU16Le(std::min<uint16_t>(drivelink::protocol::kOtaChunkBytes,m_info.max_payload-10U));
         w.appendU8(std::clamp<uint8_t>(m_info.ota_window,1,drivelink::protocol::kOtaWindow));
+        w.appendU8(static_cast<uint8_t>(core_os::otaErrorCategory(ota.lastError())));
         w.appendU32Le(static_cast<uint32_t>(ota.lastError()));w.appendU8(static_cast<uint8_t>(ota.stage()));
         for (auto b:ota.digest()) { w.appendU8(b); }for (auto b:boot.elf) { w.appendU8(b); }return {};
     }
@@ -248,9 +250,17 @@ size_t CommandService::handle(std::span<const uint8_t> request,std::span<uint8_t
     if (!body.ok()) { st=bad(Detail::BufferTooSmall); m_after=AfterReply::None; }
     wire::Writer header(response.data(),cap);
     cw::response(header,h,st.result,st.detail);
-    const bool offset_body=parsed && h.family==static_cast<uint8_t>(defs::Family::Ota) &&
+    const bool ota_family=parsed && h.family==static_cast<uint8_t>(defs::Family::Ota);
+    const bool offset_body=ota_family &&
         h.op==static_cast<uint8_t>(defs::OtaOp::Write) && st.detail==Detail::OtaOffset;
-    return cw::kResponseHeader+((st.accepted() || offset_body) ? body.size() : 0);
+    const bool ota_error=ota_family && st.detail==Detail::OtaBackend && body.remaining()>=6;
+    if (ota_error) {
+        const auto &ota=m_core.ota();
+        body.appendU8(static_cast<uint8_t>(core_os::otaErrorCategory(ota.lastError())));
+        body.appendI32Le(ota.lastError());
+        body.appendU8(static_cast<uint8_t>(ota.stage()));
+    }
+    return cw::kResponseHeader+((st.accepted() || offset_body || ota_error) ? body.size() : 0);
 }
 Status CommandService::dispatch(cw::Header h,wire::Reader &r,wire::Writer &w)
 {
@@ -272,6 +282,23 @@ Status CommandService::dispatch(cw::Header h,wire::Reader &r,wire::Writer &w)
         }
         if (!r.done()) { return bad(); }
         switch (static_cast<defs::SystemOp>(h.op)) {
+        case defs::SystemOp::GetTaskStats: {
+            namespace p = drivelink::protocol;
+            std::array<p::TaskStats, p::kMaxTaskStats> rows{};
+            size_t count = core_os::fixedTaskStats(rows);
+            for (size_t i = 0; i < m_core.loopCapacity(); ++i) {
+                const auto *loop = m_core.loopAt(i);
+                if (!loop) { continue; }
+                const auto id = loop->id();
+                rows[count++] = {p::TaskKind::Loop, id, m_core.loopStackHighWater(id), m_core.loopPlacement(id)};
+            }
+            w.appendU8(static_cast<uint8_t>(count));
+            for (size_t i = 0; i < count; ++i) { p::writeTaskStats(w, rows[i]); }
+            return {};
+        }
+        case defs::SystemOp::GetCrashRecord:
+            drivelink::protocol::writeCrashRecord(w, core_os::lastCrashRecord());
+            return {};
         case defs::SystemOp::GetInfo: {
             prepareDescriptors();
             w.appendU8(cw::kVersion);cw::string(w,m_info.version);cw::string(w,m_info.build_id);

@@ -20,6 +20,22 @@ Flickable {
     signal takeLeaseRequested()
     signal releaseLeaseRequested()
 
+    property var diagnosticTasks: []
+    property string crashSummary: ""
+    Connections {
+        target: page.backend
+        function onSystemDiagnosticsRead(tasks, crash) {
+            page.diagnosticTasks = tasks
+            page.crashSummary = crash
+        }
+        function onChanged() {
+            if (!page.backend.ready) {
+                page.diagnosticTasks = []
+                page.crashSummary = ""
+            }
+        }
+    }
+
     readonly property bool wide: width >= 1800
     // Loop table column fractions (G7b Device loop table).
     readonly property var loopWidths: [0.24, 0.11, 0.11, 0.13, 0.13, 0.18, 0.10]
@@ -459,6 +475,27 @@ Flickable {
             }
             InfoRow { label: qsTr("max payload"); value: (page.backend.info.maxPayload || 0) + " bytes" }
             InfoRow { label: qsTr("capture memory"); value: Math.round((page.backend.info.captureCapacity || 0) / 1024) + " KiB" }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            Layout.columnSpan: grid.columns
+            Layout.alignment: Qt.AlignTop
+            title: qsTr("System diagnostics")
+            actions: DLButton {
+                text: qsTr("Read diagnostics")
+                enabled: page.backend.ready
+                onClicked: page.backend.readSystemDiagnostics()
+            }
+            InfoRow { visible: page.crashSummary !== ""; label: qsTr("Last crash"); value: page.crashSummary }
+            Repeater {
+                model: page.diagnosticTasks
+                InfoRow {
+                    required property var modelData
+                    label: modelData.name
+                    value: modelData.detail
+                }
+            }
         }
     }
 }

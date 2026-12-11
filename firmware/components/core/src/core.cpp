@@ -877,6 +877,12 @@ uint32_t Core::loopStackHighWater(uint8_t id) const
     return slot < m_config.max_loops ? m_tasks[slot].stackHighWaterMark() : 0U;
 }
 
+drivelink::protocol::TaskPlacement Core::loopPlacement(uint8_t id) const
+{
+    const size_t slot = loopSlot(id);
+    return slot < m_config.max_loops ? m_tasks[slot].placement() : drivelink::protocol::TaskPlacement{};
+}
+
 bool Core::applySystemParam(void *ctx, const Ref &ref, uint32_t bits)
 {
     auto *self = static_cast<Core *>(ctx);

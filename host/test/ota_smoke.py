@@ -15,6 +15,7 @@ import tempfile
 import time
 
 from bench import Device, is_vdev
+from ota_fixture import ota_fixture
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'firmware/test/uart_comm'))
 from protocol import CORE_PROTOCOL_VERSION
@@ -36,7 +37,9 @@ def identity(image):
     data = Path(image).read_bytes()
     assert len(data) >= 288 and data[0] == 0xe9 and struct.unpack_from('<H', data, 12)[0] == 9
     assert struct.unpack_from('<I', data, 32)[0] == 0xabcd5432
-    return data, data[176:208].hex()
+    assert data[288:298] == b'DLAPP\0\r\n\x01\x01'
+    assert data[344:376] == data[176:208]
+    return data, data[344:376].hex()
 
 
 def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
@@ -69,6 +72,14 @@ def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
         cli('ota-begin', len(b), digest); cli('ota-write', 0, b[:512].hex(), timeout=OTA_WRITE_TIMEOUT)
         partial = cli.reboot()
         assert partial['elf_sha256'] == hash_a and not partial['pending_confirm'] and partial['state'] == 0, partial
+        wrong_board = bytearray(b[:512])
+        wrong_board[298] ^= 0x80
+        cli('ota-begin', len(wrong_board), hashlib.sha256(wrong_board).hexdigest())
+        cli('ota-write', 0, wrong_board.hex(), timeout=OTA_WRITE_TIMEOUT)
+        assert cli('ota-finish', code=5)['detail'] == 51
+        rejected = cli('ota-status')
+        assert rejected['boot_slot'] == rejected['running_slot'] and rejected['elf_sha256'] == hash_a, rejected
+        cli('ota-abort')
         cli('ota-begin', 512, '00' * 32); cli('ota-write', 0, b[:512].hex(), timeout=OTA_WRITE_TIMEOUT)
         assert cli('ota-finish', code=5)['detail'] == 50
         cli('ota-abort')
@@ -116,26 +127,16 @@ def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
 
 def simulated(cli_path, endpoint):
     """Same campaign with structurally valid non-executable native fixtures."""
-    assert OtaDevice(cli_path, endpoint)('info')['firmware_version'] == VDEV_VERSION, 'synthetic images require a fresh vdev baseline'
-    def fixture(seed):
-        data = bytearray(4176)
-        data[0] = 0xe9; data[1] = 1; data[12] = 9; data[23] = 1
-        struct.pack_into('<II', data, 24, 0x3c000020, 4096)
-        struct.pack_into('<I', data, 32, 0xabcd5432)
-        data[48:64] = b'native-candidate'
-        data[176:208] = bytes((seed + i) & 255 for i in range(32))
-        checksum = 0xef
-        for value in data[32:4128]:
-            checksum ^= value
-        data[4143] = checksum
-        data[4144:] = hashlib.sha256(data[:4144]).digest()
-        return data
+    info = OtaDevice(cli_path, endpoint)('info')
+    assert info['firmware_version'] == VDEV_VERSION, 'synthetic images require a fresh vdev baseline'
     with tempfile.TemporaryDirectory(prefix='ota-fixtures-') as folder:
         # Exercise the real CLI file-open boundary outside Windows ANSI paths.
         unicode_dir = Path(folder) / '\u00e9-\U0001f697'
         unicode_dir.mkdir()
         baseline, candidate = Path(folder) / 'native-a.bin', unicode_dir / 'firmw\u00e9.bin'
-        baseline.write_bytes(fixture(11)); candidate.write_bytes(fixture(77))
+        for path, seed in ((baseline, 11), (candidate, 77)):
+            path.write_bytes(ota_fixture(seed, 'native-candidate', 4096,
+                                         board_id=info['board_id'], hwcaps_hash=info['hwcaps_hash']))
         OtaDevice(cli_path, endpoint)('ota-upload', baseline, timeout=OTA_WRITE_TIMEOUT)
         run(cli_path, endpoint, baseline, candidate)
         if endpoint.startswith('tcp://'):

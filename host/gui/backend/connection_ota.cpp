@@ -134,7 +134,7 @@ void LocalConnection::startUpdate(bool confirm) {
             upload.before=client.otaStatus();
             post(queue,[self,c,run,slot=upload.before.running_slot] {
                 if(!self || !self->current(c) || self->m_otaRun!=run || !self->m_ota) {return;}
-                self->m_ota->candidate={self->m_ota->image->elf_sha256,slot};self->m_ota->started=true;emit self->changed();
+                self->m_ota->candidate={self->m_ota->image->elf_sha256,slot,self->m_ota->image->platform};self->m_ota->started=true;emit self->changed();
             });
             int lastPercent=-1;uint32_t lastRetries=0;
             upload.after=client.otaUpload(image->bytes,protocol::kOtaWindow,[&](const OtaProgress &p) {

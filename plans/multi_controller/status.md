@@ -30,8 +30,8 @@ phase. The phase's planning stage re-rates it.
 | M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 6 | 9 | merged | [#229](https://github.com/drivelinkorg/drivelink_v2/pull/229) |
 | M4a | v13: identity, errors, system commands | 7 | 9 | merged | [#232](https://github.com/drivelinkorg/drivelink_v2/pull/232) |
 | M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | merged | [#233](https://github.com/drivelinkorg/drivelink_v2/pull/233) |
-| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 8 | 9 | in review | [#234](https://github.com/drivelinkorg/drivelink_v2/pull/234) |
-| M4c | v13: app descriptor, OTA identity, structured diagnostics | 7 | 8 | planned | |
+| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 8 | 9 | merged | [#234](https://github.com/drivelinkorg/drivelink_v2/pull/234) |
+| M4c | v13: app descriptor, OTA identity, structured diagnostics | 8 | 9 | in review | [#236](https://github.com/drivelinkorg/drivelink_v2/pull/236) |
 | M4 promote | `multi_controller-v13` → `main` | 3 | 8 | planned | |
 | M5 | Retire the S3 console | 4 | 4 | planned | |
 | M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | planned | |
@@ -215,6 +215,13 @@ because COM5 was absent. See the [wire contract](../../docs/protocol/aux-link.md
 [aux common README](../../aux_controller/common/README.md) and
 [phase checklist](phase-m4b2.md).
 
+**M4c (app descriptor, OTA and structured diagnostics).** The S3 image carries
+the shared app descriptor and the SDK verifies the live board, uploaded ELF
+and capability hash. `GetTaskStats` and `GetCrashRecord` serve the A3 checks
+and crash decoding over the link. The S3 keeps a bounded fault record in
+retained RAM. `UsbLinkLost` is reserved for M7. See the [OTA contract](../../docs/protocol/ota.md),
+[core protocol](../../docs/protocol/core.md#system-family-1), and [phase checklist](phase-m4c.md).
+
 ## Notes for later phases
 
 - **All phases.** Nothing in the repo may be named `aux`, with or without
@@ -320,10 +327,8 @@ because COM5 was absent. See the [wire contract](../../docs/protocol/aux-link.md
   (`esp32s3_aux_devkit_{spi,i2c}.yaml`) and `aux-native` checks them against
   the board files (`test_s3_target.cpp`); M4b2 replaces the board files with
   them. The `aux_*` pin types still lack `function` keys.
-- **M4c, M5.** The A3 stack gate reads stack marks from COM4 with
-  `diag.stack_log_s` at 1 s (`docs/bench.md`, `host/test/bench/console.py`),
-  and `test_loop_affinity.py` reads placement from the console. Both move to
-  the link in M4c, before M5 removes the console.
+- **M5.** The A3 stack gate and loop-placement smoke now read the link. Check
+  other COM4 consumers when retiring the S3 console and `diag.stack_log_s`.
 - **M6.** No Arm toolchain, OpenOCD or dfu-util was installed on the PC on
   2026-12-10, and `vendor/` didn't exist. STM32CubeProgrammer 2.24.0 is
   installed outside `PATH`

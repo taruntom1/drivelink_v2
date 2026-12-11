@@ -40,8 +40,9 @@ using namespace drivelink::gui::test;
 // string in its app descriptor (the fixture's checksum and SHA re-sealed).
 QString writeImage(const QTemporaryDir &dir,const QString &name,uint8_t seed,const char *version,size_t bytes=4096) {
     auto image=otaFixture(bytes,seed);
-    const size_t data=std::max<size_t>(256,(bytes+3)&~size_t(3)),end=image.size()-32;
+    const size_t data=std::max<size_t>(256+protocol::kAppDescriptorBytes,(bytes+3)&~size_t(3)),end=image.size()-32;
     std::fill_n(image.begin()+48,32,uint8_t(0));std::copy_n(version,std::strlen(version),image.begin()+48);
+    std::copy_n(image.begin()+48,32,image.begin()+304);
     uint8_t checksum=0xef;for(size_t i=32;i<32+data;++i) {checksum^=image[i];}
     image[end-1]=checksum;
     const auto digest=protocol::sha256(std::span(image).first(end));std::copy(digest.begin(),digest.end(),image.begin()+end);

@@ -14,7 +14,7 @@ runs it, only its tests (tools/tests/test_jtag.py).
   server             keep OpenOCD running for GDB or VS Code until Ctrl+C or stop
   gdb                interactive GDB, on a running server or its own
   stop               let the board run and end a running server
-  decode [FILE]      source lines for a panic's backtrace (FILE or stdin); no board
+  decode [FILE]      source lines for a crash-record JSON or panic log; no board
 
 Every command that attaches halts both CPUs and lets them run again before it
 ends, also after an error, a timeout or Ctrl+C. Halting is not harmless: see
@@ -32,6 +32,7 @@ import argparse
 import contextlib
 from dataclasses import dataclass
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -406,7 +407,24 @@ def panic_addresses(text):
 def decode(args, env):
     text = (Path(args.file).read_text(encoding='utf-8', errors='replace')
             if args.file and args.file != '-' else sys.stdin.read())
-    sha, traces = panic_addresses(text)
+    if text.lstrip().startswith('{'):
+        try:
+            record = json.loads(text)
+            if isinstance(record, dict):
+                record = record.get('data', record)
+            if not isinstance(record, dict) or record.get('kind') not in (1, 2):
+                raise ValueError('no captured panic or watchdog fault in the record')
+            sha = record.get('elf_sha256')
+            pc = record.get('pc')
+            if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', sha) or int(sha, 16) == 0:
+                raise ValueError('the crash record has no valid ELF hash')
+            if type(pc) is not int or not 0 < pc <= 0xffffffff:
+                raise ValueError('the crash record has no valid fault address')
+            traces = [[f'0x{pc:x}']]
+        except ValueError as error:
+            raise ToolError(str(error)) from error
+    else:
+        sha, traces = panic_addresses(text)
     if not traces:
         raise ToolError('no "Backtrace:" line in the input')
     elf = find_elf(sha, candidates(args.elf)) if sha else None

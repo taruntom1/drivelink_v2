@@ -117,6 +117,10 @@ Readers take bounded sequence snapshots of atomic words and check the arm genera
 
 ## OTA ownership
 
+FINISH checks the staged app descriptor against the live board before the
+adapter validates the image. The prefix scratch lives on the heap with Core.
+The boot selection and ARM gate continue to belong to the config caller.
+
 The config caller owns the transaction and its heap-resident scratch. The platform adapter validates and prepares the inactive image. Only an explicit system reboot commits boot selection, after its reply drains and immediately before restart. Other reset paths skip commit.
 
 Keep the atomic ARM gate independent of loop ticks. It covers an active or failed transaction, uncertainty about the selected boot slot, and a pending running candidate. ABORT cannot undo an already selected image. Consult the [OTA contract](../../../docs/protocol/ota.md) for mutation exclusions, recovery and response bodies.

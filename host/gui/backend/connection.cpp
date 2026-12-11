@@ -44,6 +44,40 @@ std::optional<LinkState> snapshotLink(const DeviceSnapshot &s) {
 }
 }
 
+void LocalConnection::readSystemDiagnostics()
+{
+    const auto context=m_context;
+    if (!context || !ready()) { return; }
+    const auto session=context->getSession();
+    if (!session) { return; }
+    const auto generation=m_snapshot->generation;
+    const QPointer<LocalConnection> self(this);
+    using Diagnostics=std::pair<std::vector<protocol::TaskStats>,protocol::CrashRecord>;
+    try {
+        Client(*session).async([](Client &client) { return Diagnostics{client.taskStats(),client.crashRecord()}; },
+            [self,context,generation](std::expected<Diagnostics,Error> result) {
+                if (!self || !self->current(context) || !self->ready() || self->m_snapshot->generation!=generation) { return; }
+                if (!result) { self->report(result.error());return; }
+                QVariantList tasks;
+                for (const auto &row : result->first) {
+                    const auto name=row.kind==protocol::TaskKind::Loop ? tr("Loop %1").arg(row.loop)
+                        : QString::fromLatin1(protocol::kFixedTaskNames[static_cast<uint8_t>(row.kind)]);
+                    auto detail=tr("%1 bytes free").arg(row.free_stack);
+                    if (row.placement.effective>=0) { detail+=tr(" · CPU %1").arg(row.placement.effective); }
+                    tasks.push_back(QVariantMap{{QStringLiteral("name"),name},{QStringLiteral("detail"),detail}});
+                }
+                const auto &record=result->second;
+                QString crash;
+                if (record.kind!=protocol::CrashKind::Reset) {
+                    crash=tr("%1 at 0x%2 · CPU %3").arg(record.kind==protocol::CrashKind::Watchdog ? tr("Watchdog") : tr("Panic"))
+                        .arg(record.pc,0,16).arg(record.cpu);
+                    if (record.task[0]) { crash+=tr(" · %1").arg(QString::fromLatin1(record.task.data())); }
+                }
+                emit self->systemDiagnosticsRead(tasks,crash);
+            });
+    } catch (const Error &error) { report(error); }
+}
+
 LocalConnection::LocalConnection(QObject *parent):Connection(parent),
     // Application ownership matters at Qt shutdown: deleting a receiver from
     // the destruction of one of its own posted events re-enters Qt's queue

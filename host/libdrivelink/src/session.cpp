@@ -78,7 +78,10 @@ class Executor {
     ~Executor() { stop(); }
 };
 bool retryable(uint8_t family,uint8_t op) {
-    return (family==1 && op==1) || family==3 || (family==2 && op==1) ||
+    using SystemOp=p::defs::SystemOp;
+    const auto system=static_cast<SystemOp>(op);
+    return (family==1 && (system==SystemOp::GetInfo || system==SystemOp::GetTaskStats || system==SystemOp::GetCrashRecord)) ||
+        family==3 || (family==2 && op==1) ||
         (family==4 && (op==1 || op==3)) || (family==5 && op==6) ||
         (family==6 && (op==4 || op==5)) || (family==9 && op==6);
 }

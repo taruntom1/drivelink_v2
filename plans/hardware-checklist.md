@@ -29,7 +29,7 @@ settings after each run and log the script's PASS output.
 
 | Deferred check | Equipment and pass criteria |
 |---|---|
-| `loop_affinity_smoke --console COM4` | Working COM3 protocol and native USB console. Every required task, including the two temporary loops, has more than 1 KiB free. |
+| `loop_affinity_smoke --stacks` | Working DriveLink connection. Every required task, including the two temporary loops, has more than 1 KiB free. |
 | `imu_smoke --modules real --missing-sensor --sda 8 --scl 9` | User approval and GPIO 8/9 disconnected. InitFailed appears and ARM is refused. |
 | `aux_bus_bench --confirm-bare-board` and `aux_hil_bench --case bare --confirm-bare-board --out <new-directory>` | User approval and GPIO 4–5 and 10–15 disconnected. Both buses detect and clear overload, LinkDown alone blocks ARM, and COM4 captures the required stacks. Use the [aux bare-board procedure](../docs/bench.md#auxiliary-controller-phase-7). |
 | `ota_smoke --baseline <baseline> --candidate <candidate>` | User approval, matching baseline and distinct candidate images, and the F9 partition table. Confirmation, rollback, NVS preservation and original firmware restoration pass. Use the [OTA procedure](../host/README.md#ota-f9). |
@@ -39,8 +39,8 @@ settings after each run and log the script's PASS output.
 | ID | Criterion | Automated by |
 |---|---|---|
 | HIL-AFFINITY | Unloaded loop placement, persistence and restoration | `test_loop_affinity.py::test_loop_affinity` |
-| HIL-STACK-NORMAL | COM4 stack marks on normal firmware during loop placement | `test_loop_affinity.py::test_loop_affinity_console` |
-| HIL-STACK-BENCH | COM4 stack marks and effective affinity on bench firmware | `test_loop_affinity.py::test_loop_affinity_bench` |
+| HIL-STACK-NORMAL | Link stack marks on normal firmware during loop placement | `test_loop_affinity.py::test_loop_affinity_link` |
+| HIL-STACK-BENCH | Link stack marks and effective affinity on bench firmware | `test_loop_affinity.py::test_loop_affinity_bench` |
 | HIL-MOTOR-FUNCTION | Unloaded PWM and encoder firmware behavior | `test_motor.py::test_motor_real_no_motor` |
 | HIL-MOTOR-POOL | Unloaded actuator and encoder pool exhaustion | `test_motor.py::test_motor_pool` |
 | S5-1-FUNCTION | Unloaded servo firmware behavior | `test_servo.py::test_servo_real_no_servo` |

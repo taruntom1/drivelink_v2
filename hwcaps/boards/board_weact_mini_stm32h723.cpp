@@ -104,7 +104,7 @@ const Board kBoardWeactMiniStm32h723{
     kNoPin,
     kNoPin,
     0x43U,
-    0x8F4773F5U,
+    kBoardWeactMiniStm32h723Hash,
     kOverlays,
     true,
     kExternalFlash,

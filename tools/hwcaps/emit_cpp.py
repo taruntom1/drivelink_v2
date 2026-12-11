@@ -269,6 +269,7 @@ def gen_boards_header(boards: list[dict[str, Any]]) -> str:
     ]
     for b in boards:
         lines.append(f"extern const Board kBoard{b['pascal']};")
+        lines.append(f"inline constexpr uint32_t kBoard{b['pascal']}Hash = 0x{b['hash']:08X}U;")
     lines.append("")
     ptrs = ", ".join(f"&kBoard{b['pascal']}" for b in boards)
     lines.append(f"inline constexpr std::array<const Board *, {len(boards)}> kAllBoards{{{ptrs}}};")
@@ -368,7 +369,7 @@ def gen_board_source(board: dict[str, Any]) -> str:
             f"    {_pin_cpp(board['link_tx'])},",
             f"    {_pin_cpp(board['link_rx'])},",
             f"    {_pin_cpp(board['led_pin'])},",
-            f"    0x{board['hash']:08X}U,",
+            f"    kBoard{board['pascal']}Hash,",
             "    kOverlays,",
             f"    {led_high},",
             f"    {flash_span},",

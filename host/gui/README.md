@@ -34,6 +34,9 @@ Monitor estimates incoming serial load at the 921600 baud 8N1 baseline, or 92,16
 
 ## Device settings
 
+The Device page's System diagnostics card reads task stack marks, loop placement
+and the last captured crash over the DriveLink connection.
+
 - The Device page's Device settings card edits the system params (issue 105 step 4). Its rows are every `Param` item of the system type that is not ReadOnly and has a value, from the descriptors in the snapshot (`ParamTable::resetSystem`; nothing is hard-coded), ungrouped names first, then a heading per name prefix. The read-only Limits card keeps showing the effective running values. The card has no Save or Discard: the status bar, the banner, the Configuration card and the Discard dialog own them.
 - Rows reuse Layout's field, parser, range and note code (`DLParamRow`, `setParamText`, `sendParam`): each SET is sent once, then read back; Esc and DISARM cancel an open edit unsent. Live rows (`status.rate_hz`, `diag.*`, `watchdog_ms` while disarmed) apply at once and show Unsaved until SAVE or REVERT; reboot rows (`limits.*`) stage a value and show "Current 4 → Pending 6 · after reboot". A system param is never staged by being "not configured": only its reboot flag stages it, and its subject is `system.<name>`.
 - Locks follow one rule with Layout (`rebootBlocked()`, `liveParamBlocked()`): armed locks `watchdog_ms` and every reboot row; an observer of another client's lease cannot stage a reboot row (row note "Needs the control lease", tooltip with the holder), while its live rows wait for the Confirm live edit dialog.

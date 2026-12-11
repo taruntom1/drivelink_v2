@@ -18,8 +18,8 @@ inline constexpr uint8_t kSystemTypeId = 0x00;
 inline constexpr uint8_t kLoopTypeId = 0x05;
 
 /// CRC-32 over all definitions (registry, diag codes, module types); see docs/protocol/definitions.md.
-inline constexpr uint32_t kDescriptorHash = 0x3219A5F6;
-inline constexpr uint32_t kDescriptorCommonHash = 0x708634A7;
+inline constexpr uint32_t kDescriptorHash = 0xAEA02E5D;
+inline constexpr uint32_t kDescriptorCommonHash = 0x72A07C1A;
 
 enum class Result : uint8_t {
     Ok = 0,
@@ -149,6 +149,8 @@ enum class SystemOp : uint8_t {
     SetName = 10,
     LinkConfirm = 11,
     RebootToLoader = 12,
+    GetTaskStats = 13,
+    GetCrashRecord = 14,
     BenchStall = 253,
     BenchCrash = 254,
 };

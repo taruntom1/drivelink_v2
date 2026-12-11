@@ -89,6 +89,34 @@ safe_mode 8. Capture capacity is the largest capture ring in bytes (see Capture)
 `link_trial_ms` is what is left of a [link trial](#link-settings-and-trial),
 rounded up: 0 only when none runs.
 
+GET_TASK_STATS (13) and GET_CRASH_RECORD (14) are empty, read-only requests.
+GET_TASK_STATS returns `count u8` followed by at most 14 records:
+
+```text
+kind u8 | loop_id u8 | free_stack_bytes u32
+requested i8 | initial i8 | initial_cpu i8 | effective i8 | current_cpu i8
+```
+
+Kinds 0–6 are main, link RX, link TX, diagnostics, timer, configuration, and
+loop. Only loop records carry an instance ID. Other rows use 255. A free-stack
+value of zero is unavailable on the native backend. Placement uses -2 for
+unavailable and -1 for unrestricted affinity. The S3 guarded build also reports
+the initial and first effective pinned placement for the affinity smoke.
+
+GET_CRASH_RECORD returns `reset_reason u8 | kind u8`. Kind 0 is a reset reason
+alone. Panic (1) and watchdog (2) records append:
+
+```text
+cpu u8 | pc u32 | cause u32 | fault_address u32 | crashed_elf_sha256[32] | task_name[16]
+```
+
+The task name is zero-padded when shorter than 16 bytes and all zero when
+unavailable. S3 reset reasons and fault fields come from ESP-IDF and Xtensa.
+The S3 reports zero for the cause and fault address of watchdogs and explicit aborts.
+The bounded record is retained across a panic reboot and served from the boot
+snapshot. A later reset without a captured fault returns a reset reason alone.
+Use the crashed ELF SHA-256 to select the ELF for address decoding.
+
 SAVE (5), REVERT (6), FACTORY_RESET (7), REBOOT (8), EXIT_SAFE_MODE (9)
 wrap the core operations. Reset, reboot and exit safe mode reply, wait for
 command TX to drain, then reboot. A drain timeout cancels the reboot and

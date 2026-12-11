@@ -59,6 +59,14 @@ Status OtaService::finish() {
     if (m_state==State::Ready) { return {}; }
     if (m_state!=State::Receiving || m_offset!=m_size) { return Status::fail(Result::InvalidArgument,Detail::WrongState); }
     if (m_hash.final()!=m_digest) { return Status::fail(Result::InvalidArgument,Detail::OtaHash); }
+    const auto prefix=std::span(m_scratch).first(std::min<size_t>(m_size,m_scratch.size()));
+    if (const auto error=m_ota.read(0,prefix);error!=core_os::kOk) { return fail(error,Stage::Read); }
+    p::AppDescriptor desc;
+    const auto &board=m_core.board();
+    if (!p::findAppDescriptor(prefix,desc) || desc.mcu_kind!=static_cast<uint8_t>(board.mcu->kind) ||
+        desc.board_id!=static_cast<uint16_t>(board.id)) {
+        return Status::fail(Result::InvalidArgument,Detail::OtaImage);
+    }
     const auto err=m_ota.finish();if (err!=core_os::kOk) { return fail(err,Stage::Finish); }
     m_prepared=true;m_state=State::Ready;return refresh();
 }
