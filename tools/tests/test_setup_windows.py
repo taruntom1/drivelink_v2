@@ -127,6 +127,35 @@ class SetupWindowsTest(unittest.TestCase):
             )
         self.assertFalse(self.dest.exists())
 
+    def test_arm_install_and_check_verify_sha256_and_gcc_version(self):
+        arm_dest = self.root / 'tools' / f'arm-gnu-toolchain-{config.ARM_TOOLCHAIN_VERSION}'
+        with mock.patch.object(sys, 'stderr', io.StringIO()):
+            self.assertEqual(setup_windows.main(['arm', '--check', '--dir', str(arm_dest)]), 1)
+
+        prefix = f'arm-gnu-toolchain-{config.ARM_TOOLCHAIN_VERSION}-mingw-w64-x86_64-arm-none-eabi'
+        payload = make_zip_bytes({f'{prefix}/bin/arm-none-eabi-gcc.exe': b'MZ'})
+        digest = hashlib.sha256(payload).hexdigest()
+        urlopen = mock.Mock(return_value=FakeResponse(payload))
+        verify = mock.Mock()
+        with mock.patch.object(sys, 'stdout', io.StringIO()):
+            exe = setup_windows.install_arm(
+                arm_dest, expected_sha256=digest, urlopen=urlopen, verify_exe=verify,
+            )
+        self.assertEqual(exe, arm_dest / 'bin' / 'arm-none-eabi-gcc.exe')
+        verify.assert_called_once()
+
+        good_proc = mock.Mock(stdout=config.ARM_GCC_VERSION + '\n')
+        with mock.patch.object(setup_windows.subprocess, 'run', return_value=good_proc), \
+                mock.patch.object(sys, 'stdout', io.StringIO()) as out:
+            self.assertEqual(setup_windows.main(['arm', '--check', '--dir', str(arm_dest)]), 0)
+        self.assertIn('ok at', out.getvalue())
+
+        bad_proc = mock.Mock(stdout='13.2.1\n')
+        with mock.patch.object(setup_windows.subprocess, 'run', return_value=bad_proc), \
+                mock.patch.object(sys, 'stderr', io.StringIO()) as err:
+            self.assertEqual(setup_windows.main(['arm', '--check', '--dir', str(arm_dest)]), 1)
+        self.assertIn(config.ARM_GCC_VERSION, err.getvalue())
+
 
 if __name__ == '__main__':
     unittest.main()

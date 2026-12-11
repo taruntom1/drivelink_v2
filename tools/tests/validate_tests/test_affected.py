@@ -29,7 +29,12 @@ class AffectedTest(unittest.TestCase):
              'aux_controller/test/support/src/fake_bus.cpp', 'aux_controller/targets/esp32s3/main/app_main.cpp',
              'firmware/platforms/esp_idf/motor_hal/src/esp_motor.cpp', 'firmware/components/core/src/core.cpp',
              'firmware/components/core_os/include/core_os/clock.hpp', 'hwcaps/src/checker.cpp',
-             'hwcaps/defs/boards/esp32s3_devkit.yaml', *AUX_MOTOR_FILES)
+             'hwcaps/defs/boards/esp32s3_devkit.yaml',
+             'firmware/platforms/stm32/boot/src/handoff.cpp',
+             'firmware/targets/stm32h723/app/main.cpp',
+             'firmware/targets/stm32h723/notices/notices.json',
+             'vendor/cmsis_core/Include/core_cm7.h',
+             *AUX_MOTOR_FILES)
     EVERYTHING = [check.name for check in checks.CHECKS]
 
     def setUp(self):
@@ -112,11 +117,41 @@ class AffectedTest(unittest.TestCase):
         # ROS packages ship it; the aux native tests build it strictly.
         selected_checks, _, _ = self.change('hwcaps/src/checker.cpp')
         for name in ('native', 'aux-native', 'host-win', 'host-linux', 'agent', 'deb', 'ros', 'ros-deb',
-                     'ros-deb-install', 'fw-s3', 'fw-nolog'):
+                     'ros-deb-install', 'fw-s3', 'fw-nolog', 'fw-h723'):
             self.assertIn(name, selected_checks)
         self.assertNotIn('guide', selected_checks)
         self.assertNotIn('fw-s3-hil-app', selected_checks)
         self.assertNotIn('aux-s3', selected_checks)
+
+    def test_stm32_platform_h723_target_and_vendor_select_expected_checks(self):
+        selected_checks, jobs, _ = self.change('firmware/platforms/stm32/boot/src/handoff.cpp')
+        self.assertEqual(selected_checks, ['gen', 'native', 'fw-h723'])
+        self.assertTrue(jobs['native-tests'])
+        self.assertTrue(jobs['fw-h723'])
+
+        self.git('reset', '-q', '--hard', 'base')
+        selected_checks, jobs, _ = self.change('firmware/targets/stm32h723/app/main.cpp')
+        self.assertEqual(selected_checks, ['gen', 'fw-h723'])
+        self.assertTrue(jobs['fw-h723'])
+
+        self.git('reset', '-q', '--hard', 'base')
+        selected_checks, jobs, _ = self.change('firmware/targets/stm32h723/notices/notices.json')
+        self.assertEqual(selected_checks, ['gen'])
+        self.assertFalse(jobs['fw-h723'])
+
+        self.git('reset', '-q', '--hard', 'base')
+        selected_checks, jobs, _ = self.change('vendor/cmsis_core/Include/core_cm7.h')
+        self.assertEqual(selected_checks, ['gen', 'fw-h723'])
+        self.assertTrue(jobs['fw-h723'])
+
+    def test_native_and_fw_h723_declare_expected_inputs(self):
+        by_name = {c.name: c for c in checks.CHECKS}
+        self.assertIn('firmware/platforms/stm32', by_name['native'].inputs)
+        self.assertEqual(
+            by_name['fw-h723'].inputs,
+            (config.FW_H723, f':(exclude){config.FW_H723}/notices', 'firmware/platforms/stm32',
+             'vendor', 'hwcaps', 'cmake', 'VERSION', 'tools/setup_linux.sh', *checks.VALIDATE_INPUTS),
+        )
 
     def test_board_files_select_the_bench_inventory_tests(self):
         # hil-unit checks the bench inventory against the S3 board's pin table.
@@ -172,12 +207,13 @@ class AffectedTest(unittest.TestCase):
         self.assertIn('aux-s3', self.running(jobs))
 
     def test_protocol_selects_everything_but_the_guide(self):
+        # M6 does not link protocol into fw-h723 yet (M7 adds protocol to fw-h723 inputs).
         selected_checks, _, _ = self.change('protocol/frame.h')
-        self.assertEqual(selected_checks, [name for name in self.EVERYTHING if name != 'guide'])
+        self.assertEqual(selected_checks, [name for name in self.EVERYTHING if name not in ('guide', 'fw-h723')])
 
     def test_protocol_definitions_also_select_the_guide(self):
         selected_checks, _, _ = self.change('protocol/defs/core.yaml')
-        self.assertEqual(selected_checks, self.EVERYTHING)
+        self.assertEqual(selected_checks, [name for name in self.EVERYTHING if name != 'fw-h723'])
 
     def test_gui_selects_the_host_builds_and_packages_only(self):
         selected_checks, jobs, _ = self.change('host/gui/main.cpp')
@@ -212,9 +248,10 @@ class AffectedTest(unittest.TestCase):
         self.assertIn('aux-native', selected_checks)
         self.assertIn('host-linux', selected_checks)
         self.assertIn('ros', selected_checks)
+        self.assertIn('fw-h723', selected_checks)
         for job in ('native-tests', 'host-linux-tests', 'agent', 'linux-package',
                     'linux-install', 'apt-repo', 'ros', 'ros-deb', 'apt-install',
-                    'guide-preview', 'firmware-package'):
+                    'guide-preview', 'firmware-package', 'fw-h723'):
             self.assertTrue(jobs[job], job)
         for job in ('host-windows-tests', 'host-windows-package', 'firmware'):
             self.assertFalse(jobs[job], job)
@@ -328,7 +365,7 @@ class CiJobsTest(unittest.TestCase):
     TAG_ONLY = "startsWith(github.ref, 'refs/tags/v')"
     PROFILED_IMAGE_JOBS = {
         'native-tests', 'apt-repo', 'host-linux-tests', 'agent',
-        'linux-package', 'ros', 'ros-deb',
+        'linux-package', 'ros', 'ros-deb', 'fw-h723',
     }
 
     @classmethod
