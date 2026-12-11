@@ -2,14 +2,16 @@
 """Download and verify DriveLink's pinned Windows development tools.
 
     python tools/setup_windows.py ccache [--check] [--force] [--dir DIR]
+    python tools/setup_windows.py arm [--check] [--force] [--dir DIR]
 
-Standard library only. Constants for the pinned ccache release live in
+Standard library only. Constants for the pinned releases live in
 tools/validation/config.py.
 """
 import argparse
 import hashlib
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import urllib.error
@@ -77,24 +79,39 @@ def extract_zip_stripped(archive_path, dest_dir):
                 shutil.copyfileobj(src, dst)
 
 
-def install_ccache(dest=None, *, check=False, force=False,
-                   url=config.CCACHE_WIN_URL,
-                   expected_sha256=config.CCACHE_WIN_SHA256,
-                   urlopen=urllib.request.urlopen):
-    """Verify or install the pinned Windows ccache binary into dest."""
-    target_dir = Path(dest) if dest is not None else toolchains.windows_ccache_dir()
+def _install_pinned_zip(
+    dest,
+    *,
+    tool_name,
+    version,
+    exe_rel,
+    default_dir_fn,
+    url,
+    expected_sha256,
+    check=False,
+    force=False,
+    urlopen=urllib.request.urlopen,
+    timeout=120,
+    verify_exe=None,
+):
+    """Verify or install a pinned Windows tool archive into dest."""
+    target_dir = Path(dest) if dest is not None else default_dir_fn()
     if target_dir is None:
         raise SetupError('LOCALAPPDATA is not set; pass --dir explicitly')
-    exe = target_dir / 'ccache.exe'
+    exe = target_dir / exe_rel
     if check:
         if not exe.is_file():
             raise SetupError(
-                f'ccache {config.CCACHE_WIN_VERSION} not installed at {exe}; '
-                'run: python tools/setup_windows.py ccache'
+                f'{tool_name} {version} not installed at {exe}; '
+                f'run: python tools/setup_windows.py {tool_name}'
             )
+        if verify_exe is not None:
+            verify_exe(exe)
         return exe
     if exe.is_file() and not force:
-        print(f'setup_windows: ccache {config.CCACHE_WIN_VERSION} already installed at {exe}')
+        if verify_exe is not None:
+            verify_exe(exe)
+        print(f'setup_windows: {tool_name} {version} already installed at {exe}')
         return exe
 
     parent = target_dir.parent
@@ -102,12 +119,12 @@ def install_ccache(dest=None, *, check=False, force=False,
     zip_path = None
     staging = None
     try:
-        with tempfile.NamedTemporaryFile(dir=parent, prefix='ccache-', suffix='.zip',
+        with tempfile.NamedTemporaryFile(dir=parent, prefix=f'{tool_name}-', suffix='.zip',
                                          delete=False) as tmp:
             zip_path = Path(tmp.name)
             try:
-                with urlopen(url, timeout=120) as response:
-                    shutil.copyfileobj(response, tmp)
+                with urlopen(url, timeout=timeout) as response:
+                    shutil.copyfileobj(response, tmp, 1024 * 1024)
             except (OSError, urllib.error.URLError) as error:
                 raise SetupError(f'failed to download {url}: {error}') from error
 
@@ -117,10 +134,13 @@ def install_ccache(dest=None, *, check=False, force=False,
                 f'SHA-256 mismatch for {url}: expected {expected_sha256}, got {actual}'
             )
 
-        staging = Path(tempfile.mkdtemp(dir=parent, prefix='ccache-stage-'))
+        staging = Path(tempfile.mkdtemp(dir=parent, prefix=f'{tool_name}-stage-'))
         extract_zip_stripped(zip_path, staging)
-        if not (staging / 'ccache.exe').is_file():
-            raise SetupError(f'downloaded archive did not contain ccache.exe: {url}')
+        staged_exe = staging / exe_rel
+        if not staged_exe.is_file():
+            raise SetupError(f'downloaded archive did not contain {exe_rel}: {url}')
+        if verify_exe is not None:
+            verify_exe(staged_exe)
         if target_dir.exists():
             shutil.rmtree(target_dir)
         staging.rename(target_dir)
@@ -131,23 +151,89 @@ def install_ccache(dest=None, *, check=False, force=False,
         if staging is not None and staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
 
-    print(f'setup_windows: installed ccache {config.CCACHE_WIN_VERSION} at {exe}')
+    print(f'setup_windows: installed {tool_name} {version} at {exe}')
     return exe
+
+
+def _verify_arm_gcc(exe):
+    try:
+        found = subprocess.run(
+            [str(exe), '-dumpfullversion'],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SetupError(f'cannot query Arm GCC at {exe}: {error}') from error
+    if found != config.ARM_GCC_VERSION:
+        raise SetupError(
+            f'expected Arm GCC {config.ARM_GCC_VERSION} at {exe}, found {found!r}'
+        )
+
+
+def install_ccache(dest=None, *, check=False, force=False,
+                   url=config.CCACHE_WIN_URL,
+                   expected_sha256=config.CCACHE_WIN_SHA256,
+                   urlopen=urllib.request.urlopen):
+    """Verify or install the pinned Windows ccache binary into dest."""
+    return _install_pinned_zip(
+        dest,
+        tool_name='ccache',
+        version=config.CCACHE_WIN_VERSION,
+        exe_rel='ccache.exe',
+        default_dir_fn=toolchains.windows_ccache_dir,
+        url=url,
+        expected_sha256=expected_sha256,
+        check=check,
+        force=force,
+        urlopen=urlopen,
+        timeout=120,
+    )
+
+
+def install_arm(dest=None, *, check=False, force=False,
+                url=config.ARM_WIN_URL,
+                expected_sha256=config.ARM_WIN_SHA256,
+                urlopen=urllib.request.urlopen,
+                verify_exe=_verify_arm_gcc):
+    """Verify or install the pinned Arm GNU Toolchain into dest."""
+    return _install_pinned_zip(
+        dest,
+        tool_name='arm',
+        version=config.ARM_TOOLCHAIN_VERSION,
+        exe_rel='bin/arm-none-eabi-gcc.exe',
+        default_dir_fn=toolchains.windows_arm_dir,
+        url=url,
+        expected_sha256=expected_sha256,
+        check=check,
+        force=force,
+        urlopen=urlopen,
+        timeout=300,
+        verify_exe=verify_exe,
+    )
+
+
+def _add_tool_subparser(sub, name, help_text):
+    cmd = sub.add_parser(name, help=help_text)
+    cmd.add_argument('--check', action='store_true', help='verify installation without downloading')
+    cmd.add_argument('--force', action='store_true', help='re-download and overwrite existing files')
+    cmd.add_argument('--dir', type=Path, help='override destination directory')
+    return cmd
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = parser.add_subparsers(dest='tool', required=True)
-    ccache_cmd = sub.add_parser('ccache', help='install or verify the pinned Windows ccache')
-    ccache_cmd.add_argument('--check', action='store_true', help='verify installation without downloading')
-    ccache_cmd.add_argument('--force', action='store_true', help='re-download and overwrite existing files')
-    ccache_cmd.add_argument('--dir', type=Path, help='override destination directory')
+    _add_tool_subparser(sub, 'ccache', 'install or verify the pinned Windows ccache')
+    _add_tool_subparser(sub, 'arm', 'install or verify the pinned Windows Arm GNU Toolchain')
     args = parser.parse_args(argv)
     try:
         if args.tool == 'ccache':
             exe = install_ccache(args.dir, check=args.check, force=args.force)
             if args.check:
                 print(f'setup_windows: ccache {config.CCACHE_WIN_VERSION} ok at {exe}')
+        elif args.tool == 'arm':
+            exe = install_arm(args.dir, check=args.check, force=args.force)
+            if args.check:
+                print(f'setup_windows: arm {config.ARM_TOOLCHAIN_VERSION} ok at {exe}')
     except SetupError as error:
         print(f'setup_windows: {error}', file=sys.stderr)
         return 1

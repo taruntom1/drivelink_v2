@@ -452,7 +452,7 @@
       "description": "Check (docs/development.md, \"Validation\")",
       "options": ["gen", "hil-unit", "guide", "native", "aux-native", "host-win", "installer", "host-linux", "agent", "deb", "apt-repo",
         "ros", "ros-jazzy", "ros-deb", "ros-deb-install",
-        "fw-s3", "fw-nolog", "fw-s3-hil-app", "aux-s3", "fw-s3-package"]
+        "fw-s3", "fw-nolog", "fw-s3-hil-app", "aux-s3", "fw-s3-package", "fw-h723"]
     },
     {
       "id": "releaseVersion",

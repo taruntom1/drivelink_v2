@@ -116,7 +116,12 @@ An independent reviewer (a fresh agent that hadn't seen the discussion) checked 
 | D-82 | Capabilities | **Core checks pins against a `const hwcaps::Board*` in `CoreConfig`.** `gpio_policy.hpp` and its 64-bit masks go; the used-pin set is 256 bits. In M3b only `Reserved` and `LinkOnly` refuse a pin, so the S3's allowed set and the layout `Detail` codes stay. The function and unit checker joins layout validation in M4b1. | yes |
 | D-83 | Capabilities | **Board YAML gets its default layout later:** the S3's in M4b1 with explicit units, the WeAct's in M7. M3b's board files carry the part, overlay, link, LED and external flash. *WeAct timing superseded by D-89*: its loops arrive in M4b1, its modules in M7. | yes |
 | D-84 | Docs | **Board pin tables are generated into `docs/boards/`** (one page per board and an index) by `tools/hwcaps/gen.py`, and `gen` checks them. | yes |
-| D-85 | Wire | **M4a defines portable errors and uses them in diagnostics.** M4c adopts the same categories in the OTA error response alongside the OTA identity changes. | yes |
+
+## M6 planning, 2026-12-11
+
+| Id | Area | Decision | Recommended option? |
+|---|---|---|---|
+| D-85 | M6 Toolchain, Clocks & Layout | **Arm GNU Toolchain `14.3.rel1`** pinned via `armkeil.blob.core.windows.net` SHA-256 (`setup_linux.sh arm`, `setup_windows.py arm`, `amd64`-only GHCR `image-arm`). **STM32H723 480 MHz VOS0** (no `CPU_FREQ_BOOST`, internal LDO, 25 MHz HSE from board config, PLL1 `M=5, N=96, P=1, Q=10`, AXI/AHB/TIM 240 MHz, APB1–4 120 MHz, USB 48 MHz from PLL1Q; chosen over 520 MHz because 520 MHz cannot integer-divide to 48 MHz USB). **Single-source `memory_map.json`** drives linker, C++ `memory_map.hpp`, and `bench_fw.py`; DTCM stack at bottom, AXI SRAM FreeRTOS `heap_4` (`ARM_CM4F` port for CM7 `r1p2`), D2 SRAM1/2 Non-Cacheable DMA, all 16 KB SRAM4 Non-Cacheable (first 4 KB versioned `NOLOAD` handoff with POR/BOR ECC guard and whole-word writes), 8-region MPU with 4 GB no-access/XN background and 32 B null guard. **Proposals 15–18:** defer TinyUSB and littlefs to M7; ST LL only in M6; run FreeRTOS + ~4 s IWDG in M6; `DRIVELINK_STM32_PROGRAMMER_CLI` + separate `bench-h723.lock` in `bench_fw.py`. | yes |
 
 ## M4b1 planning, 2026-12-11
 
@@ -138,3 +143,10 @@ An independent reviewer (a fresh agent that hadn't seen the discussion) checked 
 | D-99 | OTA | **Allow a capability table update for the same MCU and board.** Verify the uploaded capability hash in GET_INFO before confirming the new slot. | yes |
 | D-100 | Diagnostics | **Use separate live task stats and crash record reads.** The stack gate can poll without fetching the retained fault each time. | yes |
 | D-101 | S3 crash record | **Keep a bounded fault record in retained RAM.** Recover it on panic and watchdog reboots. Flash layout stays unchanged. | yes |
+
+## M4 promotion planning, 2026-12-12
+
+| Id | Area | Decision | Recommended option? |
+|---|---|---|---|
+| D-102 | Wire | **M4a defines portable errors and uses them in diagnostics.** M4c adopts the same categories in the OTA error response alongside the OTA identity changes. | yes |
+| D-103 | Promotion bench evidence | **Reuse recorded M4 S3 passes if the application and aux firmware inputs and the affected test paths are equivalent after the sync.** Repeat affected cases when equivalence cannot be shown. Record any outstanding hardware cases with their existing pass criteria. | no |

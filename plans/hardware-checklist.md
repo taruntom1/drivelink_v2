@@ -425,13 +425,13 @@ ESP-IDF backends and record the firmware revision and evidence in the
 
 ### M4b2 aux link v3 on the devkit pair
 
-**Status.** Deferred to M4 promote. COM5 was absent on 2026-12-11
-during M4b2 validation. Use matching v3 main and aux images, with the
-driver supply off and the outputs unloaded.
+**Status.** Deferred to M8. COM5 was absent during M4b2 validation on
+2026-12-11 and the promotion port check on 2026-12-12. Use matching v3
+main and aux images, with the driver supply off and the outputs unloaded.
 
 | Check | When | Pass evidence |
 |---|---|---|
-| Two-devkit steady, reset and servo cases, disarmed | M4 promote, with the [Phase 7 setup](../docs/bench.md#auxiliary-controller-phase-7) | SPI and I2C each report the matching board ID and table CRC-32 and start the requested explicit units. Verify 10,000 clean exchanges (SPI 10 MHz at 1 kHz and matched jumper I2C 100 kHz at 50 Hz), a disarmed reset that recovers cyclic, expected servo pulses on the unloaded pads and more than 1 KiB free on both aux task stacks. |
+| Two-devkit steady, reset and servo cases, disarmed | M8, when the aux devkit is available, with the [Phase 7 setup](../docs/bench.md#auxiliary-controller-phase-7) | SPI and I2C each report the matching board ID and table CRC-32 and start the requested explicit units. Verify 10,000 clean exchanges (SPI 10 MHz at 1 kHz and matched jumper I2C 100 kHz at 50 Hz), a disarmed reset that recovers cyclic, expected servo pulses on the unloaded pads and more than 1 KiB free on both aux task stacks. |
 
 ### Aux equipment-dependent follow-up
 
@@ -549,8 +549,4 @@ The Phase A2 pytest bench run on COM3 (`5B5E053328`) verified the same
 firmware and disarmed 1,000/100 Hz loops-only layout after cleanup; COM4 and
 COM5 were absent during the A2 run. See the [hardware log](hardware-log.md).
 
-A WeAct MiniSTM32H723 (STM32H723VGT6) is on the bench for multi-controller
-support ([roadmap](multi_controller/roadmap.md)). On 2026-12-10 it was
-connected over USB and enumerated in ROM DFU as `0483:DF11` ("STM32
-Bootloader"). Nothing has been flashed to it for DriveLink and nothing is
-wired to it. The S3 boards were not attached at that moment.
+A WeAct MiniSTM32H723 V1.2 (STM32H723VGT6, Device ID `0x483`, SN `357334493035`) is on the bench for multi-controller support ([roadmap](multi_controller/roadmap.md)). On 2026-12-11, M6 (`88f6e0d`) read default option bytes (`RDP=0xAA`, `TCM_AXI_SHARED=0x0`, `IWDG1_SW=0x1`, `BOOT_CM7_ADD0=0x8000000`), flashed `drivelink_h723_loader` (`0x08000000`) and `drivelink_h723_app` (`0x08020000`) via ROM USB DFU (`tools/bench_fw.py h723`), verified all 7 bring-up checks (`LoaderNoValidApp` 2 blinks, `NRST` and `-s 0x08000000` boot paths, USB power-cycle POR/BOR SRAM4 guard, K1 `UDF #0` 7 blinks + `NRST` recovery, and K1 `>= 2 s` software jump to `0x1FF09800` staying in DFU past ~4 s IWDG), and left the board bare running the healthy `1 Hz` heartbeat app. On 2026-12-12, the M6 review-fix branch (`multi_controller-phase-m6-review`) re-verified all 6 H723 checks (including M4 scoped `--app-only --erase` `[1 7]` and M5 loader self-reset + `isPeripheralResetClean()`) and left the board bare running the healthy `1 Hz` heartbeat app. See [hardware-log.md](hardware-log.md).

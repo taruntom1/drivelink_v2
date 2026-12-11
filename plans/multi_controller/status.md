@@ -31,10 +31,10 @@ phase. The phase's planning stage re-rates it.
 | M4a | v13: identity, errors, system commands | 7 | 9 | merged | [#232](https://github.com/drivelinkorg/drivelink_v2/pull/232) |
 | M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | merged | [#233](https://github.com/drivelinkorg/drivelink_v2/pull/233) |
 | M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 8 | 9 | merged | [#234](https://github.com/drivelinkorg/drivelink_v2/pull/234) |
-| M4c | v13: app descriptor, OTA identity, structured diagnostics | 8 | 9 | in review | [#236](https://github.com/drivelinkorg/drivelink_v2/pull/236) |
-| M4 promote | `multi_controller-v13` → `main` | 3 | 8 | planned | |
+| M4c | v13: app descriptor, OTA identity, structured diagnostics | 8 | 9 | merged | [#236](https://github.com/drivelinkorg/drivelink_v2/pull/236) |
+| M4 promote | `multi_controller-v13` → `main` | 3 | 8 | in progress | |
 | M5 | Retire the S3 console | 4 | 4 | planned | |
-| M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | planned | |
+| M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | merged | [#235](https://github.com/drivelinkorg/drivelink_v2/pull/235) |
 | M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | planned | |
 | M8 | Bench and HIL with two main boards | 5 | 7 | planned | |
 | M9 | H723 bootloader and OTA | 8 | 8 | planned | |
@@ -62,7 +62,7 @@ Why the highest ratings:
 ## Decisions
 
 Every decision is logged with its id in [decisions.md](decisions.md) (D-0a
-to D-80, 2026-12-10). D-65 to D-77 settle an independent review's open
+to D-103, 2026-12-12). D-65 to D-77 settle an independent review's open
 points. The most consequential:
 
 - **No release from `main` until this line is done; correctness and
@@ -222,6 +222,23 @@ and crash decoding over the link. The S3 keeps a bounded fault record in
 retained RAM. `UsbLinkLost` is reserved for M7. See the [OTA contract](../../docs/protocol/ota.md),
 [core protocol](../../docs/protocol/core.md#system-family-1), and [phase checklist](phase-m4c.md).
 
+**M6 (Arm toolchain, `vendor/`, H723 skeleton, minimal loader, `fw-h723`).**
+Pins Arm GNU Toolchain `14.3.rel1` (`tools/setup_windows.py arm`, `tools/setup_linux.sh arm`),
+vendors `cmsis-core` `v5.9.0_20250520` (`fix_620`), `cmsis-device-h7` `v1.10.8`,
+`stm32h7xx-hal-driver` LL `v1.11.7`, and `FreeRTOS-Kernel` `V11.3.3` (`ARM_CM4F`),
+adds `firmware/platforms/stm32/` (`boot/` pure helpers + `test_stm32_boot` native tests,
+and `cortex_m7/` table-driven 16-region deny-background MPU, caches, ECC flush, fault trampolines, ROM jump),
+single-source `firmware/targets/stm32h723/memory_map.json`, sector-0 loader + FreeRTOS/IWDG
+minimal app, `tools/bench_fw.py h723` (separate `bench-h723.lock`), `docs/adding-a-target.md`,
+and the warning-free `fw-h723` check and `amd64`-only `image-arm` CI job. All 7 bare-board
+WeAct MiniSTM32H723 checks passed (`88f6e0d`). See the
+[STM32 platform README](../../firmware/platforms/stm32/README.md),
+[H723 target README](../../firmware/targets/stm32h723/README.md),
+[checklist](phase-m6.md), and [hardware log](../hardware-log.md).
+Known limits: TinyUSB, littlefs, and HAL `.c` drivers are deferred to M7 (P15–16);
+`UID_BASE` (`0x1FF1E800`) is blocked by MPU Region 0 until M7 adds an RO region;
+`PLL1Q` (`48 MHz`) caps `SPI1` NOR at `24 MHz` until M7/M9/M11 move USB or SPI1 to `PLL3`.
+
 ## Notes for later phases
 
 - **All phases.** Nothing in the repo may be named `aux`, with or without
@@ -329,24 +346,15 @@ retained RAM. `UsbLinkLost` is reserved for M7. See the [OTA contract](../../doc
   them. The `aux_*` pin types still lack `function` keys.
 - **M5.** The A3 stack gate and loop-placement smoke now read the link. Check
   other COM4 consumers when retiring the S3 console and `diag.stack_log_s`.
-- **M6.** No Arm toolchain, OpenOCD or dfu-util was installed on the PC on
-  2026-12-10, and `vendor/` didn't exist. STM32CubeProgrammer 2.24.0 is
-  installed outside `PATH`
-  (`E:\programs\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe`);
-  `bench_fw.py` takes its location from a setting (D-72). Whichever
-  of M6 and aux Phase 9 lands first adds the toolchain and `vendor/` (D-6).
-  The other builds on it.
-- **M6.** The WeAct board has 2.2 µF on VCAP1 and VCAP2, so it runs the
-  H723 from its LDO (schematic V1.2, checked in M3b). Set the LDO supply
-  configuration before raising the voltage scale.
+- **M6, M7 (resolved in M6).** Arm GNU Toolchain `14.3.rel1`, `vendor/`, and `STMicroelectronics` LL/CMSIS/FreeRTOS sources are now in place (`tools/setup_windows.py arm`, `tools/bench_fw.py h723` reading `DRIVELINK_STM32_PROGRAMMER_CLI` with separate `bench-h723.lock`), and M6 verified LDO `PWR_CR3` handling (app-only single-write) and `0x1FF09800` ROM DFU entry on hardware. ST's `LL_RCC_GetSystemClocksFreq()` leaves `CPUCLK_Frequency` unset (`0`), so `queryClockRates()` computes CPU clock from `SYSCLK_Frequency` via `D1CorePrescTable`.
+- **M7, M9.** `UID_BASE` (`0x1FF1E800`) is blocked by MPU Region 0 (4 GB background deny); add a Read-Only MPU region before reading device identity. `PWR_CR3.USB33DEN` is a valid second `PWR_CR3` write (only the supply-configuration bits are write-once). Reset the USB OTG core via `AHB1RSTR` before starting TinyUSB, and add a boot counter / crash-loop guard in the reserved handoff words so an early crash shows its LED code before rebooting. M9 adds an RW MPU flash window with cache maintenance when programming flash, a flash image CRC + fault handler for flash ECC errors during app validation, and support for hardware-IWDG boards (`IWDG1_SW = 0`). M11 must zero/initialize SRAM4 BDMA and unused D2/AXI SRAM buffers before DMA/BDMA reads them.
+- **M7, M9, M11.** `PLL1Q` (`48 MHz` for USB) is also the default kernel clock for `SPI1/2/3` and `SDMMC1`, capping the WeAct board's `SPI1` NOR at `24 MHz`; move USB or SPI1 to `PLL3` inside `kClockPlan` (`target_config.hpp`) when higher NOR clock is needed.
 - **M7.** VBUS reaches no MCU pin on the WeAct board (schematic V1.2,
   checked in M3b), so the board can't sense a cable detach. The detach
   rule relies on the suspend or bus reset it sees (D-73).
 - **M7.** Without a probe, a fault before USB enumerates shows only as the
   LED code. Write the crash record and blink the code before USB starts.
-- **M7, M9.** The WeAct board entered ROM DFU (`0483:DF11`) with BOOT0 held.
-  Reboot-to-loader needs the H72x system-memory address from AN2606
-  (unverified).
+- **M7, M9.** AN2606 Pattern 10 `0x1FF09800` for ROM DFU entry and software-started `IWDG1` stop on system reset were confirmed on hardware in M6; the app must **never** jump directly to `kRomDfuBase` (a running software `IWDG1` cannot be stopped without reset and would reset ROM DFU after ~4 s) — instead set the `HandoffBlock` DFU request, flush ECC, and call `NVIC_SystemReset()` so only the sector-0 loader calls `stm32_cm7::jumpToVectorTable(kRomDfuBase)`.
 - **M7.** The detach test disables the board's USB device from the PC
   (D-73). Whether Windows then stops sending frames, so the board sees a
   suspend or reset, is unverified: if not, stop and ask.

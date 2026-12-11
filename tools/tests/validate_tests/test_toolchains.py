@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -149,6 +150,46 @@ class NativeToolchainTest(unittest.TestCase):
         configure = steps[0].argv
         self.assertEqual(configure[configure.index('-S') + 1], 'aux_controller/test/native')
         self.assertEqual(configure[configure.index('-B') + 1], 'aux_controller/test/native/build')
+
+
+class ArmToolchainTest(unittest.TestCase):
+    def test_windows_requires_pinned_arm_toolchain_and_exact_gcc_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            local = Path(folder)
+            arm_bin = local / 'drivelink' / 'tools' / f'arm-gnu-toolchain-{config.ARM_TOOLCHAIN_VERSION}' / 'bin'
+            arm_bin.mkdir(parents=True)
+            (arm_bin / 'arm-none-eabi-gcc.exe').write_bytes(b'')
+            good = subprocess.CompletedProcess([], 0, stdout=config.ARM_GCC_VERSION + '\n', stderr='')
+            with mock.patch.object(config, 'WINDOWS', True), \
+                    mock.patch.object(Path, 'is_file', return_value=True), \
+                    mock.patch.object(toolchains.subprocess, 'run', return_value=good), \
+                    mock.patch.object(toolchains, 'ccache_env', side_effect=lambda env: env), \
+                    mock.patch.dict(os.environ, {'LOCALAPPDATA': str(local), 'PATH': 'C:/Strawberry/c/bin'}):
+                steps = plans.plan_fw_h723('4')
+            path = steps[0].env['PATH'].split(';')
+            self.assertEqual(path[0], str(arm_bin))
+            self.assertEqual(path[1], str(config.QT_DIRS[1]))
+            self.assertIn(f'-DCMAKE_TOOLCHAIN_FILE={(config.ROOT / "firmware/platforms/stm32/cmake/arm-none-eabi.cmake").as_posix()}',
+                          steps[0].argv)
+            self.assertTrue(steps[0].warning_free)
+            self.assertTrue(steps[1].warning_free)
+
+            bad = subprocess.CompletedProcess([], 0, stdout='13.2.1\n', stderr='')
+            with mock.patch.object(config, 'WINDOWS', True), \
+                    mock.patch.object(Path, 'is_file', return_value=True), \
+                    mock.patch.object(toolchains.subprocess, 'run', return_value=bad), \
+                    mock.patch.dict(os.environ, {'LOCALAPPDATA': str(local), 'PATH': ''}):
+                with self.assertRaisesRegex(config.Unavailable, config.ARM_GCC_VERSION):
+                    toolchains.arm_toolchain_env()
+
+    def test_linux_requires_pinned_arm_toolchain(self):
+        with mock.patch.object(config, 'WINDOWS', False), \
+                mock.patch.object(toolchains, 'need') as need, \
+                mock.patch.object(Path, 'is_file', return_value=False), \
+                mock.patch.dict(os.environ, {'PATH': '/usr/bin'}, clear=True):
+            with self.assertRaisesRegex(config.Unavailable, 'setup_linux.sh arm'):
+                toolchains.arm_toolchain_env()
+            need.assert_called_once_with('cmake', 'ninja')
 
 
 class GuideToolchainTest(unittest.TestCase):

@@ -31,6 +31,8 @@ CI_IMAGES = (
                    (('DISTRO', 'lyrical'), ('PROFILE', 'ros-deb')), ('amd64', 'arm64'), ('ros-deb',)),
     config.CiImage('image-ros-deb-jazzy', 'ros-deb', 'jazzy', 'ros:jazzy', 'tools/ros.Dockerfile',
                    (('DISTRO', 'jazzy'), ('PROFILE', 'ros-deb')), ('amd64', 'arm64'), ('ros-deb',)),
+    config.CiImage('image-arm', 'arm', 'ubuntu-26.04', 'ubuntu:26.04', 'tools/ci.Dockerfile',
+                   (('RELEASE', '26.04'), ('PROFILE', 'arm')), ('amd64',), ('fw-h723',)),
 )
 
 
