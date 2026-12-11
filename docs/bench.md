@@ -297,7 +297,7 @@ python -m unittest discover -s host/test -p 'test_aux*bench.py'
 | Cases | Procedure and evidence |
 |---|---|
 | `steady` | Both buses. Let the counters accumulate 10,000 clean exchanges after START. |
-| `hello`, `reset`, `reject` | Both buses. Start with the active bus isolated for `hello` and `reject`. Retain matching HELLO and diagnostic device tick captures, arguments and record-rate evidence. |
+| `hello`, `reset`, `reject` | Both buses. Start with the active bus isolated for `hello` and `reject`. Retain HELLO's board ID and table hash, the explicit unit assignments, and the diagnostic tick captures and arguments. |
 | `servo`, `watchdog` | Both buses. Use a digital pad probe for unloaded 50 Hz outputs. Record command pulses and the fallback after DISARM and watchdog in both servo modes. On SPI, verify PWM and enable stay off until explicit re-arm and a fresh command. |
 | `link-loss`, `request-cut` | Both buses. Hold the stimulus while verifying the fault and interlock. For SPI request interruption, leave CS, SCLK and MISO connected. |
 | `sda-held`, `scl-held`, `i2c-abort` | Record held-line masks, diagnostic counts and cyclic recovery. For the missing-response trial, hold the aux in reset and save its abort, clear and reopen counts. |

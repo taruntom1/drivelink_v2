@@ -30,7 +30,7 @@ phase. The phase's planning stage re-rates it.
 | M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 6 | 9 | merged | [#229](https://github.com/drivelinkorg/drivelink_v2/pull/229) |
 | M4a | v13: identity, errors, system commands | 7 | 9 | merged | [#232](https://github.com/drivelinkorg/drivelink_v2/pull/232) |
 | M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | merged | [#233](https://github.com/drivelinkorg/drivelink_v2/pull/233) |
-| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 8 | 9 | in progress | |
+| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 8 | 9 | in review | |
 | M4c | v13: app descriptor, OTA identity, structured diagnostics | 7 | 8 | planned | |
 | M4 promote | `multi_controller-v13` → `main` | 3 | 8 | planned | |
 | M5 | Retire the S3 console | 4 | 4 | planned | |
