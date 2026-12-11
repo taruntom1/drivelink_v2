@@ -8,7 +8,7 @@ static const char *const TAG = "mcpwm_pool";
 namespace motor_hal {
 namespace detail {
 
-int McpwmPool::s_users[kNumGroups] = {};
+bool McpwmPool::s_taken[kNumUnits] = {};
 
 SemaphoreHandle_t McpwmPool::poolMutex()
 {
@@ -150,8 +150,12 @@ void McpwmPool::destroy(McpwmChannel &ch)
     ch = {};
 }
 
-esp_err_t McpwmPool::allocate(int pwm_gpio, uint32_t pwm_freq_hz, McpwmChannel &out, bool start_forced)
+esp_err_t McpwmPool::allocate(int unit, int pwm_gpio, uint32_t pwm_freq_hz, McpwmChannel &out, bool start_forced)
 {
+    if (unit < 0 || unit >= kNumUnits) {
+        ESP_LOGE(TAG, "MCPWM unit %d does not exist (0..%d)", unit, kNumUnits - 1);
+        return ESP_ERR_INVALID_ARG;
+    }
     if (pwm_freq_hz == 0 || pwm_freq_hz > CONFIG_MOTOR_HAL_TIMER_RESOLUTION_HZ) {
         ESP_LOGE(TAG, "PWM frequency %lu Hz is out of range", static_cast<unsigned long>(pwm_freq_hz));
         return ESP_ERR_INVALID_ARG;
@@ -160,22 +164,21 @@ esp_err_t McpwmPool::allocate(int pwm_gpio, uint32_t pwm_freq_hz, McpwmChannel &
     const SemaphoreHandle_t mtx = poolMutex();
     xSemaphoreTake(mtx, portMAX_DELAY);
 
-    McpwmChannel ch;
-    while (ch.group_id < kNumGroups && s_users[ch.group_id] == kMotorsPerGroup) {
-        ++ch.group_id;
-    }
-    if (ch.group_id == kNumGroups) {
+    if (s_taken[unit]) {
         xSemaphoreGive(mtx);
-        ESP_LOGE(TAG, "No free MCPWM operator (max %d motors)", kNumGroups * kMotorsPerGroup);
-        return ESP_ERR_NOT_FOUND;
+        ESP_LOGE(TAG, "MCPWM unit %d is taken", unit);
+        return ESP_ERR_INVALID_STATE;
     }
+    McpwmChannel ch;
+    ch.unit = unit;
+    ch.group_id = unit / kMotorsPerGroup;
 
     ch.period_ticks = (CONFIG_MOTOR_HAL_TIMER_RESOLUTION_HZ + pwm_freq_hz / 2) / pwm_freq_hz;
     const esp_err_t ret = create(pwm_gpio, start_forced, ch);
     if (ret == ESP_OK) {
-        ++s_users[ch.group_id];
+        s_taken[unit] = true;
         out = ch;
-        ESP_LOGI(TAG, "Allocated motor: group=%d gpio=%d %lu Hz, %lu duty steps", ch.group_id, pwm_gpio,
+        ESP_LOGI(TAG, "Allocated motor: unit=%d group=%d gpio=%d %lu Hz, %lu duty steps", unit, ch.group_id, pwm_gpio,
                  static_cast<unsigned long>(CONFIG_MOTOR_HAL_TIMER_RESOLUTION_HZ / ch.period_ticks),
                  static_cast<unsigned long>(ch.period_ticks));
     } else {
@@ -191,10 +194,12 @@ void McpwmPool::deallocate(McpwmChannel &ch)
     const SemaphoreHandle_t mtx = poolMutex();
     xSemaphoreTake(mtx, portMAX_DELAY);
 
-    const int group_id = ch.group_id;
+    const int unit = ch.unit;
     destroy(ch);
-    --s_users[group_id];
-    ESP_LOGI(TAG, "Deallocated motor: group=%d", group_id);
+    if (unit >= 0 && unit < kNumUnits) {
+        s_taken[unit] = false;
+    }
+    ESP_LOGI(TAG, "Deallocated motor: unit=%d", unit);
 
     xSemaphoreGive(mtx);
 }

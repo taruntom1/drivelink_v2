@@ -11,13 +11,13 @@ namespace {
 constexpr core_os::Err kErrNotSupported = 0x106; // ESP_ERR_NOT_SUPPORTED
 } // namespace
 
-std::unique_ptr<PwmDirOutput> openPwmDir(uint8_t, uint8_t, uint32_t, core_os::Err &err)
+std::unique_ptr<PwmDirOutput> openPwmDir(uint8_t, uint8_t, uint8_t, uint32_t, core_os::Err &err)
 {
     err = kErrNotSupported;
     return nullptr;
 }
 
-std::unique_ptr<QuadratureCounter> openQuadrature(uint8_t, uint8_t, bool, uint16_t, core_os::Err &err)
+std::unique_ptr<QuadratureCounter> openQuadrature(uint8_t, uint8_t, uint8_t, bool, uint16_t, core_os::Err &err)
 {
     err = kErrNotSupported;
     return nullptr;

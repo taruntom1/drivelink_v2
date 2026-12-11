@@ -8,7 +8,7 @@ Type id `0x22`. Loops: realtime.
 
 | Id | Name | Type | Unit | Range | Default | Flags | Description |
 |---|---|---|---|---|---|---|---|
-| 0x0001 | `pin_a` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | Encoder channel A. One PCNT unit per instance; at most 4. |
+| 0x0001 | `pin_a` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | Encoder channel A. |
 | 0x0002 | `pin_b` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | Encoder channel B. |
 | 0x0003 | `pullup` | bool |  |  | true | reboot_required, persist | Internal pull-ups on A and B. |
 | 0x0004 | `counts_per_rev` | f32 |  | 1 .. 1000000 | 1440 | reboot_required, persist | Counts per motor revolution after 4x decoding. |
@@ -16,6 +16,7 @@ Type id `0x22`. Loops: realtime.
 | 0x0006 | `velocity_cutoff` | f32 | Hz | 0 .. 5000 | 30 | persist |  |
 | 0x0007 | `invert` | bool |  |  | false | persist, locked_while_armed | Reverse the count direction. A change flips the count's sign. |
 | 0x0008 | `glitch_ns` | u16 | ns | 0 .. 10000 | 1000 | reboot_required, persist | Glitch filter on A and B: shorter pulses are ignored. 0 turns it off. |
+| 0x0009 | `unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit | The counter unit serving pin_a and pin_b, numbered as the board's MCU table names it (a PCNT unit, or an encoder timer). |
 
 ## Signals
 
@@ -27,10 +28,10 @@ Type id `0x22`. Loops: realtime.
 
 ## Pin needs
 
-What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
-Pins of one group share one peripheral unit.
+What layout validation checks on the board (the descriptor's `pin_needs`, off the wire).
+Pins of one group share one peripheral unit, which the unit param names.
 
-| Param | Function | Group |
-|---|---|---|
-| `pin_a` | `encoder_a` | enc |
-| `pin_b` | `encoder_b` | enc |
+| Param | Function | Group | Unit param |
+|---|---|---|---|
+| `pin_a` | `encoder_a` | enc | `unit` |
+| `pin_b` | `encoder_b` | enc | `unit` |

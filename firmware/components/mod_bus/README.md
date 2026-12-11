@@ -60,16 +60,18 @@ exceeds half the remaining period. Sampling continues while armed and the
 condition clears after one second of consecutive in-budget ticks. It blocks
 ARM. Full loop runtime includes exchanges for the overrun diagnostics.
 
-- **SPI** uses SPI2 or SPI3 as available, one hardware CS per configured
-  slot, with mode 0 at 10 MHz by default. SPI3 provides up to three CS
-  slots. The S3 driver clocks full-duplex into allocated internal DMA
+- **SPI** uses the unit its `unit` names (2 or 3 on the S3: SPI2 or
+  SPI3; D-87), one hardware CS per configured slot, with mode 0 at 10 MHz
+  by default. SPI3 provides up to three CS slots; a fourth fails the
+  controller stage. The S3 driver clocks full-duplex into allocated internal DMA
   buffers, with the existing aligned packed geometry. The loop queues and
   fetches with zero timeout. A falling CS GPIO interrupt timestamps each
   exchange. If the edge cannot be matched to the result, the start time is
   unavailable. Estimates use the selected clock plus 26 µs. The SPI and CS
   interrupt handlers run from IRAM.
-- **I2C** owns one port, shared through the same claim pool as
-  `imu.bno055`. The conflicting starter reports the port and current
+- **I2C** owns the I2C unit its `unit` names (0 or 1 on the S3; `port`
+  before D-87), claimed through the same pool as `imu.bno055`. The
+  conflicting starter reports the unit and current
   owner's type and instance in `InitFailed`. The blocking driver uses one
   write–repeated-start–read at the configured clock, 400 kHz by default;
   the transfer wait is rounded up with an added tick. The timestamp is call

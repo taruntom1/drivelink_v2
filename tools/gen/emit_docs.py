@@ -127,6 +127,8 @@ def value_text(item: dict, key: str) -> str:
         return "true" if v else "false"
     if key == "default" and "gpio" in item["flags"]:
         return "0xFF (no pin)"
+    if key == "default" and "hw_unit" in item["flags"]:
+        return "0xFF (no unit)"
     return str(v)
 
 
@@ -191,13 +193,19 @@ def type_doc(t: dict) -> str:
             "",
             "## Pin needs",
             "",
-            "What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).",
-            "Pins of one group share one peripheral unit.",
+            "What layout validation checks on the board (the descriptor's `pin_needs`, off the wire).",
+            "Pins of one group share one peripheral unit, which the unit param names.",
             "",
-            "| Param | Function | Group |",
-            "|---|---|---|",
+            "| Param | Function | Group | Unit param |",
+            "|---|---|---|---|",
         ]
-        out += [f"| `{i['name']}` | `{i['function']}` | {i['group'] or ''} |" for i in pins]
+        unit_of = {i["unit_of"]: i["name"] for i in live if i["unit_of"] is not None}
+        sub_unit_of = {i["sub_unit_of"]: i["name"] for i in live if i["sub_unit_of"] is not None}
+        for i in pins:
+            unit = unit_of.get(i["group"] if i["group"] is not None else i["name"])
+            sub = sub_unit_of.get(i["name"])
+            unit_text = (f"`{unit}`" if unit else "") + (f", `{sub}` (timer)" if sub else "")
+            out.append(f"| `{i['name']}` | `{i['function']}` | {i['group'] or ''} | {unit_text} |")
         freq = [i for i in live if i["frequency"]]
         if freq:
             out += ["", f"`{freq[0]['name']}` sets the PWM frequency; pins on a shared timer must agree on it."]

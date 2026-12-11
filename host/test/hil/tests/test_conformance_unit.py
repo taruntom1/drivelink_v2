@@ -438,6 +438,14 @@ def test_loop_selection_and_value_codec() -> None:
     )))
     assert chosen > -1.5707964
 
+    # A unit param stages the named unit, never default±1 (D-87).
+    unit = _item(11, 'unit', conf.TYPE_U8, flags=conf.FLAG_REBOOT | conf.FLAG_PERSIST | conf.FLAG_HW_UNIT,
+                 default_bits=255, min_bits=0, max_bits=254, has_min=True, has_max=True)
+    assert conf.staged_unit('bus.spi', unit) == 2
+    assert conf.staged_unit('actuator.pwm_dir', unit) == 0
+    assert conf.choose_persisted_bits(unit, enums=[], pin_iter=iter(()), aux_pin_iter=None, companion_ref=None,
+                                      unit=conf.staged_unit('bus.spi', unit)) == 2
+
 
 TEST_POLICY = {
     ('actuator.mock', 'ping'): conf.Run(),

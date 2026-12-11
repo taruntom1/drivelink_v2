@@ -26,6 +26,7 @@ ParsedValue parseValueText(const ModelItem &, const QString &text);
 QString rangeText(const ModelItem &);
 bool isWiring(const ItemDescriptor &);
 bool isGpio(const ItemDescriptor &);
+bool isUnit(const ItemDescriptor &);
 
 // The layout views. The pending view is the effective layout SAVE writes.
 const ModelInstance *pendingEntry(const DeviceSnapshot &, InstanceKey);

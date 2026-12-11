@@ -400,9 +400,11 @@ bench commands.
 ## Pins for real modules
 
 Actuator PWM 4 / DIR 5, encoder 6 / 7 (nothing attached; pull-ups keep the count
-at 0). `motor_smoke.py`'s pool and frequency checks use 1, 2, 10–18, 21, 39–42 and 47. Avoid
-the strapping pins 0, 3, 45, 46, the example IMU's I2C 8/9, and 38/48 (RGB LED
-on some boards).
+at 0). `motor_smoke.py`'s pool and frequency checks use 1, 2, 10–18, 21, 39–42 and 47. Each
+module names its unit (MCPWM, PCNT and LEDC from 0; the smokes set them). Avoid
+the strapping pins 0, 3, 45, 46, which layout validation refuses as outputs
+(`PinUnsafeAtReset`; an encoder may use them), the example IMU's I2C 8/9, and
+38/48 (RGB LED on some boards).
 
 ## Stack rule
 

@@ -91,6 +91,7 @@ set(TEST_SOURCES
     ${PROTOCOL_DIR}/test/test_time_codec.cpp
     ${PROTOCOL_DIR}/test/test_sha256.cpp
     ${PROTOCOL_DIR}/test/test_defs.cpp
+    ${PROTOCOL_DIR}/test/test_pin_needs.cpp
     ${PROTOCOL_DIR}/test/test_link.cpp
     ${PROTOCOL_DIR}/test/test_aux_link_cyclic.cpp
     ${PROTOCOL_DIR}/test/test_aux_link_frame.cpp
@@ -101,7 +102,6 @@ set(TEST_SOURCES
     ${HWCAPS_DIR}/test/test_mcus.cpp
     ${HWCAPS_DIR}/test/test_checker.cpp
     ${HWCAPS_DIR}/test/test_boards.cpp
-    ${HWCAPS_DIR}/test/test_type_needs.cpp
     tests/test_core_commands.cpp
     tests/test_core_ota.cpp
     tests/test_core_link.cpp

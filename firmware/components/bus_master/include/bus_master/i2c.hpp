@@ -29,7 +29,7 @@ public:
     I2cMaster(const I2cMaster &) = delete;
     I2cMaster &operator=(const I2cMaster &) = delete;
 
-    core_os::Err open(uint8_t port, uint8_t sda, uint8_t scl);
+    core_os::Err open(uint8_t unit, uint8_t sda, uint8_t scl);
     core_os::Err close();
     core_os::Err add(Device &device, uint8_t address, uint32_t hz);
     core_os::Err remove(Device &device);

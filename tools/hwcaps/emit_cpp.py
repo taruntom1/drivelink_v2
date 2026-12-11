@@ -336,6 +336,25 @@ def gen_board_source(board: dict[str, Any]) -> str:
         flash_span = "kExternalFlash"
     else:
         flash_span = "std::span<const ExternalFlash>{}"
+    layout = board["default_layout"]
+    if layout:
+        for i, e in enumerate(layout):
+            if e["params"]:
+                lines.append(f"constexpr std::array<DefaultParam, {len(e['params'])}> kDefaultParams{i}{{ {{")
+                for prm in e["params"]:
+                    lines.append(f"    {{0x{prm['id']:04X}U, {prm['value']}U}}, // {prm['name']}")
+                lines.append("} };")
+                lines.append("")
+        lines.append(f"constexpr std::array<DefaultInstance, {len(layout)}> kDefaultLayout{{ {{")
+        for i, e in enumerate(layout):
+            loop = "kNoLoop" if e["loop"] == model.NO_LOOP else f"{e['loop']}U"
+            params = f"kDefaultParams{i}" if e["params"] else "std::span<const DefaultParam>{}"
+            lines.append(f"    {{0x{e['type_id']:02X}U, {e['instance']}U, {loop}, \"{e['label']}\", {params}}}, // {e['type']}")
+        lines.append("} };")
+        lines.append("")
+        layout_span = "kDefaultLayout"
+    else:
+        layout_span = "std::span<const DefaultInstance>{}"
     led_high = "true" if board["led_active_high"] else "false"
     lines.extend(
         [
@@ -353,6 +372,7 @@ def gen_board_source(board: dict[str, Any]) -> str:
             "    kOverlays,",
             f"    {led_high},",
             f"    {flash_span},",
+            f"    {layout_span},",
             "};",
             "",
             "} // namespace drivelink::hwcaps",

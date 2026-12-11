@@ -106,7 +106,7 @@ inline constexpr Code kTimerRestartFailed{12, Source::Core, 0x0003, Severity::Er
 /// arg0: the crash counter (consecutive boots after a panic or a watchdog reset). arg1: unused.
 inline constexpr Code kSafeModeEntered{13, Source::Core, 0x0004, Severity::Error, CodeKind::Record, false, "SafeModeEntered", false, false};
 /// A layout entry loaded from NVS failed validation at boot and was left out. layout_invalid is set. Instances wired to it are left out too (core.DependencyMissing).
-/// arg0: type id << 8 | instance id. arg1: the core Detail of the check that failed (UnknownType, LoopMismatch, BadLabel, LabelInUse, GpioNotAllowed, GpioConflict, BadRef, WiringCycle, Capacity, ...; numbered in registry.yaml from F3b).
+/// arg0: type id << 8 | instance id. arg1: the core Detail of the check that failed (UnknownType, LoopMismatch, BadLabel, LabelInUse, GpioNotAllowed, GpioConflict, the hardware checker's details 64..73 such as UnitRequired or UnitBusy, BadRef, WiringCycle, Capacity, ...; numbered in registry.yaml from F3b).
 inline constexpr Code kLayoutInvalid{14, Source::Core, 0x0005, Severity::Error, CodeKind::Record, false, "LayoutInvalid", false, false};
 /// An instance was left out at boot because an instance it is wired to (a ref param) is invalid, failed to start or is itself missing a dependency. Its configuration is kept.
 /// arg0: type id << 8 | instance id of the instance left out. arg1: type id << 8 | instance id of the instance it is wired to, which is not running.
@@ -144,25 +144,25 @@ inline constexpr Code kOtaFailed{37, Source::Core, 0x0107, Severity::Error, Code
 
 namespace actuator_pwm_dir {
 /// The module instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1.
-/// arg0: stage (1 a pin left unset, 2 driver setup failed - the DIR GPIO or MCPWM; esp_err ESP_ERR_NOT_FOUND when all six MCPWM operators are taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound). arg1: unused.
+/// arg0: stage (1 a pin or the unit left unset, 2 driver setup failed - the DIR GPIO or the PWM unit; the error is busy when the named unit is taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound). arg1: unused.
 inline constexpr Code kInitFailed{23, Source::ActuatorPwmDir, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
-/// An MCPWM or DIR GPIO write, force or release failed; the output is forced low. Active until a later write succeeds; ACK_FAULT is still required.
+/// A PWM or DIR GPIO write, force or release failed; the output is forced low. Active until a later write succeeds; ACK_FAULT is still required.
 inline constexpr Code kDriverFault{35, Source::ActuatorPwmDir, 0x0002, Severity::Error, CodeKind::Latched, true, "DriverFault", false, true};
 } // namespace actuator_pwm_dir
 
 namespace feedback_quadrature {
 /// The module instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1.
-/// arg0: stage (1 a pin left unset, 2 driver setup failed - PCNT or the pull-up GPIO; esp_err ESP_ERR_NOT_FOUND when all four PCNT units are taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound). arg1: unused.
+/// arg0: stage (1 a pin or the unit left unset, 2 driver setup failed - the counter unit or the pull-up GPIO; the error is busy when the named unit is taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound). arg1: unused.
 inline constexpr Code kInitFailed{24, Source::FeedbackQuadrature, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
-/// Reading the PCNT count failed; position and velocity are NaN until a read succeeds. Recovery clears active; ACK_FAULT is still required.
+/// Reading the encoder count failed; position and velocity are NaN until a read succeeds. Recovery clears active; ACK_FAULT is still required.
 inline constexpr Code kReadFailed{36, Source::FeedbackQuadrature, 0x0002, Severity::Error, CodeKind::Latched, true, "ReadFailed", false, true};
 } // namespace feedback_quadrature
 
 namespace actuator_servo_pwm {
 /// Instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1.
-/// arg0: stage (1 pwm_pin unset, 2 LEDC setup failed - esp_err ESP_ERR_NOT_FOUND when all 8 channels or 4 frequency timers are taken; core 0x100..0x103 retain their meaning). arg1: unused.
+/// arg0: stage (1 pwm_pin or the unit unset, 2 PWM setup failed - the error is busy when the named unit is taken, or the timer runs at another frequency; core 0x100..0x103 retain their meaning). arg1: unused.
 inline constexpr Code kInitFailed{41, Source::ActuatorServoPwm, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
-/// An LEDC write or stop call failed; output is forced low. Clears on the next tick whose write and last stop both succeeded; ACK_FAULT is still required.
+/// A PWM write or stop call failed; output is forced low. Clears on the next tick whose write and last stop both succeeded; ACK_FAULT is still required.
 inline constexpr Code kDriverFault{42, Source::ActuatorServoPwm, 0x0002, Severity::Error, CodeKind::Latched, true, "DriverFault", false, true};
 /// Cross-parameter calibration/limit check failed; output is forced low (even in hold_park) and ARM is blocked until parameters are corrected. Clears automatically when valid.
 inline constexpr Code kConfigInvalid{43, Source::ActuatorServoPwm, 0x0003, Severity::Warning, CodeKind::Latched, true, "ConfigInvalid", true, false};
@@ -212,7 +212,7 @@ inline constexpr Code kConfigRejected{85, Source::ControllerAuxCascadePid, 0x000
 
 namespace imu_bno055 {
 /// Instance failed to start; esp_err carries the underlying bus or driver error.
-/// arg0: stage: 1 pins, 2 bus, 3 identity/config, 4 calibration restore; core stages 0x100 through 0x103 retain their meaning. arg1: for a port conflict in stage 2, port << 16 | owner type << 8 | owner instance; otherwise unused.
+/// arg0: stage: 1 pins, 2 bus, 3 identity/config, 4 calibration restore; core stages 0x100 through 0x103 retain their meaning. arg1: for a unit conflict in stage 2, unit << 16 | owner type << 8 | owner instance; otherwise unused.
 inline constexpr Code kInitFailed{38, Source::ImuBno055, 0x0001, Severity::Error, CodeKind::Record, false, "InitFailed", false, false};
 /// The latest sensor read failed; numeric values are retained and valid is false. Clears after a complete successful sample.
 inline constexpr Code kReadFailed{39, Source::ImuBno055, 0x0002, Severity::Warning, CodeKind::Latched, true, "ReadFailed", false, false};

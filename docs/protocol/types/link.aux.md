@@ -35,9 +35,9 @@ One auxiliary controller (aux) on a bus: runs the aux link session and its cycli
 
 ## Pin needs
 
-What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
-Pins of one group share one peripheral unit.
+What layout validation checks on the board (the descriptor's `pin_needs`, off the wire).
+Pins of one group share one peripheral unit, which the unit param names.
 
-| Param | Function | Group |
-|---|---|---|
-| `nrst` | `gpio_open_drain` |  |
+| Param | Function | Group | Unit param |
+|---|---|---|---|
+| `nrst` | `gpio_open_drain` |  |  |

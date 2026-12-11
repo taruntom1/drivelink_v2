@@ -85,16 +85,21 @@ Instance entry(const ModelLayout &layout, const std::string &label)
     return found->second.instance;
 }
 
-DeviceConfig layoutConfig(uint64_t first_pin, uint64_t second_pin)
+DeviceConfig layoutConfig(uint64_t first_pin, uint64_t second_pin, uint64_t first_unit = 0, uint64_t second_unit = 1)
 {
+    // Units are explicit (D-87): each servo names its LEDC channel and timer.
+    const auto servo = [](uint64_t pin, uint64_t unit) {
+        return InstanceConfig{"actuator.servo_pwm", "sensor",
+                              {{"pwm_pin", {pin, {}}}, {"unit", {unit, {}}}, {"ledc_timer", {uint64_t{0}, {}}}}};
+    };
     auto config = overlay({{"limits.loops", {uint64_t{5}, {}}}, {"watchdog_ms", {uint64_t{500}, {}}}});
     config.name = "Declarative";
     config.loops = std::map<std::string, LoopConfig>{
         {"control", {}}, {"sensor", {}}, {"extra-a", {}}, {"extra-b", {}},
         {"new-loop", {{{"rate_hz", {uint64_t{250}, {}}}, {"realtime", {true, {}}}}}}};
     config.instances = std::map<std::string, InstanceConfig>{
-        {"servo-a", {"actuator.servo_pwm", "sensor", {{"pwm_pin", {first_pin, {}}}}}},
-        {"servo-b", {"actuator.servo_pwm", "sensor", {{"pwm_pin", {second_pin, {}}}}}},
+        {"servo-a", servo(first_pin, first_unit)},
+        {"servo-b", servo(second_pin, second_unit)},
         {"new.motor", {"actuator.mock", "new-loop", {{"gain", {35.0, {}}}}}},
         {"new.encoder", {"feedback.mock", "new-loop", {{"actuator", {std::string("new.motor"), {}}}}}},
         {"fusion", {"fusion.mock", "sensor", {{"feedback", {std::string("new.encoder.velocity"), {}}}}}},
@@ -148,7 +153,7 @@ void changeLayout(Client &client)
     checkApplied(applyConfig(client, snapshot(client), tune, {.patch = true, .reset_defaults = true}));
     check(get(client, {motor.type, motor.instance, 2}) == valueBits(10.0F), "reset gain");
 
-    config = layoutConfig(5, 4);
+    config = layoutConfig(5, 4, 1, 0); // the units move too: cleared first, with the pins
     config.system->at("limits.loops").value = uint64_t{3};
     config.loops->erase("extra-a");
     config.loops->erase("extra-b");
@@ -160,6 +165,8 @@ void changeLayout(Client &client)
     check(staged.pending.size() == 8 && get(client, {0, 0, defs::system::kLimitsLoops}, true) == 3, "lowered limit");
     check(get(client, {servo_a.type, servo_a.instance, 1}, true) == 5 &&
           get(client, {servo_b.type, servo_b.instance, 1}, true) == 4, "swapped pins");
+    check(get(client, {servo_a.type, servo_a.instance, defs::actuator_servo_pwm::kUnit}, true) == 1 &&
+          get(client, {servo_b.type, servo_b.instance, defs::actuator_servo_pwm::kUnit}, true) == 0, "swapped units");
 }
 
 void armedGuard(Client &client)
@@ -238,7 +245,8 @@ void savedPendingRollback(Client &client)
     check(get(client, setting, true) == 25, "saved pending setting");
     auto config = overlay();
     config.instances = std::map<std::string, InstanceConfig>{
-        {"board-refusal", {"actuator.servo_pwm", "sensor", {{"pwm_pin", {uint64_t{20}, {}}}}}}};
+        {"board-refusal", {"actuator.servo_pwm", "sensor",
+                           {{"pwm_pin", {uint64_t{20}, {}}}, {"unit", {uint64_t{2}, {}}}, {"ledc_timer", {uint64_t{0}, {}}}}}}};
     const auto result = applyConfig(client, snapshot(client), config, patch);
     checkRefused(result, ConfigApplyStage::Operations, "rejected");
     check(result.error->detail == static_cast<uint8_t>(defs::Detail::GpioNotAllowed) &&

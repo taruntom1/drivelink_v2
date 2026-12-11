@@ -22,9 +22,10 @@ struct LedcChannel {
 /// Static resource pool for ESP32-S3 LEDC channels (8) and timers (4).
 ///
 /// Setup/teardown paths are guarded by a FreeRTOS mutex; never acquired on
-/// real-time paths (`writeDuty()` / `stop()`). Timers are reference-counted
-/// and shared by `pwm_freq_hz`, allowing up to 8 concurrent servos across up
-/// to 4 distinct PWM frequencies.
+/// real-time paths (`writeDuty()` / `stop()`). The layout names each servo's
+/// channel and timer (D-87, D-70): a channel is an owned slot, and a timer is
+/// shared, reference-counted, by the channels that name it at its frequency.
+/// The pool passes both indices to IDF as they are.
 class LedcPool {
 public:
     static constexpr size_t kMaxChannels = 8;
@@ -35,13 +36,16 @@ public:
     static_assert(kMaxChannels <= LEDC_CHANNEL_MAX, "ESP32-S3 provides 8 LEDC channels");
     static_assert(kMaxTimers <= LEDC_TIMER_MAX, "ESP32-S3 provides 4 LEDC timers");
 
-    /// Allocate an LEDC channel and (shared or new) 14-bit timer for `pwm_gpio`
+    /// Allocate LEDC channel `channel` on 14-bit timer `timer` (configured
+    /// now, or shared when it runs at `pwm_freq_hz` already) for `pwm_gpio`
     /// at `pwm_freq_hz` (`50..333 Hz`), leaving the output forced low.
-    /// @return ESP_OK on success, ESP_ERR_INVALID_ARG for bad/in-use GPIO or
-    ///         out-of-range frequency, ESP_ERR_NOT_FOUND when all 8 channels or
-    ///         all 4 timers are in use, or the driver error. Partial resources
-    ///         are rolled back on failure.
-    static esp_err_t allocate(gpio_num_t pwm_gpio, uint16_t pwm_freq_hz, LedcChannel &out);
+    /// @return ESP_OK on success, ESP_ERR_INVALID_ARG for bad/in-use GPIO, a
+    ///         channel or timer out of range or an out-of-range frequency,
+    ///         ESP_ERR_INVALID_STATE when the channel is taken or the timer
+    ///         runs at another frequency, or the driver error. Partial
+    ///         resources are rolled back on failure.
+    static esp_err_t allocate(gpio_num_t pwm_gpio, uint8_t channel, uint8_t timer, uint16_t pwm_freq_hz,
+                              LedcChannel &out);
 
     /// Force the channel output low, reset the GPIO to pulled-down idle, free
     /// the channel slot, and decrement/deconfigure the timer when unreferenced.

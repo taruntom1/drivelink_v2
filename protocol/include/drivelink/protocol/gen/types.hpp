@@ -59,25 +59,25 @@ static_assert(typeIdsUnique(kTypeTable), "two module types share a type id");
 constexpr uint32_t descriptorTypeHash(uint8_t type_id)
 {
     switch (type_id) {
-    case 0x00: return 0x4F8216FDU;
-    case 0x05: return 0x25ED5F07U;
-    case 0x20: return 0x15C05779U;
-    case 0x21: return 0x41E95B01U;
-    case 0x22: return 0x89EA091EU;
-    case 0x23: return 0xE8AE4CE3U;
-    case 0x24: return 0x53447383U;
-    case 0x25: return 0x500F07C0U;
-    case 0x26: return 0x1A97C874U;
-    case 0x27: return 0x944D74C1U;
-    case 0x30: return 0xACE7D773U;
-    case 0x40: return 0xC932FFD1U;
-    case 0x41: return 0x570EF4D8U;
-    case 0x42: return 0xE1FB53AAU;
-    case 0x48: return 0xE73E9E75U;
-    case 0x70: return 0x393933E3U;
-    case 0x71: return 0xEEF24396U;
-    case 0x72: return 0x5A17B9ACU;
-    case 0x73: return 0x5732B267U;
+    case 0x00: return 0xF4E281B6U;
+    case 0x05: return 0xDCD128F0U;
+    case 0x20: return 0xBA693C1FU;
+    case 0x21: return 0x7ADFE651U;
+    case 0x22: return 0x3929BE84U;
+    case 0x23: return 0x18FF4D09U;
+    case 0x24: return 0xBA0B141DU;
+    case 0x25: return 0x5B308EB1U;
+    case 0x26: return 0x3CBAED05U;
+    case 0x27: return 0x55FFA4F6U;
+    case 0x30: return 0x7642D57BU;
+    case 0x40: return 0x2F0DA891U;
+    case 0x41: return 0xBC5E43D5U;
+    case 0x42: return 0x2F64BFA4U;
+    case 0x48: return 0xB585B512U;
+    case 0x70: return 0xFB118641U;
+    case 0x71: return 0xB4B5DA86U;
+    case 0x72: return 0xC71DA6CFU;
+    case 0x73: return 0x488E2686U;
     default: return 0;
     }
 }

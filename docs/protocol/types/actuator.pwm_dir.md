@@ -8,11 +8,12 @@ Type id `0x21`. Loops: realtime. On the core's emergency-stop list (as an actuat
 
 | Id | Name | Type | Unit | Range | Default | Flags | Description |
 |---|---|---|---|---|---|---|---|
-| 0x0001 | `pwm_pin` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | PWM output pin (speed). One MCPWM operator and timer per instance; at most 6. |
+| 0x0001 | `pwm_pin` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | PWM output pin (speed). |
 | 0x0002 | `dir_pin` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | Direction output pin; high for negative duty (before invert). |
 | 0x0003 | `invert` | bool |  |  | false | persist, locked_while_armed | Reverse the motor's direction. |
 | 0x0004 | `duty_limit` | f32 |  | 0 .. 1 | 1 | persist | Hard cap on the duty magnitude, applied after the controller. |
 | 0x0005 | `pwm_freq_hz` | u32 | Hz | 5000 .. 100000 | 25000 | reboot_required, persist | PWM frequency, rounded to a whole number of timer ticks. A higher one leaves fewer duty steps: 400 at 25 kHz, 100 at 100 kHz. |
+| 0x0006 | `unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit | The PWM unit serving pwm_pin, numbered as the board's MCU table names it (an MCPWM operator, or a timer). |
 
 ## Signals
 
@@ -23,12 +24,12 @@ Type id `0x21`. Loops: realtime. On the core's emergency-stop list (as an actuat
 
 ## Pin needs
 
-What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
-Pins of one group share one peripheral unit.
+What layout validation checks on the board (the descriptor's `pin_needs`, off the wire).
+Pins of one group share one peripheral unit, which the unit param names.
 
-| Param | Function | Group |
-|---|---|---|
-| `pwm_pin` | `motor_pwm` |  |
-| `dir_pin` | `gpio_out` |  |
+| Param | Function | Group | Unit param |
+|---|---|---|---|
+| `pwm_pin` | `motor_pwm` |  | `unit` |
+| `dir_pin` | `gpio_out` |  |  |
 
 `pwm_freq_hz` sets the PWM frequency; pins on a shared timer must agree on it.

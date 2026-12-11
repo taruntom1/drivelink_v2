@@ -14,7 +14,7 @@
 namespace fake_motor_hw {
 
 struct Output {
-    uint8_t pwm_pin = 0, dir_pin = 0;
+    uint8_t unit = 0, pwm_pin = 0, dir_pin = 0;
     uint32_t pwm_freq_hz = 0;
     std::atomic<bool> open{false};
     std::atomic<bool> forced{false};
@@ -32,7 +32,7 @@ struct Output {
 };
 
 struct Counter {
-    uint8_t pin_a = 0, pin_b = 0;
+    uint8_t unit = 0, pin_a = 0, pin_b = 0;
     bool pullup = false;
     uint16_t glitch_ns = 0;
     std::atomic<bool> open{false};
@@ -51,6 +51,11 @@ struct Counter {
 };
 
 inline constexpr size_t kMax = 8;
+/// The S3's units: an open takes the unit it names, refused while another
+/// open output or counter holds it (kErrBusy) or past these (kErrInvalidArg).
+inline constexpr uint8_t kPwmUnits = 6, kCounterUnits = 4;
+inline constexpr core_os::Err kErrInvalidArg = 0x102; // ESP_ERR_INVALID_ARG
+inline constexpr core_os::Err kErrBusy = 0x103;       // ESP_ERR_INVALID_STATE
 /// In open order. A failed open takes no slot.
 extern std::array<Output, kMax> outputs;
 extern std::array<Counter, kMax> counters;

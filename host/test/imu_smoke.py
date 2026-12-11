@@ -58,7 +58,8 @@ def run(cli_path, endpoint, modules='mock', missing_sensor=False, sda=8, scl=9, 
     with preserve_layout(cli, info, snapshot, message='PASS IMU smoke restored original layout and settings'):
         instance = cli('add', type_, 'imu_smoke', sensor['id'])['instance']
         if modules == 'real':
-            cli('set', f'{ref("sda_pin")}={sda}', f'{ref("scl_pin")}={scl}', f'{ref("address")}={address}')
+            cli('set', f'{ref("sda_pin")}={sda}', f'{ref("scl_pin")}={scl}', f'{ref("unit")}=0',
+                f'{ref("address")}={address}')
         cli.reboot()
         if missing_sensor:
             records = cli('instances')

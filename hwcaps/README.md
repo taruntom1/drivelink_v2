@@ -27,7 +27,9 @@ shared by firmware, the host (`libdrivelink` solver), `vdev`, and aux targets.
   - `types.hpp`: `stm32Pin()`, `pin_flag`, `PinFunction`, `PeripheralKind`, `PinAltFunc`, `PinDesc`, `PeripheralPool`.
   - `mcu.hpp`: `Mcu` descriptor and lookup helpers (`findPin`, `findPool`, `findAltFunc`, `pinSupportsFunction`).
   - `board.hpp`: `Board`, `PinOverlay`, `ExternalFlash`, overlay helpers (`pinFlags`, `pinLabel`, `isModulePinAllowed`, `isLinkPinAllowed`).
-  - `checker.hpp`: bounded stack-only `checkInstance()`, `checkLayout()`, `isValidUartLink()`.
+  - `checker.hpp`: the incremental `LayoutChecker` (D-88), and the bounded stack-only `checkInstance()`, `checkLayout()` and `isValidUartLink()`.
+  - `claims.hpp`: `claimsFor()`, which turns a type's pin needs and its param values into `PinClaimRequest`s.
+  - `pin_set.hpp`: `PinSet`, a fixed 256-bit set of pin codes.
   - `registry.hpp`: generated registry enums, MCU and board table exports.
 
 ## Pin encoding (`uint8_t`)
@@ -38,10 +40,13 @@ shared by firmware, the host (`libdrivelink` solver), `vdev`, and aux targets.
 
 ## Checker rules
 
-- Checks pin existence, `kReserved` / `extra_reserved_pins` / `kLinkOnly` (blocked for modules, allowed when `check_link_pins` is true), `kInputOnly` on outputs, `kUnsafeAtReset` on outputs, and pin uniqueness within and across valid instances.
+- Checks pin existence, `kReserved` / `extra_reserved_pins` (a `PinSet`) / `kLinkOnly` (blocked for modules, allowed when `check_link_pins` is true), `kInputOnly` on outputs, `kUnsafeAtReset` on outputs, and pin uniqueness within and across valid instances.
 - **Pooled MCUs (`gpio_matrix == true`, ESP32-S3):** validates unit bounds against `PeripheralPool`, tracks exclusive units and pool capacity, and enforces shared `sub_unit` frequencies (e.g. LEDC timers sharing a frequency across channels).
 - **Fixed-AF MCUs (`gpio_matrix == false`, STM32):** resolves `(peripheral, unit, channel, alt_func)` from `PinDesc::alt_funcs`, enforces group coherence (e.g. encoder A/B on distinct CH1/CH2 of one encoder-capable timer, I2C SDA/SCL on one I2C peripheral), exclusive ownership for encoders/buses, and shared `Timer` PWM channels at a single frequency (`FrequencyConflict` on mismatch, `ChannelConflict` on duplicate channel).
 - Failed instances in `checkLayout()` do not reserve pins or units against later instances.
+- **Units (D-87):** with `require_explicit_units`, a peripheral claim without its unit, or an LEDC claim without its timer (`sub_unit`), is `UnitRequired`; without it the checker picks free units (`PoolExhausted` when none is left). A sub-unit is `InvalidUnit` on a peripheral without frequency units (MCPWM, PCNT, every STM32 peripheral). A layout that would hold more than `kMaxUnitClaims` units or `kMaxFreqClaims` frequency units is `TooManyClaims`.
+- **`LayoutChecker` (D-88):** `reset(board, opts)`, then `check(instance)` per instance and `commit()` for the ones the caller keeps; a check that is not committed reserves nothing. It holds about 2.3 KB (the committed state and one instance's delta), so the device keeps one in setup-time storage instead of on a task stack. `checkLayout()` runs one on the stack.
+- **Claims from needs:** `claimsFor(needs, frequency_param_id, value, out)` takes any needs table shaped like `protocol::defs::PinNeed` (D-96): the pin, unit and sub-unit come from the named params (`kNoParamId` for none), and the frequency param sets `frequency_hz` on PWM claims.
 
 ## Generators
 
@@ -50,10 +55,13 @@ python tools/hwcaps/gen.py            # regenerate registry, MCU and board table
 python tools/hwcaps/gen.py --check    # verify generated files are current (runs in `gen`)
 ```
 
-`gen/type_needs.hpp` (the pin function each `gpio` param of a module type
-needs, its peripheral groups and its frequency param) comes from
-`protocol/defs/` through `tools/gen/gen.py`, so hwcaps needs no protocol
-dependency.
+A module type's pin needs (the function of each `gpio` param, its group,
+its unit and sub-unit params and its frequency param) live in the type
+descriptor, `protocol::defs::TypeDesc::pin_needs`, generated from
+`protocol/defs/` by `tools/gen/gen.py` (D-96). hwcaps has no protocol
+dependency: callers turn needs into `PinClaimRequest`s.
+`protocol::defs::PinFunction` mirrors `PinFunction` here, checked by
+`protocol/test/test_pin_needs.cpp`.
 
 ## Consumers and packaging
 

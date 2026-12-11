@@ -18,10 +18,10 @@ public:
     core_os::Err init(uint8_t instance, uint16_t &conflict) {
         if (!validBusConfig(m_config, *core::coreConfigFromKconfig().board)) { return ESP_ERR_INVALID_ARG; }
         const uint16_t owner = mod_bus::i2cOwner(core::defs::imu_bno055::kDesc.type_id, instance);
-        if (!m_claim.acquire(mod_bus::sharedI2cPorts(), m_config.port, owner, conflict)) {
+        if (!m_claim.acquire(mod_bus::sharedI2cPorts(), m_config.unit, owner, conflict)) {
             return ESP_ERR_NOT_FOUND;
         }
-        const auto err = m_master.open(m_config.port, m_config.sda, m_config.scl);
+        const auto err = m_master.open(m_config.unit, m_config.sda, m_config.scl);
         return err == core_os::kOk ? m_master.add(m_device, m_config.address, m_config.hz) : err;
     }
     ~IdfBus() override { (void)m_master.remove(m_device); }

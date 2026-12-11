@@ -5,7 +5,7 @@
 #include <span>
 
 #include "core/link_service.hpp"
-#include "core/pin_set.hpp"
+#include "drivelink/hwcaps/pin_set.hpp"
 #include "drivelink/hwcaps/gen/boards.hpp"
 #include "drivelink/protocol/defs.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
@@ -58,7 +58,7 @@ struct CoreConfig {
     const drivelink::hwcaps::Board *board = &drivelink::hwcaps::kBoardEsp32s3Devkit;
     /// Module pins closed on top of the board's: the link's, running,
     /// confirmed and saved (`withSystemSettings()` and the boot add them).
-    PinSet closed_pins;
+    drivelink::hwcaps::PinSet closed_pins;
     LinkTrialTimes link_trial;
     /// How long after a normal boot the crash counter is cleared (safe mode).
     uint32_t crash_clear_delay_us = 30000000;

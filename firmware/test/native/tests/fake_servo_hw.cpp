@@ -136,7 +136,8 @@ size_t activeTimerCount()
 
 namespace mod_servo::hw {
 
-std::unique_ptr<ServoOutput> openServoPwm(uint8_t pwm_pin, uint16_t pwm_freq_hz, core_os::Err &err)
+std::unique_ptr<ServoOutput> openServoPwm(uint8_t unit, uint8_t ledc_timer, uint8_t pwm_pin, uint16_t pwm_freq_hz,
+                                          core_os::Err &err)
 {
     using namespace fake_servo_hw;
     std::lock_guard<std::mutex> lock(s_pool_mutex);
@@ -150,38 +151,14 @@ std::unique_ptr<ServoOutput> openServoPwm(uint8_t pwm_pin, uint16_t pwm_freq_hz,
         err = kDriverError;
         return nullptr;
     }
-
-    // 1. Find a free LEDC channel slot.
-    size_t ch_idx = kMaxChannels;
-    for (size_t i = 0; i < kMaxChannels; ++i) {
-        if (!channels[i].open.load()) {
-            ch_idx = i;
-            break;
-        }
-    }
-    if (ch_idx == kMaxChannels) {
-        err = kErrNotFound;
+    if (unit >= kMaxChannels || ledc_timer >= kMaxTimers) {
+        err = kErrInvalidArg;
         return nullptr;
     }
-
-    // 2. Reuse an active timer at the same frequency, or allocate a free one.
-    size_t tm_idx = kMaxTimers;
-    for (size_t i = 0; i < kMaxTimers; ++i) {
-        if (timers[i].in_use && timers[i].freq_hz == pwm_freq_hz) {
-            tm_idx = i;
-            break;
-        }
-    }
-    if (tm_idx == kMaxTimers) {
-        for (size_t i = 0; i < kMaxTimers; ++i) {
-            if (!timers[i].in_use) {
-                tm_idx = i;
-                break;
-            }
-        }
-    }
-    if (tm_idx == kMaxTimers) {
-        err = kErrNotFound;
+    const size_t ch_idx = unit;
+    const size_t tm_idx = ledc_timer;
+    if (channels[ch_idx].open.load() || (timers[tm_idx].in_use && timers[tm_idx].freq_hz != pwm_freq_hz)) {
+        err = kErrBusy;
         return nullptr;
     }
 

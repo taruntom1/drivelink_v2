@@ -10,8 +10,9 @@ H2e-1 (v10) widens the item descriptor flags to u16 and adds the `Tune` flag.
 Issue 105 (v11) adds pending system settings and reserves LINK_CONFIRM and
 three details; v12 adds the link settings, LINK_CONFIRM and the trial time in
 GET_INFO. M4a (v13) adds platform identity, Describe for registered types,
-USB link policy and REBOOT_TO_LOADER. Firmware and host tools use v13
-together. Diagnostic records use v4, and time remains v1. NVS layout
+USB link policy and REBOOT_TO_LOADER; M4b1 adds the `HwUnit` flag, explicit
+peripheral units and the layout validation details 64..73. Firmware and host
+tools use v13 together. Diagnostic records use v4, and time remains v1. NVS layout
 format 3 includes the name; LP format 2 loads with an empty name.
 F8 adds the independent [time protocol v1](time.md) on 0x02/0x42; core stays v7.
 
@@ -137,6 +138,32 @@ views reveals additions, removals and label changes. SAVE retains the pending
 view until reboot or discard. A pending view contains the effective values
 that SAVE will write, including live values from original records.
 
+### Pins and units
+
+Layout validation checks each entry's pins and units against the board
+([boards](../boards/README.md)) with the `hwcaps` checker, from the type's pin
+needs ([definitions](definitions.md)). An unset pin claims nothing. Units are
+explicit: the device never picks one (D-87). A refused layout op or pending
+SET is InvalidArgument with the first refusal's detail; an entry of a saved
+layout that fails is Invalid at boot, with `core.LayoutInvalid` naming the
+detail (D-91).
+
+| Detail | Name | When |
+|---|---|---|
+| 23 | `GpioConflict` | a pin is used twice, by entries or by one entry's two pins |
+| 24 | `GpioNotAllowed` | a pin the MCU lacks, a reserved or link-only pin of the board, or a pin the link holds |
+| 30 | `Capacity` | the layout has more pin claims or shared frequencies than the checker holds |
+| 64 | `PinUnsafeAtReset` | an output on a strapping or debug pin (S3 GPIO 0, 3, 45, 46; the WeAct's PA15); inputs are allowed (D-93) |
+| 65 | `PinInputOnly` | an output on an input-only pin |
+| 66 | `PinFunction` | the pin cannot serve the function on this MCU |
+| 67 | `UnitRequired` | a set peripheral pin whose unit (or LEDC timer) is unset |
+| 68 | `InvalidUnit` | a unit or timer the MCU does not have, or a timer named on an MCU without frequency timers |
+| 69 | `UnitPinMismatch` | a fixed-function pin that the named unit does not reach |
+| 70 | `GroupMismatch` | the pins of one group (an encoder's A and B, a bus) not on one unit |
+| 71 | `ChannelConflict` | two pins on one channel of a fixed-function unit |
+| 72 | `UnitBusy` | a unit another entry already uses |
+| 73 | `FrequencyConflict` | a shared frequency timer named at a second frequency |
+
 ## Describe (family 3)
 
 GET_TYPES lists system, loop and the running target's registered module types
@@ -168,7 +195,9 @@ Kinds/types, loop masks, action placements and item flags use the explicit
 values in `defs.hpp`, including GPIO 0x20, RefTicksAfter 0x40 and, since v10,
 Tune 0x0100: a live numeric or enum param that the host's Tune screen shows
 (gains, and the enum that selects them; see
-[adding-a-module.md](../adding-a-module.md)). Bits 9..15 are zero.
+[adding-a-module.md](../adding-a-module.md)), and, since M4b1, HwUnit 0x0200:
+a `reboot_required` u8 that names a peripheral unit, `0xFF` for none (D-87).
+Hosts treat it like a GPIO: `null` in a config file. Bits 10..15 are zero.
 Retired definitions are absent. Module diag source IDs are resolved from
 module type YAMLs when referenced by the diagnostic definitions; the retired
 manager sources (`motor_manager` 0x10, `time_sync` 0x11) stay reserved.
@@ -593,10 +622,12 @@ A single-core board rejects `core_1` as
 `InvalidArgument/LoopCoreUnavailable` (detail 62). Its factory control loop
 uses `core_0`.
 
-A blank store, factory reset or incompatible old layout creates control (id 0,
-1000 Hz, real-time, core 1, priority 20) and sensor (id 1, 100 Hz, non-real-time,
-core 0, priority 10), both with 4096-byte stacks. A core limited to one loop creates only
-control. A valid saved layout can contain zero loops. `limits.loops` bounds loop
+A blank store, factory reset or incompatible old layout creates the board's
+`default_layout` (D-89; the board pages show it). Every main board has control
+(id 0, 1000 Hz, real-time, priority 20) and sensor (id 1, 100 Hz,
+non-real-time, priority 10), both with 4096-byte stacks: on the S3 control runs
+on core 1 and sensor on core 0, and on the single-core WeAct both run on core 0.
+A core limited to fewer loops creates the first ones and the modules in them. A valid saved layout can contain zero loops. `limits.loops` bounds loop
 instances separately from `limits.instances`, which bounds module instances.
 The layout blob format is 3 (H1c); LP format 2 loads with an empty name.
 Instance blobs retain format 1. Pre-F3d layouts

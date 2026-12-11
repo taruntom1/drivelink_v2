@@ -58,13 +58,12 @@ items:
   - reboot_required
 - id: 7
   kind: param
-  name: port
+  name: unit
   type: u8
-  min: 0
-  max: 1
-  default: 0
+  unit_of: bus
   flags:
   - reboot_required
+  description: The I2C unit serving sda_pin and scl_pin, numbered as the board's MCU table names it.
 - id: 64
   kind: param
   name: calibration.valid

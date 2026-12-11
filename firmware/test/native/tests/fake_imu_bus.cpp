@@ -62,9 +62,9 @@ std::unique_ptr<Bus> openBus(const BusConfig &config, core_os::Err &err, uint8_t
     err = fake_imu_bus::open_error;
     if (err) { return nullptr; }
     if (!validBusConfig(config, drivelink::hwcaps::kBoardEsp32s3Devkit)) { err = -1; return nullptr; }
-    auto bus = std::make_unique<Fake>(fake_imu_bus::devices[config.port]);
+    auto bus = std::make_unique<Fake>(fake_imu_bus::devices[config.unit]);
     uint16_t owner = 0;
-    if (!bus->acquire(config.port, instance, owner)) {
+    if (!bus->acquire(config.unit, instance, owner)) {
         if (conflict) { *conflict = owner; }
         err = -106;
         return nullptr;

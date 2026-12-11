@@ -132,6 +132,17 @@ wire_enums:
     NotEnoughMemory: 61
     LoopCoreUnavailable: 62
     UartSettingsUnavailable: 63
+    # The hardware checker's conflicts at layout validation (v13, D-91).
+    PinUnsafeAtReset: 64
+    PinInputOnly: 65
+    PinFunction: 66
+    UnitRequired: 67
+    InvalidUnit: 68
+    UnitPinMismatch: 69
+    GroupMismatch: 70
+    ChannelConflict: 71
+    UnitBusy: 72
+    FrequencyConflict: 73
   ErrorCategory:
     Ok: 0
     Fail: 1

@@ -6,7 +6,7 @@
 
 namespace mod_imu_bno055 {
 struct BusConfig {
-    uint8_t port = 0, sda = 255, scl = 255, address = 0x28;
+    uint8_t unit = 0, sda = 255, scl = 255, address = 0x28;
     uint32_t hz = 400000;
     uint16_t timeout_ms = 10;
 };
@@ -18,7 +18,7 @@ constexpr bool validTiming(const BusConfig &c) {
         c.timeout_ms >= 10 && c.timeout_ms <= 20;
 }
 // validTiming(), and the hardware on `board`: SDA and SCL are two module pins
-// of the board, and the port is an I2C unit of its MCU that serves them (a
+// of the board, and the unit is an I2C unit of its MCU that serves them (a
 // pool unit on a GPIO-matrix MCU, else a unit both pins have the function on).
 bool validBusConfig(const BusConfig &c, const drivelink::hwcaps::Board &board);
 // Blocking interface; only a non-real-time module's boot, tick and paused

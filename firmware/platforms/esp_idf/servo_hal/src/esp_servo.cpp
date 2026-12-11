@@ -16,14 +16,15 @@ struct Servo::Impl {
     bool valid = false;
 };
 
-Servo::Servo(gpio_num_t pwm_gpio, uint16_t pwm_freq_hz)
+Servo::Servo(gpio_num_t pwm_gpio, uint8_t channel, uint8_t timer, uint16_t pwm_freq_hz)
     : m_impl(new Impl{})
 {
     static_assert(sizeof(Impl) <= 64, "Servo::Impl exceeds expected RAM budget");
-    const esp_err_t ret = detail::LedcPool::allocate(pwm_gpio, pwm_freq_hz, m_impl->channel);
+    const esp_err_t ret = detail::LedcPool::allocate(pwm_gpio, channel, timer, pwm_freq_hz, m_impl->channel);
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to allocate servo on GPIO %d (%u Hz): %s",
-                 static_cast<int>(pwm_gpio), static_cast<unsigned>(pwm_freq_hz),
+        ESP_LOGE(TAG, "Failed to allocate servo on GPIO %d, channel %u, timer %u (%u Hz): %s",
+                 static_cast<int>(pwm_gpio), static_cast<unsigned>(channel), static_cast<unsigned>(timer),
+                 static_cast<unsigned>(pwm_freq_hz),
                  esp_err_to_name(ret));
         m_impl->init_error = ret;
         return;

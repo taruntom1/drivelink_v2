@@ -22,7 +22,7 @@ The module logic ([`pwm_dir.cpp`](src/pwm_dir.cpp), [`quadrature.cpp`](src/quadr
 
 It has no duty input of its own; only a claimed controller port drives it. `duty_limit` is a hard cap after the controller. `applied_duty` is reported after the gate and cap, before `invert`. `invert` is locked while armed.
 
-- Each instance takes an **MCPWM operator of its own** (six on the ESP32-S3). An operator's two generators share one force register that the driver updates read-modify-write, so outputs forced and released from different tasks must not share it. `motor_hal` gives every motor its own operator.
+- Each instance takes the **MCPWM unit its `unit` names** (0..5 on the ESP32-S3; the core refuses an unset or shared one, D-87) and that unit's **operator of its own**. An operator's two generators share one force register that the driver updates read-modify-write, so outputs forced and released from different tasks must not share it. `motor_hal` gives every motor its own operator.
 - Each instance also takes an **MCPWM timer of its own** for `pwm_freq_hz` (5 to 100 kHz, default 25 kHz, applied at the next boot). A higher frequency leaves fewer duty steps; see [motor_hal](../../platforms/esp_idf/motor_hal/README.md#kconfig).
 - The output is **forced low from creation**, before the PWM actions are set, until `onArmTransition(true)`. That transition writes zero duty, releases the force and only then opens the atomic gate. DISARM and `emergencyStop()` force the hardware and close the gate.
 - Every stop first bumps an atomic stop epoch. The ARM release reads the epoch before and after and stops again if a monitor stop raced it, so a stale release never undoes a monitor stop. The monitor's force also repeats while disarmed.
@@ -31,11 +31,11 @@ It has no duty input of its own; only a claimed controller port drives it. `duty
 
 ### feedback.quadrature
 
-Each instance takes one PCNT unit (four on the ESP32-S3). `glitch_ns` (0 to 10000, default 1000, 0 turns it off; applied at the next boot) sets its glitch filter. `pullup` selects the PCNT driver's own pull-ups. Signal IDs match `feedback.mock`. The module never resets the count; arm transitions re-prime only the velocity estimator. Changing `invert`, which is locked while armed, flips the count's sign and re-primes the estimator. IDF 5.5 compensates an overflow interrupt still pending at a read.
+Each instance takes the PCNT unit its `unit` names (0..3 on the ESP32-S3; D-87). `glitch_ns` (0 to 10000, default 1000, 0 turns it off; applied at the next boot) sets its glitch filter. `pullup` selects the PCNT driver's own pull-ups. Signal IDs match `feedback.mock`. The module never resets the count; arm transitions re-prime only the velocity estimator. Changing `invert`, which is locked while armed, flips the count's sign and re-primes the estimator. IDF 5.5 compensates an overflow interrupt still pending at a read.
 
 ### Failures
 
-- **Start:** each hardware type reports its own `InitFailed` in place of `core.InstanceStartFailed`, with a stage for an unset pin or a driver failure (`ESP_ERR_NOT_FOUND` when operators or units are used up). The failed-instance ARM interlock applies.
+- **Start:** each hardware type reports its own `InitFailed` in place of `core.InstanceStartFailed`, with a stage for an unset pin or unit or a driver failure (`ESP_ERR_INVALID_STATE` when the named unit is taken). The failed-instance ARM interlock applies.
 - **Tick:** `actuator_pwm_dir.DriverFault` and `feedback_quadrature.ReadFailed` are latched codes flagged `disarms`, raised on the first faulty tick or by the monitor when its force fails.
 - A failed write or release forces the output. DriverFault clears on the next tick whose write succeeds and whose last force succeeded, whichever side raised it; a failed release therefore clears at once, so ARM can be retried after ACK_FAULT.
 - A failed read keeps the count and reports NaN position and velocity, so the controller outputs zero duty that tick. ReadFailed clears on the next good read.

@@ -93,6 +93,22 @@ TEST_CASE("Configurable loops: factory defaults and a one-loop build")
     }
 }
 
+TEST_CASE("Configurable loops: the factory layout is the board's (D-89)")
+{
+    // The WeAct has one core: its default layout runs both loops on core 0.
+    PlacementObservation observation;
+    core_os::KvStore store; core::CoreConfig cfg; cfg.board=&drivelink::hwcaps::kBoardWeactMiniStm32h723;
+    core::Core c(cfg);
+    core_os::native::resetBootInfo();
+    REQUIRE(c.init(mod_mock::kTypes).ok());
+    REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardWeactMiniStm32h723)).ok());
+    CHECK_FALSE(c.layoutInvalid());
+    REQUIRE(c.loopCount()==2);
+    CHECK(c.loop(0).realtime()); CHECK(c.loop(0).periodUs()==1000);
+    CHECK(placement(c, 0) == 0); CHECK(placement(c, 1) == 0);
+    CHECK(std::strcmp(c.findRecord(defs::kLoopTypeId,0)->label, "control")==0);
+}
+
 TEST_CASE("Loop placement: only declared choices map to an OS affinity")
 {
     for (unsigned value = 0; value <= 255; ++value) {

@@ -18,8 +18,8 @@ inline constexpr uint8_t kSystemTypeId = 0x00;
 inline constexpr uint8_t kLoopTypeId = 0x05;
 
 /// CRC-32 over all definitions (registry, diag codes, module types); see docs/protocol/definitions.md.
-inline constexpr uint32_t kDescriptorHash = 0xDDE1BF26;
-inline constexpr uint32_t kDescriptorCommonHash = 0xCFC1FDCD;
+inline constexpr uint32_t kDescriptorHash = 0x3097DA0E;
+inline constexpr uint32_t kDescriptorCommonHash = 0x001559F5;
 
 enum class Result : uint8_t {
     Ok = 0,
@@ -99,6 +99,16 @@ enum class Detail : uint8_t {
     NotEnoughMemory = 61,
     LoopCoreUnavailable = 62,
     UartSettingsUnavailable = 63,
+    PinUnsafeAtReset = 64,
+    PinInputOnly = 65,
+    PinFunction = 66,
+    UnitRequired = 67,
+    InvalidUnit = 68,
+    UnitPinMismatch = 69,
+    GroupMismatch = 70,
+    ChannelConflict = 71,
+    UnitBusy = 72,
+    FrequencyConflict = 73,
 };
 
 enum class ErrorCategory : uint8_t {

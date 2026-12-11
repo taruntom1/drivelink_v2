@@ -92,9 +92,9 @@ uint32_t LinkSettings::rate() const
     return drivelink::protocol::linkBaudRate(baud);
 }
 
-PinSet LinkSettings::pins() const
+drivelink::hwcaps::PinSet LinkSettings::pins() const
 {
-    PinSet set;
+    drivelink::hwcaps::PinSet set;
     set.insert(tx_pin);
     set.insert(rx_pin);
     return set;

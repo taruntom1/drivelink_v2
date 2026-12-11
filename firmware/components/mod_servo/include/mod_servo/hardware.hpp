@@ -13,8 +13,6 @@ namespace mod_servo::hw {
 
 inline constexpr uint32_t kDutyResolutionBits = 14;
 inline constexpr uint32_t kMaxDutyTicks = (1U << kDutyResolutionBits) - 1U;
-inline constexpr size_t kMaxChannels = 8;
-inline constexpr size_t kMaxTimers = 4;
 
 /// One RC PWM servo output backed by a 14-bit LEDC channel.
 /// Created forced low (stopped). Its destructor forces the PWM output low and
@@ -53,10 +51,14 @@ public:
     virtual void poll() {}
 };
 
-/// Setup time only (allocates). Created forced low (stopped). On failure:
-/// returns nullptr and sets `err` to the driver error (on the device an
-/// esp_err_t; ESP_ERR_NOT_FOUND when all 8 channels or 4 frequency timers are
-/// in use).
-std::unique_ptr<ServoOutput> openServoPwm(uint8_t pwm_pin, uint16_t pwm_freq_hz, core_os::Err &err);
+/// Setup time only (allocates). Created forced low (stopped). `unit` is the
+/// PWM channel the layout names and `ledc_timer` its frequency timer
+/// (`kNoUnit` where the MCU has none, D-70): the backend takes those and no
+/// other. On failure: returns nullptr and sets `err` to the driver error (on
+/// the device an esp_err_t: ESP_ERR_INVALID_STATE when the channel is taken
+/// or the timer runs at another frequency, ESP_ERR_INVALID_ARG when the MCU
+/// has no such channel or timer).
+std::unique_ptr<ServoOutput> openServoPwm(uint8_t unit, uint8_t ledc_timer, uint8_t pwm_pin, uint16_t pwm_freq_hz,
+                                          core_os::Err &err);
 
 } // namespace mod_servo::hw

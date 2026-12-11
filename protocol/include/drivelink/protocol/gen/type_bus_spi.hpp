@@ -12,7 +12,7 @@
 
 namespace drivelink::protocol::defs::bus_spi {
 
-/// ESP32-S3 SPI master for aux links. Each node claims one configured CS slot.
+/// SPI master for aux links. Each node claims one configured CS slot.
 /// Module type id of bus.spi.
 inline constexpr uint8_t kTypeId = 0x40;
 
@@ -36,11 +36,23 @@ inline constexpr uint16_t kBoot0 = 0x0008;
 inline constexpr uint16_t kSpiMode = 0x0009;
 /// param clock_hz
 inline constexpr uint16_t kClockHz = 0x000A;
+/// param unit: The SPI unit serving sclk, mosi and miso, numbered as the board's MCU table names it.
+inline constexpr uint16_t kUnit = 0x000B;
 
 namespace detail {
+inline constexpr std::array<PinNeed, 8> kPinNeeds{{
+    {0x0001U, PinFunction::SpiSclk, 1U, 0x000BU, kNoParam}, // sclk
+    {0x0002U, PinFunction::SpiMosi, 1U, 0x000BU, kNoParam}, // mosi
+    {0x0003U, PinFunction::SpiMiso, 1U, 0x000BU, kNoParam}, // miso
+    {0x0004U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // cs0
+    {0x0005U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // cs1
+    {0x0006U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // cs2
+    {0x0007U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // cs3
+    {0x0008U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // boot0
+}};
 } // namespace detail
 
-inline constexpr std::array<ItemDesc, 10> kItems{{
+inline constexpr std::array<ItemDesc, 11> kItems{{
     ItemDesc{
         .id = 0x0001,
         .kind = ItemKind::Param,
@@ -241,6 +253,26 @@ inline constexpr std::array<ItemDesc, 10> kItems{{
         .results = {},
         .blob = BlobDir::None,
     },
+    ItemDesc{
+        .id = 0x000B,
+        .kind = ItemKind::Param,
+        .type = ValueType::U8,
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "unit",
+        .unit = "",
+        .description = "The SPI unit serving sclk, mosi and miso, numbered as the board's MCU table names it.",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
 }};
 
 inline constexpr TypeDesc kDesc{
@@ -249,6 +281,7 @@ inline constexpr TypeDesc kDesc{
     .loops = loopMask(LoopClass::Realtime),
     .items = kItems,
     .emergency_stop = false,
+    .pin_needs = detail::kPinNeeds,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of bus.spi share an id");

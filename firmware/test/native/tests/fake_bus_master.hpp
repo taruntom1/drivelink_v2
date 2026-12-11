@@ -17,6 +17,7 @@ inline constexpr uint8_t kI2cReplyByte = 0x42;
 inline constexpr int64_t kI2cCallUs = 1'000;
 
 struct SpiState {
+    uint8_t unit = 0xFF; ///< the unit the last open named
     bool pending = false;
     bool ready = false;
     std::optional<int64_t> edge_us;

@@ -15,8 +15,8 @@ OVERLOADED, BUS_FAULT = 2, 3
 DIAG_ACTIVE = 2
 ARM_INTERLOCK_FLAGS = 2 | 4
 LAYOUTS = (
-    (SPI, 'spi', True, 500, 0, dict(sclk=12, mosi=11, miso=13, cs0=10, boot0=14, clock_hz=1_000_000)),
-    (I2C, 'i2c', False, 100, 0x08, dict(sda=4, scl=5, boot0=15, port=0, clock_hz=400_000)),
+    (SPI, 'spi', True, 500, 0, dict(sclk=12, mosi=11, miso=13, cs0=10, boot0=14, unit=2, clock_hz=1_000_000)),
+    (I2C, 'i2c', False, 100, 0x08, dict(sda=4, scl=5, boot0=15, unit=0, clock_hz=400_000)),
 )
 
 

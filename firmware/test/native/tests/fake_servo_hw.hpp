@@ -2,7 +2,8 @@
 
 // A fake LEDC driver backend for mod_servo/hardware.hpp. The native tests link
 // it in place of module_adapters_idf/src/servo_hw_idf.cpp. Models ESP32-S3's 8 LEDC channels
-// sharing 4 reference-counted frequency timers.
+// and 4 frequency timers: an open takes the channel and timer it names, and
+// channels naming one timer share it, reference-counted, at one frequency.
 //
 // Fixed storage, atomics only on real-time paths: the module calls writeDuty()
 // and stop() inside real-time ticks and from a monitor thread, so nothing on
@@ -19,8 +20,10 @@ namespace fake_servo_hw {
 
 inline constexpr core_os::Err kErrNotFound = 0x105; // ESP_ERR_NOT_FOUND
 inline constexpr core_os::Err kDriverError = 0x103; // ESP_ERR_INVALID_STATE
-inline constexpr size_t kMaxChannels = mod_servo::hw::kMaxChannels;
-inline constexpr size_t kMaxTimers = mod_servo::hw::kMaxTimers;
+inline constexpr core_os::Err kErrBusy = 0x103;     // ESP_ERR_INVALID_STATE: channel taken, timer at another frequency
+inline constexpr core_os::Err kErrInvalidArg = 0x102; // ESP_ERR_INVALID_ARG: no such channel or timer
+inline constexpr size_t kMaxChannels = 8;
+inline constexpr size_t kMaxTimers = 4;
 
 struct Timer {
     bool in_use = false;

@@ -50,7 +50,9 @@ buses' pins (so one devkit can be wired to both buses and reflashed to
 switch), the straps, the enable and the RGB LED pins 38 and 48. The
 strapping pins 0, 3, 45 and 46 are flagged unsafe at reset: CONFIGURE refuses
 outputs on them. Pools: 6 MCPWM operators (each motor its own timer and
-frequency), 8 LEDC channels on 4 frequencies, 4 PCNT units. Limits: motor PWM
+frequency), 8 LEDC channels on 4 frequencies, 4 PCNT units. Each open takes
+the unit the plan resolved for its pin (`Resource::unit`; a servo's LEDC timer
+is its `freq_slot`), so the HAL pools never pick one (D-68). Limits: motor PWM
 5..100 kHz, servo 50..333 Hz, glitch filter up to 12787 ns and closed-loop
 control 125..1000 Hz per channel.
 

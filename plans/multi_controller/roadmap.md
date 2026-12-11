@@ -266,19 +266,24 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
 ### M4b — Explicit units, type needs and the device checker
 
 - **Scope:** design §6 item 4 and §5, in two sub-phases:
-  - **M4b1:** `unit` params on peripheral types (with `ledc_timer` on the
-    S3's `servo_pwm`, D-70); the `hwcaps` checker at layout validation with
-    a detail per conflict; the S3 pools take explicit units only (D-68),
+  - **M4b1** ([approved checklist](phase-m4b1.md)): `unit` params on
+    peripheral types (with `ledc_timer` on the S3's `servo_pwm`, D-70) and
+    the `HwUnit` item flag (D-86, D-90); the `hwcaps` checker at layout
+    validation with a detail per conflict (D-91), unsafe-at-reset outputs
+    refused (D-93); the S3 pools take explicit units only (D-68, D-94),
     and the aux's existing CONFIGURE planner passes the unit it picks until
-    M4b2; the S3 factory layout gains units and moves into the S3 board's YAML
-    as its default layout (D-83); the I2C `port` of `bus.i2c` and
-    `imu.bno055` becomes the hwcaps unit (STM32 numbers from 1). A v12
-    layout falls to factory; no migration (D-69).
+    M4b2; the factory layout moves into the main boards' YAML as their
+    default layout, the WeAct's with its loops only (D-83, D-89); the I2C
+    `port` of `bus.i2c` and `imu.bno055` becomes the hwcaps `unit` (STM32
+    numbers from 1). A v12 layout falls to factory; no migration (D-69).
   - **M4b2:** item 11: the aux HELLO with board id and hash, CONFIGURE
     records with explicit units, `kAnyUnit` gone, the aux link bump (D-25,
     D-29, D-68), `aux_common` on `hwcaps`, the aux devkit boards with
     explicit units, and type-need annotations on the aux-pin types
     (`aux_pwm_dir`, `aux_servo_pwm`, `aux_quadrature`, `aux_cascade_pid`).
+    Since M4b1 the S3 aux target already passes the planner's `unit` and
+    `freq_slot` to pools that take explicit units only (`s3_hal.cpp`), so
+    M4b2 replaces where the unit comes from, not the pools.
 - **Gate:** as M4a, plus `aux-native` and `aux-s3`. The bare suite on the
   S3, and the Phase 7 two-devkit aux smoke (disarmed).
 
@@ -350,8 +355,10 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
     D-36) and the USB identity: a pid.codes test PID and the UID as serial
     (D-52, D-75).
   - Core and the mock types, the littlefs KV on the NOR (D-43), the IWDG
-    supervisor (D-45), the device identity (UID), the WeAct factory layout
-    as the default layout in its board YAML (D-83).
+    supervisor (D-45), the device identity (UID), and the WeAct's modules
+    in the default layout of its board YAML (D-83): M4b1 gave it the two
+    loops on core 0 and the boot already builds the factory layout from it
+    (D-89).
   - Reboot-to-loader to ROM DFU.
   - Agent discovery, and `bench_fw.py` DFU flashing. The deploy udev rules
     (`host/agent/deploy/70-drivelink.rules`, shipped in the `.deb`) match
@@ -435,7 +442,11 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
 - **Scope:** the solver in `libdrivelink` on the `hwcaps` checker (D-20):
   deterministic, minimal change, preferences, explanations. `pin: auto` and
   `unit: auto` in the declarative config file and `config plan` (D-24),
-  offline against any shipped board (D-27).
+  offline against any shipped board (D-27). M4b1 left the pieces ready:
+  `hwcaps::claimsFor` builds claims from params, and `LayoutChecker` checks
+  incrementally in a caller's workspace. The host still has no pin needs
+  (they stay off the wire and the host compiles no module table), so M12
+  decides how the solver gets them for a device's types.
 - **Gate:** `host-win`, `host-linux` as the PC allows, `native`. The solver
   tests cover the S3 and WeAct boards.
 - **Depends on:** M4 promoted. Parallel with M6–M11.
@@ -443,7 +454,9 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
 ## M13 — GUI pin pickers and auto-assign
 
 - **Scope:** capability-filtered pin and unit pickers in the layout editor,
-  and auto-assign with fixed choices locked.
+  and auto-assign with fixed choices locked. Unit params show peripheral
+  names (MCPWM n, PCNT n, LEDC n, TIMn, I2Cn, SPIn) from the type needs M12
+  brings; since M4b1 the editor shows the unit number, or "No unit".
 - **Gate:** `host-win` (GUI tests and screenshots), `guide` if the guide
   shows them.
 - **Depends on:** M12.

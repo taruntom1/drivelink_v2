@@ -8,8 +8,6 @@ from __future__ import annotations
 from model import KINDS, SEVERITIES, pascal, descriptor_min_payload, on_emergency_list
 
 GEN_DIR = "protocol/include/drivelink/protocol/gen"
-# The type needs go to hwcaps, which has no protocol dependency (D-81).
-TYPE_NEEDS_HEADER = "hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp"
 
 DIRECTION_TEXT = {"host_to_esp": "host to ESP", "esp_to_host": "ESP to host", "both": "either way",
                   "host_to_agent": "host to agent", "agent_to_host": "agent to host"}
@@ -24,6 +22,7 @@ FLAG_ENUM = {
     "gpio": "Gpio",
     "ref_ticks_after": "RefTicksAfter",
     "tune": "Tune",
+    "hw_unit": "HwUnit",
 }
 LOOP_ENUM = {"realtime": "Realtime", "non_realtime": "NonRealtime"}
 PLACEMENT_ENUM = {None: "None", "loop": "Loop", "paused": "Paused"}
@@ -291,6 +290,14 @@ def gen_type(t: dict) -> str:
                 for a in i[key]:
                     w(f"    {{{cpp_string(a['name'])}, ValueType::{TYPE_ENUM[a['type']]}, {cpp_string(a['unit'])}}},")
                 w("}};")
+    pins, freq = type_pin_needs(t)
+    if pins:
+        w(f"inline constexpr std::array<PinNeed, {len(pins)}> kPinNeeds{{{{")
+        for p in pins:
+            i = p["item"]
+            w(f"    {{0x{i['id']:04X}U, PinFunction::{pascal(i['function'])}, {p['group']}U, "
+              f"{param_id_text(p['unit'])}, {param_id_text(p['sub_unit'])}}}, // {i['name']}")
+        w("}};")
     w("} // namespace detail")
     w("")
 
@@ -330,6 +337,10 @@ def gen_type(t: dict) -> str:
     w(f"    .loops = loopMask({loops}),")
     w("    .items = kItems,")
     w(f"    .emergency_stop = {'true' if on_emergency_list(t) else 'false'},")
+    if pins:
+        w("    .pin_needs = detail::kPinNeeds,")
+    if freq:
+        w(f"    .frequency_param_id = 0x{freq['id']:04X}U,")
     w("};")
     w("")
     w(f"static_assert(itemIdsUnique(kItems), \"two items of {t['type']} share an id\");")
@@ -376,18 +387,22 @@ def gen_types(defs: dict, type_hashes: dict[int, int]) -> str:
 
 
 
-# -- hwcaps type_needs.hpp -----------------------------------------------------
+# -- pin needs -----------------------------------------------------------------
 
 
-def type_pin_needs(t: dict) -> tuple[list[tuple[dict, int]], dict | None]:
-    """The type's gpio params with their group numbers (1.. in order of first use; 0 none),
-    and its frequency param or None."""
+def type_pin_needs(t: dict) -> tuple[list[dict], dict | None]:
+    """The type's gpio params as pin needs, and its frequency param or None.
+
+    Each need is {item, group, unit, sub_unit}: the group number (1.. in order
+    of first use; 0 none) and the ids of the unit and sub-unit params that
+    serve the pin (directly, or through its group), or None."""
+    live = [i for i in t["items"] if not i["retired"] and i["kind"] == "param"]
+    unit_for = {i["unit_of"]: i["id"] for i in live if i["unit_of"] is not None}
+    sub_unit_for = {i["sub_unit_of"]: i["id"] for i in live if i["sub_unit_of"] is not None}
     groups: dict[str, int] = {}
     pins = []
     freq = None
-    for i in t["items"]:
-        if i["retired"] or i["kind"] != "param":
-            continue
+    for i in live:
         if i["frequency"]:
             freq = i
         if i["function"] is None:
@@ -395,72 +410,10 @@ def type_pin_needs(t: dict) -> tuple[list[tuple[dict, int]], dict | None]:
         g = 0
         if i["group"] is not None:
             g = groups.setdefault(i["group"], len(groups) + 1)
-        pins.append((i, g))
+        owner = i["group"] if i["group"] is not None else i["name"]
+        pins.append({"item": i, "group": g, "unit": unit_for.get(owner), "sub_unit": sub_unit_for.get(i["name"])})
     return pins, freq
 
 
-def gen_type_needs(defs: dict) -> str:
-    lines = header("protocol/defs/ (the gpio params' function, group and frequency keys)")[:-2]
-    lines += [
-        "// Pure C++20; the hwcaps checker and the host solver read it (D-18, D-29).",
-        "",
-        "#include <array>",
-        "#include <cstdint>",
-        "#include <span>",
-        "",
-        '#include "drivelink/hwcaps/types.hpp"',
-        "",
-        "namespace drivelink::hwcaps {",
-        "",
-        "inline constexpr uint16_t kNoParam = 0xFFFFU;",
-        "",
-        "/// One gpio param of a module type: the function its pin serves, and its group",
-        "/// (pins of one group share one peripheral unit; kNoGroup: none).",
-        "struct PinNeed {",
-        "    uint16_t param_id = kNoParam;",
-        "    PinFunction fn = PinFunction::None;",
-        "    uint8_t group = kNoGroup;",
-        "};",
-        "",
-        "/// The pins a module type needs, and the param that sets its PWM frequency.",
-        "struct TypeNeeds {",
-        "    uint8_t type_id = 0;",
-        "    std::span<const PinNeed> pins{};",
-        "    uint16_t frequency_param_id = kNoParam;",
-        "};",
-        "",
-        "namespace type_needs_detail {",
-    ]
-    rows = []
-    for t in defs["types"]:
-        pins, freq = type_pin_needs(t)
-        if not pins:
-            continue
-        name = f"k{pascal(t['ns'].replace('.', '_'))}"
-        lines.append(f"inline constexpr std::array<PinNeed, {len(pins)}> {name}{{{{")
-        for i, g in pins:
-            lines.append(f"    {{0x{i['id']:04X}U, PinFunction::{pascal(i['function'])}, {g}U}}, // {i['name']}")
-        lines.append("}};")
-        freq_id = f"0x{freq['id']:04X}U" if freq else "kNoParam"
-        rows.append(f"    {{0x{t['type_id']:02X}U, type_needs_detail::{name}, {freq_id}}}, // {t['type']}")
-    lines += [
-        "} // namespace type_needs_detail",
-        "",
-        f"inline constexpr std::array<TypeNeeds, {len(rows)}> kTypeNeeds{{{{",
-        *rows,
-        "}};",
-        "",
-        "/// The needs of `type_id`, or nullptr for a type without gpio params.",
-        "constexpr const TypeNeeds *findTypeNeeds(uint8_t type_id) noexcept",
-        "{",
-        "    for (const TypeNeeds &t : kTypeNeeds) {",
-        "        if (t.type_id == type_id) {",
-        "            return &t;",
-        "        }",
-        "    }",
-        "    return nullptr;",
-        "}",
-        "",
-        "} // namespace drivelink::hwcaps",
-    ]
-    return finish(lines)
+def param_id_text(pid: int | None) -> str:
+    return f"0x{pid:04X}U" if pid is not None else "kNoParam"

@@ -30,8 +30,9 @@ LEGEND = """Flags:
 - `unsafe_at_reset`: pulled or driven at reset, before firmware runs.
 - `input_only`: the pin can't drive an output.
 
-Today only `reserved` and `link_only` refuse a pin. The other flags inform
-the device checker, which joins layout validation in M4b1."""
+`reserved` and `link_only` refuse a pin for a module. `unsafe_at_reset` and
+`input_only` refuse it as an output (D-93); `board_used` and `strap` are for
+information."""
 
 
 def _flag_list(flags: int) -> str:
@@ -110,6 +111,23 @@ def gen_board_doc(board: dict[str, Any], mcu: dict[str, Any], board_value: int) 
         label = o["label"] if o else ""
         lines.append(f"| {p['name']} | 0x{p['code']:02X} | {_use(flags)} | {_flag_list(flags)} | {label} |")
     lines.extend(["", LEGEND, ""])
+    if board["default_layout"]:
+        lines.extend(
+            [
+                "## Default layout",
+                "",
+                "What the board runs with no saved configuration (D-89). Params not",
+                "listed keep their defaults.",
+                "",
+                "| Type | Instance | Loop | Label | Params |",
+                "|---|---|---|---|---|",
+            ]
+        )
+        for e in board["default_layout"]:
+            loop = "" if e["loop"] == model.NO_LOOP else str(e["loop"])
+            params = ", ".join(f"`{p['name']}` {p['text']}" for p in e["params"])
+            lines.append(f"| `{e['type']}` | {e['instance']} | {loop} | {e['label']} | {params} |")
+        lines.append("")
     return "\n".join(lines)
 
 
