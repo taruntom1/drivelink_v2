@@ -55,7 +55,7 @@ void initEmptyHandoff(HandoffBlock& block, uint32_t reset_flags) {
     refreshHandoffCrc(block);
 }
 
-bool validateHandoff(const HandoffBlock& block, uint32_t max_known_version) {
+bool validateHandoff(const HandoffBlock& block) {
     if (block.magic != kHandoffMagic || block.version == 0u) {
         return false;
     }
@@ -66,7 +66,7 @@ bool validateHandoff(const HandoffBlock& block, uint32_t max_known_version) {
     if (min_size == 0u || block.size < min_size) {
         return false;
     }
-    if (block.version <= max_known_version && block.version == 1u && block.size != kHandoffV1Size) {
+    if (block.version == kHandoffCurrentVersion && block.size != kHandoffV1Size) {
         return false;
     }
     return computeHandoffCrc32(block, block.size) == block.crc32;
