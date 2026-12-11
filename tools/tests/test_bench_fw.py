@@ -204,8 +204,9 @@ class H723BenchTest(unittest.TestCase):
         self.h723 = self.root / 'h723'
         self.h723.mkdir()
         (self.h723 / 'memory_map.json').write_text(
-            '{"flash":{"loader":{"origin":"0x08000000","length":"128K","size_bytes":131072},'
-            '"app":{"origin":"0x08020000","length":"896K","size_bytes":917504}}}\n',
+            '{"flash_sector_bytes":131072,'
+            '"flash":{"loader":{"origin":"0x08000000","size_bytes":131072},'
+            '"app":{"origin":"0x08020000","size_bytes":917504}}}\n',
             encoding='utf-8',
         )
         self.prog = self.root / 'STM32_Programmer_CLI.exe'
@@ -291,6 +292,66 @@ class H723BenchTest(unittest.TestCase):
         env.assert_not_called()
         run.assert_not_called()
         self.assertFalse(bench_fw.OUT.exists())
+
+    def test_h723_erase_is_scoped_and_rejects_unsafe_combinations(self):
+        rc, _ = self.run_h723('--loader-only', '--erase')
+        self.assertEqual(rc, 0)
+        argv = self.calls[-1].argv
+        self.assertEqual(argv[:5], [str(self.prog), '-c', 'port=USB1', '-e', '0'])
+        self.assertNotIn('all', argv)
+
+        self.calls.clear()
+        rc, _ = self.run_h723('--app-only', '--erase')
+        self.assertEqual(rc, 0)
+        argv = self.calls[-1].argv
+        self.assertEqual(argv[:6], [str(self.prog), '-c', 'port=USB1', '-e', '[1', '7]'])
+        self.assertNotIn('all', argv)
+
+        self.calls.clear()
+        rc, _ = self.run_h723('--loader-only', '--erase-all', '--start')
+        self.assertEqual(rc, 0)
+        argv = self.calls[-1].argv
+        self.assertEqual(argv[:5], [str(self.prog), '-c', 'port=USB1', '-e', 'all'])
+        self.assertIn('0x08000000', argv)
+        self.assertNotIn('0x08020000', argv)
+
+        self.calls.clear()
+        rc, out = self.run_h723('--app-only', '--erase-all')
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.calls, [])
+        self.assertIn('--erase-all', out)
+
+        rc, _ = self.run_h723('--read-option-bytes', '--erase')
+        self.assertEqual(rc, 1)
+        rc, _ = self.run_h723('--read-option-bytes', '--erase-all')
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.calls, [])
+
+    def test_h723_binary_zero_and_oversized_messages(self):
+        bdir = self.h723 / 'build'
+        bdir.mkdir(parents=True, exist_ok=True)
+        (bdir / 'drivelink_h723_loader.bin').write_bytes(b'')
+        (bdir / 'drivelink_h723_app.bin').write_bytes(b'\x00' * 512)
+        rc, _ = self.run_h723('--no-build')
+        self.assertEqual(rc, 1)
+        log_text = (self.root / 'logs' / 'h723.log').read_text(encoding='utf-8')
+        self.assertIn('empty (0 bytes)', log_text)
+
+        (bdir / 'drivelink_h723_loader.bin').write_bytes(b'\x00' * 131073)
+        rc, _ = self.run_h723('--no-build')
+        self.assertEqual(rc, 1)
+        log_text = (self.root / 'logs' / 'h723.log').read_text(encoding='utf-8')
+        self.assertIn('exceeds', log_text)
+
+    def test_find_stm32_programmer_has_no_developer_local_fallback(self):
+        with mock.patch.dict('os.environ', {}, clear=True), \
+                mock.patch.object(bench_fw.shutil, 'which', return_value=None), \
+                mock.patch.object(bench_fw.Path, 'exists', return_value=True) as exists_mock:
+            # With empty ProgramFiles and no PATH/env, non-POSIX still checks nothing local.
+            with mock.patch.object(bench_fw.os, 'name', 'nt'):
+                with self.assertRaises(config.Unavailable):
+                    bench_fw.find_stm32_programmer()
+        exists_mock.assert_not_called()
 
 
 if __name__ == '__main__':

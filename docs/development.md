@@ -311,7 +311,8 @@ A change under `.github/`, `tools/validate.py`, `tools/validation/` or `tools/ci
 | What changes | Checks to iterate with besides `gen` and `native` |
 |---|---|
 | ESP32-S3 firmware | `fw-s3`, `fw-nolog` |
-| `firmware/platforms/stm32/`, `firmware/targets/stm32h723/` | `fw-h723` and `native` |
+| `firmware/platforms/stm32/` | `fw-h723` and `native` |
+| `firmware/targets/stm32h723/` | `fw-h723` (and `gen` when `notices/` changes) |
 | `uart_comm`, Kconfig or sdkconfig fragments, the HIL app | also `fw-s3-hil-app` |
 | Definitions, generator output, `protocol/`, the wire | `fw-s3`, `fw-nolog`, `host-win` |
 | `hwcaps/`, its generators, or `vendor/` | `native` (`hwcaps` tests), `aux-native` and `gen` (`vendor.py --check`, `hwcaps` generator); a change to `hwcaps/` itself also `fw-s3`, `fw-h723` and `host-win` (core, H723 and `libdrivelink` link it) |
@@ -647,7 +648,7 @@ building or flashing. Logs are in `build/bench_fw/<mode>.log`.
 | `xip` | Builds/flashes `sdkconfig.xip` in `firmware/targets/esp32s3/build_xip/`; verifies bench off and XiP, instruction fetch and rodata relocation on. |
 | `debug` | Builds and flashes `sdkconfig.debug` in isolated `firmware/targets/esp32s3/build_debug/` for [JTAG debugging](#jtag-debugging-toolsjtagpy): both hardware watchpoints free, heap poisoning and a compiler stack guard on. |
 | `ota-image` | Builds a distinct candidate in `firmware/targets/esp32s3/build_ota/`, verifies normal bench/XiP settings, and never flashes. Upload `firmware/targets/esp32s3/build_ota/drivelink_v2.bin` through the CLI OTA workflow. |
-| `h723` | Builds `firmware/targets/stm32h723/` (`--no-build` skips) and flashes `drivelink_h723_loader.bin` / `drivelink_h723_app.bin` over ROM USB DFU (`USB1` default) using addresses from `memory_map.json` under a separate `bench-h723.lock` (`--loader-only`, `--app-only`, `--erase`, `--start`/`--no-start`, `--read-option-bytes`). |
+| `h723` | Builds `firmware/targets/stm32h723/` (`--no-build` skips) and flashes `drivelink_h723_loader.bin` / `drivelink_h723_app.bin` over ROM USB DFU (`USB1` default) using addresses from `memory_map.json` under a separate `bench-h723.lock` (`--loader-only`, `--app-only`, `--erase` target sectors, `--erase-all`, `--start`/`--no-start`, `--read-option-bytes`). |
 
 All modes verify rollback, the custom dual-slot partition layout and 16 MB
 flash. NVS stays at 0x9000/0x6000. Never erase flash as an update step.

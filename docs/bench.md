@@ -424,3 +424,42 @@ esp_timer 3264, core_cfg 2632, core_loop_0 3136, core_loop_1 3252, temporary
 core_loop_2 3168, core_loop_3 3192. F10's deeper
 OTA/safety hold reached core_cfg 2064 and diag 1628. There is no OTA or time
 task.
+
+## STM32H723 bare-board checks
+
+Reference procedure for bare-board verification of the WeAct MiniSTM32H723 V1.2
+target ([target README](../firmware/targets/stm32h723/README.md)):
+
+- **Programmer & lock:** Set `DRIVELINK_STM32_PROGRAMMER_CLI` (or pass
+  `--programmer` / have `STM32_Programmer_CLI` on `PATH` or under
+  `%ProgramFiles%`). `tools/bench_fw.py h723` holds a separate
+  `bench-h723.lock` so ESP32-S3 HIL runs are not blocked (D-53).
+- **Option bytes (D-77):** Read-only check via
+  `python tools/bench_fw.py h723 --read-option-bytes`. Never write option bytes
+  without explicit user approval. Expected defaults: `RDP=0xAA` (Level 0),
+  `TCM_AXI_SHARED=0x0` (64 KB ITCM / 320 KB AXI), `CPU_FREQ_BOOST=0x0`,
+  `IWDG1_SW=0x1`, `BOOT_CM7_ADD0=0x8000000`, `BOOT_CM7_ADD1=0x1FF00000`.
+- **Entering ROM DFU:** Hold `BOOT0` while pressing `NRST`, or hold user key K1
+  (`PC13`) for `>= 2 s` (`DfuArming` 10 Hz blink on `PE3` -> software request +
+  `NVIC_SystemReset()` -> loader jumps to `0x1FF09800` before starting `IWDG1`).
+  Release `BOOT0` before `--start` so the loader's non-reset normalization reboot
+  enters flash instead of re-entering ROM DFU.
+- **Flash & reset modes:**
+  - `python tools/bench_fw.py h723 --loader-only --erase-all --start` (wipes chip
+    so Sector 1 is blank; expects 2-blink `LoaderNoValidApp` on `PE3`).
+  - `python tools/bench_fw.py h723 --erase --start` (erases chip, flashes loader
+    + app, starts via `-s 0x08000000`; loader normalizes ROM state via
+    `NVIC_SystemReset()`; expects 1 Hz `HealthyHeartbeat` and clean `GPIOA->MODER`).
+  - `python tools/bench_fw.py h723 --app-only --erase --no-start` followed by
+    physical `NRST` (erases only sectors 1–7, leaving sector-0 loader intact;
+    expects 1 Hz `HealthyHeartbeat`).
+- **Power-cycle, fault & DFU persistence:**
+  - USB unplug/replug confirms `HealthyHeartbeat` with no false crash code after
+    POR (`SRAM4` ECC guard).
+  - Short K1 press (`50..1500 ms`) executes `UDF #0` -> 7-blink
+    `CrashUsageFault` shown for that boot and cleared on next `NRST`.
+  - Long K1 hold (`>= 2 s`) enters ROM DFU and stays enumerated past the ~4 s
+    `IWDG1` timeout (confirm `--read-option-bytes` succeeds after >= 5 s).
+  - Leave the board running `HealthyHeartbeat` and log runs in
+    [plans/hardware-log.md](../plans/hardware-log.md) and
+    [plans/hardware-checklist.md](../plans/hardware-checklist.md).
