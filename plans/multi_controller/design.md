@@ -322,8 +322,8 @@ Unchanged apart from the descriptor: two 4 MiB OTA slots, NVS, rollback.
 
 ### 8.3 STM32H723 (D-14, D-42, D-43)
 
-**Proposed layout. Unverified; check it against RM0468 and the WeAct
-schematic in M6.**
+~~**Proposed layout. Unverified; check it against RM0468 and the WeAct
+schematic in M6.**~~ Memory base addresses verified against `stm32h723xx.h` (`v1.10.8`) and the WeAct V1.2 schematic ([phase-m3b.md](phase-m3b.md), [phase-m6.md](phase-m6.md)); board option-byte readback (`TCM_AXI_SHARED`, `BOOT_ADD0`, `RDP`, `IWDG1_SW`) verified on hardware in M6.
 
 | Where | What |
 |---|---|
@@ -544,24 +544,31 @@ gate and dependencies, and the workflow; progress in
   - RM0468 Table 15: the H723VG flash sectors and addresses, one bank of
     8 × 128 KB, 256-bit flash words with ECC (web sources agree; the table
     itself was not read);
-  - the H723 RAM regions (DTCM, AXI SRAM, ITCM/AXI sharing, SRAM1–4,
-    backup SRAM);
+  - ~~the H723 RAM regions (DTCM, AXI SRAM, ITCM/AXI sharing, SRAM1–4,
+    backup SRAM);~~ (M6: RAM bases verified against `stm32h723xx.h v1.10.8`,
+    `SRAM4` clocked out of reset while D2 `SRAM1/2` requires `RCC_AHB2ENR`,
+    MPU 4 GB background blocks unmapped space; `TCM_AXI_SHARED` option bytes
+    read on hardware in M6.)
   - ~~the WeAct schematic: external flash parts and pins, the USB-C wiring,
     the LED, the keys, and the pins the LCD, TF card and camera use~~
     (checked in M3b against schematic V1.2, see
     [phase-m3b.md](phase-m3b.md));
   - AN2606: the H72x ROM bootloader interfaces (USB DFU, USART, I2C, SPI,
-    FDCAN), the system-memory address for reboot-to-loader, and its pins;
-  - the H723 pins pulled or driven at reset;
+    FDCAN), the system-memory address (`0x1FF09800`, Pattern 10, 16 KB RAM from
+    `0x24000000`) for reboot-to-loader, and its pins (confirmed on hardware in M6);
+  - ~~the H723 pins pulled or driven at reset;~~ (M6: DS13313 / RM0468 / AN5419:
+    `PA13`/`PA15`/`PB4` pull-up, `PA14` pull-down, `PB3` floating, `NRST` weak
+    pull-up, `BOOT0` external pull-down on WeAct V1.2, all other GPIOs analog/High-Z.)
   - ~~the WeAct board's supply configuration (the H723's LDO setting) and
     whether it senses VBUS, which the detach rule (§7) relies on~~
     (M3b: LDO supply, 2.2 µF on VCAP1/VCAP2; VBUS reaches no MCU pin);
   - the ST-LINK VCP limits (UM2448 §14.2) matter only on a board with an
     ST-LINK, not the WeAct;
-  - the STM32_open_pin_data licence and coverage of the H723;
+  - ~~the STM32_open_pin_data licence and coverage of the H723;~~ (M3a:
+    BSD-3-Clause in `vendor/MANIFEST` and H723 notices; H723VG pin table in `hwcaps`.)
   - which `debugprobe` releases support RP2350 boards;
   - RM0468: OCxM is not preloaded on general-purpose timers, and CCPC stays
     off on advanced timers (D-67, M10); a system reset stops a
-    software-started IWDG (D-71, M6);
+    software-started IWDG (D-71, RM0468 §50, confirmed on hardware in M6);
   - whether disabling the board's USB device with `pnputil` makes the board
     see a suspend or bus reset (D-73, M7).
