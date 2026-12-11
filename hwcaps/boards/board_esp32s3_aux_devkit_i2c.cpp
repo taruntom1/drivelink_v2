@@ -67,6 +67,7 @@ const Board kBoardEsp32s3AuxDevkitI2c{
     kOverlays,
     true,
     std::span<const ExternalFlash>{},
+    std::span<const DefaultInstance>{},
 };
 
 } // namespace drivelink::hwcaps

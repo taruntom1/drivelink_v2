@@ -25,6 +25,25 @@ struct ExternalFlash {
     uint32_t size_kb = 0;
 };
 
+inline constexpr uint8_t kNoLoop = 0xFFU; ///< a default-layout loop, which runs in no loop
+
+/// One param of a default-layout instance: a descriptor item id and its slot bits.
+struct DefaultParam {
+    uint16_t id = 0;
+    uint32_t value = 0;
+};
+
+/// One instance of a main board's factory layout (D-89). The ids are the
+/// protocol's (type ids, item ids; hwcaps has no protocol dependency); params
+/// not listed keep their descriptor defaults.
+struct DefaultInstance {
+    uint8_t type_id = 0;
+    uint8_t instance = 0;
+    uint8_t loop = kNoLoop; ///< the loop instance it runs in; kNoLoop for a loop
+    const char *label = "";
+    std::span<const DefaultParam> params{};
+};
+
 /// One board: an MCU, its pin overlay, its host link and its soldered parts.
 /// Generated from `hwcaps/defs/boards/*.yaml` (`gen/boards.hpp`).
 struct Board {
@@ -39,6 +58,7 @@ struct Board {
     std::span<const PinOverlay> overlays{}; ///< sorted strictly ascending by `code`
     bool led_active_high = true;
     std::span<const ExternalFlash> external_flash{};
+    std::span<const DefaultInstance> default_layout{}; ///< main boards only; loops first
 };
 
 /// Find the board overlay for `code`, or nullptr.

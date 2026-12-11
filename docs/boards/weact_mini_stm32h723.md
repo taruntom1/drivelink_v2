@@ -12,7 +12,7 @@ Source: [`hwcaps/defs/boards/weact_mini_stm32h723.yaml`](../../hwcaps/defs/board
 | LED | PE3, active high |
 | External flash | W25Q64 (8 MB) on OCTOSPI1; W25Q64 (8 MB) on SPI1 |
 | Module pins | 62 of 82 |
-| Table hash | `0x3776CA70` |
+| Table hash | `0x8F4773F5` |
 
 ## Pins
 
@@ -111,5 +111,16 @@ Flags:
 - `unsafe_at_reset`: pulled or driven at reset, before firmware runs.
 - `input_only`: the pin can't drive an output.
 
-Today only `reserved` and `link_only` refuse a pin. The other flags inform
-the device checker, which joins layout validation in M4b1.
+`reserved` and `link_only` refuse a pin for a module. `unsafe_at_reset` and
+`input_only` refuse it as an output (D-93); `board_used` and `strap` are for
+information.
+
+## Default layout
+
+What the board runs with no saved configuration (D-89). Params not
+listed keep their defaults.
+
+| Type | Instance | Loop | Label | Params |
+|---|---|---|---|---|
+| `loop` | 0 |  | control | `rate_hz` 1000, `realtime` true, `core` core_0, `priority` 20 |
+| `loop` | 1 |  | sensor | `rate_hz` 100, `realtime` false, `core` core_0, `priority` 10 |

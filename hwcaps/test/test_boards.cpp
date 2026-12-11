@@ -152,3 +152,36 @@ TEST_CASE("hwcaps boards: WeAct MiniSTM32H723 overlay")
     }
     CHECK(std::strcmp(pinLabel(b, stm32Pin('B', 9)), "CAM_SDA") == 0);
 }
+
+TEST_CASE("hwcaps boards: main boards carry their default layout (D-89)")
+{
+    // Loop params by protocol item id: rate_hz 1, realtime 2, core 3, priority 4.
+    const auto param = [](const DefaultInstance &e, uint16_t id) -> uint32_t {
+        for (const DefaultParam &p : e.params) {
+            if (p.id == id) {
+                return p.value;
+            }
+        }
+        FAIL("param " << id << " missing");
+        return 0;
+    };
+    for (const Board *b : {&kBoardEsp32s3Devkit, &kBoardWeactMiniStm32h723}) {
+        CAPTURE(b->name);
+        REQUIRE(b->default_layout.size() == 2U);
+        const DefaultInstance &control = b->default_layout[0];
+        const DefaultInstance &sensor = b->default_layout[1];
+        CHECK(control.instance == 0U);
+        CHECK(control.loop == kNoLoop);
+        CHECK(std::strcmp(control.label, "control") == 0);
+        CHECK(param(control, 1) == 1000U);
+        CHECK(param(control, 2) == 1U);
+        CHECK(param(control, 3) == (b->mcu->cores > 1U ? 1U : 0U));
+        CHECK(param(control, 4) == 20U);
+        CHECK(sensor.instance == 1U);
+        CHECK(std::strcmp(sensor.label, "sensor") == 0);
+        CHECK(param(sensor, 2) == 0U);
+        CHECK(param(sensor, 3) == 0U);
+    }
+    CHECK(kBoardEsp32s3AuxDevkitSpi.default_layout.empty());
+    CHECK(kBoardEsp32s3AuxDevkitI2c.default_layout.empty());
+}

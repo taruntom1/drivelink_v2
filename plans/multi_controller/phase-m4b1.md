@@ -1,6 +1,6 @@
 # Phase M4b1 — Explicit units, type needs, the device checker, S3 pools
 
-Next: step 3, the board default layouts.
+Next: step 4, core validation on the checker and boot from the board's layout.
 
 Approved 2026-12-11. Base: `multi_controller-v13` at `750142b` (M4a merged;
 `main` unchanged since `f104ef3`). The PR targets `multi_controller-v13`.
@@ -74,9 +74,15 @@ Logged as D-86 to D-96 in [decisions.md](decisions.md).
   without frequency pools refused, a hwcaps 256-bit pin set for extra
   reserved pins (core's `PinSet` moved there), `claimsFor()`. Tests: `hwcaps/test/test_checker.cpp`,
   including zero allocations.
-- [ ] 3. Board `default_layout` in the YAML, generator and `Board`. The S3
+- [x] 3. Board `default_layout` in the YAML, generator and `Board`. The S3
   and WeAct layouts, and the board docs. Tests:
   `tools/hwcaps/tests/test_gen.py`, `hwcaps/test/test_boards.cpp`.
+  Deviation: `default_layout` is one list of instances, the loops among
+  them as `type: loop` entries, instead of separate `loops` and
+  `instances` keys; names resolve through `protocol/defs/`. The generator
+  checks structure, ranges, pins and loop placement; the native tests run
+  the C++ checks when the core boots each board's layout (step 4). Aux
+  board hashes stay as they were.
 - [ ] 4. Core: validation on the checker with the workspace, the details
   mapped, `checkPins` removed, boot from the board's default layout.
   Tests: `test_core_layout` (one refusal per detail, straps, units),

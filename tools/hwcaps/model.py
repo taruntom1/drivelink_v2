@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
+import sys
 import zlib
 from pathlib import Path
 from typing import Any
@@ -24,6 +26,13 @@ PIN_FLAGS = {
 }
 LABEL_RE = re.compile(r"^[A-Za-z0-9_ ()./+-]{1,32}$")
 FLASH_BUSES = ("spi", "octospi")
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_PROTOCOL_DEFS = ROOT / "protocol" / "defs"
+# Links of a main controller: its board carries the factory layout (D-89).
+MAIN_TRANSPORTS = ("uart", "usb_cdc")
+INSTANCE_LABEL_RE = re.compile(r"^[A-Za-z0-9_ ()./+-]{1,16}$")  # core::kLabelBytes is 16
+NO_LOOP = 0xFF  # hwcaps::kNoLoop, core::kNoLoop
+LOOP_TYPE = "loop"
 
 
 class SpecError(Exception):
@@ -286,13 +295,134 @@ def _label(where: str, raw: Any) -> str:
     return raw
 
 
-def load_board(path: Path, registry: dict[str, Any], mcus: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def load_protocol_types(protocol_dir: Path) -> dict[str, dict[str, Any]]:
+    """The module types from `protocol/defs/` (tools/gen), by type name."""
+    path = ROOT / "tools" / "gen" / "model.py"
+    spec = importlib.util.spec_from_file_location("drivelink_protocol_model", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    try:
+        defs = mod.load_defs(protocol_dir)
+    except mod.SpecError as exc:
+        raise SpecError(f"protocol defs: {exc}") from exc
+    return {t["type"]: t for t in defs["types"]}
+
+
+def _param_bits(where: str, item: dict[str, Any], raw: Any, pins_by_name: dict[str, dict[str, Any]],
+                module_pin: Any) -> int:
+    """The slot bits of `raw` for param `item`, checked against its type and range."""
+    name = item["name"]
+    if "gpio" in item["flags"]:
+        if raw is None:
+            return 0xFF  # kNoGpio
+        code = _board_pin(f"{where}: {name}", pins_by_name, raw)["code"]
+        if not module_pin(code):
+            fail(where, f"{name}: pin {raw} is not a module pin on this board")
+        return code
+    if "hw_unit" in item["flags"]:
+        if raw is None:
+            return 0xFF
+        if not is_int(raw) or not 0 <= raw <= 254:
+            fail(where, f"{name}: a unit is 0..254 or null")
+        return raw
+    vtype = item["type"]
+    if vtype == "enum":
+        names = {v["name"]: v["value"] for v in item["values"]}
+        if raw not in names:
+            fail(where, f"{name}: {raw!r} is not one of {', '.join(names)}")
+        return names[raw]
+    if vtype == "bool":
+        if not isinstance(raw, bool):
+            fail(where, f"{name}: must be true or false")
+        return int(raw)
+    if vtype == "f32" or not is_int(raw):
+        fail(where, f"{name}: must be an integer (no {vtype} values in a default layout)")
+    if (item["has_min"] and raw < item["min"]) or (item["has_max"] and raw > item["max"]):
+        fail(where, f"{name}: {raw} is outside {item['min']}..{item['max']}")
+    lo, hi = {"u8": (0, 0xFF), "u16": (0, 0xFFFF), "u32": (0, 0xFFFFFFFF), "i32": (-(2**31), 2**31 - 1)}[vtype]
+    if not lo <= raw <= hi:
+        fail(where, f"{name}: {raw} is outside the {vtype} range")
+    return raw & 0xFFFFFFFF
+
+
+def load_default_layout(where: str, raw: Any, types: dict[str, dict[str, Any]], mcu: dict[str, Any],
+                        module_pin: Any) -> list[dict[str, Any]]:
+    """Check a board's `default_layout` (D-89) and resolve its names to ids.
+
+    Each entry is `{type, instance, label, loop?, params?}`: loops (type `loop`)
+    take no `loop`, module instances name one of the layout's loops. Params are
+    by name; pins by pin name (null for none), enums by value name. What the
+    device checks besides (pin functions, units, capacity) runs in the native
+    tests, which boot every board's default layout."""
+    if not isinstance(raw, list) or not raw:
+        fail(where, "must be a non-empty list of instances")
+    pins_by_name = {p["name"]: p for p in mcu["pins"]}
+    entries: list[dict[str, Any]] = []
+    loops: dict[int, bool] = {}  # loop instance: realtime
+    seen: set[tuple[int, int]] = set()
+    labels: set[str] = set()
+    for idx, e in enumerate(raw):
+        ew = f"{where}[{idx}]"
+        if not isinstance(e, dict) or not {"type", "instance", "label"} <= set(e) or set(e) - {"type", "instance", "label", "loop", "params"}:
+            fail(ew, "must have type, instance and label, and may have loop and params")
+        t = types.get(e["type"]) if isinstance(e["type"], str) else None
+        if t is None or t["type_id"] == 0:
+            fail(ew, f"unknown module type {e['type']!r}")
+        inst = e["instance"]
+        if not is_int(inst) or not 0 <= inst <= 254:
+            fail(ew, "'instance' must be 0..254")
+        if (t["type_id"], inst) in seen:
+            fail(ew, f"{t['type']} instance {inst} is listed twice")
+        seen.add((t["type_id"], inst))
+        label = e["label"]
+        if not isinstance(label, str) or not INSTANCE_LABEL_RE.match(label):
+            fail(ew, "'label' must be 1..16 of A-Z a-z 0-9 _ space ( ) . / + -")
+        if label in labels:
+            fail(ew, f"label {label!r} is used twice")
+        labels.add(label)
+        raw_params = e.get("params", {})
+        if not isinstance(raw_params, dict):
+            fail(ew, "'params' must be a mapping of param name: value")
+        items = {i["name"]: i for i in t["items"] if i["kind"] == "param" and not i["retired"]}
+        params: list[dict[str, int]] = []
+        for pname, pval in raw_params.items():
+            item = items.get(pname)
+            if item is None or "read_only" in item["flags"]:
+                fail(ew, f"{t['type']} has no settable param {pname!r}")
+            text = "none" if pval is None else str(pval).lower() if isinstance(pval, bool) else str(pval)
+            params.append({"id": item["id"], "name": pname, "text": text,
+                           "value": _param_bits(ew, item, pval, pins_by_name, module_pin)})
+        params.sort(key=lambda prm: prm["id"])
+        if t["type"] == LOOP_TYPE:
+            if "loop" in e:
+                fail(ew, "a loop runs in no loop: remove 'loop'")
+            loop = NO_LOOP
+            values = {prm["name"]: prm["value"] for prm in params}
+            core = values.get("core")
+            core_any = next(v["value"] for v in items["core"]["values"] if v["name"] == "any")
+            if core is not None and core != core_any and core >= mcu["cores"]:
+                fail(ew, f"core {core} is not on the {mcu['part']} ({mcu['cores']} core(s))")
+            loops[inst] = bool(values.get("realtime", items["realtime"]["default_bits"]))
+        else:
+            loop = e.get("loop")
+            if not is_int(loop) or loop not in loops:
+                fail(ew, f"'loop' must name a loop listed before it, not {loop!r}")
+            if t["loops"] and ("realtime" if loops[loop] else "non_realtime") not in t["loops"]:
+                fail(ew, f"{t['type']} can't run in loop {loop}")
+        entries.append({"type": t["type"], "type_id": t["type_id"], "instance": inst, "loop": loop, "label": label,
+                        "params": params})
+    return entries
+
+
+def load_board(path: Path, registry: dict[str, Any], mcus: dict[str, dict[str, Any]],
+               types: dict[str, dict[str, Any]]) -> dict[str, Any]:
     doc = _load_yaml(path)
     where = path.name
     if not isinstance(doc, dict):
         fail(where, "must be a mapping")
     required = {"name", "title", "mcu", "link", "pins"}
-    allowed = required | {"led", "external_flash"}
+    allowed = required | {"led", "external_flash", "default_layout"}
     extra = set(doc) - allowed
     if extra:
         fail(where, f"unknown keys: {sorted(extra)}")
@@ -402,6 +532,18 @@ def load_board(path: Path, registry: dict[str, Any], mcus: dict[str, dict[str, A
                 fail(fw, f"flash pin {pn} must be 'reserved'")
         flashes.append({"part": fl["part"], "bus": fl["bus"], "unit": fl["unit"], "size_kb": fl["size_kb"]})
 
+    is_main = transport in MAIN_TRANSPORTS
+    if is_main and "default_layout" not in doc:
+        fail(where, f"a {transport} board is a main controller and needs a 'default_layout'")
+    if not is_main and "default_layout" in doc:
+        fail(where, f"a {transport} board is an aux controller and takes no 'default_layout'")
+    default_layout: list[dict[str, Any]] = []
+    if is_main:
+        def module_pin(code: int) -> bool:
+            return not overlay_flags(code) & (PIN_FLAGS["reserved"] | PIN_FLAGS["link_only"])
+
+        default_layout = load_default_layout(f"{where}: default_layout", doc["default_layout"], types, mcu, module_pin)
+
     board = {
         "name": name,
         "pascal": pascal(name),
@@ -417,11 +559,14 @@ def load_board(path: Path, registry: dict[str, Any], mcus: dict[str, dict[str, A
         "external_flash": flashes,
         "overlays": [overlays[c] for c in sorted(overlays)],
     }
+    if default_layout:  # in the hash only where there is one, so aux board hashes stay
+        board["default_layout"] = default_layout
     board["hash"] = canonical_crc32({"registry": registry["hash"], "mcu": mcu["hash"], "board": board})
+    board.setdefault("default_layout", [])
     return board
 
 
-def load_hwcaps_defs(defs_dir: Path, vendor_dir: Path) -> dict[str, Any]:
+def load_hwcaps_defs(defs_dir: Path, vendor_dir: Path, protocol_dir: Path = DEFAULT_PROTOCOL_DEFS) -> dict[str, Any]:
     reg_path = defs_dir / "registry.yaml"
     if not reg_path.is_file():
         fail("defs", "missing registry.yaml")
@@ -450,7 +595,8 @@ def load_hwcaps_defs(defs_dir: Path, vendor_dir: Path) -> dict[str, Any]:
     if not boards_dir.is_dir():
         fail("defs", "missing boards/ directory")
     mcus_by_name = {m["name"]: m for m in mcus}
-    boards = [load_board(p, registry, mcus_by_name) for p in sorted(boards_dir.glob("*.yaml"))]
+    types = load_protocol_types(protocol_dir)
+    boards = [load_board(p, registry, mcus_by_name, types) for p in sorted(boards_dir.glob("*.yaml"))]
     expected = {e["name"] for e in registry["board_ids"]} - {"unknown"}
     found = {b["name"] for b in boards}
     if found != expected:

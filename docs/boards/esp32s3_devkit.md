@@ -12,7 +12,7 @@ Source: [`hwcaps/defs/boards/esp32s3_devkit.yaml`](../../hwcaps/defs/boards/esp3
 | LED | none |
 | External flash | none |
 | Module pins | 29 of 45 |
-| Table hash | `0x9F4473C8` |
+| Table hash | `0x12708C46` |
 
 ## Pins
 
@@ -74,5 +74,16 @@ Flags:
 - `unsafe_at_reset`: pulled or driven at reset, before firmware runs.
 - `input_only`: the pin can't drive an output.
 
-Today only `reserved` and `link_only` refuse a pin. The other flags inform
-the device checker, which joins layout validation in M4b1.
+`reserved` and `link_only` refuse a pin for a module. `unsafe_at_reset` and
+`input_only` refuse it as an output (D-93); `board_used` and `strap` are for
+information.
+
+## Default layout
+
+What the board runs with no saved configuration (D-89). Params not
+listed keep their defaults.
+
+| Type | Instance | Loop | Label | Params |
+|---|---|---|---|---|
+| `loop` | 0 |  | control | `rate_hz` 1000, `realtime` true, `core` core_1, `priority` 20 |
+| `loop` | 1 |  | sensor | `rate_hz` 100, `realtime` false, `core` core_0, `priority` 10 |

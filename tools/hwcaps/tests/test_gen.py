@@ -174,6 +174,10 @@ def _module_pins(board, mcu):
 
 
 class BoardsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.types = model.load_protocol_types(model.DEFAULT_PROTOCOL_DEFS)
+
     def setUp(self):
         self.defs = model.load_hwcaps_defs(gen.DEFAULT_DEFS, gen.DEFAULT_VENDOR)
         self.mcus = {m["name"]: m for m in self.defs["mcus"]}
@@ -201,8 +205,73 @@ class BoardsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "esp32s3_devkit.yaml"
             shutil.copy(gen.DEFAULT_DEFS / "boards" / "esp32s3_devkit.yaml", path)
-            self.assertEqual(model.load_board(path, reg, self.mcus)["hash"], s3["hash"])
-            self.assertNotEqual(model.load_board(path, reg, {**self.mcus, "esp32s3": mcu})["hash"], s3["hash"])
+            self.assertEqual(model.load_board(path, reg, self.mcus, self.types)["hash"], s3["hash"])
+            self.assertNotEqual(model.load_board(path, reg, {**self.mcus, "esp32s3": mcu}, self.types)["hash"], s3["hash"])
+
+    def test_default_layouts(self):
+        loop_id = self.types["loop"]["type_id"]
+        for name, control_core in (("esp32s3_devkit", 1), ("weact_mini_stm32h723", 0)):
+            layout = self.boards[name]["default_layout"]
+            self.assertEqual([(e["type_id"], e["instance"], e["loop"], e["label"]) for e in layout],
+                             [(loop_id, 0, model.NO_LOOP, "control"), (loop_id, 1, model.NO_LOOP, "sensor")])
+            control = {p["name"]: p["value"] for p in layout[0]["params"]}
+            self.assertEqual(control, {"rate_hz": 1000, "realtime": 1, "core": control_core, "priority": 20})
+            sensor = {p["name"]: p["value"] for p in layout[1]["params"]}
+            self.assertEqual(sensor, {"rate_hz": 100, "realtime": 0, "core": 0, "priority": 10})
+        for name in ("esp32s3_aux_devkit_spi", "esp32s3_aux_devkit_i2c"):
+            self.assertEqual(self.boards[name]["default_layout"], [])
+        doc = (ROOT / "docs" / "boards" / "esp32s3_devkit.md").read_text(encoding="utf-8")
+        self.assertIn("| `loop` | 0 |  | control | `rate_hz` 1000, `realtime` true, `core` core_1, `priority` 20 |", doc)
+        src = (ROOT / "hwcaps" / "boards" / "board_esp32s3_devkit.cpp").read_text(encoding="utf-8")
+        self.assertIn(f'{{0x{loop_id:02X}U, 0U, kNoLoop, "control", kDefaultParams0}}, // loop', src)
+
+    def test_default_layout_module_instances(self):
+        good = (gen.DEFAULT_DEFS / "boards" / "esp32s3_devkit.yaml").read_text(encoding="utf-8")
+        motor = ("  - {type: actuator.pwm_dir, instance: 0, loop: 0, label: left,"
+                 " params: {pwm_pin: GPIO4, dir_pin: GPIO5, unit: 0, pwm_freq_hz: 20000}}\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "esp32s3_devkit.yaml"
+            path.write_text(good + motor, encoding="utf-8")
+            board = model.load_board(path, self.defs["registry"], self.mcus, self.types)
+        entry = board["default_layout"][2]
+        pwm = self.types["actuator.pwm_dir"]
+        self.assertEqual((entry["type_id"], entry["instance"], entry["loop"]), (pwm["type_id"], 0, 0))
+        ids = {i["name"]: i["id"] for i in pwm["items"]}
+        self.assertEqual([(p["id"], p["value"]) for p in entry["params"]],
+                         sorted([(ids["pwm_pin"], 4), (ids["dir_pin"], 5), (ids["unit"], 0), (ids["pwm_freq_hz"], 20000)]))
+        self.assertNotEqual(board["hash"], self.boards["esp32s3_devkit"]["hash"])
+
+    def test_default_layout_rejected(self):
+        good = (gen.DEFAULT_DEFS / "boards" / "esp32s3_devkit.yaml").read_text(encoding="utf-8")
+        f = "esp32s3_devkit.yaml"
+        bare = good[: good.index("\n# The factory layout")] + "\n"
+        self._expect_error(f, bare, "needs a 'default_layout'")
+        self._expect_error(f, bare + "default_layout: []\n", "non-empty list")
+
+        def entry(text):
+            return good + "  - " + text + "\n"
+
+        self._expect_error(f, entry("{type: nope, instance: 0, loop: 0, label: x}"), "unknown module type 'nope'")
+        self._expect_error(f, entry("{type: system, instance: 0, label: x}"), "unknown module type 'system'")
+        self._expect_error(f, entry("{type: loop, instance: 0, label: again}"), "listed twice")
+        self._expect_error(f, entry("{type: loop, instance: 2, label: control}"), "used twice")
+        self._expect_error(f, entry("{type: loop, instance: 2, label: x, loop: 0}"), "runs in no loop")
+        self._expect_error(f, entry("{type: loop, instance: 2, label: x, params: {rate_hz: 5000}}"), "outside 1..2000")
+        self._expect_error(f, entry("{type: loop, instance: 2, label: x, params: {core: core_9}}"), "not one of")
+        self._expect_error(f, entry("{type: loop, instance: 2, label: x, params: {speed: 1}}"), "no settable param 'speed'")
+        self._expect_error(f, entry("{type: loop, instance: 2, label: a label that is too long}"), "'label'")
+        self._expect_error(f, entry("{type: actuator.pwm_dir, instance: 0, label: m}"), "'loop' must name a loop")
+        self._expect_error(f, entry("{type: actuator.pwm_dir, instance: 0, loop: 7, label: m}"), "'loop' must name a loop")
+        self._expect_error(f, entry("{type: actuator.pwm_dir, instance: 0, loop: 1, label: m}"), "can't run in loop 1")
+        self._expect_error(f, entry("{type: actuator.pwm_dir, instance: 0, loop: 0, label: m, params: {pwm_pin: GPIO19}}"),
+                           "GPIO19 is not a module pin")
+        self._expect_error(f, entry("{type: actuator.pwm_dir, instance: 0, loop: 0, label: m, params: {unit: 255}}"),
+                           "a unit is 0..254")
+        weact = (gen.DEFAULT_DEFS / "boards" / "weact_mini_stm32h723.yaml").read_text(encoding="utf-8")
+        self._expect_error("weact_mini_stm32h723.yaml", weact.replace("core: core_0, priority: 20", "core: core_1, priority: 20"),
+                           "core 1 is not on")
+        i2c = (gen.DEFAULT_DEFS / "boards" / "esp32s3_aux_devkit_i2c.yaml").read_text(encoding="utf-8")
+        self._expect_error("esp32s3_aux_devkit_i2c.yaml", i2c + "default_layout: []\n", "takes no 'default_layout'")
 
     def test_docs_list_every_pin(self):
         doc = (ROOT / "docs" / "boards" / "esp32s3_devkit.md").read_text(encoding="utf-8")

@@ -80,3 +80,9 @@ pins:
   PB8: {flags: [board_used], label: CAM_SCL}
   PB9: {flags: [board_used], label: CAM_SDA}
   PA7: {flags: [board_used], label: DCMI_PWDN (SB1)}
+
+# The factory layout (D-89): the S3's two loops on the single core. M7 adds
+# the board's modules.
+default_layout:
+  - {type: loop, instance: 0, label: control, params: {rate_hz: 1000, realtime: true, core: core_0, priority: 20}}
+  - {type: loop, instance: 1, label: sensor, params: {rate_hz: 100, realtime: false, core: core_0, priority: 10}}
