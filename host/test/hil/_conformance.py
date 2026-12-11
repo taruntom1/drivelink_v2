@@ -26,6 +26,7 @@ FLAG_REBOOT = 0x01
 FLAG_PERSIST = 0x02
 FLAG_READ_ONLY = 0x04
 FLAG_GPIO = 0x20
+FLAG_HW_UNIT = 0x0200
 FLAG_SOURCE = 0x80
 
 BLOB_NONE = 0
@@ -98,6 +99,15 @@ EXPECTED_UNREGISTERED: dict[str, frozenset[str]] = {
 CONFORMANCE_ELIGIBLE_GPIOS = tuple(pin for pin in range(49) if pin not in RESERVED_GPIOS)
 VDEV_SYNTHETIC_GPIOS = (1, 2, 4, 5, 6, 7, 8, 9)
 REQUIRED_GPIO_OVERRIDES = {'bus.spi': 3, 'bus.i2c': 2, 'link.aux': 0}
+# Units are explicit (D-87): the staged configuration names each one. The
+# descriptor does not say which peripheral a unit names, so the units the
+# S3 lacks at 0 are listed here; every other unit param stages 0.
+UNIT_OVERRIDES: dict[tuple[str, str], int] = {('bus.spi', 'unit'): 2}
+
+
+def staged_unit(type_name: str, item: dict) -> int:
+    """The unit a staged configuration names for unit param `item` of `type_name`."""
+    return UNIT_OVERRIDES.get((type_name, item['name']), 0)
 
 BENCH_EXCLUSIONS: dict[str, str] = {
     'imu.bno055': (
@@ -359,11 +369,13 @@ def choose_persisted_bits(
     pin_iter,
     aux_pin_iter,
     companion_ref: int | None,
+    unit: int = 0,
 ) -> int:
     """Choose a valid, preferably non-default raw 32-bit value for persistence testing.
 
     Aux pin params get the next aux pin only when `aux_pin_iter` is given (link types);
-    otherwise they keep their default, so an undeclared pin is never driven.
+    otherwise they keep their default, so an undeclared pin is never driven. A unit
+    param gets `unit` (see `staged_unit`).
     """
     flags = item['flags']
     vtype = item['value_type']
@@ -371,6 +383,8 @@ def choose_persisted_bits(
 
     if flags & FLAG_GPIO:
         return next(pin_iter, 255)
+    if flags & FLAG_HW_UNIT:
+        return unit
     if item.get('ref'):
         return companion_ref if companion_ref is not None else 0
     if flags & FLAG_SOURCE:
@@ -730,6 +744,7 @@ def run_type_conformance(
             pin_iter=pin_iter,
             aux_pin_iter=aux_pin_iter,
             companion_ref=companion_refs.get(p['id']),
+            unit=staged_unit(target_type['name'], p),
         )
         expected_bits[p['id']] = chosen
         stage_pairs.append((f"{type_id}:{inst}:{p['id']}", format_cli_value(p['value_type'], chosen)))

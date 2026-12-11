@@ -1,6 +1,6 @@
 # Phase M4b1 — Explicit units, type needs, the device checker, S3 pools
 
-Next: step 6, the host.
+Next: step 6, the host (WIP). Done: libdrivelink null units and unit-move clearing, schema, GUI unit numbers and details 64-73, conformance units, explicit units in the probe, CLI integration, motor/servo/IMU smokes and aux benches. Left: test_config.cpp unit cases, the host-win and hil-unit results, cli-golden check, the GUI-names deviation (deferred to M13, roadmap edited). Step 7 docs are drafted in core.md, imu.md, bench.md and roadmap.md.
 
 Approved 2026-12-11. Base: `multi_controller-v13` at `750142b` (M4a merged;
 `main` unchanged since `f104ef3`). The PR targets `multi_controller-v13`.

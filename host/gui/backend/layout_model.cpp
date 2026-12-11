@@ -83,10 +83,14 @@ std::optional<Ref> parseItemKey(const QString &key) {
 
 bool isWiring(const ItemDescriptor &d) { return d.kind==ItemKind::Param && !d.ref.empty(); }
 bool isGpio(const ItemDescriptor &d) { return d.kind==ItemKind::Param && flag(d,defs::ItemFlag::Gpio); }
+// A peripheral unit (D-87). The descriptor does not say which peripheral it
+// names, so it shows as a number.
+bool isUnit(const ItemDescriptor &d) { return d.kind==ItemKind::Param && flag(d,defs::ItemFlag::HwUnit); }
 
 QString formatValue(const ModelItem &item,uint32_t bits) {
     const auto &d=item.descriptor;
     if(isGpio(d) && bits==defs::kNoGpio) {return tr("No pin");}
+    if(isUnit(d) && bits==defs::kNoUnit) {return tr("No unit");}
     switch(d.value_type) {
     case ValueType::Bool:return bits?tr("On"):tr("Off");
     case ValueType::Enum: {
@@ -109,6 +113,9 @@ ParsedValue parseValueText(const ModelItem &item,const QString &input) {
     const auto &d=item.descriptor;
     if(isGpio(d) && (text.isEmpty() || text.compare(tr("No pin"),Qt::CaseInsensitive)==0 || text=="-")) {
         return {defs::kNoGpio,{}};
+    }
+    if(isUnit(d) && (text.isEmpty() || text.compare(tr("No unit"),Qt::CaseInsensitive)==0 || text=="-")) {
+        return {defs::kNoUnit,{}};
     }
     if(text.isEmpty()) {return {std::nullopt,tr("Enter a value")};}
     if(d.value_type==ValueType::Enum) {

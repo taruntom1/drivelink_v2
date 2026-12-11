@@ -21,8 +21,8 @@ from bench.layout import RECOVERY_SCRIPT, Snapshot, preflight, preserve_layout, 
 
 
 TRANSPORTS = {
-    'spi': (SPI, 1000, True, dict(cs0=10, mosi=11, sclk=12, miso=13, clock_hz=10_000_000)),
-    'i2c': (I2C, 100, False, dict(port=0, sda=4, scl=5, clock_hz=400_000)),
+    'spi': (SPI, 1000, True, dict(cs0=10, mosi=11, sclk=12, miso=13, unit=2, clock_hz=10_000_000)),
+    'i2c': (I2C, 100, False, dict(unit=0, sda=4, scl=5, clock_hz=400_000)),
 }
 CASES = ('bare', 'steady', 'closed-loop', 'hello', 'reset', 'reject', 'motor', 'servo', 'link-loss',
          'request-cut', 'watchdog', 'reversal', 'sda-held', 'sda-release', 'scl-held',

@@ -39,6 +39,13 @@ P_DISARM_MODE = 10
 P_PARK_POSITION = 11
 P_TRIM = 12
 P_MAX_SPEED = 13
+P_UNIT = 14
+P_LEDC_TIMER = 15
+
+RESULT_INVALID_ARGUMENT = 1
+DETAIL_INVALID_UNIT = 68
+DETAIL_UNIT_BUSY = 72
+DETAIL_FREQUENCY_CONFLICT = 73
 
 S_TARGET_POSITION = 256
 S_APPLIED_POSITION = 257
@@ -214,7 +221,8 @@ def run_functional(cli, args, trace):
         # 3. Valid config, stop_pwm disarmed behavior & ARM waiting_for_command
         # Set reboot_required params first so the instance starts, then set
         # calibration/limit params (separate domain) and verify persistence.
-        cli('set', f'{base}:{P_PWM_PIN}={args.pwm_pin}', f'{base}:{P_PWM_FREQ_HZ}={args.pwm_freq}')
+        cli('set', f'{base}:{P_PWM_PIN}={args.pwm_pin}', f'{base}:{P_UNIT}=0', f'{base}:{P_LEDC_TIMER}=0',
+            f'{base}:{P_PWM_FREQ_HZ}={args.pwm_freq}')
         cli.reboot()
         rec = next(r for r in cli('instances') if r['type'] == SERVO and r['instance'] == inst)
         assert rec['state'] == 0, ('servo instance failed to start', rec)
@@ -494,59 +502,56 @@ def run_functional(cli, args, trace):
 
 
 def run_pool_check(cli, args, *, pins=POOL_PINS):
+    """Verify the ESP32-S3 LEDC limits with explicit units (D-87, D-70): channels 0..7 on
+    timers 0..3, refused at SET (layout validation) past them, when taken, or at a timer's
+    second frequency."""
     assert len(pins) >= 9 and len(set(pins)) == len(pins), pins
-    """Verify ESP32-S3 LEDC pool limits: 8 channels max, 4 distinct frequency timers max."""
-    # A: 8 channels at shared 50 Hz succeed; 9th fails with InitFailed and blocks ARM.
+
+    def servo_set(inst, pin, unit, timer, freq, **kw):
+        return cli('set', f'{SERVO}:{inst}:{P_PWM_PIN}={pin}', f'{SERVO}:{inst}:{P_UNIT}={unit}',
+                   f'{SERVO}:{inst}:{P_LEDC_TIMER}={timer}', f'{SERVO}:{inst}:{P_PWM_FREQ_HZ}={freq}', **kw)
+
+    def refused_with(env, detail):
+        assert (env.get('result'), env.get('detail')) == (RESULT_INVALID_ARGUMENT, detail), env
+
+    def start_all(count, what):
+        set_rates(cli, info, args.loop_rate)
+        cli.reboot()
+        recs = [x for x in cli('instances') if x['type'] == SERVO]
+        assert [x['state'] for x in recs] == [0] * count, (f'expected {count} servos running', what, recs)
+        overruns = loop0_overruns(cli('status'))
+        if args.modules == 'real':
+            assert overruns == 0, (what, 'overruns', overruns)
+        return overruns
+
+    # A: channels 0..7 at 50 Hz on timer 0 start; channel 8 does not exist and a
+    # taken channel is busy, both refused before any start.
     info, snapshot = preflight(cli)
     snapshot.temporary = [(SERVO, f'srv_ch{n}') for n in range(9)]
     with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
-        for n, (_, label) in enumerate(snapshot.temporary):
-            inst = cli('add', SERVO, label, 0)['instance']
-            cli('set', f'{SERVO}:{inst}:{P_PWM_PIN}={pins[n]}',
-                f'{SERVO}:{inst}:{P_PWM_FREQ_HZ}=50')
-        set_rates(cli, info, args.loop_rate)
-        cli.reboot()
-        recs = [x for x in cli('instances') if x['type'] == SERVO]
-        states = [x['state'] for x in recs]
-        assert sorted(states) == [0] * 8 + [1], ('expected 8 ok + 1 failed channel', recs)
-        failed_inst = next(x['instance'] for x in recs if x['state'] == 1)
-        init_entry = find_diag(cli, 1, failed_inst)
-        assert init_entry is not None and (init_entry['state'] & 1), (
-            'expected InitFailed for 9th channel', failed_inst, cli('diag-entries'))
-        cli('cmd-config', 0, 0)
-        refused = cli('arm', code=5)
-        assert refused['result'] == 9 and refused['detail'] == 32, refused
-        overruns = loop0_overruns(cli('status'))
-        if args.modules == 'real':
-            assert overruns == 0, ('pool channel check overruns', overruns)
-        print(f'PASS pool channel limit: 8 servos started on 1 timer, 9th failed (InitFailed) and ARM refused ({overruns} overruns)',
-              flush=True)
+        insts = [cli('add', SERVO, label, 0)['instance'] for _, label in snapshot.temporary]
+        for n in range(8):
+            servo_set(insts[n], pins[n], n, 0, 50)
+        refused_with(servo_set(insts[8], pins[8], 8, 0, 50, code=5), DETAIL_INVALID_UNIT)
+        refused_with(servo_set(insts[8], pins[8], 0, 0, 50, code=5), DETAIL_UNIT_BUSY)
+        cli('remove', SERVO, insts[8])
+        overruns = start_all(8, 'pool channel check')
+        print(f'PASS pool channels: 8 servos on channels 0..7 started; channel 8 and a taken channel refused '
+              f'at SET ({overruns} overruns)', flush=True)
 
-    # B: 4 distinct frequencies succeed; 5th distinct frequency fails with InitFailed.
+    # B: four frequencies on timers 0..3 start; a fifth on a timer in use, and timer 4, are refused.
     info, snapshot = preflight(cli)
     snapshot.temporary = [(SERVO, f'srv_frq{n}') for n in range(len(POOL_FREQS))]
     with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
-        for n, freq in enumerate(POOL_FREQS):
-            inst = cli('add', SERVO, snapshot.temporary[n][1], 0)['instance']
-            cli('set', f'{SERVO}:{inst}:{P_PWM_PIN}={pins[n]}',
-                f'{SERVO}:{inst}:{P_PWM_FREQ_HZ}={freq}')
-        set_rates(cli, info, args.loop_rate)
-        cli.reboot()
-        recs = [x for x in cli('instances') if x['type'] == SERVO]
-        states = [x['state'] for x in recs]
-        assert sorted(states) == [0] * 4 + [1], ('expected 4 ok + 1 failed frequency timer', recs)
-        failed_inst = next(x['instance'] for x in recs if x['state'] == 1)
-        init_entry = find_diag(cli, 1, failed_inst)
-        assert init_entry is not None and (init_entry['state'] & 1), (
-            'expected InitFailed for 5th distinct frequency', failed_inst, cli('diag-entries'))
-        cli('cmd-config', 0, 0)
-        refused = cli('arm', code=5)
-        assert refused['result'] == 9 and refused['detail'] == 32, refused
-        overruns = loop0_overruns(cli('status'))
-        if args.modules == 'real':
-            assert overruns == 0, ('pool timer check overruns', overruns)
-        print(f'PASS pool timer limit: 4 distinct frequencies started, 5th failed (InitFailed) and ARM refused ({overruns} overruns)',
-              flush=True)
+        insts = [cli('add', SERVO, label, 0)['instance'] for _, label in snapshot.temporary]
+        for n, freq in enumerate(POOL_FREQS[:4]):
+            servo_set(insts[n], pins[n], n, n, freq)
+        refused_with(servo_set(insts[4], pins[4], 4, 0, POOL_FREQS[4], code=5), DETAIL_FREQUENCY_CONFLICT)
+        refused_with(servo_set(insts[4], pins[4], 4, 4, POOL_FREQS[4], code=5), DETAIL_INVALID_UNIT)
+        cli('remove', SERVO, insts[4])
+        overruns = start_all(4, 'pool timer check')
+        print(f'PASS pool timers: 4 frequencies on timers 0..3 started; a fifth on a timer in use and timer 4 '
+              f'refused at SET ({overruns} overruns)', flush=True)
 
 
 def run(cli_path, endpoint, args):
