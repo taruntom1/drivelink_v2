@@ -59,6 +59,14 @@ the repository root through the file's containing directory.
   `time_sync`) or reuse their diagnostic IDs; history is at `legacy-final`.
 - Ask before changing the wire protocol or a safety rule.
 
+## Long-running jobs
+
+- Prefer a completion notification or one background waiter that returns
+  when the job exits. Resume from that result. If polling is the only option,
+  poll in a single background loop at long intervals. Keep tokens and
+  progress updates for meaningful changes, failures, completion, or a
+  decision the user needs to make.
+
 ## Hardware checks
 
 - Follow the [bench instructions](docs/bench.md) for bare-board checks. A PR runs
