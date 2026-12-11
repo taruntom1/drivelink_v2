@@ -1,6 +1,8 @@
 // Simulated ESP32-S3 LEDC backend for drivelink-vdev.
-// Mirrors servo_hal::detail::LedcPool limits: 8 channels sharing up to 4
-// reference-counted frequency timers (50..333 Hz, 14-bit resolution).
+// Mirrors servo_hal::detail::LedcPool: 8 channels and 4 frequency timers
+// (50..333 Hz, 14-bit resolution). An open takes the channel and timer it
+// names (D-87, D-70); channels naming one timer share it, reference-counted,
+// at one frequency.
 // writeDuty() and stop() use only lock-free atomics so they are safe under
 // both the native real-time allocation guard and ThreadSanitizer.
 #include "mod_servo/hardware.hpp"
@@ -17,10 +19,12 @@ namespace {
 constexpr uint16_t kMinFreqHz = 50;
 constexpr uint16_t kMaxFreqHz = 333;
 constexpr uint8_t kNoGpio = 0xFF;
+constexpr size_t kMaxChannels = 8;
+constexpr size_t kMaxTimers = 4;
 
 // Match ESP-IDF esp_err_t numeric values used by servo_hal / InitFailed arg0.
 constexpr core_os::Err kErrInvalidArg = 0x102; // ESP_ERR_INVALID_ARG
-constexpr core_os::Err kErrNotFound = 0x105;   // ESP_ERR_NOT_FOUND
+constexpr core_os::Err kErrInvalidState = 0x103; // ESP_ERR_INVALID_STATE
 
 static_assert(std::atomic<bool>::is_always_lock_free, "SimServoOutput requires lock-free atomic<bool>");
 static_assert(std::atomic<uint32_t>::is_always_lock_free, "SimServoOutput requires lock-free atomic<uint32_t>");
@@ -116,9 +120,11 @@ private:
 
 } // namespace
 
-std::unique_ptr<ServoOutput> openServoPwm(uint8_t pwm_pin, uint16_t pwm_freq_hz, core_os::Err &err)
+std::unique_ptr<ServoOutput> openServoPwm(uint8_t unit, uint8_t ledc_timer, uint8_t pwm_pin, uint16_t pwm_freq_hz,
+                                          core_os::Err &err)
 {
-    if (pwm_pin == kNoGpio || pwm_freq_hz < kMinFreqHz || pwm_freq_hz > kMaxFreqHz) {
+    if (pwm_pin == kNoGpio || pwm_freq_hz < kMinFreqHz || pwm_freq_hz > kMaxFreqHz || unit >= kMaxChannels ||
+        ledc_timer >= kMaxTimers) {
         err = kErrInvalidArg;
         return nullptr;
     }
@@ -134,37 +140,10 @@ std::unique_ptr<ServoOutput> openServoPwm(uint8_t pwm_pin, uint16_t pwm_freq_hz,
         }
     }
 
-    // 1. Find a free LEDC channel (max 8).
-    size_t ch_idx = kMaxChannels;
-    for (size_t i = 0; i < kMaxChannels; ++i) {
-        if (!p.channels[i].in_use) {
-            ch_idx = i;
-            break;
-        }
-    }
-    if (ch_idx == kMaxChannels) {
-        err = kErrNotFound;
-        return nullptr;
-    }
-
-    // 2. Reuse an active timer matching pwm_freq_hz, or allocate a free one (max 4).
-    size_t tm_idx = kMaxTimers;
-    for (size_t i = 0; i < kMaxTimers; ++i) {
-        if (p.timers[i].in_use && p.timers[i].freq_hz == pwm_freq_hz) {
-            tm_idx = i;
-            break;
-        }
-    }
-    if (tm_idx == kMaxTimers) {
-        for (size_t i = 0; i < kMaxTimers; ++i) {
-            if (!p.timers[i].in_use) {
-                tm_idx = i;
-                break;
-            }
-        }
-    }
-    if (tm_idx == kMaxTimers) {
-        err = kErrNotFound;
+    const size_t ch_idx = unit;
+    const size_t tm_idx = ledc_timer;
+    if (p.channels[ch_idx].in_use || (p.timers[tm_idx].in_use && p.timers[tm_idx].freq_hz != pwm_freq_hz)) {
+        err = kErrInvalidState;
         return nullptr;
     }
 

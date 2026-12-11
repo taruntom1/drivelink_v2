@@ -13,7 +13,7 @@ namespace detail {
 /// rounds a shorter one down to zero cycles.
 static constexpr uint32_t kMinGlitchNs = 13;
 
-int PcntPool::s_active_count = 0;
+bool PcntPool::s_taken[kMaxUnits] = {};
 
 SemaphoreHandle_t PcntPool::poolMutex()
 {
@@ -28,15 +28,19 @@ SemaphoreHandle_t PcntPool::poolMutex()
     return mutex;
 }
 
-esp_err_t PcntPool::allocate(gpio_num_t pin_a, gpio_num_t pin_b, uint32_t glitch_ns, PcntUnit &out)
+esp_err_t PcntPool::allocate(int slot, gpio_num_t pin_a, gpio_num_t pin_b, uint32_t glitch_ns, PcntUnit &out)
 {
+    if (slot < 0 || slot >= kMaxUnits) {
+        ESP_LOGE(TAG, "PCNT unit %d does not exist (0..%d)", slot, kMaxUnits - 1);
+        return ESP_ERR_INVALID_ARG;
+    }
     const SemaphoreHandle_t mtx = poolMutex();
     xSemaphoreTake(mtx, portMAX_DELAY);
 
-    if (s_active_count >= kMaxUnits) {
+    if (s_taken[slot]) {
         xSemaphoreGive(mtx);
-        ESP_LOGE(TAG, "No free PCNT units (max %d encoders)", kMaxUnits);
-        return ESP_ERR_NOT_FOUND;
+        ESP_LOGE(TAG, "PCNT unit %d is taken", slot);
+        return ESP_ERR_INVALID_STATE;
     }
 
     // Create PCNT unit with accumulator enabled
@@ -203,9 +207,10 @@ esp_err_t PcntPool::allocate(gpio_num_t pin_a, gpio_num_t pin_b, uint32_t glitch
         return ret;
     }
 
-    s_active_count++;
-    ESP_LOGI(TAG, "Allocated encoder: pin_a=%d pin_b=%d glitch=%lu ns (%d/%d units in use)",
-             pin_a, pin_b, static_cast<unsigned long>(glitch_ns), s_active_count, kMaxUnits);
+    s_taken[slot] = true;
+    out.slot = slot;
+    ESP_LOGI(TAG, "Allocated encoder: unit=%d pin_a=%d pin_b=%d glitch=%lu ns",
+             slot, pin_a, pin_b, static_cast<unsigned long>(glitch_ns));
 
     xSemaphoreGive(mtx);
     return ESP_OK;
@@ -224,9 +229,10 @@ esp_err_t PcntPool::deallocate(const PcntUnit &unit)
     pcnt_del_channel(unit.channel_a);
     pcnt_del_unit(unit.unit);
 
-    s_active_count--;
-    ESP_LOGI(TAG, "Deallocated encoder (%d/%d units in use)",
-             s_active_count, kMaxUnits);
+    if (unit.slot >= 0 && unit.slot < kMaxUnits) {
+        s_taken[unit.slot] = false;
+    }
+    ESP_LOGI(TAG, "Deallocated encoder: unit=%d", unit.slot);
 
     xSemaphoreGive(mtx);
     return ESP_OK;

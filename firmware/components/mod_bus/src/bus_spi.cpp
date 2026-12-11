@@ -55,7 +55,7 @@ public:
         }
         const auto cs_count = std::count_if(m_cs.begin(), m_cs.end(),
             [](uint8_t pin) { return pin != core::defs::kNoGpio; });
-        err = m_master.open(m_sclk, m_mosi, m_miso, cs_count, m_clock_hz);
+        err = m_master.open(m_unit, m_sclk, m_mosi, m_miso, cs_count, m_clock_hz);
         if (err != core_os::kOk) {
             ctx.fail(kStageController, err);
             return false;

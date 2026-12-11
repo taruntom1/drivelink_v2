@@ -19,7 +19,7 @@ public:
     bool start(core::InstanceContext &ctx) override {
         m_instance = ctx.instanceId();
         if (!m_state.bind(ctx) || !ctx.bindParam(d::kSdaPin, &m_config.sda) ||
-            !ctx.bindParam(d::kSclPin, &m_config.scl) || !ctx.bindParam(d::kUnit, &m_config.port) ||
+            !ctx.bindParam(d::kSclPin, &m_config.scl) || !ctx.bindParam(d::kUnit, &m_config.unit) ||
             !ctx.bindParam(d::kAddress, &m_config.address) || !ctx.bindParam(d::kBusHz, &m_config.hz) ||
             !ctx.bindParam(d::kTimeoutMs, &m_config.timeout_ms) || !bindScales(ctx)) { return false; }
         if (m_config.sda == 255 || m_config.scl == 255) { ctx.fail(kPins, -1); return false; }
@@ -27,7 +27,7 @@ public:
         uint16_t conflict = 0;
         m_bus = openBus(m_config, err, m_instance, &conflict);
         if (!m_bus) {
-            ctx.fail(kBus, err ? err : -1, conflict ? mod_bus::i2cConflict(m_config.port, conflict) : 0U);
+            ctx.fail(kBus, err ? err : -1, conflict ? mod_bus::i2cConflict(m_config.unit, conflict) : 0U);
             return false;
         }
         m_driver = std::make_unique<Driver>(*m_bus);

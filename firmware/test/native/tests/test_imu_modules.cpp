@@ -132,7 +132,7 @@ TEST_CASE("IMU calibration register order restore errors and independent buses")
     f.device.fail_read_reg=-1; f.device.fail_write_reg=0x55;
     CHECK(f.driver.applyCalibration(cal)==f.device.error); CHECK(f.driver.mode()==12); CHECK(f.device.bad_timing==0);
     core_os::Err err=0; CHECK_FALSE(openBus({.sda=10,.scl=11},err)); CHECK(err==-106);
-    auto other=openBus({.port=1,.sda=10,.scl=11},err); REQUIRE(other); Driver second(*other);
+    auto other=openBus({.unit=1,.sda=10,.scl=11},err); REQUIRE(other); Driver second(*other);
     REQUIRE(second.init()==0); REQUIRE(second.setMode(8)==0); CHECK(f.driver.mode()==12);
     other.reset(); CHECK_FALSE(fake_imu_bus::devices[1].open);
 }
@@ -395,9 +395,9 @@ TEST_CASE("IMU bus pins and port come from the board") {
     namespace hw = drivelink::hwcaps;
     const auto &s3 = hw::kBoardEsp32s3Devkit;
     BusConfig c{.sda=8,.scl=9};
-    c.port = 1; CHECK(validBusConfig(c, s3));
-    c.port = 2; CHECK_FALSE(validBusConfig(c, s3)); // the S3 has I2C0 and I2C1
-    c.port = 0;
+    c.unit = 1; CHECK(validBusConfig(c, s3));
+    c.unit = 2; CHECK_FALSE(validBusConfig(c, s3)); // the S3 has I2C0 and I2C1
+    c.unit = 0;
     for (uint8_t pin : {19, 20, 22, 30, 43, 44, 49, 255}) { // USB, absent, flash, link only, past the MCU, none
         CAPTURE(pin);
         c.sda = pin; CHECK_FALSE(validBusConfig(c, s3));
@@ -408,11 +408,11 @@ TEST_CASE("IMU bus pins and port come from the board") {
 
     // A fixed-function MCU: the port must be an I2C unit both pins serve.
     const auto &h7 = hw::kBoardWeactMiniStm32h723;
-    BusConfig f{.port=1, .sda=hw::stm32Pin('B', 7), .scl=hw::stm32Pin('B', 6)};
+    BusConfig f{.unit=1, .sda=hw::stm32Pin('B', 7), .scl=hw::stm32Pin('B', 6)};
     CHECK_FALSE(validBusConfig(f, h7)); // PB6 is the OSPI flash's chip select
     f.sda = hw::stm32Pin('B', 9); f.scl = hw::stm32Pin('B', 8);
     CHECK(validBusConfig(f, h7)); // I2C1 on PB8/PB9 (the camera header)
-    f.port = 2; CHECK_FALSE(validBusConfig(f, h7));
+    f.unit = 2; CHECK_FALSE(validBusConfig(f, h7));
 }
 
 TEST_CASE("IMU reset and internal errors retain sample count and recover on healthy data") {

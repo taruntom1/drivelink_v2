@@ -36,8 +36,9 @@ const size_t SpiMaster::kHeapBytes = 0;
 SpiMaster::SpiMaster() = default;
 SpiMaster::~SpiMaster() { (void)close(); }
 
-core_os::Err SpiMaster::open(uint8_t, uint8_t, uint8_t, size_t, uint32_t hz)
+core_os::Err SpiMaster::open(uint8_t unit, uint8_t, uint8_t, uint8_t, size_t, uint32_t hz)
 {
+    spi.unit = unit;
     m_actual_hz = hz;
     return core_os::kOk;
 }

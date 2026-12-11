@@ -22,12 +22,12 @@ std::unique_ptr<hw::PwmDirOutput> openLocal(core::InstanceContext &ctx, PwmDirHw
     const bool bound = ctx.bindParam(d::kPwmPin, &hw.pwm_pin) && ctx.bindParam(d::kDirPin, &hw.dir_pin) &&
         ctx.bindParam(d::kPwmFreqHz, &hw.pwm_freq_hz) && ctx.bindParam(d::kUnit, &hw.unit);
     if (!bound) { return nullptr; }
-    if (hw.pwm_pin == defs::kNoGpio || hw.dir_pin == defs::kNoGpio) {
+    if (hw.pwm_pin == defs::kNoGpio || hw.dir_pin == defs::kNoGpio || hw.unit == defs::kNoUnit) {
         ctx.fail(kStartStagePins, -1);
         return nullptr;
     }
     core_os::Err err = core_os::kOk;
-    auto out = hw::openPwmDir(hw.pwm_pin, hw.dir_pin, hw.pwm_freq_hz, err);
+    auto out = hw::openPwmDir(hw.unit, hw.pwm_pin, hw.dir_pin, hw.pwm_freq_hz, err);
     if (!out) { ctx.fail(kStartStageDriver, err != core_os::kOk ? err : -1); }
     return out;
 }

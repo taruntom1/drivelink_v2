@@ -48,7 +48,7 @@ std::unique_ptr<mod_servo::hw::ServoOutput> openTestServo(core::InstanceContext 
         return nullptr;
     }
     core_os::Err err = 0;
-    auto out = mod_servo::hw::openServoPwm(hw.pwm_pin, 333, err);
+    auto out = mod_servo::hw::openServoPwm(hw.unit, hw.ledc_timer, hw.pwm_pin, 333, err);
     if (!out) {
         ctx.fail(9, err);
     }
@@ -1373,4 +1373,35 @@ TEST_CASE("Servo real-time guard: zero heap allocations or blocking across tick,
     f.set(srv::kMinPulseUs, 1000);
 
     CHECK(core_os::realtimeViolations() == violations_before);
+}
+
+TEST_CASE("The servo backend takes the channel and timer it is given and no other (D-87, D-70)")
+{
+    fake_servo_hw::reset();
+    core_os::Err err = 0;
+    auto a = mod_servo::hw::openServoPwm(3, 1, 4, 50, err);
+    REQUIRE(a);
+    CHECK(fake_servo_hw::channels[3].open.load());
+    CHECK(fake_servo_hw::channels[3].timer_index == 1);
+    // A taken channel, a timer at another frequency, and ones the S3 lacks.
+    CHECK_FALSE(mod_servo::hw::openServoPwm(3, 2, 5, 50, err));
+    CHECK(err == fake_servo_hw::kErrBusy);
+    CHECK_FALSE(mod_servo::hw::openServoPwm(4, 1, 5, 100, err));
+    CHECK(err == fake_servo_hw::kErrBusy);
+    CHECK_FALSE(mod_servo::hw::openServoPwm(8, 0, 5, 50, err));
+    CHECK(err == fake_servo_hw::kErrInvalidArg);
+    CHECK_FALSE(mod_servo::hw::openServoPwm(4, 4, 5, 50, err));
+    CHECK(err == fake_servo_hw::kErrInvalidArg);
+    CHECK_FALSE(mod_servo::hw::openServoPwm(4, drivelink::protocol::defs::kNoUnit, 5, 50, err));
+    CHECK(err == fake_servo_hw::kErrInvalidArg);
+    // Channels naming one timer at its frequency share it.
+    auto b = mod_servo::hw::openServoPwm(4, 1, 5, 50, err);
+    REQUIRE(b);
+    CHECK(fake_servo_hw::timers[1].ref_count == 2);
+    a.reset();
+    CHECK(fake_servo_hw::timers[1].ref_count == 1);
+    b.reset();
+    CHECK(fake_servo_hw::activeTimerCount() == 0);
+    // A released timer takes a new frequency.
+    CHECK(mod_servo::hw::openServoPwm(3, 1, 4, 100, err));
 }

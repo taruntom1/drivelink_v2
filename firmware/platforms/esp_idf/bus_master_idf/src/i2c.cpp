@@ -50,10 +50,10 @@ I2cMaster::~I2cMaster()
     }
 }
 
-core_os::Err I2cMaster::open(uint8_t port, uint8_t sda, uint8_t scl)
+core_os::Err I2cMaster::open(uint8_t unit, uint8_t sda, uint8_t scl)
 {
     i2c_master_bus_config_t config{};
-    config.i2c_port = port;
+    config.i2c_port = unit;
     config.sda_io_num = static_cast<gpio_num_t>(sda);
     config.scl_io_num = static_cast<gpio_num_t>(scl);
     config.clk_source = I2C_CLK_SRC_DEFAULT;

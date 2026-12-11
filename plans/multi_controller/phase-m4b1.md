@@ -1,6 +1,6 @@
 # Phase M4b1 — Explicit units, type needs, the device checker, S3 pools
 
-Next: step 5, module seams, S3 pools and the aux pass-through.
+Next: step 6, the host.
 
 Approved 2026-12-11. Base: `multi_controller-v13` at `750142b` (M4a merged;
 `main` unchanged since `f104ef3`). The PR targets `multi_controller-v13`.
@@ -92,9 +92,14 @@ Logged as D-86 to D-96 in [decisions.md](decisions.md).
   9th LEDC channel, `FrequencyConflict` for a 5th frequency). The link
   tests already boot on the S3 board, so no link case moved. The GUI
   detail strings go with the host in step 6.
-- [ ] 5. Module seams carry units. S3 pools take explicit units, through
+- [x] 5. Module seams carry units. S3 pools take explicit units, through
   the HALs, adapters, fakes and vdev sims. The aux S3 HAL passes the
   planner's units. Tests: native module tests, `aux-native`. READMEs.
+  A taken unit is `ESP_ERR_INVALID_STATE`, one the MCU lacks
+  `ESP_ERR_INVALID_ARG`. `bus.spi`'s unit picks SPI2 or SPI3 (more chip
+  selects than the unit has fail the controller stage), and the I2C
+  `port` fields are `unit` throughout. A module also refuses an unset unit
+  at its pin stage, though validation refuses it first.
 - [ ] 6. Host: `HwUnit` in `libdrivelink`, the config file and schema,
   GUI unit names and detail strings, conformance, and test scripts with
   explicit units. Re-record the CLI golden output.

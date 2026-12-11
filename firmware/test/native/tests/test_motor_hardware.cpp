@@ -41,7 +41,7 @@ std::unique_ptr<mod_motor::hw::PwmDirOutput> openTestPwm(core::InstanceContext &
     if (!ctx.bindParam(pwm::kPwmPin, &hw.pwm_pin) || !ctx.bindParam(pwm::kDirPin, &hw.dir_pin) ||
         !ctx.bindParam(pwm::kPwmFreqHz, &hw.pwm_freq_hz) || !ctx.bindParam(pwm::kUnit, &hw.unit)) { return nullptr; }
     core_os::Err err = 0;
-    auto out = mod_motor::hw::openPwmDir(hw.pwm_pin, hw.dir_pin, 12345, err);
+    auto out = mod_motor::hw::openPwmDir(hw.unit, hw.pwm_pin, hw.dir_pin, 12345, err);
     if (!out) { ctx.fail(9, err); }
     return out;
 }
@@ -50,7 +50,7 @@ std::unique_ptr<mod_motor::hw::QuadratureCounter> openTestQuad(core::InstanceCon
         !ctx.bindParam(quad::kPullup, &hw.pullup) || !ctx.bindParam(quad::kGlitchNs, &hw.glitch_ns) || !ctx.bindParam(quad::kUnit, &hw.unit)) { return nullptr; }
     core_os::Err err = 0;
     fake_motor_hw::next_measured = true;
-    auto counter = mod_motor::hw::openQuadrature(hw.pin_a, hw.pin_b, hw.pullup, hw.glitch_ns, err);
+    auto counter = mod_motor::hw::openQuadrature(hw.unit, hw.pin_a, hw.pin_b, hw.pullup, hw.glitch_ns, err);
     if (!counter) { ctx.fail(9, err); }
     return counter;
 }
@@ -425,6 +425,10 @@ TEST_CASE("A staged PWM frequency or glitch filter applies at the next boot, cla
     CHECK(stage(kPwm, pwm::kPwmFreqHz, 20000) == 20000);
     CHECK(stage(kQuad, quad::kGlitchNs, 10001) == 10000);
     CHECK(stage(kQuad, quad::kGlitchNs, 0) == 0);
+    // The next boot below is a second device beside this one in the fake's
+    // one MCU: it needs other units, and they apply at its boot too.
+    CHECK(stage(kPwm, pwm::kUnit, 1) == 1);
+    CHECK(stage(kQuad, quad::kUnit, 1) == 1);
     f.tick();
     CHECK(f.get(kPwm, pwm::kPwmFreqHz) == 25000); CHECK(f.get(kQuad, quad::kGlitchNs) == 1000);
     CHECK(outputs[0].pwm_freq_hz == 25000); CHECK(counters[0].glitch_ns == 1000);
@@ -435,6 +439,7 @@ TEST_CASE("A staged PWM frequency or glitch filter applies at the next boot, cla
     REQUIRE(next.init(f.types).ok()); REQUIRE(next.boot(core::prepareBoot(f.store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
     REQUIRE(fake_motor_hw::output_count == 2); REQUIRE(fake_motor_hw::counter_count == 2);
     CHECK(outputs[1].pwm_freq_hz == 20000); CHECK(counters[1].glitch_ns == 0);
+    CHECK(outputs[0].unit == 0); CHECK(outputs[1].unit == 1); CHECK(counters[1].unit == 1);
 }
 
 TEST_CASE("Two actuators run at their own PWM frequencies") {
@@ -639,4 +644,22 @@ TEST_CASE("Real module types close velocity and position loops on a fake plant")
     const float target = f.get(kQuad, quad::kPosition) + 1.F;
     for (int i = 0; i < 4000; ++i) { REQUIRE(f.send(0, 0, target)); f.tick(); }
     CHECK(f.get(kQuad, quad::kPosition) == doctest::Approx(target).epsilon(.02));
+}
+
+TEST_CASE("The motor backends take the unit they are given and no other (D-87)") {
+    fake_motor_hw::reset();
+    core_os::Err err = 0;
+    auto first = mod_motor::hw::openPwmDir(2, 4, 5, 20000, err);
+    REQUIRE(first); CHECK(err == 0); CHECK(outputs[0].unit == 2);
+    CHECK_FALSE(mod_motor::hw::openPwmDir(2, 6, 7, 20000, err)); CHECK(err == fake_motor_hw::kErrBusy);
+    CHECK_FALSE(mod_motor::hw::openPwmDir(6, 6, 7, 20000, err)); CHECK(err == fake_motor_hw::kErrInvalidArg);
+    auto other = mod_motor::hw::openPwmDir(5, 6, 7, 20000, err);
+    CHECK(other);
+    first.reset(); // a released unit opens again
+    CHECK(mod_motor::hw::openPwmDir(2, 8, 9, 20000, err));
+
+    auto counter = mod_motor::hw::openQuadrature(3, 10, 11, true, 0, err);
+    REQUIRE(counter); CHECK(counters[0].unit == 3);
+    CHECK_FALSE(mod_motor::hw::openQuadrature(3, 12, 13, true, 0, err)); CHECK(err == fake_motor_hw::kErrBusy);
+    CHECK_FALSE(mod_motor::hw::openQuadrature(4, 12, 13, true, 0, err)); CHECK(err == fake_motor_hw::kErrInvalidArg);
 }

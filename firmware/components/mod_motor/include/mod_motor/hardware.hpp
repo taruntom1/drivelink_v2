@@ -70,13 +70,15 @@ public:
     virtual void poll() {}
 };
 
-/// Setup time only (they allocate). On failure: nullptr, and `err` is the
-/// driver error (on the device an esp_err_t; ESP_ERR_NOT_FOUND when the
-/// MCPWM operators or PCNT units are used up). `glitch_ns` 0 turns the filter
-/// off.
-std::unique_ptr<PwmDirOutput> openPwmDir(uint8_t pwm_pin, uint8_t dir_pin, uint32_t pwm_freq_hz,
+/// Setup time only (they allocate). `unit` is the PWM or counter unit the
+/// layout names (D-87): the backend takes that unit and no other, so it never
+/// picks one. On failure: nullptr, and `err` is the driver error (on the
+/// device an esp_err_t: ESP_ERR_INVALID_STATE when the unit is taken,
+/// ESP_ERR_INVALID_ARG when the MCU has no such unit). `glitch_ns` 0 turns the
+/// filter off.
+std::unique_ptr<PwmDirOutput> openPwmDir(uint8_t unit, uint8_t pwm_pin, uint8_t dir_pin, uint32_t pwm_freq_hz,
                                          core_os::Err &err);
-std::unique_ptr<QuadratureCounter> openQuadrature(uint8_t pin_a, uint8_t pin_b, bool pullup, uint16_t glitch_ns,
-                                                  core_os::Err &err);
+std::unique_ptr<QuadratureCounter> openQuadrature(uint8_t unit, uint8_t pin_a, uint8_t pin_b, bool pullup,
+                                                  uint16_t glitch_ns, core_os::Err &err);
 
 } // namespace mod_motor::hw

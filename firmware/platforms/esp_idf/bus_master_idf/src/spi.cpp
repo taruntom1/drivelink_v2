@@ -92,8 +92,16 @@ constinit const size_t SpiMaster::kHeapBytes = kSlots * (sizeof(Slot) + 2U * kMa
 SpiMaster::SpiMaster() = default;
 SpiMaster::~SpiMaster() { (void)close(); }
 
-core_os::Err SpiMaster::open(uint8_t sclk, uint8_t mosi, uint8_t miso, size_t slots, uint32_t hz)
+core_os::Err SpiMaster::open(uint8_t unit, uint8_t sclk, uint8_t mosi, uint8_t miso, size_t slots, uint32_t hz)
 {
+    // The unit is the SPI peripheral number (hwcaps): SPI2 or SPI3.
+    if (unit != 2U && unit != 3U) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const spi_host_device_t host = unit == 2U ? SPI2_HOST : SPI3_HOST;
+    if (slots > SOC_SPI_PERIPH_CS_NUM(host)) {
+        return ESP_ERR_INVALID_ARG;
+    }
     spi_bus_config_t config{};
     config.sclk_io_num = sclk;
     config.mosi_io_num = mosi;
@@ -106,24 +114,16 @@ core_os::Err SpiMaster::open(uint8_t sclk, uint8_t mosi, uint8_t miso, size_t sl
     config.data7_io_num = -1;
     config.max_transfer_sz = kMaxExchangeBytes;
     config.intr_flags = ESP_INTR_FLAG_IRAM;
-    for (const spi_host_device_t host : {SPI2_HOST, SPI3_HOST}) {
-        if (slots > SOC_SPI_PERIPH_CS_NUM(host)) {
-            continue;
-        }
-        const esp_err_t err = spi_bus_initialize(host, &config, SPI_DMA_CH_AUTO);
-        if (err == ESP_OK) {
-            m_host = host;
-            m_clock_hz = hz;
-            m_actual_hz = hz;
-            const esp_err_t isr_err = acquireIsrService();
-            m_have_isr_service = isr_err == ESP_OK;
-            return isr_err;
-        }
-        if (err != ESP_ERR_INVALID_STATE) {
-            return err;
-        }
+    const esp_err_t err = spi_bus_initialize(host, &config, SPI_DMA_CH_AUTO);
+    if (err != ESP_OK) {
+        return err; // ESP_ERR_INVALID_STATE: the unit is taken
     }
-    return ESP_ERR_NOT_FOUND;
+    m_host = host;
+    m_clock_hz = hz;
+    m_actual_hz = hz;
+    const esp_err_t isr_err = acquireIsrService();
+    m_have_isr_service = isr_err == ESP_OK;
+    return isr_err;
 }
 
 core_os::Err SpiMaster::add(size_t index, uint8_t pin, uint8_t mode)

@@ -66,7 +66,8 @@ void LedcPool::releaseTimerLocked(size_t timer_idx)
     s_timers[timer_idx] = {};
 }
 
-esp_err_t LedcPool::allocate(gpio_num_t pwm_gpio, uint16_t pwm_freq_hz, LedcChannel &out)
+esp_err_t LedcPool::allocate(gpio_num_t pwm_gpio, uint8_t channel_idx, uint8_t timer_idx, uint16_t pwm_freq_hz,
+                            LedcChannel &out)
 {
     if (!GPIO_IS_VALID_OUTPUT_GPIO(pwm_gpio)) {
         ESP_LOGE(TAG, "Invalid servo GPIO %d (must be output-capable)", static_cast<int>(pwm_gpio));
@@ -76,6 +77,12 @@ esp_err_t LedcPool::allocate(gpio_num_t pwm_gpio, uint16_t pwm_freq_hz, LedcChan
         ESP_LOGE(TAG, "Servo PWM frequency %u Hz is out of range (%u..%u Hz)",
                  static_cast<unsigned>(pwm_freq_hz), static_cast<unsigned>(kMinFreqHz),
                  static_cast<unsigned>(kMaxFreqHz));
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (channel_idx >= kMaxChannels || timer_idx >= kMaxTimers) {
+        ESP_LOGE(TAG, "LEDC channel %u or timer %u does not exist (channels 0..%u, timers 0..%u)",
+                 static_cast<unsigned>(channel_idx), static_cast<unsigned>(timer_idx),
+                 static_cast<unsigned>(kMaxChannels - 1U), static_cast<unsigned>(kMaxTimers - 1U));
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -93,42 +100,19 @@ esp_err_t LedcPool::allocate(gpio_num_t pwm_gpio, uint16_t pwm_freq_hz, LedcChan
     }
 
     // 1. Find a free LEDC channel.
-    size_t ch_idx = kMaxChannels;
-    for (size_t i = 0; i < kMaxChannels; ++i) {
-        if (!s_channels[i].in_use) {
-            ch_idx = i;
-            break;
-        }
-    }
-    if (ch_idx == kMaxChannels) {
+    const size_t ch_idx = channel_idx;
+    if (s_channels[ch_idx].in_use) {
         xSemaphoreGive(mtx);
-        ESP_LOGE(TAG, "No free LEDC channel (max %u servos)", static_cast<unsigned>(kMaxChannels));
-        return ESP_ERR_NOT_FOUND;
+        ESP_LOGE(TAG, "LEDC channel %u is taken", static_cast<unsigned>(ch_idx));
+        return ESP_ERR_INVALID_STATE;
     }
 
-    // 2. Reuse an active timer with the same frequency, or configure a free one.
-    size_t timer_idx = kMaxTimers;
-    bool reused_timer = false;
-    for (size_t i = 0; i < kMaxTimers; ++i) {
-        if (s_timers[i].in_use && s_timers[i].freq_hz == pwm_freq_hz) {
-            timer_idx = i;
-            reused_timer = true;
-            break;
-        }
-    }
-    if (!reused_timer) {
-        for (size_t i = 0; i < kMaxTimers; ++i) {
-            if (!s_timers[i].in_use) {
-                timer_idx = i;
-                break;
-            }
-        }
-    }
-    if (timer_idx == kMaxTimers) {
+    const bool reused_timer = s_timers[timer_idx].in_use;
+    if (reused_timer && s_timers[timer_idx].freq_hz != pwm_freq_hz) {
         xSemaphoreGive(mtx);
-        ESP_LOGE(TAG, "No free LEDC timer for %u Hz (max %u distinct frequencies)",
-                 static_cast<unsigned>(pwm_freq_hz), static_cast<unsigned>(kMaxTimers));
-        return ESP_ERR_NOT_FOUND;
+        ESP_LOGE(TAG, "LEDC timer %u runs at %u Hz, not %u Hz", static_cast<unsigned>(timer_idx),
+                 static_cast<unsigned>(s_timers[timer_idx].freq_hz), static_cast<unsigned>(pwm_freq_hz));
+        return ESP_ERR_INVALID_STATE;
     }
 
     if (reused_timer) {

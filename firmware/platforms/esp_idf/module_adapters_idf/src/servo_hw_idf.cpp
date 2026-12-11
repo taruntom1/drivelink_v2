@@ -14,8 +14,8 @@ static_assert(servo_hal::kMaxDutyTicks == kMaxDutyTicks,
 
 class IdfServoOutput final : public ServoOutput {
 public:
-    IdfServoOutput(uint8_t pwm_pin, uint16_t pwm_freq_hz)
-        : m_servo(static_cast<gpio_num_t>(pwm_pin), pwm_freq_hz) {}
+    IdfServoOutput(uint8_t unit, uint8_t ledc_timer, uint8_t pwm_pin, uint16_t pwm_freq_hz)
+        : m_servo(static_cast<gpio_num_t>(pwm_pin), unit, ledc_timer, pwm_freq_hz) {}
 
     core_os::Err initError() const { return m_servo.initError(); }
     core_os::Err writeDuty(uint32_t duty_ticks) override { return m_servo.writeDuty(duty_ticks); }
@@ -30,9 +30,10 @@ static_assert(sizeof(IdfServoOutput) <= 64, "IdfServoOutput exceeds expected RAM
 
 } // namespace
 
-std::unique_ptr<ServoOutput> openServoPwm(uint8_t pwm_pin, uint16_t pwm_freq_hz, core_os::Err &err)
+std::unique_ptr<ServoOutput> openServoPwm(uint8_t unit, uint8_t ledc_timer, uint8_t pwm_pin, uint16_t pwm_freq_hz,
+                                          core_os::Err &err)
 {
-    auto out = std::make_unique<IdfServoOutput>(pwm_pin, pwm_freq_hz);
+    auto out = std::make_unique<IdfServoOutput>(unit, ledc_timer, pwm_pin, pwm_freq_hz);
     err = out->initError();
     if (err != ESP_OK) {
         return nullptr;

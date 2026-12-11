@@ -216,6 +216,30 @@ TEST_CASE("s3 boards: a full devkit configuration fits the pools")
     Plan plan;
     const link::ConfigureResponse r = checkConfigure(s.board, full, plan);
     CHECK(r.accepted());
+    // The S3 HAL opens each driver on the unit the plan resolved (D-68): the
+    // MCPWM units 0..5, PCNT 0..3 and LEDC channels 0..7, each once, and a
+    // servo's LEDC timer is its frequency slot.
+    REQUIRE(plan.count == 10U);
+    std::array<bool, 6> mcpwm{};
+    std::array<bool, 4> pcnt{};
+    std::array<bool, 8> ledc{};
+    const auto take = [](auto &used, uint8_t unit) {
+        REQUIRE(unit < used.size());
+        CHECK_FALSE(used[unit]);
+        used[unit] = true;
+    };
+    for (size_t i = 0; i < 6; ++i) {
+        take(mcpwm, plan.channels[i].pins[0].unit);
+    }
+    for (size_t i = 6; i < 8; ++i) {
+        take(pcnt, plan.channels[i].pins[0].unit);
+        CHECK(plan.channels[i].pins[1].unit == plan.channels[i].pins[0].unit);
+    }
+    for (size_t i = 8; i < 10; ++i) {
+        take(ledc, plan.channels[i].pins[0].unit);
+        CHECK(plan.channels[i].pins[0].freq_slot < 4U);
+    }
+    CHECK(plan.channels[8].pins[0].freq_slot == plan.channels[9].pins[0].freq_slot); // both 50 Hz
 
     // Outputs on the unsafe pins are refused.
     const auto unsafe = request({motor(0, 3, 25000), servo(45, 50), motor(1, 46, 25000)});
