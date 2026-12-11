@@ -20,7 +20,7 @@ namespace drivelink::protocol::aux_link {
 
 /// The aux link version. Independent of the core, time and diag versions;
 /// peers with different versions refuse each other.
-inline constexpr uint8_t kVersion = 2;
+inline constexpr uint8_t kVersion = 3;
 
 inline constexpr size_t kHeaderBytes = 4;
 inline constexpr size_t kCrcBytes = 2;

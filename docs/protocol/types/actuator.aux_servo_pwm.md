@@ -10,7 +10,7 @@ A positional RC PWM servo on an aux controller: the logic of actuator.servo_pwm,
 
 | Id | Name | Type | Unit | Range | Default | Flags | Description |
 |---|---|---|---|---|---|---|---|
-| 0x0001 | `pwm_pin` | u8 |  |  | 255 | reboot_required, persist | The aux's servo output pin, as the aux numbers it (the pin list in its HELLO). 255 is unset. The aux checks it at CONFIGURE (ConfigRejected). |
+| 0x0001 | `pwm_pin` | u8 |  |  | 255 | reboot_required, persist | The aux's servo output pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO. |
 | 0x0002 | `pwm_freq_hz` | u16 | Hz | 50 .. 333 | 50 | reboot_required, persist | Pulse refresh frequency on the aux. |
 | 0x0003 | `min_pulse_us` | u16 | us | 300 .. 2700 | 1000 | persist, locked_while_armed | Calibrated minimum pulse width. |
 | 0x0004 | `max_pulse_us` | u16 | us | 300 .. 2700 | 2000 | persist, locked_while_armed | Calibrated maximum pulse width. |
@@ -24,6 +24,8 @@ A positional RC PWM servo on an aux controller: the logic of actuator.servo_pwm,
 | 0x000C | `trim` | f32 | rad | -0.5 .. 0.5 | 0 | persist | Mechanical horn offset applied before mapping; pulse stays within [min_pulse_us, max_pulse_us]. |
 | 0x000D | `max_speed` | f32 | rad/s | 0 .. 100 | 0 | persist | Optional slew-rate limit (0 = unlimited). |
 | 0x000E | `node` | u32 |  |  |  | reboot_required, persist, ref:link | The link.aux node of the aux that drives the servo. Required. |
+| 0x000F | `unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit |  |
+| 0x0010 | `ledc_timer` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit |  |
 
 ## Signals
 
@@ -40,6 +42,17 @@ A positional RC PWM servo on an aux controller: the logic of actuator.servo_pwm,
 | Id | Name | Type | Unit | Range | Default | Flags | Description |
 |---|---|---|---|---|---|---|---|
 | 0x0200 | `position_sp` | f32 | rad | -6.28318548 .. 6.28318548 |  | testgen | Target servo angle. |
+
+## Pin needs
+
+What the aux node checks against the board reported by HELLO.
+Pins of one group share one peripheral unit, which the unit param names.
+
+| Param | Function | Group | Unit param |
+|---|---|---|---|
+| `pwm_pin` | `servo_pwm` |  | `unit`, `ledc_timer` (timer) |
+
+`pwm_freq_hz` sets the PWM frequency; pins on a shared timer must agree on it.
 
 ## Actions
 

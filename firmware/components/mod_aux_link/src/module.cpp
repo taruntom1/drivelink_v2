@@ -51,6 +51,7 @@ public:
         clearLatched(m_down, codes::kLinkDown);
         clearLatched(m_lost, codes::kLinkLost);
         clearLatched(m_mismatch, codes::kVersionMismatch);
+        clearLatched(m_board_mismatch, codes::kBoardMismatch);
         clearLatched(m_too_short, codes::kTimeoutTooShort);
     }
 
@@ -68,7 +69,8 @@ public:
                            ctx.bindSignal(d::kMcu, &m_mcu) && ctx.bindSignal(d::kTransport, &m_transport) &&
                            ctx.bindSignal(d::kProgram, &m_program) &&
                            ctx.bindSignal(d::kResetCount, &m_reset_count) &&
-                           ctx.bindSignal(d::kLastRefusal, &m_last_refusal);
+                           ctx.bindSignal(d::kLastRefusal, &m_last_refusal) &&
+                           ctx.bindSignal(d::kBoardId, &m_board_id) && ctx.bindSignal(d::kHwcapsHash, &m_hwcaps_hash);
         if (!bound) {
             return false;
         }
@@ -168,6 +170,7 @@ private:
         AuxLinkEngine &e = *m_engine;
         setLatched(m_down, e.state() != LinkState::Cyclic, codes::kLinkDown);
         setLatched(m_mismatch, e.versionMismatch(), codes::kVersionMismatch);
+        setLatched(m_board_mismatch, e.boardMismatch(), codes::kBoardMismatch);
         setLatched(m_too_short, e.timeoutTooShort(), codes::kTimeoutTooShort);
         if (e.takeLinkLost() && m_armed) {
             setLatched(m_lost, true, codes::kLinkLost);
@@ -210,6 +213,8 @@ private:
             m_mcu = hello.mcu;
             m_transport = hello.transport;
             m_program = hello.program;
+            m_board_id = hello.board_id;
+            m_hwcaps_hash = hello.hwcaps_hash;
         }
     }
 
@@ -228,6 +233,8 @@ private:
     uint8_t m_link_version = 0;
     uint32_t m_fw_version = 0;
     uint32_t m_build_id = 0;
+    uint32_t m_hwcaps_hash = 0;
+    uint16_t m_board_id = 0;
     link::McuKind m_mcu = static_cast<link::McuKind>(0);           // unknown
     link::Transport m_transport = static_cast<link::Transport>(0); // unknown
     link::Program m_program = static_cast<link::Program>(255);     // unknown
@@ -244,6 +251,7 @@ private:
     bool m_down = false;
     bool m_lost = false;
     bool m_mismatch = false;
+    bool m_board_mismatch = false;
     bool m_too_short = false;
     int64_t m_last_reset_record_us = 0;
     int64_t m_last_refusal_record_us = 0;
@@ -255,7 +263,7 @@ core::Instance *make(const core::InstanceConfig &) { return new AuxLinkNode(); }
 } // namespace
 
 // Engine, node/lifetime, optional NRST, and a per-node I2C transfer/handle.
-constexpr size_t kLinkRamBytes = 9U * 1024U + sizeof(link::CyclicState);
+constexpr size_t kLinkRamBytes = 10U * 1024U + sizeof(link::CyclicState);
 static_assert(sizeof(AuxLinkNode) + sizeof(AuxLinkEngine) + 768U <= kLinkRamBytes);
 const core::ModuleType kAuxLinkType{d::kDesc, make, kLinkRamBytes};
 

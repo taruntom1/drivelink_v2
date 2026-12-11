@@ -10,7 +10,7 @@ A quadrature encoder counted on an aux controller: the logic of feedback.quadrat
 
 | Id | Name | Type | Unit | Range | Default | Flags | Description |
 |---|---|---|---|---|---|---|---|
-| 0x0001 | `pin_a` | u8 |  |  | 255 | reboot_required, persist | The aux's encoder channel A pin, as the aux numbers it. 255 is unset. The aux checks it at CONFIGURE (ConfigRejected). |
+| 0x0001 | `pin_a` | u8 |  |  | 255 | reboot_required, persist | The aux's encoder channel A pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO. |
 | 0x0002 | `pin_b` | u8 |  |  | 255 | reboot_required, persist | The aux's encoder channel B pin. 255 is unset. |
 | 0x0003 | `pullup` | bool |  |  | true | reboot_required, persist | Pull-ups on A and B on the aux. |
 | 0x0004 | `counts_per_rev` | f32 |  | 1 .. 1000000 | 1440 | reboot_required, persist | Counts per motor revolution after 4x decoding. |
@@ -19,6 +19,7 @@ A quadrature encoder counted on an aux controller: the logic of feedback.quadrat
 | 0x0007 | `invert` | bool |  |  | false | persist, locked_while_armed | Reverse the count direction. A change flips the count's sign. |
 | 0x0008 | `glitch_ns` | u16 | ns | 0 .. 10000 | 1000 | reboot_required, persist | Glitch filter on A and B on the aux: shorter pulses are ignored. 0 turns it off. |
 | 0x0009 | `node` | u32 |  |  |  | reboot_required, persist, ref:link | The link.aux node of the aux that counts the encoder. Required. |
+| 0x000A | `unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit |  |
 
 ## Signals
 
@@ -27,3 +28,13 @@ A quadrature encoder counted on an aux controller: the logic of feedback.quadrat
 | 0x0102 | `count` | i32 |  |  |  |  | The count, continued across an aux reset (motion during the reset is lost). |
 | 0x0100 | `velocity` | f32 | rad/s |  |  |  |  |
 | 0x0101 | `position` | f32 | rad |  |  |  |  |
+
+## Pin needs
+
+What the aux node checks against the board reported by HELLO.
+Pins of one group share one peripheral unit, which the unit param names.
+
+| Param | Function | Group | Unit param |
+|---|---|---|---|
+| `pin_a` | `encoder_a` | encoder | `unit` |
+| `pin_b` | `encoder_b` | encoder | `unit` |

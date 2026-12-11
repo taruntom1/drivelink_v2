@@ -76,9 +76,9 @@ def run(cli_path, endpoint, loop_rate):
         bus, link, motor, encoder, servo, pid = (i for _, i in created)
         node = wiring(LINK, link)
         cli('set', f'{LINK}:{link}:1={wiring(BUS_SIM, bus)}', f'{LINK}:{link}:2=0', f'{LINK}:{link}:4=500',
-            f'{MOTOR}:{motor}:6={node}', f'{MOTOR}:{motor}:1=1', f'{MOTOR}:{motor}:2=2',
-            f'{ENCODER}:{encoder}:9={node}', f'{ENCODER}:{encoder}:1=3', f'{ENCODER}:{encoder}:2=4',
-            f'{SERVO}:{servo}:14={node}', f'{SERVO}:{servo}:1=5',
+            f'{MOTOR}:{motor}:6={node}', f'{MOTOR}:{motor}:1=1', f'{MOTOR}:{motor}:2=2', f'{MOTOR}:{motor}:7=0',
+            f'{ENCODER}:{encoder}:9={node}', f'{ENCODER}:{encoder}:1=3', f'{ENCODER}:{encoder}:2=4', f'{ENCODER}:{encoder}:10=0',
+            f'{SERVO}:{servo}:14={node}', f'{SERVO}:{servo}:1=5', f'{SERVO}:{servo}:15=0', f'{SERVO}:{servo}:16=0',
             f'{PID}:{pid}:1={wiring(MOTOR, motor)}', f'{PID}:{pid}:2={wiring(ENCODER, encoder)}')
         set_rates(cli, info, loop_rate)
         # The desktop plant publishes counts on its own thread. Filter the
@@ -161,7 +161,8 @@ def run_closed_loop(cli_path, endpoint, loop_rate):
 
         cli('set', f'{BUS_SIM}:{bus}:1=i2c', f'{LINK}:{node}:1={wiring(BUS_SIM, bus)}',
             f'{LINK}:{node}:2=8', f'{LINK}:{node}:4=500', f'{ref("node")}={wiring(LINK, node)}',
-            f'{ref("pwm_pin")}=1', f'{ref("dir_pin")}=2', f'{ref("pin_a")}=3', f'{ref("pin_b")}=4')
+            f'{ref("pwm_pin")}=1', f'{ref("dir_pin")}=2', f'{ref("pin_a")}=3', f'{ref("pin_b")}=4',
+            f'{ref("motor_unit")}=0', f'{ref("encoder_unit")}=0')
         # The filter rejects the desktop plant thread's scheduling jitter.
         cli('set', f'{ref("vel.kp")}=0.12', f'{ref("vel.ki")}=0.8', f'{ref("velocity_cutoff")}=5',
             f'{ref("mode")}=velocity')

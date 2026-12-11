@@ -52,6 +52,7 @@
 #include <cstdint>
 #include <span>
 
+#include "drivelink/hwcaps/checker.hpp"
 #include "drivelink/protocol/aux_link/channels.hpp"
 #include "drivelink/protocol/aux_link/cyclic.hpp"
 #include "drivelink/protocol/aux_link/frame.hpp"
@@ -214,6 +215,7 @@ public:
     /// The last HELLO reported another link version or firmware VERSION.
     /// Clears when a HELLO matches.
     bool versionMismatch() const { return m_version_mismatch; }
+    bool boardMismatch() const { return m_board_mismatch; }
 
     /// Events from the last poll(); each take clears its own.
     bool takeLinkLost();                                   ///< only raised while armed
@@ -238,6 +240,7 @@ public:
 
 private:
     enum class Phase : uint8_t {
+        Diagnostics, ///< valid v3 session with an unverified board, empty image only
         NewSession, ///< commands carry the new-session flag until a reply echoes one
         Hello,      ///< HELLO request under way
         AwaitDisarm, ///< HELLO done while armed: CONFIGURE waits for the disarm
@@ -359,6 +362,8 @@ private:
     bool m_hello_valid = false;
     uint8_t m_link_version = 0;
     bool m_version_mismatch = false;
+    bool m_board_mismatch = false;
+    drivelink::hwcaps::LayoutChecker m_checker;
     link::ConfigureRequest m_configure;
     std::array<uint16_t, link::kMaxChannels> m_owners{};
     std::array<link::ConfigResult, link::kMaxChannels> m_results{};

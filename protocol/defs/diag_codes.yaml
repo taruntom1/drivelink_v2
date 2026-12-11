@@ -684,6 +684,8 @@ codes:
   - {source: link_aux, code: 14, name: BusError, severity: warning, kind: counter, description: "The bus failed an exchange (NACK, timeout or driver error)."}
   - {source: link_aux, code: 15, name: RequestRetried, severity: warning, kind: counter, description: "A mailbox request was sent again after its stall allowance expired."}
 
+  - {source: link_aux, code: 16, name: BoardMismatch, severity: warning, kind: latched, description: "The aux HELLO board or table hash could not be verified. Only the zero-channel image is exchanged. Clears on a matching HELLO."}
+
   # Hardware aux bus diagnostics
   - source: bus_spi
     code: 1

@@ -16,7 +16,7 @@ namespace drivelink::protocol::defs::actuator_aux_pwm_dir {
 /// Module type id of actuator.aux_pwm_dir.
 inline constexpr uint8_t kTypeId = 0x24;
 
-/// param pwm_pin: The aux's PWM output pin, as the aux numbers it (the pin list in its HELLO). 255 is unset. The aux checks it at CONFIGURE (ConfigRejected).
+/// param pwm_pin: The aux's PWM output pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO.
 inline constexpr uint16_t kPwmPin = 0x0001;
 /// param dir_pin: The aux's direction pin; high for negative duty (before invert). 255 is unset.
 inline constexpr uint16_t kDirPin = 0x0002;
@@ -28,15 +28,21 @@ inline constexpr uint16_t kDutyLimit = 0x0004;
 inline constexpr uint16_t kPwmFreqHz = 0x0005;
 /// param node: The link.aux node of the aux that drives the output. Required.
 inline constexpr uint16_t kNode = 0x0006;
+/// param unit
+inline constexpr uint16_t kUnit = 0x0007;
 /// signal applied_duty: Duty sent to the aux after the force gate and the cap, before invert.
 inline constexpr uint16_t kAppliedDuty = 0x0100;
 /// signal forced: The output is forced low (disarmed, monitor stop or driver fault): the frame's force bit.
 inline constexpr uint16_t kForced = 0x0101;
 
 namespace detail {
+inline constexpr std::array<PinNeed, 2> kPinNeeds{{
+    {0x0001U, PinFunction::MotorPwm, 0U, 0x0007U, kNoParam}, // pwm_pin
+    {0x0002U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // dir_pin
+}};
 } // namespace detail
 
-inline constexpr std::array<ItemDesc, 8> kItems{{
+inline constexpr std::array<ItemDesc, 9> kItems{{
     ItemDesc{
         .id = 0x0001,
         .kind = ItemKind::Param,
@@ -44,7 +50,7 @@ inline constexpr std::array<ItemDesc, 8> kItems{{
         .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist),
         .name = "pwm_pin",
         .unit = "",
-        .description = "The aux's PWM output pin, as the aux numbers it (the pin list in its HELLO). 255 is unset. The aux checks it at CONFIGURE (ConfigRejected).",
+        .description = "The aux's PWM output pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO.",
         .min_bits = 0x00000000,
         .max_bits = 0x00000000,
         .default_bits = 0x000000FF,
@@ -158,6 +164,26 @@ inline constexpr std::array<ItemDesc, 8> kItems{{
         .blob = BlobDir::None,
     },
     ItemDesc{
+        .id = 0x0007,
+        .kind = ItemKind::Param,
+        .type = ValueType::U8,
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "unit",
+        .unit = "",
+        .description = "",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
+    ItemDesc{
         .id = 0x0100,
         .kind = ItemKind::Signal,
         .type = ValueType::F32,
@@ -205,6 +231,9 @@ inline constexpr TypeDesc kDesc{
     .loops = loopMask(LoopClass::Realtime),
     .items = kItems,
     .emergency_stop = true,
+    .pin_needs = detail::kPinNeeds,
+    .frequency_param_id = 0x0005U,
+    .remote_pin_needs = true,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of actuator.aux_pwm_dir share an id");

@@ -253,9 +253,10 @@ class Bench:
                   *self.assign('hil_node', bus=bus, node_id=args.node, timeout_ms=0)]
         if args.case == 'closed-loop':
             config += self.assign('hil_closed', node=node, pwm_pin=1, dir_pin=2, pin_a=6, pin_b=7,
+                                  motor_unit=0, encoder_unit=0,
                                   pwm_freq_hz=PWM_HZ, control_hz=500, telemetry=0)
         else:
-            config += self.assign('hil_servo', node=node, pwm_pin=servo_pin, pwm_freq_hz=50,
+            config += self.assign('hil_servo', node=node, pwm_pin=servo_pin, pwm_freq_hz=50, unit=0, ledc_timer=0,
                                   disarm_mode=int(park_mode), park_position=0)
         if args.case == 'peer':
             alternate = 0x29 if args.node == 0x28 else 0x28
@@ -264,9 +265,9 @@ class Bench:
             m = motor_settings(args.motor_settings)
             if args.case == 'ros':
                 require(m['pos_kp'] > 0, 'the ROS position tracking check needs a commissioned pos_kp')
-            config += self.assign('hil_motor', node=node, pwm_pin=1, dir_pin=2, pwm_freq_hz=PWM_HZ,
+            config += self.assign('hil_motor', node=node, pwm_pin=1, dir_pin=2, pwm_freq_hz=PWM_HZ, unit=0,
                                   duty_limit=DUTY_LIMIT)
-            config += self.assign('hil_encoder', node=node, pin_a=6, pin_b=7,
+            config += self.assign('hil_encoder', node=node, pin_a=6, pin_b=7, unit=0,
                                   counts_per_rev=m['counts_per_rev'], gear_ratio=m['gear_ratio'])
             config += self.assign('hil_pid', actuator=self.wire('hil_motor'), feedback=self.wire('hil_encoder'),
                                   duty_limit=DUTY_LIMIT, velocity_limit=2,
@@ -314,7 +315,7 @@ class Bench:
     def link(self):
         fields = ('state', 'good_cycles', 'lost_cycles', 'reply_age_us', 'effective_timeout_ms',
                   'link_version', 'fw_version', 'build_id', 'mcu', 'transport', 'program',
-                  'reset_count', 'last_refusal')
+                  'reset_count', 'last_refusal', 'board_id', 'hwcaps_hash')
         values = self.cli('sub-stream', 0)['typed_values'][:len(fields)]
         return dict(zip(fields, values, strict=True))
 

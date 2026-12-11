@@ -3,8 +3,8 @@ type_id: 0x26
 realtime: any
 description: "A positional RC PWM servo on an aux controller: the logic of actuator.servo_pwm, with the pulse on a channel of the link.aux node it names. Each frame carries the output pulse and the hold_park fallback the aux applies if its watchdog trips."
 items:
-  - {id: 1, kind: param, name: pwm_pin, type: u8, default: 255, flags: [reboot_required], description: "The aux's servo output pin, as the aux numbers it (the pin list in its HELLO). 255 is unset. The aux checks it at CONFIGURE (ConfigRejected)."}
-  - {id: 2, kind: param, name: pwm_freq_hz, type: u16, unit: Hz, min: 50, max: 333, default: 50, flags: [reboot_required], description: "Pulse refresh frequency on the aux."}
+  - {id: 1, kind: param, name: pwm_pin, type: u8, aux_pin: true, function: servo_pwm, flags: [reboot_required], description: "The aux's servo output pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO."}
+  - {id: 2, kind: param, name: pwm_freq_hz, type: u16, frequency: true, unit: Hz, min: 50, max: 333, default: 50, flags: [reboot_required], description: "Pulse refresh frequency on the aux."}
   - {id: 3, kind: param, name: min_pulse_us, type: u16, unit: us, min: 300, max: 2700, default: 1000, flags: [locked_while_armed], description: "Calibrated minimum pulse width."}
   - {id: 4, kind: param, name: max_pulse_us, type: u16, unit: us, min: 300, max: 2700, default: 2000, flags: [locked_while_armed], description: "Calibrated maximum pulse width."}
   - {id: 5, kind: param, name: min_angle, type: f32, unit: rad, min: -6.2831855, max: 6.2831855, default: -1.5707964, flags: [locked_while_armed], description: "Angle corresponding to min_pulse_us (before invert)."}
@@ -17,6 +17,8 @@ items:
   - {id: 12, kind: param, name: trim, type: f32, unit: rad, min: -0.5, max: 0.5, default: 0, description: "Mechanical horn offset applied before mapping; pulse stays within [min_pulse_us, max_pulse_us]."}
   - {id: 13, kind: param, name: max_speed, type: f32, unit: rad/s, min: 0, max: 100, default: 0, description: "Optional slew-rate limit (0 = unlimited)."}
   - {id: 14, kind: param, name: node, type: u32, flags: [reboot_required], ref: link, description: "The link.aux node of the aux that drives the servo. Required."}
+  - {id: 15, kind: param, name: unit, type: u8, unit_of: pwm_pin, flags: [reboot_required]}
+  - {id: 16, kind: param, name: ledc_timer, type: u8, sub_unit_of: pwm_pin, flags: [reboot_required]}
   - {id: 256, kind: signal, name: target_position, type: f32, unit: rad, description: "Clamped target position after soft limits (0.0 when inactive/waiting)."}
   - {id: 257, kind: signal, name: applied_position, type: f32, unit: rad, description: "Position currently being output after slew limiting (0.0 when stopped)."}
   - {id: 258, kind: signal, name: applied_pulse_us, type: f32, unit: us, description: "Pulse width sent to the aux (0.0 when stopped)."}

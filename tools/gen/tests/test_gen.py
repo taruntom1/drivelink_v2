@@ -657,6 +657,20 @@ class PinNeeds(TempCase):
         # A type without gpio params has no pin needs.
         self.assertNotIn("pin_needs", self.read(f"{GEN_DIR}/type_fixture_sensor.hpp"))
 
+    def test_aux_pins_keep_their_needs_without_local_gpio_flags(self) -> None:
+        self.encoder_group()
+        self.unit("enc")
+        for name, flags in (("pin_a", "reboot_required"), ("pin_b", "reboot_required, locked_while_armed")):
+            pin = f"name: {name}, type: u8, flags: [{flags}]"
+            self.mutate(self.WIRED, f"{pin}, gpio: true", f"{pin}, aux_pin: true")
+        self.add_param("id: 0x0013, kind: param, name: node, type: u32, flags: [reboot_required], ref: link")
+        code, _, err = self.run_gen()
+        self.assertEqual(code, 0, err)
+        header = self.read(f"{GEN_DIR}/type_fixture_wired.hpp")
+        self.assertIn(".remote_pin_needs = true", header)
+        self.assertIn("PinFunction::EncoderA", header)
+        self.assertNotIn("ItemFlag::Gpio", header)
+
     def test_unit_param_defaults(self) -> None:
         self.encoder_group()
         self.unit("enc")

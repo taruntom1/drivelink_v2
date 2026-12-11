@@ -484,11 +484,14 @@ struct Harness::Impl
             set.push_back(ref(link_t, node, item(link_items, "timeout_ms")) + "=200");
             const std::string node_ref = inst_ref(link_t, node);
             int pin = 1;
+            int unit = 0;
             if (closed_loop)
             {
                 for (const int ctl : {left, right})
                 {
                     set.push_back(ref(ctl_t, ctl, item(ctl_items, "node")) + "=" + node_ref);
+                    set.push_back(ref(ctl_t, ctl, item(ctl_items, "motor_unit")) + "=" + std::to_string(unit));
+                    set.push_back(ref(ctl_t, ctl, item(ctl_items, "encoder_unit")) + "=" + std::to_string(unit++));
                     for (const auto *name : {"pwm_pin", "dir_pin", "pin_a", "pin_b"})
                     {
                         set.push_back(ref(ctl_t, ctl, item(ctl_items, name)) + "=" + std::to_string(pin++));
@@ -504,12 +507,15 @@ struct Harness::Impl
                     set.push_back(ref(act_t, act, item(act_items, "node")) + "=" + node_ref);
                     set.push_back(ref(act_t, act, item(act_items, "pwm_pin")) + "=" + std::to_string(pin++));
                     set.push_back(ref(act_t, act, item(act_items, "dir_pin")) + "=" + std::to_string(pin++));
+                    set.push_back(ref(act_t, act, item(act_items, "unit")) + "=" + std::to_string(unit++));
                 }
+                unit = 0;
                 for (const int fb : {left_fb, right_fb})
                 {
                     set.push_back(ref(fb_t, fb, item(fb_items, "node")) + "=" + node_ref);
                     set.push_back(ref(fb_t, fb, item(fb_items, "pin_a")) + "=" + std::to_string(pin++));
                     set.push_back(ref(fb_t, fb, item(fb_items, "pin_b")) + "=" + std::to_string(pin++));
+                    set.push_back(ref(fb_t, fb, item(fb_items, "unit")) + "=" + std::to_string(unit++));
                 }
             }
         }

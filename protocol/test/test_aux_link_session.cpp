@@ -29,22 +29,8 @@ al::Hello sampleHello()
     h.max_channels = 8;
     h.max_command_bytes = 45;
     h.max_state_bytes = 77;
-    h.pin_count = 2;
-    // PA0: TIM2 CH1 or TIM5 CH1 (encoder A, motor and servo PWM), and a GPIO.
-    h.pins[0].code = 0x00;
-    h.pins[0].capability_count = 3;
-    h.pins[0].capabilities[0] = {al::pin_function::kEncoderA | al::pin_function::kMotorPwm |
-                                     al::pin_function::kServoPwm,
-                                 al::PeripheralKind::Timer, 2, 1};
-    h.pins[0].capabilities[1] = {al::pin_function::kEncoderA | al::pin_function::kMotorPwm |
-                                     al::pin_function::kServoPwm,
-                                 al::PeripheralKind::Timer, 5, 1};
-    h.pins[0].capabilities[2] = {al::pin_function::kMotorDir, al::PeripheralKind::Gpio, 0, 0};
-    // PA15: pulled up at reset.
-    h.pins[1].code = 0x0F;
-    h.pins[1].flags = al::pin_flag::kUnsafeAtReset;
-    h.pins[1].capability_count = 1;
-    h.pins[1].capabilities[0] = {al::pin_function::kEncoderA, al::PeripheralKind::Timer, 2, 1};
+    h.board_id = 0x1234;
+    h.hwcaps_hash = 0x78563412;
     return h;
 }
 
@@ -55,11 +41,11 @@ al::ConfigureRequest sampleConfigure()
     q.epoch = 0x0203;
     q.count = 3;
     q.channels[0].cls = al::ChannelClass::Motor;
-    q.channels[0].motor = {0x08, 0x09, 25000};
+    q.channels[0].motor = {0x08, 0x09, 25000, 1};
     q.channels[1].cls = al::ChannelClass::Encoder;
-    q.channels[1].encoder = {0x00, 0x01, true, 1000};
+    q.channels[1].encoder = {0x00, 0x01, true, 1000, 2};
     q.channels[2].cls = al::ChannelClass::Servo;
-    q.channels[2].servo = {0x1A, 50};
+    q.channels[2].servo = {0x1A, 50, 3, 1};
     return q;
 }
 
@@ -83,7 +69,7 @@ TEST_CASE("Aux session: HELLO round trip, exact length and malformed input")
     const al::Hello h = sampleHello();
     std::array<uint8_t, al::kMaxMessageBytes> buf{};
     const size_t n = al::encodeHello(h, buf.data(), buf.size());
-    REQUIRE(n == al::kHelloFixedBytes + 12 + al::pinEntryBytes(3) + al::pinEntryBytes(1));
+    REQUIRE(n == al::kHelloFixedBytes + 12);
     CHECK(al::encodeHello(h, buf.data(), n - 1) == 0);
 
     al::Hello got;
@@ -97,11 +83,10 @@ TEST_CASE("Aux session: HELLO round trip, exact length and malformed input")
     CHECK(got.transport == al::Transport::I2c);
     CHECK(got.max_command_bytes == 45);
     CHECK(got.max_state_bytes == 77);
-    REQUIRE(got.pin_count == 2);
-    CHECK(got.pins[0].capability_count == 3);
-    CHECK(got.pins[0].capabilities[1].unit == 5);
-    CHECK(got.pins[0].capabilities[2].peripheral == al::PeripheralKind::Gpio);
-    CHECK(got.pins[1].flags == al::pin_flag::kUnsafeAtReset);
+    CHECK(got.board_id == h.board_id);
+    CHECK(got.hwcaps_hash == h.hwcaps_hash);
+    constexpr std::array<uint8_t, 6> identity{0x34, 0x12, 0x12, 0x34, 0x56, 0x78};
+    CHECK(std::equal(identity.begin(), identity.end(), buf.begin() + n - identity.size()));
 
     al::Hello untouched;
     untouched.build_id = 7;
@@ -114,23 +99,16 @@ TEST_CASE("Aux session: HELLO round trip, exact length and malformed input")
         bad[offset] = value;
         return al::decodeHello(bad.data(), n, untouched);
     };
-    CHECK_FALSE(corrupt(0, 1));                          // previous link version
+    CHECK_FALSE(corrupt(0, 2));                          // previous link version
     CHECK_FALSE(corrupt(11, 3));                         // MCU kind
     CHECK_FALSE(corrupt(12, 17));                        // unique id too long
     CHECK_FALSE(corrupt(13 + 12, 0));                    // transport
     CHECK_FALSE(corrupt(13 + 12 + 1, 2));                // program
     CHECK_FALSE(corrupt(13 + 12 + 2, 17));               // max channels
-    const size_t pins = al::kHelloFixedBytes + 12;       // first pin entry
-    CHECK_FALSE(corrupt(pins - 1, al::kMaxPins + 1));    // pin count
-    CHECK_FALSE(corrupt(pins + 1, 0x02));                // reserved pin flag
-    CHECK_FALSE(corrupt(pins + 2, 5));                   // capability count
-    CHECK_FALSE(corrupt(pins + 3, 0));                   // no function
-    CHECK_FALSE(corrupt(pins + 3, 0x20));                // unknown function
-    CHECK_FALSE(corrupt(pins + 4, 6));                   // unknown peripheral
     CHECK(untouched.build_id == 7);
 
     al::Hello bad = h;
-    bad.pins[0].capabilities[0].functions = 0;
+    bad.unique_id_len = al::kMaxUniqueIdBytes + 1;
     CHECK(al::encodeHello(bad, buf.data(), buf.size()) == 0);
 }
 
@@ -138,22 +116,14 @@ TEST_CASE("Aux session: the largest HELLO fits one message")
 {
     al::Hello h = sampleHello();
     h.unique_id_len = al::kMaxUniqueIdBytes;
-    h.pin_count = al::kMaxPins;
-    for (size_t i = 0; i < al::kMaxPins; ++i) {
-        h.pins[i].code = static_cast<uint8_t>(i);
-        h.pins[i].capability_count = al::kMaxCapabilities;
-        for (auto &c : h.pins[i].capabilities) {
-            c = {al::pin_function::kAll, al::PeripheralKind::Pcnt, al::kAnyUnit, al::kAnyUnit};
-        }
-    }
     std::array<uint8_t, al::kMaxMessageBytes> buf{};
     const size_t n = al::encodeHello(h, buf.data(), buf.size());
     CHECK(n == al::kMaxHelloBytes);
     al::Hello got;
     REQUIRE(al::decodeHello(buf.data(), n, got));
-    CHECK(got.pins[47].capabilities[3].unit == al::kAnyUnit);
+    CHECK(got.unique_id_len == al::kMaxUniqueIdBytes);
 
-    h.pin_count = al::kMaxPins + 1;
+    h.unique_id_len = al::kMaxUniqueIdBytes + 1;
     CHECK(al::encodeHello(h, buf.data(), buf.size()) == 0);
 }
 
@@ -162,7 +132,14 @@ TEST_CASE("Aux session: CONFIGURE request")
     const al::ConfigureRequest q = sampleConfigure();
     std::array<uint8_t, al::kMaxConfigureBytes> buf{};
     const size_t n = al::encodeConfigureRequest(q, buf.data(), buf.size());
-    REQUIRE(n == 5 + 7 + 6 + 4);
+    constexpr std::array<uint8_t, 26> expected{
+        35, 0, 3, 2, 3,
+        1, 8, 9, 0xA8, 0x61, 0, 0, 1,
+        2, 0, 1, 1, 0xE8, 3, 2,
+        3, 0x1A, 50, 0, 3, 1,
+    };
+    REQUIRE(n == expected.size());
+    CHECK(std::equal(expected.begin(), expected.end(), buf.begin()));
     CHECK(al::encodeConfigureRequest(q, buf.data(), n - 1) == 0);
 
     al::ConfigureRequest got;
@@ -176,6 +153,10 @@ TEST_CASE("Aux session: CONFIGURE request")
     CHECK(got.channels[1].encoder.glitch_ns == 1000);
     CHECK(got.channels[2].servo.pwm_pin == 0x1A);
     CHECK(got.channels[2].servo.pwm_freq_hz == 50);
+    CHECK(got.channels[0].motor.unit == 1);
+    CHECK(got.channels[1].encoder.unit == 2);
+    CHECK(got.channels[2].servo.unit == 3);
+    CHECK(got.channels[2].servo.ledc_timer == 1);
 
     const al::Layout layout = al::layoutOf(got);
     REQUIRE(layout.size() == 3);
@@ -199,7 +180,7 @@ TEST_CASE("Aux session: CONFIGURE request")
     CHECK_FALSE(corrupt(4, 0));       // no channels
     CHECK_FALSE(corrupt(4, 17));      // too many channels
     CHECK_FALSE(corrupt(5, 5));       // unknown class
-    CHECK_FALSE(corrupt(5 + 7 + 3, 0x02)); // reserved encoder flag
+    CHECK_FALSE(corrupt(5 + 8 + 3, 0x02)); // reserved encoder flag
     CHECK(untouched.timeout_ms == 99);
 
     al::ConfigureRequest bad = q;
@@ -218,14 +199,14 @@ TEST_CASE("Aux session: closed-loop CONFIGURE record and mixed layout")
     auto q = sampleConfigure();
     auto &closed = q.channels[q.count++];
     closed.cls = al::ChannelClass::ClosedLoop;
-    closed.motor = {8, 9, 25000};
-    closed.encoder = {6, 7, true, 1000};
+    closed.motor = {8, 9, 25000, 2};
+    closed.encoder = {6, 7, true, 1000, 1};
     closed.control_hz = 1000;
     closed.telemetry = al::Telemetry::Full;
     std::array<uint8_t, al::kMaxConfigureBytes> buf{};
     const size_t n = al::encodeConfigureRequest(q, buf.data(), buf.size());
-    REQUIRE(n == 37);
-    constexpr std::array<uint8_t, 15> expected{4, 8, 9, 0xA8, 0x61, 0, 0, 6, 7, 1, 0xE8, 3, 0xE8, 3, 1};
+    REQUIRE(n == 43);
+    constexpr std::array<uint8_t, 17> expected{4, 8, 9, 0xA8, 0x61, 0, 0, 2, 6, 7, 1, 0xE8, 3, 1, 0xE8, 3, 1};
     CHECK(std::equal(expected.begin(), expected.end(), buf.begin() + n - expected.size()));
     al::ConfigureRequest got;
     REQUIRE(al::decodeConfigureRequest(buf.data(), n, got));
@@ -241,6 +222,7 @@ TEST_CASE("Aux session: closed-loop CONFIGURE record and mixed layout")
 
     q.count = static_cast<uint8_t>(al::kMaxChannels);
     q.channels.fill(closed);
+    static_assert(al::kMaxConfigureBytes == 277);
     CHECK(al::encodeConfigureRequest(q, buf.data(), buf.size()) == al::kMaxConfigureBytes);
     CHECK(al::encodeConfigureRequest(q, buf.data(), buf.size() - 1) == 0);
 }

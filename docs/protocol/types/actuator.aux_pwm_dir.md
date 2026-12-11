@@ -10,12 +10,13 @@ A PWM+DIR motor output on an aux controller: the logic of actuator.pwm_dir, with
 
 | Id | Name | Type | Unit | Range | Default | Flags | Description |
 |---|---|---|---|---|---|---|---|
-| 0x0001 | `pwm_pin` | u8 |  |  | 255 | reboot_required, persist | The aux's PWM output pin, as the aux numbers it (the pin list in its HELLO). 255 is unset. The aux checks it at CONFIGURE (ConfigRejected). |
+| 0x0001 | `pwm_pin` | u8 |  |  | 255 | reboot_required, persist | The aux's PWM output pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO. |
 | 0x0002 | `dir_pin` | u8 |  |  | 255 | reboot_required, persist | The aux's direction pin; high for negative duty (before invert). 255 is unset. |
 | 0x0003 | `invert` | bool |  |  | false | persist, locked_while_armed | Reverse the motor's direction. |
 | 0x0004 | `duty_limit` | f32 |  | 0 .. 1 | 1 | persist | Hard cap on the duty magnitude, applied after the controller. |
 | 0x0005 | `pwm_freq_hz` | u32 | Hz | 5000 .. 100000 | 25000 | reboot_required, persist | PWM frequency on the aux. Its timer may round it. |
 | 0x0006 | `node` | u32 |  |  |  | reboot_required, persist, ref:link | The link.aux node of the aux that drives the output. Required. |
+| 0x0007 | `unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit |  |
 
 ## Signals
 
@@ -23,3 +24,15 @@ A PWM+DIR motor output on an aux controller: the logic of actuator.pwm_dir, with
 |---|---|---|---|---|---|---|---|
 | 0x0100 | `applied_duty` | f32 |  |  |  |  | Duty sent to the aux after the force gate and the cap, before invert. |
 | 0x0101 | `forced` | bool |  |  |  |  | The output is forced low (disarmed, monitor stop or driver fault): the frame's force bit. |
+
+## Pin needs
+
+What the aux node checks against the board reported by HELLO.
+Pins of one group share one peripheral unit, which the unit param names.
+
+| Param | Function | Group | Unit param |
+|---|---|---|---|
+| `pwm_pin` | `motor_pwm` |  | `unit` |
+| `dir_pin` | `gpio_out` |  |  |
+
+`pwm_freq_hz` sets the PWM frequency; pins on a shared timer must agree on it.

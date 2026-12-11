@@ -120,7 +120,7 @@ bool S3Hal::encoderOpen(uint8_t channel, const ac::ResolvedChannel &resolved)
     const auto &cfg = resolved.config.encoder;
     // A closed loop's encoder pins follow its PWM and DIR pins.
     const bool closed = resolved.config.cls == drivelink::protocol::aux_link::ChannelClass::ClosedLoop;
-    const ac::Resource &counter = resolved.pins[closed ? 2 : 0];
+    const auto &counter = resolved.pins[closed ? 2 : 0];
     slot.encoder.emplace(counter.unit, gpio(cfg.pin_a), gpio(cfg.pin_b), cfg.glitch_ns,
                          rotary_encoder_hal::Encoder::Options{.pullup = cfg.pullup});
     slot.pin_a = cfg.pin_a;
@@ -183,7 +183,7 @@ bool S3Hal::servoOpen(uint8_t channel, const ac::ResolvedChannel &resolved)
     ServoSlot &slot = m_servos[channel];
     const auto &cfg = resolved.config.servo;
     // The plan's channel and timer (its frequency slot) for the pin.
-    slot.servo.emplace(gpio(cfg.pwm_pin), resolved.pins[0].unit, resolved.pins[0].freq_slot,
+    slot.servo.emplace(gpio(cfg.pwm_pin), resolved.pins[0].unit, resolved.pins[0].sub_unit,
                        cfg.pwm_freq_hz); // starts stopped (low)
     slot.freq_hz = cfg.pwm_freq_hz;
     const esp_err_t err = slot.servo->initError();

@@ -2,9 +2,8 @@
 # GPIO 10-13, I2C on GPIO 4/5. Both aux boards keep both buses' pins, the
 # address straps (15/16), the motor-driver enable (14) and the RGB LED pins
 # out of the module pins, so one devkit can sit on both buses and be
-# reflashed to switch. The aux firmware still builds its pin table from
-# aux_controller/targets/esp32s3/boards/devkit.hpp until M4b2; the aux-native
-# tests check the two agree.
+# reflashed to switch. The aux firmware uses this table for
+# CONFIGURE and publishes its ID and hash in HELLO.
 # Regenerate after editing:
 #   python tools/hwcaps/gen.py
 

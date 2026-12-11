@@ -1,24 +1,24 @@
 # M4b2 — Aux link v3 and explicit units
 
-Next: Add the v3 HELLO and CONFIGURE codecs and their native tests.
+Next: Run the software gates and approved main S3 bench checks.
 
 One PR into `multi_controller-v13`, estimated at 2,700–3,800 added
 and removed lines excluding generated files. Branch from M4b1 (#233).
 
-- [ ] Replace the HELLO pin table with the little-endian board ID and hash.
+- [x] Replace the HELLO pin table with the little-endian board ID and hash.
   Add the class-specific CONFIGURE units, including the S3 servo timer.
   Bump the aux frame version to 3. Test exact bytes, round trips,
   truncation, an old-version frame and the 277-byte maximum request.
-- [ ] Switch aux common and the S3 target to generated `hwcaps` boards
+- [x] Switch aux common and the S3 target to generated `hwcaps` boards
   and explicit claims. Remove automatic allocation. Test valid requests
   and refusal of missing, conflicting and unsafe claims. Build both S3
   aux targets.
-- [ ] Add explicit unit parameters and remote pin requirements to the
+- [x] Add explicit unit parameters and remote pin requirements to the
   four aux types. Use the board reported by HELLO to validate each node
   before CONFIGURE. Unknown IDs and hash mismatches allow zero-channel
   diagnostics while requested channels stay unavailable. Test identity
   changes, the arm interlock and separation of resource claims by node.
-- [ ] Update vdev, host and bench layouts and protocol and component
+- [x] Update vdev, host and bench layouts and protocol and component
   documentation. Regenerate outputs and verify explicit units in simulation.
 - [ ] Run the selected local checks and `quick`. Run the inherited S3
   bench cases and the disarmed Phase 7 SPI and I2C smoke if the boards and

@@ -2,7 +2,7 @@
 
 /// The aux link channel model (docs/protocol/aux-link.md): channel classes,
 /// their CONFIGURE records and the sizes of their cyclic fields, the layout a
-/// channel list gives, and the pin capabilities HELLO reports.
+/// channel list gives.
 
 #include <array>
 #include <cstddef>
@@ -151,6 +151,7 @@ struct MotorConfig {
     uint8_t pwm_pin = 0;
     uint8_t dir_pin = 0;
     uint32_t pwm_freq_hz = 0;
+    uint8_t unit = 0xFF;
 };
 
 struct EncoderConfig {
@@ -158,11 +159,14 @@ struct EncoderConfig {
     uint8_t pin_b = 0;
     bool pullup = false;
     uint16_t glitch_ns = 0;
+    uint8_t unit = 0xFF;
 };
 
 struct ServoConfig {
     uint8_t pwm_pin = 0;
     uint16_t pwm_freq_hz = 0;
+    uint8_t unit = 0xFF;
+    uint8_t ledc_timer = 0xFF; ///< None on boards without LEDC.
 };
 
 /// One channel's CONFIGURE record. ClosedLoop combines the motor and encoder
@@ -181,42 +185,15 @@ constexpr size_t configBodyBytes(ChannelClass cls)
 {
     switch (cls) {
     case ChannelClass::Motor:
-        return 6; // pwm_pin, dir_pin, pwm_freq_hz u32
+        return 7; // pwm_pin, dir_pin, pwm_freq_hz u32, unit
     case ChannelClass::Encoder:
-        return 5; // pin_a, pin_b, flags (bit0 pullup), glitch_ns u16
+        return 6; // pin_a, pin_b, flags (bit0 pullup), glitch_ns u16, unit
     case ChannelClass::Servo:
-        return 3; // pwm_pin, pwm_freq_hz u16
+        return 5; // pwm_pin, pwm_freq_hz u16, unit, ledc_timer
     case ChannelClass::ClosedLoop:
-        return 14; // motor (6), encoder (5), control_hz u16, telemetry u8
+        return 16; // motor (7), encoder (6), control_hz u16, telemetry u8
     }
     return 0;
 }
-
-// ---- Pin capabilities (HELLO) ----------------------------------------------
-
-/// What a pin can do for a channel, as a bit mask. Wire values.
-namespace pin_function {
-inline constexpr uint8_t kMotorPwm = 0x01;
-inline constexpr uint8_t kMotorDir = 0x02;
-inline constexpr uint8_t kEncoderA = 0x04;
-inline constexpr uint8_t kEncoderB = 0x08;
-inline constexpr uint8_t kServoPwm = 0x10;
-inline constexpr uint8_t kAll = 0x1F;
-} // namespace pin_function
-
-/// The peripheral a capability uses. Wire values; 0 is not a kind.
-enum class PeripheralKind : uint8_t {
-    Gpio = 1,  ///< a plain output (motor DIR)
-    Timer = 2, ///< an STM32 timer channel
-    Mcpwm = 3, ///< an ESP32 MCPWM operator
-    Pcnt = 4,  ///< an ESP32 pulse counter unit
-    Ledc = 5,  ///< an ESP32 LEDC channel
-};
-
-constexpr bool isPeripheralKind(uint8_t value) { return value >= 1U && value <= 5U; }
-
-/// `unit` or `channel` value meaning "any": the peripheral is routed through a
-/// pin matrix (ESP32), so the aux picks a free one at CONFIGURE.
-inline constexpr uint8_t kAnyUnit = 0xFF;
 
 } // namespace drivelink::protocol::aux_link

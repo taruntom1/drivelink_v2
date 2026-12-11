@@ -1563,7 +1563,7 @@ def scenario_S_aux_layout(ctx):
         pid = run('add', cascade, 'aux_pid', 0)['instance']
         items = {item['name']: item['id'] for item in run('items', cascade)}
         prefix = f'{cascade}:{pid}'
-        pins = dict(node=(link << 8) | node, pwm_pin=1, dir_pin=2, pin_a=3, pin_b=4)
+        pins = dict(node=(link << 8) | node, pwm_pin=1, dir_pin=2, pin_a=3, pin_b=4, motor_unit=0, encoder_unit=0)
         run('set', f'{link}:{node}:1={(bus_sim << 8) | bus}', f'{servo}:{arm}:14={(link << 8) | node}',
             f'{servo}:{arm}:1=5', *(f'{prefix}:{items[name]}={value}' for name, value in pins.items()))
         run('save')

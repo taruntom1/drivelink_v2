@@ -193,7 +193,8 @@ def type_doc(t: dict) -> str:
             "",
             "## Pin needs",
             "",
-            "What layout validation checks on the board (the descriptor's `pin_needs`, off the wire).",
+            "What the aux node checks against the board reported by HELLO." if any(i.get("aux_pin", False) for i in pins)
+            else "What layout validation checks on the board (the descriptor's `pin_needs`, off the wire).",
             "Pins of one group share one peripheral unit, which the unit param names.",
             "",
             "| Param | Function | Group | Unit param |",

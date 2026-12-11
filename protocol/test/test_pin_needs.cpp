@@ -119,10 +119,18 @@ TEST_CASE("pin needs: match the descriptors' gpio and unit flags")
                 CHECK(serves);
             }
         }
-        CHECK(t->pin_needs.size() == gpio_params);
+        if (t->remote_pin_needs) {
+            CHECK(gpio_params == 0U);
+            CHECK_FALSE(t->pin_needs.empty());
+        } else {
+            CHECK(t->pin_needs.size() == gpio_params);
+        }
         CHECK(t->pin_needs.size() <= hw::kMaxPinsPerInstance); // one checker instance holds them
         for (const defs::PinNeed &p : t->pin_needs) {
             CAPTURE(p.param_id);
+            const auto *pin = defs::findItem(*t, p.param_id);
+            REQUIRE(pin != nullptr);
+            CHECK(defs::hasFlag(*pin, defs::ItemFlag::Gpio) == !t->remote_pin_needs);
             if (p.unit_param_id != defs::kNoParam) {
                 const defs::ItemDesc *unit = defs::findItem(*t, p.unit_param_id);
                 REQUIRE(unit != nullptr);

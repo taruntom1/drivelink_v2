@@ -1,60 +1,88 @@
 #pragma once
 
-/// Two test boards shaped like the real targets: "stm" with fixed timer
-/// units (an STM32 on SPI), "esp" with pools behind "any" units (an ESP32-S3
-/// on I2C with two address straps).
-
 #include <array>
 #include <cstdint>
 #include <initializer_list>
 
-#include "drivelink/aux_common/board.hpp"
+#include "drivelink/aux_common/configure_check.hpp"
 
 namespace aux_test {
 
 using namespace drivelink::aux_common;
 namespace link = drivelink::protocol::aux_link;
-namespace fn = link::pin_function;
+namespace hw = drivelink::hwcaps;
 
-constexpr link::Capability cap(uint8_t functions, link::PeripheralKind kind, uint8_t unit, uint8_t channel)
-{
-    return {functions, kind, unit, channel};
-}
+/// Fixed timer mappings used by the native STM32 fixture.
+template <uint8_t Unit, uint8_t Channel>
+inline constexpr std::array kTimerPin{
+    hw::PinAltFunc{hw::PinFunction::MotorPwm, hw::PeripheralKind::Timer, Unit, Channel},
+    hw::PinAltFunc{hw::PinFunction::ServoPwm, hw::PeripheralKind::Timer, Unit, Channel},
+    hw::PinAltFunc{hw::PinFunction::EncoderA, hw::PeripheralKind::Timer, Unit, Channel},
+    hw::PinAltFunc{hw::PinFunction::EncoderB, hw::PeripheralKind::Timer, Unit, Channel},
+};
 
-constexpr link::PinEntry pin(uint8_t code, uint8_t flags, std::initializer_list<link::Capability> caps)
-{
-    link::PinEntry entry{};
-    entry.code = code;
-    entry.flags = flags;
-    for (const link::Capability &c : caps) {
-        entry.capabilities[entry.capability_count++] = c;
-    }
-    return entry;
-}
-
-constexpr uint8_t kPwm = fn::kMotorPwm | fn::kServoPwm;
-constexpr auto kTimer = link::PeripheralKind::Timer;
-constexpr auto kGpio = link::PeripheralKind::Gpio;
-constexpr auto kAny = link::kAnyUnit;
-
-// STM32-like: PA0/PA1 TIM2 ch1/ch2 (PWM or encoder), PA2 TIM2 ch3 (PWM),
-// PA6/PA7 TIM3 ch1/ch2, PA8/PA9 TIM1 ch1/ch2, PA15 TIM2 ch1 unsafe at reset,
-// PB0/PB1 DIR, PA10 TIM1 ch1 too (an alternative pin for that channel).
 inline constexpr std::array kStmPins{
-    pin(0x00, 0, {cap(kPwm | fn::kEncoderA, kTimer, 2, 1)}),
-    pin(0x01, 0, {cap(kPwm | fn::kEncoderB, kTimer, 2, 2)}),
-    pin(0x02, 0, {cap(kPwm, kTimer, 2, 3)}),
-    pin(0x06, 0, {cap(kPwm | fn::kEncoderA, kTimer, 3, 1)}),
-    pin(0x07, 0, {cap(kPwm | fn::kEncoderB, kTimer, 3, 2)}),
-    pin(0x08, 0, {cap(kPwm, kTimer, 1, 1)}),
-    pin(0x09, 0, {cap(kPwm, kTimer, 1, 2)}),
-    pin(0x0A, 0, {cap(kPwm, kTimer, 1, 1)}),
-    pin(0x0F, link::pin_flag::kUnsafeAtReset,
-        {cap(fn::kMotorPwm | fn::kEncoderA, kTimer, 2, 1), cap(fn::kMotorDir, kGpio, kAny, kAny)}),
-    pin(0x10, 0, {cap(fn::kMotorDir, kGpio, kAny, kAny)}),
-    pin(0x11, 0, {cap(fn::kMotorDir, kGpio, kAny, kAny)}),
+    hw::PinDesc{0x00, "PA0", 0, kTimerPin<2, 1>}, hw::PinDesc{0x01, "PA1", 0, kTimerPin<2, 2>},
+    hw::PinDesc{0x02, "PA2", 0, kTimerPin<2, 3>}, hw::PinDesc{0x06, "PA6", 0, kTimerPin<3, 1>},
+    hw::PinDesc{0x07, "PA7", 0, kTimerPin<3, 2>}, hw::PinDesc{0x08, "PA8", 0, kTimerPin<1, 1>},
+    hw::PinDesc{0x09, "PA9", 0, kTimerPin<1, 2>}, hw::PinDesc{0x0A, "PA10", 0, kTimerPin<1, 1>},
+    hw::PinDesc{0x0F, "PA15", hw::pin_flag::kUnsafeAtReset, kTimerPin<2, 1>},
+    hw::PinDesc{0x10}, hw::PinDesc{0x11},
+    hw::PinDesc{0x1C, "", hw::pin_flag::kReserved}, hw::PinDesc{0x1D, "", hw::pin_flag::kReserved},
+    hw::PinDesc{0x1E, "", hw::pin_flag::kReserved}, hw::PinDesc{0x1F, "", hw::pin_flag::kReserved},
+    hw::PinDesc{0x20, "", hw::pin_flag::kReserved}, hw::PinDesc{0x30, "", hw::pin_flag::kReserved},
+    hw::PinDesc{0x31, "", hw::pin_flag::kReserved},
 };
 inline constexpr std::array<uint8_t, 4> kStmTransport{0x1C, 0x1D, 0x1E, 0x1F};
+inline constexpr hw::Mcu kStmMcu{.kind = hw::McuKind::Stm32f411, .pins = kStmPins};
+inline constexpr hw::Board kStmBoard{.id = static_cast<hw::BoardId>(0xF001), .mcu = &kStmMcu,
+                                     .link_transport = hw::LinkTransport::SpiSlave, .hash = 0x11112222};
+
+inline constexpr std::array<uint8_t, 2> kEspTransport{50, 51};
+inline constexpr std::array<uint8_t, 2> kEspStraps{54, 55};
+inline constexpr std::array kEspPins = [] {
+    std::array<hw::PinDesc, 55> pins{};
+    for (uint8_t pin = 1; pin <= 48; ++pin) {
+        pins[pin - 1U] = {pin, "", pin == 7 || pin == 48 ? hw::pin_flag::kUnsafeAtReset : hw::pin_flag::kNone};
+    }
+    for (uint8_t pin = 50; pin <= 56; ++pin) {
+        pins[pin - 2U] = {pin, "", hw::pin_flag::kReserved};
+    }
+    return pins;
+}();
+inline constexpr std::array kEspPools{
+    hw::PeripheralPool{hw::PeripheralKind::Mcpwm, 0, 6},
+    hw::PeripheralPool{hw::PeripheralKind::Ledc, 0, 8, 0, 4},
+    hw::PeripheralPool{hw::PeripheralKind::Pcnt, 0, 4},
+};
+inline constexpr hw::Mcu kEspMcu{
+    .kind = hw::McuKind::Esp32s3, .gpio_matrix = true, .pins = kEspPins, .pools = kEspPools};
+inline constexpr hw::Board kEspI2cBoard{.id = static_cast<hw::BoardId>(0xF002), .mcu = &kEspMcu,
+                                       .link_transport = hw::LinkTransport::I2cSlave, .hash = 0x22223333};
+inline constexpr hw::Board kEspSpiBoard{.id = static_cast<hw::BoardId>(0xF003), .mcu = &kEspMcu,
+                                       .link_transport = hw::LinkTransport::SpiSlave, .hash = 0x22224444};
+
+inline constexpr auto kLargePins = [] {
+    auto pins = kEspPins;
+    pins[6].flags = hw::pin_flag::kNone;
+    return pins;
+}();
+inline constexpr hw::Mcu kLargeMcu{
+    .kind = hw::McuKind::Esp32s3, .gpio_matrix = true, .pins = kLargePins, .pools = kEspPools};
+inline constexpr hw::Board kLargeSpiBoard{.id = static_cast<hw::BoardId>(0xF004), .mcu = &kLargeMcu,
+                                         .link_transport = hw::LinkTransport::SpiSlave, .hash = 0x33334444};
+inline constexpr hw::Board kLargeI2cBoard{.id = static_cast<hw::BoardId>(0xF005), .mcu = &kLargeMcu,
+                                         .link_transport = hw::LinkTransport::I2cSlave, .hash = 0x33335555};
+
+inline const hw::Board *findTestBoard(hw::BoardId id)
+{
+    for (const hw::Board *board : {&kStmBoard, &kEspI2cBoard, &kEspSpiBoard}) {
+        if (board->id == id) {
+            return board;
+        }
+    }
+    return nullptr;
+}
 
 inline Board stmBoard()
 {
@@ -63,71 +91,65 @@ inline Board stmBoard()
     b.node_id_base = 2;
     b.transport_pins = kStmTransport;
     b.driver_enable_pin = 0x20;
-    b.pins = kStmPins;
+    b.hardware = &kStmBoard;
     b.max_channels = 8;
     b.limits = {1000, 40000, 40, 400, 1000, 125, 1000};
     return b;
 }
 
-// ESP32-like: GPIO 1..7 can each be MCPWM (motor), LEDC (servo), PCNT
-// (encoder) or DIR; GPIO 7 is unsafe at reset. 3 MCPWM, 4 LEDC on 2 timers,
-// 2 PCNT units.
-constexpr link::PinEntry espPin(uint8_t code, uint8_t flags = 0)
-{
-    return pin(code, flags,
-               {cap(fn::kMotorPwm, link::PeripheralKind::Mcpwm, kAny, kAny),
-                cap(fn::kServoPwm, link::PeripheralKind::Ledc, kAny, kAny),
-                cap(fn::kEncoderA | fn::kEncoderB, link::PeripheralKind::Pcnt, kAny, kAny),
-                cap(fn::kMotorDir, kGpio, kAny, kAny)});
-}
-
-inline constexpr std::array kEspPins{espPin(1), espPin(2), espPin(3), espPin(4),
-                                     espPin(5), espPin(6), espPin(7, link::pin_flag::kUnsafeAtReset)};
-inline constexpr std::array<uint8_t, 2> kEspTransport{8, 9};
-inline constexpr std::array<uint8_t, 2> kEspStraps{40, 41};
-inline constexpr std::array kEspPools{
-    PeripheralPool{link::PeripheralKind::Mcpwm, 3, 0},
-    PeripheralPool{link::PeripheralKind::Ledc, 4, 2},
-    PeripheralPool{link::PeripheralKind::Pcnt, 2, 0},
-};
-
-inline Board espBoard()
+inline Board espBoard(link::Transport transport = link::Transport::I2c)
 {
     Board b;
-    b.transport = link::Transport::I2c;
-    b.node_id_base = 0x20;
-    b.strap_pins = kEspStraps;
+    b.transport = transport;
+    b.node_id_base = transport == link::Transport::Spi ? 1 : 0x20;
+    if (transport == link::Transport::I2c) {
+        b.strap_pins = kEspStraps;
+    }
     b.transport_pins = kEspTransport;
-    b.driver_enable_pin = 10;
-    b.pins = kEspPins;
-    b.pools = kEspPools;
+    b.driver_enable_pin = 56;
+    b.hardware = transport == link::Transport::I2c ? &kEspI2cBoard : &kEspSpiBoard;
     b.max_channels = 16;
     b.limits = {1000, 40000, 40, 400, 1000, 125, 1000};
     return b;
 }
 
-inline link::ChannelConfig motor(uint8_t pwm, uint8_t dir, uint32_t freq = 20000)
+inline Board largeBoard(link::Transport transport)
+{
+    Board board = espBoard(transport);
+    board.node_id_base = transport == link::Transport::Spi ? 1 : 0x28;
+    board.hardware = transport == link::Transport::Spi ? &kLargeSpiBoard : &kLargeI2cBoard;
+    return board;
+}
+
+inline link::ConfigureResponse checkConfigure(const Board &board, const link::ConfigureRequest &request, Plan &plan)
+{
+    hw::LayoutChecker checker;
+    return drivelink::aux_common::checkConfigure(board, request, plan, checker);
+}
+
+inline link::ChannelConfig motor(uint8_t pwm, uint8_t dir, uint32_t freq = 20000, uint8_t unit = 0)
 {
     link::ChannelConfig c;
     c.cls = link::ChannelClass::Motor;
-    c.motor = {pwm, dir, freq};
+    c.motor = {pwm, dir, freq, unit};
     return c;
 }
 
-inline link::ChannelConfig encoder(uint8_t a, uint8_t b, uint16_t glitch_ns = 0)
+inline link::ChannelConfig encoder(uint8_t a, uint8_t b, uint16_t glitch_ns = 0, uint8_t unit = 0)
 {
     link::ChannelConfig c;
     c.cls = link::ChannelClass::Encoder;
-    c.encoder = {a, b, false, glitch_ns};
+    c.encoder = {a, b, false, glitch_ns, unit};
     return c;
 }
 
 inline link::ChannelConfig closedLoop(uint8_t pwm, uint8_t dir, uint8_t a, uint8_t b, uint16_t hz = 1000,
-                                     link::Telemetry telemetry = link::Telemetry::Basic)
+                                     link::Telemetry telemetry = link::Telemetry::Basic, uint8_t motor_unit = 0,
+                                     uint8_t encoder_unit = 0)
 {
-    auto c = motor(pwm, dir);
+    auto c = motor(pwm, dir, 20000, motor_unit);
     c.cls = link::ChannelClass::ClosedLoop;
-    c.encoder = {a, b, false, 0};
+    c.encoder = {a, b, false, 0, encoder_unit};
     c.control_hz = hz;
     c.telemetry = telemetry;
     return c;
@@ -147,11 +169,11 @@ inline link::ClosedLoopParams closedLoopParams(uint16_t epoch = 1, uint8_t chann
     return p;
 }
 
-inline link::ChannelConfig servo(uint8_t pwm, uint16_t freq = 50)
+inline link::ChannelConfig servo(uint8_t pwm, uint16_t freq = 50, uint8_t unit = 0, uint8_t timer = 0)
 {
     link::ChannelConfig c;
     c.cls = link::ChannelClass::Servo;
-    c.servo = {pwm, freq};
+    c.servo = {pwm, freq, unit, timer};
     return c;
 }
 

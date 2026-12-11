@@ -16,7 +16,7 @@ namespace drivelink::protocol::defs::feedback_aux_quadrature {
 /// Module type id of feedback.aux_quadrature.
 inline constexpr uint8_t kTypeId = 0x25;
 
-/// param pin_a: The aux's encoder channel A pin, as the aux numbers it. 255 is unset. The aux checks it at CONFIGURE (ConfigRejected).
+/// param pin_a: The aux's encoder channel A pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO.
 inline constexpr uint16_t kPinA = 0x0001;
 /// param pin_b: The aux's encoder channel B pin. 255 is unset.
 inline constexpr uint16_t kPinB = 0x0002;
@@ -34,6 +34,8 @@ inline constexpr uint16_t kInvert = 0x0007;
 inline constexpr uint16_t kGlitchNs = 0x0008;
 /// param node: The link.aux node of the aux that counts the encoder. Required.
 inline constexpr uint16_t kNode = 0x0009;
+/// param unit
+inline constexpr uint16_t kUnit = 0x000A;
 /// signal count: The count, continued across an aux reset (motion during the reset is lost).
 inline constexpr uint16_t kCount = 0x0102;
 /// signal velocity
@@ -42,9 +44,13 @@ inline constexpr uint16_t kVelocity = 0x0100;
 inline constexpr uint16_t kPosition = 0x0101;
 
 namespace detail {
+inline constexpr std::array<PinNeed, 2> kPinNeeds{{
+    {0x0001U, PinFunction::EncoderA, 1U, 0x000AU, kNoParam}, // pin_a
+    {0x0002U, PinFunction::EncoderB, 1U, 0x000AU, kNoParam}, // pin_b
+}};
 } // namespace detail
 
-inline constexpr std::array<ItemDesc, 12> kItems{{
+inline constexpr std::array<ItemDesc, 13> kItems{{
     ItemDesc{
         .id = 0x0001,
         .kind = ItemKind::Param,
@@ -52,7 +58,7 @@ inline constexpr std::array<ItemDesc, 12> kItems{{
         .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist),
         .name = "pin_a",
         .unit = "",
-        .description = "The aux's encoder channel A pin, as the aux numbers it. 255 is unset. The aux checks it at CONFIGURE (ConfigRejected).",
+        .description = "The aux's encoder channel A pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO.",
         .min_bits = 0x00000000,
         .max_bits = 0x00000000,
         .default_bits = 0x000000FF,
@@ -226,6 +232,26 @@ inline constexpr std::array<ItemDesc, 12> kItems{{
         .blob = BlobDir::None,
     },
     ItemDesc{
+        .id = 0x000A,
+        .kind = ItemKind::Param,
+        .type = ValueType::U8,
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "unit",
+        .unit = "",
+        .description = "",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
+    ItemDesc{
         .id = 0x0102,
         .kind = ItemKind::Signal,
         .type = ValueType::I32,
@@ -293,6 +319,8 @@ inline constexpr TypeDesc kDesc{
     .loops = loopMask(LoopClass::Realtime),
     .items = kItems,
     .emergency_stop = false,
+    .pin_needs = detail::kPinNeeds,
+    .remote_pin_needs = true,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of feedback.aux_quadrature share an id");

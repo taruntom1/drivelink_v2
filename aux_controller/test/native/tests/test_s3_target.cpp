@@ -62,60 +62,26 @@ TEST_CASE("S3 control one-shot follows the earliest deadline and retries failed 
 
 namespace {
 
-/// `s` against aux_common's checks, the S3 devkit's module pins and its
-/// generated hwcaps board `hb` (hwcaps/defs/boards/, which replaces the board
-/// file in M4b2): the same pin table, flags, transport, strap and enable pins.
 void checkS3Board(const S3Board &s, const hw::Board &hb, hw::LinkTransport transport)
 {
     CAPTURE(s.name);
     const Board &b = s.board;
-    const hw::Board &main = hw::kBoardEsp32s3Devkit;
     CHECK(checkBoard(b) == BoardError::None);
+    CHECK(b.hardware == &hb);
     CHECK(hb.link_transport == transport);
-    // Every pin the board names is a module pin of the S3 devkit, and the
-    // hwcaps board's module pins are exactly the pin table.
-    size_t module_pins = 0;
-    for (const hw::PinDesc &p : hb.mcu->pins) {
-        module_pins += hw::isModulePinAllowed(hb, p.code) ? 1U : 0U;
+    for (uint8_t pin : {0, 3, 45, 46}) {
+        CHECK((hw::pinFlags(hb, pin) & hw::pin_flag::kUnsafeAtReset) != 0U);
     }
-    CHECK(module_pins == b.pins.size());
-    for (const link::PinEntry &p : b.pins) {
-        CAPTURE(p.code);
-        CHECK(hw::isModulePinAllowed(main, p.code));
-        CHECK(hw::isModulePinAllowed(hb, p.code));
-        CHECK(p.code != 38); // RGB LED on some devkits
-        CHECK(p.code != 48);
-        const bool strapping = p.code == 0 || p.code == 3 || p.code == 45 || p.code == 46;
-        CHECK(((p.flags & link::pin_flag::kUnsafeAtReset) != 0) == strapping);
-        CHECK(((hw::pinFlags(hb, p.code) & hw::pin_flag::kUnsafeAtReset) != 0) == strapping);
+    for (uint8_t pin : {4, 5, 10, 11, 12, 13, 14, 15, 16, 38, 48}) {
+        CHECK_FALSE(hw::isModulePinAllowed(hb, pin));
     }
-    for (uint8_t pin : b.transport_pins) {
-        CAPTURE(pin);
-        CHECK(hw::isModulePinAllowed(main, pin));
-        CHECK((hw::pinFlags(hb, pin) & hw::pin_flag::kLinkOnly) != 0U);
-    }
-    for (uint8_t pin : b.strap_pins) {
-        CHECK(hw::isModulePinAllowed(main, pin));
-        CHECK((hw::pinFlags(hb, pin) & hw::pin_flag::kReserved) != 0U);
-    }
-    CHECK(hw::isModulePinAllowed(main, b.driver_enable_pin));
-    CHECK((hw::pinFlags(hb, b.driver_enable_pin) & hw::pin_flag::kReserved) != 0U);
-    for (uint8_t pin : aux_s3::devkit::kI2cStraps) {
-        CHECK((hw::pinFlags(hb, pin) & hw::pin_flag::kReserved) != 0U);
-    }
-    // Neither bus's pins are offered, so one devkit can sit on both buses.
-    for (uint8_t pin : {aux_s3::devkit::kSpiPins[0], aux_s3::devkit::kSpiPins[1], aux_s3::devkit::kSpiPins[2],
-                        aux_s3::devkit::kSpiPins[3], aux_s3::devkit::kI2cPins[0], aux_s3::devkit::kI2cPins[1]}) {
-        CHECK(findPin(b, pin) == nullptr);
-    }
-    // The pool sizes are those of the firmware HALs the target uses.
-    REQUIRE(findPool(b, link::PeripheralKind::Mcpwm) != nullptr);
-    CHECK(findPool(b, link::PeripheralKind::Mcpwm)->units == 6);
-    REQUIRE(findPool(b, link::PeripheralKind::Ledc) != nullptr);
-    CHECK(findPool(b, link::PeripheralKind::Ledc)->units == 8);
-    CHECK(findPool(b, link::PeripheralKind::Ledc)->frequencies == 4);
-    REQUIRE(findPool(b, link::PeripheralKind::Pcnt) != nullptr);
-    CHECK(findPool(b, link::PeripheralKind::Pcnt)->units == 4);
+    REQUIRE(hw::findPool(*hb.mcu, hw::PeripheralKind::Mcpwm) != nullptr);
+    CHECK(hw::findPool(*hb.mcu, hw::PeripheralKind::Mcpwm)->unit_count == 6);
+    REQUIRE(hw::findPool(*hb.mcu, hw::PeripheralKind::Ledc) != nullptr);
+    CHECK(hw::findPool(*hb.mcu, hw::PeripheralKind::Ledc)->unit_count == 8);
+    CHECK(hw::findPool(*hb.mcu, hw::PeripheralKind::Ledc)->freq_unit_count == 4);
+    REQUIRE(hw::findPool(*hb.mcu, hw::PeripheralKind::Pcnt) != nullptr);
+    CHECK(hw::findPool(*hb.mcu, hw::PeripheralKind::Pcnt)->unit_count == 4);
 }
 
 } // namespace
@@ -129,7 +95,7 @@ TEST_CASE("s3 boards: both devkit boards pass the board checks and match their h
 TEST_CASE("s3 control scheduler: mixed rates stay on their deadlines across clock wrap")
 {
     const S3Board s = aux_s3::devkit::devkitSpi();
-    const auto req = request({closedLoop(1, 2, 6, 7, 1000), closedLoop(8, 9, 17, 18, 125)});
+    const auto req = request({closedLoop(1, 2, 6, 7, 1000), closedLoop(8, 9, 17, 18, 125, link::Telemetry::Basic, 1, 1)});
     Plan plan;
     REQUIRE(checkConfigure(s.board, req, plan).accepted());
     const std::array params{closedLoopParams(), closedLoopParams(1, 1)};
@@ -210,8 +176,8 @@ TEST_CASE("s3 boards: a full devkit configuration fits the pools")
     // Every MCPWM operator at two frequencies, two encoders on the unsafe
     // (strapping) pins, which take inputs, and two servos: 10 channels.
     const auto full = request({
-        motor(1, 2, 25000), motor(6, 7, 25000), motor(8, 9, 20000), motor(17, 18, 20000), motor(21, 39, 25000),
-        motor(40, 41, 25000), encoder(0, 3, 1000), encoder(45, 46, 1000), servo(42, 50), servo(47, 50),
+        motor(1, 2, 25000), motor(6, 7, 25000, 1), motor(8, 9, 20000, 2), motor(17, 18, 20000, 3), motor(21, 39, 25000, 4),
+        motor(40, 41, 25000, 5), encoder(0, 3, 1000), encoder(45, 46, 1000, 1), servo(42, 50), servo(47, 50, 1, 0),
     });
     Plan plan;
     const link::ConfigureResponse r = checkConfigure(s.board, full, plan);
@@ -237,9 +203,9 @@ TEST_CASE("s3 boards: a full devkit configuration fits the pools")
     }
     for (size_t i = 8; i < 10; ++i) {
         take(ledc, plan.channels[i].pins[0].unit);
-        CHECK(plan.channels[i].pins[0].freq_slot < 4U);
+        CHECK(plan.channels[i].pins[0].sub_unit < 4U);
     }
-    CHECK(plan.channels[8].pins[0].freq_slot == plan.channels[9].pins[0].freq_slot); // both 50 Hz
+    CHECK(plan.channels[8].pins[0].sub_unit == plan.channels[9].pins[0].sub_unit); // both 50 Hz
 
     // Outputs on the unsafe pins are refused.
     const auto unsafe = request({motor(0, 3, 25000), servo(45, 50), motor(1, 46, 25000)});
@@ -249,20 +215,23 @@ TEST_CASE("s3 boards: a full devkit configuration fits the pools")
     CHECK(u.results[2] == link::ConfigResult::UnsafePin); // DIR is an output too
 
     // The seventh motor finds no MCPWM operator.
-    const auto motors = request({motor(1, 2), motor(6, 7), motor(8, 9), motor(17, 18), motor(21, 39),
-                                 motor(40, 41), motor(42, 47)});
+    const auto motors = request({motor(1, 2), motor(6, 7, 20000, 1), motor(8, 9, 20000, 2),
+                                 motor(17, 18, 20000, 3), motor(21, 39, 20000, 4),
+                                 motor(40, 41, 20000, 5), motor(42, 47, 20000, 6)});
     const link::ConfigureResponse m = checkConfigure(s.board, motors, plan);
     CHECK(m.results[5] == link::ConfigResult::Ok);
-    CHECK(m.results[6] == link::ConfigResult::PeripheralBusy);
+    CHECK(m.results[6] == link::ConfigResult::OutOfRange);
 
     // Eight servos on four frequencies fit; a ninth finds no LEDC channel.
-    const auto servos = request({servo(1, 50), servo(2, 50), servo(6, 100), servo(7, 100), servo(8, 200),
-                                 servo(9, 200), servo(17, 300), servo(18, 300), servo(21, 50)});
+    const auto servos = request({servo(1, 50), servo(2, 50, 1, 0), servo(6, 100, 2, 1), servo(7, 100, 3, 1),
+                                 servo(8, 200, 4, 2), servo(9, 200, 5, 2), servo(17, 300, 6, 3),
+                                 servo(18, 300, 7, 3), servo(21, 50, 8, 0)});
     const link::ConfigureResponse sv = checkConfigure(s.board, servos, plan);
     CHECK(sv.results[7] == link::ConfigResult::Ok);
-    CHECK(sv.results[8] == link::ConfigResult::PeripheralBusy);
+    CHECK(sv.results[8] == link::ConfigResult::OutOfRange);
     // A fifth frequency finds no LEDC timer.
-    const auto freqs = request({servo(1, 50), servo(2, 100), servo(6, 200), servo(7, 300), servo(8, 333)});
+    const auto freqs = request({servo(1, 50), servo(2, 100, 1, 1), servo(6, 200, 2, 2),
+                                servo(7, 300, 3, 3), servo(8, 333, 4, 3)});
     const link::ConfigureResponse fq = checkConfigure(s.board, freqs, plan);
     CHECK(fq.results[3] == link::ConfigResult::Ok);
     CHECK(fq.results[4] == link::ConfigResult::FrequencyConflict);
@@ -274,13 +243,14 @@ TEST_CASE("s3 boards: a full devkit configuration fits the pools")
     const auto bus_pin = request({motor(10, 2, 25000)});
     CHECK(checkConfigure(s.board, bus_pin, plan).results[0] == link::ConfigResult::PinConflict);
     const auto other_bus_pin = request({motor(4, 2, 25000)});
-    CHECK(checkConfigure(s.board, other_bus_pin, plan).results[0] == link::ConfigResult::NoSuchPin);
+    CHECK(checkConfigure(s.board, other_bus_pin, plan).results[0] == link::ConfigResult::PinConflict);
 
     // The fifth encoder finds no PCNT unit.
-    const auto encoders = request({encoder(1, 2), encoder(6, 7), encoder(8, 9), encoder(17, 18), encoder(21, 39)});
+    const auto encoders = request({encoder(1, 2), encoder(6, 7, 0, 1), encoder(8, 9, 0, 2),
+                                   encoder(17, 18, 0, 3), encoder(21, 39, 0, 4)});
     const link::ConfigureResponse e = checkConfigure(s.board, encoders, plan);
     CHECK(e.results[3] == link::ConfigResult::Ok);
-    CHECK(e.results[4] == link::ConfigResult::PeripheralBusy);
+    CHECK(e.results[4] == link::ConfigResult::OutOfRange);
 }
 
 TEST_CASE("s3 HAL: servo pulses in LEDC ticks and motor magnitudes as speeds")

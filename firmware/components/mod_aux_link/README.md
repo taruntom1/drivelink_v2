@@ -54,7 +54,7 @@ It opts in to the core's end-of-tick hook, so in each tick of that loop:
 
 Everything is bounded and allocation-free during a tick. The engine owns
 the decoded HELLO, the CONFIGURE request and the mailbox endpoint. Its
-allocation is included in the node's RAM allowance when the layout starts.
+allocation, including the hardware checker workspace, is counted when the layout starts.
 
 ## The session
 
@@ -75,6 +75,10 @@ allocation is included in the node's RAM allowance when the layout starts.
 - **No channels.** A node that no aux instance uses (5a, or a layout without
   aux types) skips CONFIGURE and START: it runs cyclic on the empty image
   after HELLO.
+- **Board identity.** Before CONFIGURE, the node looks up the board ID from
+  HELLO, checks its table hash and validates its channels as one node's layout.
+  An unknown ID or hash mismatch raises `BoardMismatch`. Empty cyclic
+  exchanges continue for diagnostics, with ARM blocked if channels are requested.
 - **Restarts.** A new aux session id (an aux reboot, the `AuxReset` record;
   during a hold the hold runs out first), and, while running, an empty or
   unconfigured reply after a good one in the new epoch or no good reply for
@@ -130,8 +134,8 @@ are the shared logic of `actuator.pwm_dir`, `feedback.quadrature` and
 aux backend on one channel of the node their `node` ref names. They have their
 twins' items with the same ids and names (so `controller.cascade_pid`, ROS
 joints and the Tune page find them alike), plus `node`; their pin params are
-plain u8 in the aux's own numbering (its HELLO), 255 unset, checked by the aux
-at CONFIGURE, not by DriveLink's board pin check. The motor and encoder are
+plain u8 in the aux board's numbering, with 255 for unset. The node checks
+them and their explicit units against the board reported by HELLO. The motor and encoder are
 `realtime: required`, so their node's bus must be real-time; the servo runs on
 any.
 

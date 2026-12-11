@@ -20,3 +20,5 @@ items:
   - {id: 266, kind: signal, name: program, type: enum, values: {app: 0, bootloader: 1, unknown: 255}, description: "What the aux runs, from HELLO."}
   - {id: 267, kind: signal, name: reset_count, type: u32, description: "Aux resets DriveLink saw: changes of the aux's session id."}
   - {id: 268, kind: signal, name: last_refusal, type: u16, description: "The last refusal from the aux: kind << 8 | reason. Kind 1 REJECTED (reason 1 malformed, 2 wrong state), 2 a CONFIGURE channel result (the first channel not Ok), 3 a START result, 4 UNSUPPORTED; 0 none."}
+  - {id: 269, kind: signal, name: board_id, type: u16, description: "The board ID from the last valid HELLO."}
+  - {id: 270, kind: signal, name: hwcaps_hash, type: u32, description: "The board table CRC-32 from the last valid HELLO."}

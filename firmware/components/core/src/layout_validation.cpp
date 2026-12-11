@@ -84,6 +84,15 @@ Status checkHardware(const LayoutEntry &e, uint8_t caller, const ValidationConfi
             }
         }
     }
+    if (e.desc->remote_pin_needs) {
+        for (const defs::PinNeed &need : e.desc->pin_needs) {
+            if (e.values[index(need.param_id)] != hw::kNoPin && need.unit_param_id != defs::kNoParam &&
+                e.values[index(need.unit_param_id)] == hw::kNoUnit) {
+                return invalid(Detail::UnitRequired);
+            }
+        }
+        return Status::success(); // link.aux checks these on its peer's hardware table.
+    }
     std::array<hw::PinClaimRequest, hw::kMaxPinsPerInstance> claims{};
     const size_t n = hw::claimsFor(e.desc->pin_needs, e.desc->frequency_param_id,
                                    [&](uint16_t id) { return e.values[index(id)]; }, claims);

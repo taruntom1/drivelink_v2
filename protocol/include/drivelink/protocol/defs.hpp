@@ -160,6 +160,7 @@ struct TypeDesc {
     /// The param that sets the type's PWM frequency, or `kNoParam`.
     /// Firmware-internal like `pin_needs`.
     uint16_t frequency_param_id = kNoParam;
+    bool remote_pin_needs = false; ///< Checked on the board reported by link.aux.
 };
 
 // -- helpers -------------------------------------------------------------------
