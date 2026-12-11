@@ -204,6 +204,17 @@ the [definitions](../../docs/protocol/definitions.md), the
 [hwcaps README](../../hwcaps/README.md) and the
 [phase checklist](phase-m4b1.md).
 
+**M4b2 (aux link v3 and explicit units).** Both peers exchange the
+generated board ID and CRC-32 in HELLO and require explicit units in
+CONFIGURE. The main and aux validate with `hwcaps`; the main scopes each
+claim to the node that owns it. An unverified identity allows empty
+diagnostic exchanges. Attached channels stay unavailable, with ARM
+blocked. Both S3 aux variants built, and the main passed bare-bench, UART
+and ROM loader checks. The disarmed two-devkit smoke moves to M4 promote
+because COM5 was absent. See the [wire contract](../../docs/protocol/aux-link.md),
+[aux common README](../../aux_controller/common/README.md) and
+[phase checklist](phase-m4b2.md).
+
 ## Notes for later phases
 
 - **All phases.** Nothing in the repo may be named `aux`, with or without

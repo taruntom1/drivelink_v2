@@ -472,6 +472,11 @@ timing evidence.
 
 ## Board state
 
+On 2026-12-11, M4b2 left the main S3 on COM3 with normal core v13 firmware
+`0.3.2+g89fda5e` (build `3cea0ddee64d97f07`) and the original saved
+1,000/100 Hz loops-only layout, disarmed. COM4 provided the console. COM5
+was absent. The [hardware log](hardware-log.md) records the three main S3 runs.
+
 On 2026-12-11, M4b1 left the main S3 on COM3 with normal core v13 firmware
 `0.3.2+gd84cd7a` (build `c94be4495398ae25`; the uncommitted changes were
 plans and the guide only) and the original saved layout, disarmed, with
