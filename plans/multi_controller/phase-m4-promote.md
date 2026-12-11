@@ -1,6 +1,7 @@
 # M4 promotion
 
-Next: Open the draft sync PR into multi_controller-v13.
+Next: Wait for a maintainer to merge the [sync PR #238](https://github.com/drivelinkorg/drivelink_v2/pull/238) with a
+merge commit, then verify ancestry and open the promotion PR.
 
 - [x] Prepare a merge of main into multi_controller-v13 with both branch
   histories. Keep the M4 and M6 handoffs and hardware log entries. Keep
@@ -11,7 +12,7 @@ Next: Open the draft sync PR into multi_controller-v13.
   (D-103). Repeat affected cases if equivalence cannot be shown.
 - [x] Run quick, fw-s3, fw-s3-hil-app, fw-nolog, fw-s3-package, aux-s3
   and fw-h723 locally. Record the results and outstanding bench cases.
-- [ ] Open the sync PR into multi_controller-v13. A maintainer merges it
+- [x] Open the sync PR into multi_controller-v13. A maintainer merges it
   with a merge commit to preserve main ancestry.
 - [ ] Verify that the current main is an ancestor of multi_controller-v13.
   Open the promotion PR into main with ci:full. Every selected CI job
