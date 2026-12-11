@@ -23,3 +23,191 @@ sources:
   - src: mcu/IP/GPIO-STM32F411_gpio_v1_0_Modes.xml
     dst: mcu/IP/GPIO-STM32F411_gpio_v1_0_Modes.xml
     sha256: ac1753a62670b4b27dfb1b9b7d8c3106d5e7926066e2f1cc6e8385178b28c34b
+- name: cmsis_core
+  upstream: https://github.com/STMicroelectronics/cmsis-core
+  ref: v5.9.0_20250520
+  commit: b7487de1303e2eb77c402432e368691e9dcfb5f0
+  license: Apache-2.0
+  license_file: LICENSE.md
+  raw_url_template: https://raw.githubusercontent.com/STMicroelectronics/cmsis-core/{commit}/{src}
+  files:
+  - src: LICENSE.md
+    dst: LICENSE.md
+    sha256: b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1
+  - src: Include/cachel1_armv7.h
+    dst: Include/cachel1_armv7.h
+    sha256: b211a8bbcfd62c9f0b3b3f1674927c9b58a0d95b02e449a0866ad2c99cb64232
+  - src: Include/cmsis_compiler.h
+    dst: Include/cmsis_compiler.h
+    sha256: b51963d271c1571ca3463654c76aa7ea50c4eac5d0a2710df10414ac64d9e0f8
+  - src: Include/cmsis_gcc.h
+    dst: Include/cmsis_gcc.h
+    sha256: 43bfd1fe69fbbc2ca70aaf7d43cc3e20f16e0c7f66e1bdef9b51af6dc14b2617
+  - src: Include/cmsis_version.h
+    dst: Include/cmsis_version.h
+    sha256: 184c19fd3ee73632edf35a0b4d49cd48be75fbf49e6ccb19d9db05fa83bea4b3
+  - src: Include/core_cm4.h
+    dst: Include/core_cm4.h
+    sha256: f5b63d52dd1557b15ca414cb59c264f595a7b5669db2a5878dffe22f4caedc8c
+  - src: Include/core_cm7.h
+    dst: Include/core_cm7.h
+    sha256: e974d0a91752487d0154457cd422c37667328e9ddb7ba4fa2fed479a63577f63
+  - src: Include/mpu_armv7.h
+    dst: Include/mpu_armv7.h
+    sha256: 29206b52ee02290ed6f5a5415ebd4187de802cf176d9b3cb844390d8e5571372
+- name: cmsis_device_h7
+  upstream: https://github.com/STMicroelectronics/cmsis-device-h7
+  ref: v1.10.8
+  commit: 277b283ad9ab79ea85ee42920e371b019d7defb0
+  license: Apache-2.0
+  license_file: LICENSE.md
+  raw_url_template: https://raw.githubusercontent.com/STMicroelectronics/cmsis-device-h7/{commit}/{src}
+  files:
+  - src: LICENSE.md
+    dst: LICENSE.md
+    sha256: 053a83960032ab6bbd2231a3b6300bde3b4e526dcf11a61394907c0bdaacd713
+  - src: Include/stm32h7xx.h
+    dst: Include/stm32h7xx.h
+    sha256: 7e020d255ea1bacb4c347f907bad694561e1df9af14384146aa356e021728b07
+  - src: Include/stm32h723xx.h
+    dst: Include/stm32h723xx.h
+    sha256: 2b240621f151e5c10b04d5cc62dbc5e4c44d388ad90dee8ad29e46fe33876e54
+  - src: Include/system_stm32h7xx.h
+    dst: Include/system_stm32h7xx.h
+    sha256: e77e7dfe5ff780928c28cf37576135050e5af7bf31776400ac700e8b917d24be
+  - src: Source/Templates/system_stm32h7xx.c
+    dst: Source/Templates/system_stm32h7xx.c
+    sha256: 29459e922f8c9e99fbee1008c09d5242fcd5ac4ceff4125b0133a73fc5731302
+  - src: Source/Templates/gcc/startup_stm32h723xx.s
+    dst: Source/Templates/gcc/startup_stm32h723xx.s
+    sha256: 0ffb354f56e04ae8735835c95231fef4f773cb5ba2dd2329546cb999434a0106
+- name: stm32h7xx_hal_driver
+  upstream: https://github.com/STMicroelectronics/stm32h7xx-hal-driver
+  ref: v1.11.7
+  commit: 65e5c7e40456f4d76d79f972738a16cb3a17762c
+  license: BSD-3-Clause
+  license_file: LICENSE.md
+  raw_url_template: https://raw.githubusercontent.com/STMicroelectronics/stm32h7xx-hal-driver/{commit}/{src}
+  files:
+  - src: LICENSE.md
+    dst: LICENSE.md
+    sha256: 1a0c3a2cf55d2d808048d452c6598d441f89890d62d0890147459ec6db61037a
+  - src: Inc/stm32h7xx_ll_bus.h
+    dst: Inc/stm32h7xx_ll_bus.h
+    sha256: 0eb42ffbba51192ec0efd6463759a5fda060637ff4d694274df16b4763c882a5
+  - src: Inc/stm32h7xx_ll_cortex.h
+    dst: Inc/stm32h7xx_ll_cortex.h
+    sha256: e6781bfcc812a315006a5ea9ed0f0eb7db19beb095bce5136c345e0af4caed1c
+  - src: Inc/stm32h7xx_ll_gpio.h
+    dst: Inc/stm32h7xx_ll_gpio.h
+    sha256: 3a84cb663d59954ce2a057ee58793890579b4ef15af37c8f043190b0a82c9093
+  - src: Inc/stm32h7xx_ll_iwdg.h
+    dst: Inc/stm32h7xx_ll_iwdg.h
+    sha256: dd5c8116767550492595983a08f870d9db95181c31ec7d149e3923d274dd6768
+  - src: Inc/stm32h7xx_ll_pwr.h
+    dst: Inc/stm32h7xx_ll_pwr.h
+    sha256: fd20ad8efbceb8ad7169e92a365385759fc1331157a94399d9e8328e32c8a564
+  - src: Inc/stm32h7xx_ll_rcc.h
+    dst: Inc/stm32h7xx_ll_rcc.h
+    sha256: 6982e6ac4541ad1badada536daee3c9c9703342d45a9e83c2656afa0a0871693
+  - src: Inc/stm32h7xx_ll_system.h
+    dst: Inc/stm32h7xx_ll_system.h
+    sha256: 777799e32cd91b21d313fb0df546ec683f0d41cc596976f7ef2798c120c8cf18
+  - src: Inc/stm32h7xx_ll_utils.h
+    dst: Inc/stm32h7xx_ll_utils.h
+    sha256: 98abb1949a71207ee5a30f1c94870f42340d9da09a63a07cf1635cfc388d9b6d
+  - src: Src/stm32h7xx_ll_rcc.c
+    dst: Src/stm32h7xx_ll_rcc.c
+    sha256: 87803d7bc18991b7267d46a54d8ce25f0b953334dd7bd73336846acfdaf26292
+- name: freertos_kernel
+  upstream: https://github.com/FreeRTOS/FreeRTOS-Kernel
+  ref: V11.3.3
+  commit: 89592801dd8b73329a7583719b7e3567b50910e5
+  license: MIT
+  license_file: LICENSE.md
+  raw_url_template: https://raw.githubusercontent.com/FreeRTOS/FreeRTOS-Kernel/{commit}/{src}
+  files:
+  - src: LICENSE.md
+    dst: LICENSE.md
+    sha256: 508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1
+  - src: tasks.c
+    dst: tasks.c
+    sha256: c6a1772899374c392c89435f97d7553fb1456183a5c0bda19ba3cae5ae1c0730
+  - src: queue.c
+    dst: queue.c
+    sha256: 7e718c0367d009cc107575c3e316f7d2fc9cd5041f86959882a4d860d5698de2
+  - src: list.c
+    dst: list.c
+    sha256: af003d6aeed5fa895eba0079995d4d7c9e601ea183b85bd399d5c5bc0c48ae5f
+  - src: portable/GCC/ARM_CM4F/port.c
+    dst: portable/GCC/ARM_CM4F/port.c
+    sha256: 3a23044c9410c3c4f8a7ea26aad09c697768062ec762f53b84ab92ee18b789ba
+  - src: portable/GCC/ARM_CM4F/portmacro.h
+    dst: portable/GCC/ARM_CM4F/portmacro.h
+    sha256: 9c6e15b82cdfd0b025f6831f8d471d42387339b14eeeb89992ff045d0d0003af
+  - src: portable/MemMang/heap_4.c
+    dst: portable/MemMang/heap_4.c
+    sha256: fb9e6df64de2fb4c393ef95027cdd92095dd3bf6d9771991aee8d5bd805b6441
+  - src: include/FreeRTOS.h
+    dst: include/FreeRTOS.h
+    sha256: 3630cb374cc2be6591cb9b878be5c794baddebfdea0117424486a5c12e9e4be3
+  - src: include/StackMacros.h
+    dst: include/StackMacros.h
+    sha256: 066d67291f5494a57d03b9210db89c49b3f2c5215ec2d9c4d124377c013e9af9
+  - src: include/atomic.h
+    dst: include/atomic.h
+    sha256: 4e7c2e38b833ab99f11605907a63abd0b6f959cbe4fd7d77886ad2820c579f59
+  - src: include/croutine.h
+    dst: include/croutine.h
+    sha256: e6f13e7efcb939e60e9e0ea5fe863f0a519345435dd896a68670a2a03e7179db
+  - src: include/deprecated_definitions.h
+    dst: include/deprecated_definitions.h
+    sha256: 4198a19a552918e575f95331d91066b5ee4c90c7ba17e52fd0c834ff10f29107
+  - src: include/event_groups.h
+    dst: include/event_groups.h
+    sha256: 3ff1ac9b4dbbed7954f189fc6324dd4de1e5c182f987eab45315c4801988d416
+  - src: include/list.h
+    dst: include/list.h
+    sha256: 3b9dd83d3a3ae38b3a4ac4a484a6018339a3ddf121f1a40156e8c2592af36a7b
+  - src: include/message_buffer.h
+    dst: include/message_buffer.h
+    sha256: 70adf437f3ebf64c83acf87ed7a0a980a9600444bc8322b3b6ffe16de1ced57c
+  - src: include/mpu_prototypes.h
+    dst: include/mpu_prototypes.h
+    sha256: d921a5a6c382867f60cc06b241d5c13c1e41ffe6b9cb5617d020e1b1a7d544f6
+  - src: include/mpu_syscall_numbers.h
+    dst: include/mpu_syscall_numbers.h
+    sha256: 6210156a842b8f0443de86b0077c02ff776c766b74d8a5d215301caaf20b1256
+  - src: include/mpu_wrappers.h
+    dst: include/mpu_wrappers.h
+    sha256: 1b0f461b393f5bd5f5fbe88fc569f85de04aa056645a31db77cc6cd7c0315845
+  - src: include/newlib-freertos.h
+    dst: include/newlib-freertos.h
+    sha256: a89974bb936fed4ced120b4b3f05a7ae8ea19d95e253a01357797e8263e1c4a2
+  - src: include/picolibc-freertos.h
+    dst: include/picolibc-freertos.h
+    sha256: bffa28d4bf834e2d4101530895958c930a0daa83fa0c7f72879383d26551e8f2
+  - src: include/portable.h
+    dst: include/portable.h
+    sha256: 9732fbd916b6cbc72bb29907d89171be220fa52cd89ea539a598fdf54de4fb3c
+  - src: include/projdefs.h
+    dst: include/projdefs.h
+    sha256: 0a13252e22a6c1a9ed3f8f12da723a1369e1a61067b63d78f1c9c3b32d8acea9
+  - src: include/queue.h
+    dst: include/queue.h
+    sha256: 3a9553c1af5197fb577c1197e56f8d9a444f97f2b3a569385996a6ac5596506b
+  - src: include/semphr.h
+    dst: include/semphr.h
+    sha256: 439d0afa889bf4f4d79e40b4869d70adf8ab4243baafe1dcd75a6725380ce2a6
+  - src: include/stack_macros.h
+    dst: include/stack_macros.h
+    sha256: 70deccf87a25b87f8e1162aa18a08ae61d54284a0cc996797f201beaa275fe66
+  - src: include/stream_buffer.h
+    dst: include/stream_buffer.h
+    sha256: 9eaaaf30aa39ccd528018cf05bbcdccc74c6cfe3461c2d86bcc18633ef44ad2d
+  - src: include/task.h
+    dst: include/task.h
+    sha256: 9af0154ac271c9fe2bd167c4ff42b23f411205c9d3744640020e43bdd3d3475a
+  - src: include/timers.h
+    dst: include/timers.h
+    sha256: 57d9042218fbeda9cdc6ae83e7984c23158f05d54d9f0ed2505fc19bacaaad17
