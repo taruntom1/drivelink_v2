@@ -57,30 +57,6 @@ enum class Transport : uint8_t { Spi = 1, I2c = 2 };
 enum class Program : uint8_t { App = 0, Bootloader = 1 };
 
 inline constexpr size_t kMaxUniqueIdBytes = 16;
-inline constexpr size_t kMaxPins = 48;
-inline constexpr size_t kMaxCapabilities = 4;
-
-/// Pin flags.
-namespace pin_flag {
-inline constexpr uint8_t kUnsafeAtReset = 0x01; ///< pulled or driven at reset: refused for outputs
-inline constexpr uint8_t kKnown = 0x01;
-} // namespace pin_flag
-
-/// One way a pin can serve channels: through this peripheral unit and
-/// channel, for the functions in `functions` (pin_function bits).
-struct Capability {
-    uint8_t functions = 0;
-    PeripheralKind peripheral = PeripheralKind::Gpio;
-    uint8_t unit = 0;
-    uint8_t channel = 0;
-};
-
-struct PinEntry {
-    uint8_t code = 0; ///< STM32 `port << 4 | pin`, ESP32 the GPIO number
-    uint8_t flags = 0;
-    uint8_t capability_count = 0;
-    std::array<Capability, kMaxCapabilities> capabilities{};
-};
 
 struct Hello {
     uint8_t link_version = kVersion;
@@ -94,21 +70,19 @@ struct Hello {
     uint8_t max_channels = 0;        ///< at most kMaxChannels
     uint16_t max_command_bytes = 0;  ///< the longest cyclic command frame it accepts
     uint16_t max_state_bytes = 0;    ///< the longest cyclic state frame it can send
-    uint8_t pin_count = 0;
-    std::array<PinEntry, kMaxPins> pins{};
+    uint16_t board_id = 0;            ///< hwcaps BoardId
+    uint32_t hwcaps_hash = 0;         ///< generated board table CRC-32
 };
 
-/// HELLO bytes without the unique id bytes and the pins.
-inline constexpr size_t kHelloFixedBytes = 21;
-constexpr size_t pinEntryBytes(size_t capabilities) { return 3U + 4U * capabilities; }
-inline constexpr size_t kMaxHelloBytes =
-    kHelloFixedBytes + kMaxUniqueIdBytes + kMaxPins * pinEntryBytes(kMaxCapabilities); // 949
+/// HELLO bytes without the unique ID.
+inline constexpr size_t kHelloFixedBytes = 26;
+inline constexpr size_t kMaxHelloBytes = kHelloFixedBytes + kMaxUniqueIdBytes;
 static_assert(kMaxHelloBytes <= kMaxMessageBytes, "HELLO must fit one mailbox message");
 
 /// @return The body size, or 0 if it does not fit or `hello` breaks a limit.
 size_t encodeHello(const Hello &hello, uint8_t *out, size_t capacity);
-/// False (no change) on a wrong length, a limit broken, an unknown enum
-/// value, reserved flag bits or an empty capability.
+/// False (no change) on a wrong length, a limit broken or an unknown enum.
+/// Board identity is opaque to the codec.
 bool decodeHello(const uint8_t *data, size_t len, Hello &hello);
 
 // ---- CONFIGURE ---------------------------------------------------------------

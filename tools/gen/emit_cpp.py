@@ -341,6 +341,8 @@ def gen_type(t: dict) -> str:
         w("    .pin_needs = detail::kPinNeeds,")
     if freq:
         w(f"    .frequency_param_id = 0x{freq['id']:04X}U,")
+    if any(i.get("aux_pin", False) for i in live):
+        w("    .remote_pin_needs = true,")
     w("};")
     w("")
     w(f"static_assert(itemIdsUnique(kItems), \"two items of {t['type']} share an id\");")

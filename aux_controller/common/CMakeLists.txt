@@ -19,7 +19,7 @@ if(ESP_PLATFORM)
     idf_component_register(
         SRCS ${DRIVELINK_AUX_COMMON_SOURCES}
         INCLUDE_DIRS "include"
-        REQUIRES protocol cascade velocity_estimator
+        REQUIRES protocol hwcaps cascade velocity_estimator
     )
     target_compile_options(${COMPONENT_LIB} PRIVATE -Wconversion -Wshadow)
     return()
@@ -40,7 +40,7 @@ target_compile_features(drivelink_motor_control PUBLIC cxx_std_20)
 add_library(drivelink_aux_common STATIC ${DRIVELINK_AUX_COMMON_SOURCES})
 add_library(drivelink::aux_common ALIAS drivelink_aux_common)
 target_include_directories(drivelink_aux_common PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include)
-target_link_libraries(drivelink_aux_common PUBLIC drivelink_protocol drivelink_motor_control)
+target_link_libraries(drivelink_aux_common PUBLIC drivelink_protocol drivelink::hwcaps drivelink_motor_control)
 target_compile_features(drivelink_aux_common PUBLIC cxx_std_20)
 set_target_properties(drivelink_aux_common PROPERTIES CXX_EXTENSIONS OFF)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

@@ -16,38 +16,11 @@ namespace {
 
 constexpr std::array kTransports{link::Transport::Spi, link::Transport::I2c};
 
-/// A board with the most pins HELLO can carry (48): the largest HELLO
-/// (about 949 bytes, 46 fragments).
 struct LargeBoard {
-    explicit LargeBoard(link::Transport transport)
-    {
-        for (size_t i = 0; i < pins.size(); ++i) {
-            pins[i] = aux_test::espPin(static_cast<uint8_t>(i + 1U),
-                                       i == pins.size() - 1U ? link::pin_flag::kUnsafeAtReset : uint8_t{0});
-        }
-        board.transport = transport;
-        board.node_id_base = transport == link::Transport::Spi ? uint8_t{1} : uint8_t{0x28};
-        if (transport == link::Transport::Spi) {
-            board.transport_pins = spi_pins;
-        } else {
-            board.transport_pins = i2c_pins;
-        }
-        board.driver_enable_pin = 56;
-        board.pins = pins;
-        board.pools = pools;
-        board.max_channels = 16;
-        board.limits = {1000, 40000, 40, 400, 1000};
-    }
-
-    std::array<link::PinEntry, link::kMaxPins> pins{};
-    std::array<uint8_t, 4> spi_pins{50, 51, 52, 53};
-    std::array<uint8_t, 2> i2c_pins{50, 51};
-    std::array<ac::PeripheralPool, 3> pools{
-        ac::PeripheralPool{link::PeripheralKind::Mcpwm, 6, 0},
-        ac::PeripheralPool{link::PeripheralKind::Ledc, 8, 4},
-        ac::PeripheralPool{link::PeripheralKind::Pcnt, 4, 0},
-    };
     ac::Board board;
+
+    explicit LargeBoard(link::Transport transport)
+        : board(aux_test::largeBoard(transport)) {}
 };
 
 std::vector<link::ChannelConfig> espChannels()
@@ -62,7 +35,7 @@ TEST_CASE("aux conformance (DriveLink): closed-loop gains, telemetry, force and 
     for (const link::Transport transport : kTransports) {
         CAPTURE(static_cast<int>(transport));
         const auto config = transport == link::Transport::Spi
-                                ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01, 1000, link::Telemetry::Full)
+                                ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01, 1000, link::Telemetry::Full, 1, 2)
                                 : aux_test::closedLoop(1, 2, 3, 4, 500, link::Telemetry::Basic);
         Rig rig(boardFor(transport), {config});
         REQUIRE(rig.tickUntil([&] { return rig.engine.state() == LinkState::Configuring; }));
@@ -136,7 +109,7 @@ TEST_CASE("aux conformance (DriveLink): change the closed-loop geometry while di
     for (const link::Transport transport : kTransports) {
         CAPTURE(static_cast<int>(transport));
         const auto config = transport == link::Transport::Spi
-            ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01, 500, link::Telemetry::Basic)
+            ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01, 500, link::Telemetry::Basic, 1, 2)
             : aux_test::closedLoop(1, 2, 3, 4, 500, link::Telemetry::Basic);
         Rig rig(boardFor(transport), {config});
         REQUIRE(rig.engine.setClosedLoopParams(0, aux_test::closedLoopParams()));
@@ -164,7 +137,7 @@ TEST_CASE("aux conformance (DriveLink): a lost setpoint cannot cross an arm or m
     for (const link::Transport transport : kTransports) {
         CAPTURE(static_cast<int>(transport));
         const auto config = transport == link::Transport::Spi
-                                ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01)
+                                ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01, 1000, link::Telemetry::Basic, 1, 2)
                                 : aux_test::closedLoop(1, 2, 3, 4);
         Rig rig(boardFor(transport), {config});
         REQUIRE(rig.engine.setClosedLoopParams(0, aux_test::closedLoopParams()));
@@ -211,7 +184,7 @@ TEST_CASE("aux conformance (DriveLink): a boundary waits for its valid reply")
             CAPTURE(static_cast<int>(transport));
             CAPTURE(static_cast<int>(fault));
             const auto config = transport == link::Transport::Spi
-                                    ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01)
+                                    ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01, 1000, link::Telemetry::Basic, 1, 2)
                                     : aux_test::closedLoop(1, 2, 3, 4);
             Rig rig(boardFor(transport), {config});
             link::Layout layout;
@@ -251,7 +224,7 @@ TEST_CASE("aux conformance (DriveLink): live control acknowledgements at 2 kHz /
     for (const auto transport : kTransports) {
         CAPTURE(static_cast<int>(transport));
         const auto config = transport == link::Transport::Spi
-                                ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01, 125)
+                                ? aux_test::closedLoop(0x08, 0x10, 0x00, 0x01, 125, link::Telemetry::Basic, 1, 2)
                                 : aux_test::closedLoop(1, 2, 3, 4, 125);
         Rig rig(boardFor(transport), {config}, 0xFF, 500);
         auto params = aux_test::closedLoopParams();
@@ -309,7 +282,7 @@ TEST_CASE("aux conformance (DriveLink): the largest HELLO in fragments")
         LargeBoard large(transport);
         Rig rig(large.board, espChannels());
         REQUIRE(rig.toCyclic(800));
-        CHECK(rig.engine.hello().pin_count == link::kMaxPins);
+        CHECK(rig.engine.hello().board_id == static_cast<uint16_t>(large.board.hardware->id));
         CHECK(rig.engine.hello().transport == transport);
         CHECK(rig.engine.counters().request_retries == 0U);
         const link::Counters aux = rig.slave->counters();
@@ -541,7 +514,7 @@ TEST_CASE("aux conformance (DriveLink): mailbox retries under loss")
         // recovered them all.
         CHECK(aux.mailbox_duplicates + stats.mailbox_out_of_order > 0U);
         CHECK(stats.mailbox_dropped == 0U);
-        CHECK(rig.engine.hello().pin_count == link::kMaxPins);
+        CHECK(rig.engine.hello().board_id == static_cast<uint16_t>(large.board.hardware->id));
         CHECK(rig.slave->activeEpoch() == rig.engine.epoch());
     }
 }

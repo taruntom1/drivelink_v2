@@ -12,9 +12,11 @@
 #include "core/layout_validation.hpp"
 #include "core/wiring_order.hpp"
 #include "core_test_modules.hpp"
+#include "drivelink/protocol/gen/type_actuator_aux_pwm_dir.hpp"
 #include "drivelink/protocol/gen/type_actuator_pwm_dir.hpp"
 #include "drivelink/protocol/gen/type_actuator_servo_pwm.hpp"
 #include "drivelink/protocol/gen/type_feedback_quadrature.hpp"
+#include "drivelink/protocol/gen/type_link_aux.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
 
@@ -491,6 +493,23 @@ TEST_CASE("Layout validation: the checker refuses pins and units on the S3 (D-87
                             hw::kNoPin, hw::kNoPin, 0U, kInputOnly};
     CHECK(detailsOn(in_only, {motor(4, 5, 0)}) == V{Detail::PinInputOnly});
     CHECK(detailsOn(in_only, {encoder(5, 6, 0)}) == V{Detail::None});
+}
+
+TEST_CASE("Layout validation: aux pins and units do not claim the main board's resources")
+{
+    namespace remote = pd::actuator_aux_pwm_dir;
+    namespace node = pd::link_aux;
+    const auto &s3 = hw::kBoardEsp32s3Devkit;
+    const HwSpec link{&node::kDesc, node::kTypeId, {}};
+    const auto remoteMotor = [](uint8_t instance, uint8_t unit) {
+        return HwSpec{&remote::kDesc, remote::kTypeId,
+                      {{remote::kNode, pd::wiringRef(node::kTypeId, instance)},
+                       {remote::kPwmPin, 4}, {remote::kDirPin, 5}, {remote::kUnit, unit}}};
+    };
+    using V = std::vector<Detail>;
+    CHECK(detailsOn(s3, {link, link, motor(4, 5, 0), remoteMotor(0, 0), remoteMotor(1, 0)}) ==
+          V{Detail::None, Detail::None, Detail::None, Detail::None, Detail::None});
+    CHECK(detailsOn(s3, {link, remoteMotor(0, pd::kNoUnit)}) == V{Detail::None, Detail::UnitRequired});
 }
 
 TEST_CASE("Layout validation: the checker refuses fixed-AF pins and units on the WeAct (D-91)")

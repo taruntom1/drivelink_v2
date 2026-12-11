@@ -131,9 +131,9 @@ TEST_CASE("Aux mailbox frame: round trip and golden idle frame")
     al::Fragment idle;
     idle.ack = 7;
     REQUIRE(al::encodeMailbox(wire.data(), wire.size(), {al::Kind::MailboxRequest, 0, 1}, idle) == 32);
-    std::array<uint8_t, 32> golden{0x02, 0x02, 0x00, 0x01, 0x00, 0x07};
-    golden[30] = 0xDD;
-    golden[31] = 0x14;
+    std::array<uint8_t, 32> golden{0x03, 0x02, 0x00, 0x01, 0x00, 0x07};
+    golden[30] = 0xC2;
+    golden[31] = 0x1D;
     CHECK(wire == golden);
 }
 

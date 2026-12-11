@@ -27,6 +27,12 @@
 
 #include "drivelink/protocol/aux_link/transfer.hpp"
 
+#ifndef ESP_PLATFORM
+namespace drivelink::hwcaps {
+struct Board;
+}
+#endif
+
 namespace mod_bus {
 
 /// `Instance::queryInterface` id of `Bus`. A local API contract, not a wire value.
@@ -71,6 +77,11 @@ public:
     Bus &operator=(const Bus &) = delete;
 
     virtual Framing framing() const = 0;
+
+#ifndef ESP_PLATFORM
+    /// Capability table for a synthetic aux on a native simulated bus.
+    virtual const drivelink::hwcaps::Board *simulatedBoard() const { return nullptr; }
+#endif
 
     /// Claim `node_id` on this bus. False if the bus cannot reach that id
     /// (out of its range) or another node holds it. Start only.

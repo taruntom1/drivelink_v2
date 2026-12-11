@@ -11,40 +11,11 @@ bool isMcu(uint8_t v) { return v == 1U || v == 2U; }
 bool isTransport(uint8_t v) { return v == 1U || v == 2U; }
 bool isProgram(uint8_t v) { return v <= 1U; }
 
-bool capabilityValid(const Capability &c)
-{
-    return c.functions != 0U && (c.functions & ~pin_function::kAll) == 0U &&
-           isPeripheralKind(static_cast<uint8_t>(c.peripheral));
-}
-
 bool helloValid(const Hello &h)
 {
-    if (h.link_version != kVersion || h.unique_id_len > kMaxUniqueIdBytes || h.pin_count > kMaxPins || h.max_channels > kMaxChannels ||
-        !isMcu(static_cast<uint8_t>(h.mcu)) || !isTransport(static_cast<uint8_t>(h.transport)) ||
-        !isProgram(static_cast<uint8_t>(h.program))) {
-        return false;
-    }
-    for (size_t i = 0; i < h.pin_count; ++i) {
-        const PinEntry &p = h.pins[i];
-        if ((p.flags & ~pin_flag::kKnown) != 0U || p.capability_count > kMaxCapabilities) {
-            return false;
-        }
-        for (size_t c = 0; c < p.capability_count; ++c) {
-            if (!capabilityValid(p.capabilities[c])) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
-size_t helloBytes(const Hello &h)
-{
-    size_t n = kHelloFixedBytes + h.unique_id_len;
-    for (size_t i = 0; i < h.pin_count; ++i) {
-        n += pinEntryBytes(h.pins[i].capability_count);
-    }
-    return n;
+    return h.link_version == kVersion && h.unique_id_len <= kMaxUniqueIdBytes && h.max_channels <= kMaxChannels &&
+           isMcu(static_cast<uint8_t>(h.mcu)) && isTransport(static_cast<uint8_t>(h.transport)) &&
+           isProgram(static_cast<uint8_t>(h.program));
 }
 
 /// Finish an encoder: the bytes written, or 0 if it ran out of room.
@@ -55,11 +26,12 @@ void writeMotor(wire::Writer &w, const MotorConfig &motor)
     w.appendU8(motor.pwm_pin);
     w.appendU8(motor.dir_pin);
     w.appendU32Le(motor.pwm_freq_hz);
+    w.appendU8(motor.unit);
 }
 
 MotorConfig readMotor(wire::Reader &r)
 {
-    return {r.readU8(), r.readU8(), r.readU32Le()};
+    return {r.readU8(), r.readU8(), r.readU32Le(), r.readU8()};
 }
 
 void writeEncoder(wire::Writer &w, const EncoderConfig &encoder)
@@ -68,6 +40,7 @@ void writeEncoder(wire::Writer &w, const EncoderConfig &encoder)
     w.appendU8(encoder.pin_b);
     w.appendU8(encoder.pullup ? kEncoderPullup : 0U);
     w.appendU16Le(encoder.glitch_ns);
+    w.appendU8(encoder.unit);
 }
 
 bool readEncoder(wire::Reader &r, EncoderConfig &encoder)
@@ -77,6 +50,7 @@ bool readEncoder(wire::Reader &r, EncoderConfig &encoder)
     const uint8_t flags = r.readU8();
     encoder.pullup = (flags & kEncoderPullup) != 0U;
     encoder.glitch_ns = r.readU16Le();
+    encoder.unit = r.readU8();
     return r.ok() && (flags & ~kEncoderPullup) == 0U;
 }
 
@@ -130,7 +104,7 @@ bool paramsValid(const ClosedLoopParams &p)
 
 size_t encodeHello(const Hello &h, uint8_t *out, size_t capacity)
 {
-    if (out == nullptr || !helloValid(h) || capacity < helloBytes(h)) {
+    if (out == nullptr || !helloValid(h) || capacity < kHelloFixedBytes + h.unique_id_len) {
         return 0;
     }
     wire::Writer w(out, capacity);
@@ -147,20 +121,8 @@ size_t encodeHello(const Hello &h, uint8_t *out, size_t capacity)
     w.appendU8(h.max_channels);
     w.appendU16Le(h.max_command_bytes);
     w.appendU16Le(h.max_state_bytes);
-    w.appendU8(h.pin_count);
-    for (size_t i = 0; i < h.pin_count; ++i) {
-        const PinEntry &p = h.pins[i];
-        w.appendU8(p.code);
-        w.appendU8(p.flags);
-        w.appendU8(p.capability_count);
-        for (size_t c = 0; c < p.capability_count; ++c) {
-            const Capability &cap = p.capabilities[c];
-            w.appendU8(cap.functions);
-            w.appendU8(static_cast<uint8_t>(cap.peripheral));
-            w.appendU8(cap.unit);
-            w.appendU8(cap.channel);
-        }
-    }
+    w.appendU16Le(h.board_id);
+    w.appendU32Le(h.hwcaps_hash);
     return finish(w);
 }
 
@@ -186,26 +148,8 @@ bool decodeHello(const uint8_t *data, size_t len, Hello &hello)
     h.max_channels = r.readU8();
     h.max_command_bytes = r.readU16Le();
     h.max_state_bytes = r.readU16Le();
-    h.pin_count = r.readU8();
-    if (!r.ok() || h.pin_count > kMaxPins) {
-        return false;
-    }
-    for (size_t i = 0; i < h.pin_count; ++i) {
-        PinEntry &p = h.pins[i];
-        p.code = r.readU8();
-        p.flags = r.readU8();
-        p.capability_count = r.readU8();
-        if (!r.ok() || p.capability_count > kMaxCapabilities) {
-            return false;
-        }
-        for (size_t c = 0; c < p.capability_count; ++c) {
-            Capability &cap = p.capabilities[c];
-            cap.functions = r.readU8();
-            cap.peripheral = static_cast<PeripheralKind>(r.readU8());
-            cap.unit = r.readU8();
-            cap.channel = r.readU8();
-        }
-    }
+    h.board_id = r.readU16Le();
+    h.hwcaps_hash = r.readU32Le();
     if (!r.done() || !helloValid(h)) {
         return false;
     }
@@ -258,6 +202,8 @@ size_t encodeConfigureRequest(const ConfigureRequest &request, uint8_t *out, siz
         case ChannelClass::Servo:
             w.appendU8(c.servo.pwm_pin);
             w.appendU16Le(c.servo.pwm_freq_hz);
+            w.appendU8(c.servo.unit);
+            w.appendU8(c.servo.ledc_timer);
             break;
         case ChannelClass::ClosedLoop:
             if (c.control_hz == 0U || !isTelemetry(c.telemetry)) {
@@ -304,6 +250,8 @@ bool decodeConfigureRequest(const uint8_t *data, size_t len, ConfigureRequest &r
         case ChannelClass::Servo:
             c.servo.pwm_pin = r.readU8();
             c.servo.pwm_freq_hz = r.readU16Le();
+            c.servo.unit = r.readU8();
+            c.servo.ledc_timer = r.readU8();
             break;
         case ChannelClass::ClosedLoop:
             c.motor = readMotor(r);

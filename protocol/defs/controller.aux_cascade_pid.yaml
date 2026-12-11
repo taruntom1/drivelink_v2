@@ -5,11 +5,11 @@ emergency_stop: true
 description: "A cascade controller that runs its motor and encoder loop on a link.aux node."
 items:
   - {id: 1, kind: param, name: node, type: u32, flags: [reboot_required], ref: link}
-  - {id: 2, kind: param, name: pwm_pin, type: u8, default: 255, flags: [reboot_required]}
-  - {id: 3, kind: param, name: dir_pin, type: u8, default: 255, flags: [reboot_required]}
-  - {id: 4, kind: param, name: pin_a, type: u8, default: 255, flags: [reboot_required]}
-  - {id: 5, kind: param, name: pin_b, type: u8, default: 255, flags: [reboot_required]}
-  - {id: 6, kind: param, name: pwm_freq_hz, type: u32, unit: Hz, min: 5000, max: 100000, default: 25000, flags: [reboot_required]}
+  - {id: 2, kind: param, name: pwm_pin, type: u8, aux_pin: true, function: motor_pwm, flags: [reboot_required]}
+  - {id: 3, kind: param, name: dir_pin, type: u8, aux_pin: true, function: gpio_out, flags: [reboot_required]}
+  - {id: 4, kind: param, name: pin_a, type: u8, aux_pin: true, function: encoder_a, group: encoder, flags: [reboot_required]}
+  - {id: 5, kind: param, name: pin_b, type: u8, aux_pin: true, function: encoder_b, group: encoder, flags: [reboot_required]}
+  - {id: 6, kind: param, name: pwm_freq_hz, type: u32, frequency: true, unit: Hz, min: 5000, max: 100000, default: 25000, flags: [reboot_required]}
   - {id: 7, kind: param, name: pullup, type: bool, default: true, flags: [reboot_required]}
   - {id: 8, kind: param, name: glitch_ns, type: u16, unit: ns, min: 0, max: 10000, default: 1000, flags: [reboot_required]}
   - {id: 9, kind: param, name: control_hz, type: u16, unit: Hz, min: 1, max: 1000, default: 1000, flags: [locked_while_armed], description: "Control rate on the aux. The board validates the requested rate at CONFIGURE."}
@@ -31,6 +31,8 @@ items:
   - {id: 67, kind: param, name: gear_ratio, type: f32, min: 0.001, max: 10000, default: 1, flags: [reboot_required]}
   - {id: 68, kind: param, name: velocity_cutoff, type: f32, unit: Hz, min: 0, max: 5000, default: 30}
   - {id: 69, kind: param, name: encoder_invert, type: bool, default: false, flags: [locked_while_armed]}
+  - {id: 11, kind: param, name: motor_unit, type: u8, unit_of: pwm_pin, flags: [reboot_required]}
+  - {id: 12, kind: param, name: encoder_unit, type: u8, unit_of: encoder, flags: [reboot_required]}
   - {id: 256, kind: signal, name: position, type: f32, unit: "rad"}
   - {id: 257, kind: signal, name: velocity, type: f32, unit: "rad/s"}
   - {id: 258, kind: signal, name: duty, type: f32, unit: ""}

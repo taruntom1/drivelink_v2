@@ -3,11 +3,12 @@ type_id: 0x24
 realtime: required
 description: "A PWM+DIR motor output on an aux controller: the logic of actuator.pwm_dir, with the output on a channel of the link.aux node it names. Its loop must be real-time, so its node's bus must be one (bus.spi)."
 items:
-  - {id: 1, kind: param, name: pwm_pin, type: u8, default: 255, flags: [reboot_required], description: "The aux's PWM output pin, as the aux numbers it (the pin list in its HELLO). 255 is unset. The aux checks it at CONFIGURE (ConfigRejected)."}
-  - {id: 2, kind: param, name: dir_pin, type: u8, default: 255, flags: [reboot_required], description: "The aux's direction pin; high for negative duty (before invert). 255 is unset."}
+  - {id: 1, kind: param, name: pwm_pin, type: u8, aux_pin: true, function: motor_pwm, flags: [reboot_required], description: "The aux's PWM output pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO."}
+  - {id: 2, kind: param, name: dir_pin, type: u8, aux_pin: true, function: gpio_out, flags: [reboot_required], description: "The aux's direction pin; high for negative duty (before invert). 255 is unset."}
   - {id: 3, kind: param, name: invert, type: bool, flags: [locked_while_armed], default: false, description: "Reverse the motor's direction."}
   - {id: 4, kind: param, name: duty_limit, type: f32, min: 0, max: 1, default: 1, description: "Hard cap on the duty magnitude, applied after the controller."}
-  - {id: 5, kind: param, name: pwm_freq_hz, type: u32, unit: Hz, min: 5000, max: 100000, default: 25000, flags: [reboot_required], description: "PWM frequency on the aux. Its timer may round it."}
+  - {id: 5, kind: param, name: pwm_freq_hz, type: u32, frequency: true, unit: Hz, min: 5000, max: 100000, default: 25000, flags: [reboot_required], description: "PWM frequency on the aux. Its timer may round it."}
   - {id: 6, kind: param, name: node, type: u32, flags: [reboot_required], ref: link, description: "The link.aux node of the aux that drives the output. Required."}
+  - {id: 7, kind: param, name: unit, type: u8, unit_of: pwm_pin, flags: [reboot_required]}
   - {id: 256, kind: signal, name: applied_duty, type: f32, description: "Duty sent to the aux after the force gate and the cap, before invert."}
   - {id: 257, kind: signal, name: forced, type: bool, description: "The output is forced low (disarmed, monitor stop or driver fault): the frame's force bit."}

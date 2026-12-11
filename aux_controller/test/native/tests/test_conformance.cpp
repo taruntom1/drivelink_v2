@@ -17,40 +17,11 @@ namespace link = drivelink::protocol::aux_link;
 
 namespace {
 
-/// Build a 48-pin board (maximum HELLO pin table, ~949 B -> 46 fragments) for
-/// either SPI or I2C, using ESP-style pools.
 struct LargeBoardFixture {
-    std::array<link::PinEntry, link::kMaxPins> pins{};
-    std::array<uint8_t, 4> spi_transport{50, 51, 52, 53};
-    std::array<uint8_t, 2> i2c_transport{50, 51};
-    std::array<uint8_t, 2> straps{54, 55};
-    std::array<PeripheralPool, 3> pools{
-        PeripheralPool{link::PeripheralKind::Mcpwm, 6, 0},
-        PeripheralPool{link::PeripheralKind::Ledc, 8, 4},
-        PeripheralPool{link::PeripheralKind::Pcnt, 4, 0},
-    };
     Board board;
 
-    explicit LargeBoardFixture(link::Transport transport, uint8_t base_id = 0)
-    {
-        for (size_t i = 0; i < pins.size(); ++i) {
-            pins[i] = espPin(static_cast<uint8_t>(i + 1U),
-                             i == pins.size() - 1U ? link::pin_flag::kUnsafeAtReset : uint8_t{0});
-        }
-        board.transport = transport;
-        board.node_id_base = base_id != 0U ? base_id : (transport == link::Transport::Spi ? uint8_t{1} : uint8_t{0x28});
-        if (transport == link::Transport::Spi) {
-            board.transport_pins = spi_transport;
-        } else {
-            board.transport_pins = i2c_transport;
-            board.strap_pins = straps;
-        }
-        board.driver_enable_pin = 56;
-        board.pins = pins;
-        board.pools = pools;
-        board.max_channels = 16;
-        board.limits = {1000, 40000, 40, 400, 1000};
-    }
+    explicit LargeBoardFixture(link::Transport transport)
+        : board(largeBoard(transport)) {}
 };
 
 SlaveIdentity makeIdentity(link::McuKind mcu, uint16_t session_id = 0x4201)
@@ -294,14 +265,14 @@ void runFullBringupAndIo(link::Transport transport)
     ConformanceMaster m(bus, slave.nodeId());
     REQUIRE(m.handshakeNewSession());
 
-    // 48-pin HELLO (~949 B, 46 fragments): zero duplicates, zero drops without loss!
+    // HELLO in multiple fragments: zero duplicates, zero drops without loss!
     uint8_t rid = 0;
     std::vector<uint8_t> body;
     REQUIRE(m.request(link::msg::kHelloRequest, nullptr, 0, rid, body));
     REQUIRE(rid == link::msg::kHelloResponse);
     link::Hello hello;
     REQUIRE(link::decodeHello(body.data(), body.size(), hello));
-    CHECK(hello.pin_count == link::kMaxPins);
+    CHECK(hello.board_id == static_cast<uint16_t>(fix.board.hardware->id));
     CHECK(hello.transport == transport);
     CHECK(slave.counters().mailbox_duplicates == 0);
     CHECK(slave.stats().mailbox_out_of_order == 0);
@@ -310,7 +281,7 @@ void runFullBringupAndIo(link::Transport transport)
 
     // Configure motor (ch0), encoder (ch1), servo (ch2), plus a faulted motor (ch3).
     hal.fail_open[3] = true;
-    auto cfg = request({motor(1, 2, 20000), encoder(3, 4, 100), servo(5, 50), motor(6, 7, 20000)}, 1, 20);
+    auto cfg = request({motor(1, 2, 20000), encoder(3, 4, 100), servo(5, 50), motor(6, 7, 20000, 1)}, 1, 20);
     m.configureAndStart(cfg);
 
     // Transition tick + running ticks: verify motor, servo, encoder count,
@@ -381,7 +352,7 @@ void runReconfigGrowingShrinkingAndReboot(link::Transport transport)
     CHECK(r.state.epoch == 1);
 
     // Epoch 2: grow to motor + encoder + 2 servos (cmd 23, state 21) while disarmed.
-    auto cfg2 = request({motor(1, 2, 20000), encoder(3, 4, 0), servo(5, 50), servo(6, 50)}, 2, 30);
+    auto cfg2 = request({motor(1, 2, 20000), encoder(3, 4, 0), servo(5, 50), servo(6, 50, 5, 0)}, 2, 30);
     m.configureAndStart(cfg2);
     link::CyclicCommand disarmed;
     disarmed.force_mask = 0x0001;
@@ -583,10 +554,10 @@ void runMailboxUnderLossAndUnexpectedPacked(link::Transport transport)
     REQUIRE(m.mailbox.send(link::msg::kHelloRequest, nullptr, 0));
     bool got_hello = false;
     for (int i = 0; i < 200 && !got_hello; ++i) {
-        if (i == 5 || i == 23 || i == 41) {
+        if (i == 2) {
             // Corrupt mailbox reply byte (last byte of packed transfer).
             bus.injectNext({BusFault::Kind::CorruptReplyByte, BusFault::kLastByte, 0xFF, BusFault::kAnyNode});
-        } else if (i == 12 || i == 31) {
+        } else if (i == 1) {
             // Corrupt mailbox request byte (last byte of packed request).
             bus.injectNext({BusFault::Kind::CorruptRequestByte, BusFault::kLastByte, 0xFF, BusFault::kAnyNode});
         }
@@ -595,14 +566,14 @@ void runMailboxUnderLossAndUnexpectedPacked(link::Transport transport)
             CHECK(m.mailbox.messageId() == link::msg::kHelloResponse);
             link::Hello h;
             REQUIRE(link::decodeHello(m.mailbox.message(), m.mailbox.messageBytes(), h));
-            CHECK(h.pin_count == link::kMaxPins);
+            CHECK(h.board_id == static_cast<uint16_t>(fix.board.hardware->id));
             m.mailbox.release();
             got_hello = true;
         }
     }
     CHECK(got_hello);
-    CHECK(slave.counters().mailbox_errors - aux_errors_before == 2U); // requests corrupted at 12 and 31
-    CHECK(m.mbx_errors - master_errors_before == 3U);                 // replies corrupted at 5, 23 and 41
+    CHECK(slave.counters().mailbox_errors - aux_errors_before == 1U);
+    CHECK(m.mbx_errors - master_errors_before == 1U);
 
     // 3. Lost StartResponse recovers cleanly at L_old before layout switch!
     for (int i = 0; i < 6; ++i) {
@@ -668,9 +639,9 @@ void runEagerSwitchGrowAndShrink(link::Transport transport)
     REQUIRE(m.handshakeNewSession());
 
     // 8 servos, 2 motors, 4 encoders: command 49 bytes, state 45, SPI L = 52.
-    const auto big = request({servo(1, 50), servo(2, 50), servo(3, 50), servo(4, 50), servo(5, 50), servo(6, 50),
-                              servo(7, 50), servo(8, 50), motor(9, 10, 20000), motor(11, 12, 20000),
-                              encoder(13, 14, 0), encoder(15, 16, 0), encoder(17, 18, 0), encoder(19, 20, 0)},
+    const auto big = request({servo(1, 50), servo(2, 50, 1, 0), servo(3, 50, 2, 0), servo(4, 50, 3, 0), servo(5, 50, 4, 0), servo(6, 50, 5, 0),
+                              servo(7, 50, 6, 0), servo(8, 50, 7, 0), motor(9, 10, 20000), motor(11, 12, 20000, 1),
+                              encoder(13, 14, 0), encoder(15, 16, 0, 1), encoder(17, 18, 0, 2), encoder(19, 20, 0, 3)},
                              1, 30);
     REQUIRE(link::layoutOf(big).commandFrameBytes() == 49U);
     if (transport == link::Transport::Spi) {
@@ -719,7 +690,7 @@ void runEagerSwitchGrowAndShrink(link::Transport transport)
 
 // ---- Transport-agnostic conformance cases (both SPI and I2C) ---------------
 
-TEST_CASE("Conformance (SPI and I2C): full bring-up, 48-pin HELLO and cyclic I/O")
+TEST_CASE("Conformance (SPI and I2C): full bring-up, board identity in HELLO and cyclic I/O")
 {
     SUBCASE("SPI") { runFullBringupAndIo(link::Transport::Spi); }
     SUBCASE("I2C") { runFullBringupAndIo(link::Transport::I2c); }
@@ -765,7 +736,7 @@ TEST_CASE("Conformance (I2C): partial read resets reply to byte 0, NACK and stuc
     ConformanceMaster m(bus, slave.nodeId());
     REQUIRE(m.handshakeNewSession());
 
-    auto cfg = request({servo(1, 50), servo(2, 50)}, 1, 20);
+    auto cfg = request({servo(1, 50), servo(2, 50, 1, 0)}, 1, 20);
     m.configureAndStart(cfg);
     (void)m.tick(link::CyclicCommand{}, false);
 
@@ -830,7 +801,7 @@ TEST_CASE("Conformance (I2C): two aux slaves share one I2C bus without interfere
     REQUIRE(mb.handshakeNewSession());
 
     // Configure different layouts on A (2 servos) and B (1 encoder + 1 servo).
-    ma.configureAndStart(request({servo(1, 50), servo(2, 50)}, 1, 50));
+    ma.configureAndStart(request({servo(1, 50), servo(2, 50, 1, 0)}, 1, 50));
     mb.configureAndStart(request({encoder(1, 2, 0), servo(3, 50)}, 1, 50));
     hal_b.counts[0] = 9001;
     (void)ma.tick(link::CyclicCommand{}, false);

@@ -57,7 +57,8 @@ int addChannel(core::InstanceContext &ctx, AuxLinkEngine &engine, const link::Ch
 std::unique_ptr<mod_motor::hw::PwmDirOutput> openMotor(core::InstanceContext &ctx, mod_motor::PwmDirHw &hw)
 {
     const bool bound = ctx.bindParam(pwm::kPwmPin, &hw.pwm_pin) && ctx.bindParam(pwm::kDirPin, &hw.dir_pin) &&
-                       ctx.bindParam(pwm::kPwmFreqHz, &hw.pwm_freq_hz) && ctx.bindParam(pwm::kNode, &hw.node);
+                       ctx.bindParam(pwm::kPwmFreqHz, &hw.pwm_freq_hz) && ctx.bindParam(pwm::kNode, &hw.node) &&
+                       ctx.bindParam(pwm::kUnit, &hw.unit);
     if (!bound) {
         return nullptr;
     }
@@ -71,7 +72,7 @@ std::unique_ptr<mod_motor::hw::PwmDirOutput> openMotor(core::InstanceContext &ct
     }
     link::ChannelConfig config;
     config.cls = link::ChannelClass::Motor;
-    config.motor = {hw.pwm_pin, hw.dir_pin, hw.pwm_freq_hz};
+    config.motor = {hw.pwm_pin, hw.dir_pin, hw.pwm_freq_hz, hw.unit};
     const int channel = addChannel(ctx, node->engine(), config);
     if (channel < 0) {
         return nullptr;
@@ -97,7 +98,7 @@ std::unique_ptr<mod_motor::hw::QuadratureCounter> openEncoder(core::InstanceCont
 {
     const bool bound = ctx.bindParam(quad::kPinA, &hw.pin_a) && ctx.bindParam(quad::kPinB, &hw.pin_b) &&
                        ctx.bindParam(quad::kPullup, &hw.pullup) && ctx.bindParam(quad::kGlitchNs, &hw.glitch_ns) &&
-                       ctx.bindParam(quad::kNode, &hw.node);
+                       ctx.bindParam(quad::kNode, &hw.node) && ctx.bindParam(quad::kUnit, &hw.unit);
     if (!bound) {
         return nullptr;
     }
@@ -111,7 +112,7 @@ std::unique_ptr<mod_motor::hw::QuadratureCounter> openEncoder(core::InstanceCont
     }
     link::ChannelConfig config;
     config.cls = link::ChannelClass::Encoder;
-    config.encoder = {hw.pin_a, hw.pin_b, hw.pullup, hw.glitch_ns};
+    config.encoder = {hw.pin_a, hw.pin_b, hw.pullup, hw.glitch_ns, hw.unit};
     const int channel = addChannel(ctx, node->engine(), config);
     if (channel < 0) {
         return nullptr;
@@ -139,7 +140,8 @@ core::Instance *makeEncoder(const core::InstanceConfig &) { return mod_motor::cr
 std::unique_ptr<mod_servo::hw::ServoOutput> openServo(core::InstanceContext &ctx, mod_servo::ServoHw &hw,
                                                       uint16_t pwm_freq_hz)
 {
-    const bool bound = ctx.bindParam(srv::kPwmPin, &hw.pwm_pin) && ctx.bindParam(srv::kNode, &hw.node);
+    const bool bound = ctx.bindParam(srv::kPwmPin, &hw.pwm_pin) && ctx.bindParam(srv::kNode, &hw.node) &&
+                       ctx.bindParam(srv::kUnit, &hw.unit) && ctx.bindParam(srv::kLedcTimer, &hw.ledc_timer);
     if (!bound) {
         return nullptr;
     }
@@ -153,7 +155,7 @@ std::unique_ptr<mod_servo::hw::ServoOutput> openServo(core::InstanceContext &ctx
     }
     link::ChannelConfig config;
     config.cls = link::ChannelClass::Servo;
-    config.servo = {hw.pwm_pin, pwm_freq_hz};
+    config.servo = {hw.pwm_pin, pwm_freq_hz, hw.unit, hw.ledc_timer};
     const int channel = addChannel(ctx, node->engine(), config);
     if (channel < 0) {
         return nullptr;

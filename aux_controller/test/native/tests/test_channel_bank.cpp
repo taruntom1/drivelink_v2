@@ -17,7 +17,7 @@ Plan makePlan()
     Plan plan;
     const auto resp = checkConfigure(
         stmBoard(),
-        request({motor(0x08, 0x10), servo(0x06), encoder(0x00, 0x01), motor(0x09, 0x11)}, 1, kTimeoutMs),
+        request({motor(0x08, 0x10, 20000, 1), servo(0x06, 50, 3, hw::kNoUnit), encoder(0x00, 0x01, 0, 2), motor(0x09, 0x11, 20000, 1)}, 1, kTimeoutMs),
         plan);
     REQUIRE(resp.accepted());
     return plan;
@@ -66,7 +66,7 @@ TEST_CASE("closed loop: control ticks, fresh commands, reversal and watchdog sha
     FakeHal hal;
     ChannelBank bank(hal);
     Plan plan;
-    REQUIRE(checkConfigure(stmBoard(), request({closedLoop(0x08, 0x10, 0x00, 0x01)}), plan).accepted());
+    REQUIRE(checkConfigure(stmBoard(), request({closedLoop(0x08, 0x10, 0x00, 0x01, 1000, link::Telemetry::Basic, 1, 2)}), plan).accepted());
     const std::array params{closedLoopParams()};
     bank.start(plan, 0, params);
     CHECK(hal.take() == Log{"motorOpen 0", "encoderOpen 0"});
@@ -120,7 +120,7 @@ TEST_CASE("closed loop: fault and force invalidate the command and an encoder op
     FakeHal hal;
     ChannelBank bank(hal);
     Plan plan;
-    REQUIRE(checkConfigure(stmBoard(), request({closedLoop(0x08, 0x10, 0x00, 0x01)}), plan).accepted());
+    REQUIRE(checkConfigure(stmBoard(), request({closedLoop(0x08, 0x10, 0x00, 0x01, 1000, link::Telemetry::Basic, 1, 2)}), plan).accepted());
     const std::array params{closedLoopParams()};
     hal.fail_encoder_open[0] = true;
     bank.start(plan, 0, params);

@@ -132,10 +132,12 @@ private:
         return ctx.bindParam(d::kNode, &m_ref) &&
             ctx.bindParam(d::kPwmPin, &m_config.motor.pwm_pin) &&
             ctx.bindParam(d::kDirPin, &m_config.motor.dir_pin) &&
+            ctx.bindParam(d::kMotorUnit, &m_config.motor.unit) &&
             ctx.bindParam(d::kPwmFreqHz, &m_config.motor.pwm_freq_hz) &&
             ctx.bindParam(d::kPinA, &m_config.encoder.pin_a) &&
             ctx.bindParam(d::kPinB, &m_config.encoder.pin_b) &&
             ctx.bindParam(d::kPullup, &m_config.encoder.pullup) &&
+            ctx.bindParam(d::kEncoderUnit, &m_config.encoder.unit) &&
             ctx.bindParam(d::kGlitchNs, &m_config.encoder.glitch_ns) &&
             ctx.bindParam(d::kControlHz, &m_config.control_hz) &&
             ctx.bindParam(d::kTelemetry, &m_config.telemetry) &&

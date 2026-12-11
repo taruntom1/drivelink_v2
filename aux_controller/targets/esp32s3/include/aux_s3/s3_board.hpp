@@ -1,7 +1,7 @@
 #pragma once
 
 /// What an S3 aux board file gives: the common `Board` (transport, node id,
-/// straps, pin table, pools, limits) plus the S3 transport's own pin numbers
+/// straps, hardware table, limits) plus the S3 transport's own pin numbers
 /// and the I2C clock the exchange-start estimate assumes. Pure: board files
 /// and this header build natively for the aux-native tests.
 

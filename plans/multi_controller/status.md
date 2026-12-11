@@ -29,8 +29,8 @@ phase. The phase's planning stage re-rates it.
 | M3a | `hwcaps`: core library, checker, `vendor/` tool, MCU generator | 7 | 9 | merged | [#228](https://github.com/drivelinkorg/drivelink_v2/pull/228) |
 | M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 6 | 9 | merged | [#229](https://github.com/drivelinkorg/drivelink_v2/pull/229) |
 | M4a | v13: identity, errors, system commands | 7 | 9 | merged | [#232](https://github.com/drivelinkorg/drivelink_v2/pull/232) |
-| M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | in review | [#233](https://github.com/drivelinkorg/drivelink_v2/pull/233) |
-| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 6 | 7 | planned | |
+| M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | merged | [#233](https://github.com/drivelinkorg/drivelink_v2/pull/233) |
+| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 8 | 9 | in review | [#234](https://github.com/drivelinkorg/drivelink_v2/pull/234) |
 | M4c | v13: app descriptor, OTA identity, structured diagnostics | 7 | 8 | planned | |
 | M4 promote | `multi_controller-v13` → `main` | 3 | 8 | planned | |
 | M5 | Retire the S3 console | 4 | 4 | planned | |
@@ -203,6 +203,17 @@ PWM frequencies, and with a 13-module layout saved `main` kept 2072 B and
 the [definitions](../../docs/protocol/definitions.md), the
 [hwcaps README](../../hwcaps/README.md) and the
 [phase checklist](phase-m4b1.md).
+
+**M4b2 (aux link v3 and explicit units).** Both peers exchange the
+generated board ID and CRC-32 in HELLO and require explicit units in
+CONFIGURE. The main and aux validate with `hwcaps`; the main scopes each
+claim to the node that owns it. An unverified identity allows empty
+diagnostic exchanges. Attached channels stay unavailable, with ARM
+blocked. Both S3 aux variants built, and the main passed bare-bench, UART
+and ROM loader checks. The disarmed two-devkit smoke moves to M4 promote
+because COM5 was absent. See the [wire contract](../../docs/protocol/aux-link.md),
+[aux common README](../../aux_controller/common/README.md) and
+[phase checklist](phase-m4b2.md).
 
 ## Notes for later phases
 

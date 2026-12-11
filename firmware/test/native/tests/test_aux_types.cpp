@@ -30,7 +30,7 @@ bool active(const drivelink::protocol::defs::diag::Code &code, uint8_t instance 
     auto &table = core_os::native::diagTable();
     const auto slot = table.resolve(code.slot, instance);
     if (slot >= diag::detail::kRuntimeSlots) {
-        return core_os::diagDisarmsActive();
+        return table.safetyOverflowActive(code, instance);
     }
     return (table.read(slot).state & diag::protocol::kStateActive) != 0;
 }

@@ -244,7 +244,7 @@ TEST_CASE("link.aux on bus.sim reaches cyclic and arms (SPI and I2C)")
         CHECK_FALSE(active(codes::kLinkDown));
         CHECK_FALSE(active(codes::kVersionMismatch));
         CHECK_FALSE(active(codes::kTimeoutTooShort));
-        CHECK(f.bits(kLink, la::kLinkVersion) == 2U);
+        CHECK(f.bits(kLink, la::kLinkVersion) == 3U);
         CHECK(f.bits(kLink, la::kFwVersion) == 0x000701U);
         CHECK(f.bits(kLink, la::kBuildId) == 0x51A0C0DEU);
         CHECK(f.bits(kLink, la::kMcu) == 1U);

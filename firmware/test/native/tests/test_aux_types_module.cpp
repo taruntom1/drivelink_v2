@@ -116,10 +116,10 @@ struct Fixture {
         layout[0].pairs = {{lp::kRateHz, 100}, {lp::kRealtime, 1}};
         layout[1].pairs = {{bs::kTransport, o.transport}};
         layout[2].pairs = {{la::kBus, defs::wiringRef(kBus, 0)}, {la::kNodeId, node_id}, {la::kTimeoutMs, 200}};
-        layout[3].pairs = {{pwm::kNode, o.motor_node}, {pwm::kPwmPin, 1}, {pwm::kDirPin, 2}};
-        layout[4].pairs = {{quad::kNode, node}, {quad::kPinA, 3}, {quad::kPinB, 4},
+        layout[3].pairs = {{pwm::kNode, o.motor_node}, {pwm::kPwmPin, 1}, {pwm::kDirPin, 2}, {pwm::kUnit, 0}};
+        layout[4].pairs = {{quad::kNode, node}, {quad::kPinA, 3}, {quad::kPinB, 4}, {quad::kUnit, 0},
                            {quad::kVelocityCutoff, defs::f32Bits(0.F)}};
-        layout[5].pairs = {{srv::kNode, node}, {srv::kPwmPin, o.servo_pin}};
+        layout[5].pairs = {{srv::kNode, node}, {srv::kPwmPin, o.servo_pin}, {srv::kUnit, 0}, {srv::kLedcTimer, 0}};
         layout[6].pairs = {{1, defs::wiringRef(kPwm, 0)}, {2, defs::wiringRef(kQuad, 0)},
                            {32, defs::f32Bits(.12F)}, {33, defs::f32Bits(.8F)},
                            {48, defs::f32Bits(3.F)}, {49, defs::f32Bits(2.F)}};
@@ -132,7 +132,8 @@ struct Fixture {
             layout[0].pairs = {{lp::kRateHz, 100}, {lp::kRealtime, o.transport == 1 ? 1U : 0U}};
             layout[3].type_id = aux_pid::kTypeId;
             layout[3].pairs = {{aux_pid::kNode, node}, {aux_pid::kPwmPin, 1}, {aux_pid::kDirPin, 2},
-                               {aux_pid::kPinA, 3}, {aux_pid::kPinB, 4}, {aux_pid::kVelKp, defs::f32Bits(.5F)}};
+                               {aux_pid::kPinA, 3}, {aux_pid::kPinB, 4}, {aux_pid::kMotorUnit, 0},
+                               {aux_pid::kEncoderUnit, 0}, {aux_pid::kVelKp, defs::f32Bits(.5F)}};
         }
         REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
         REQUIRE(c.init(types).ok());
@@ -278,7 +279,7 @@ bool active(defs::diag::Code code, uint8_t instance = 0)
     auto &table = core_os::native::diagTable();
     const auto slot = table.resolve(code.slot, instance);
     if (slot >= diag::detail::kRuntimeSlots) {
-        return code.disarms ? core_os::diagDisarmsActive() : core_os::diagBlocksArm();
+        return table.safetyOverflowActive(code, instance);
     }
     return (table.read(slot).state & diag::protocol::kStateActive) != 0;
 }

@@ -36,7 +36,7 @@ TEST_CASE("Aux link frame: a frame without payload")
     std::array<uint8_t, al::kFrameOverhead> frame{};
     REQUIRE(al::encodeFrame(frame.data(), frame.size(), {al::Kind::CyclicRequest, 0, 0}, nullptr, 0) == 6);
     const uint16_t crc = drivelink::protocol::crc16Ccitt(frame.data(), 4);
-    CHECK(frame == std::array<uint8_t, 6>{0x02, 0x01, 0x00, 0x00, static_cast<uint8_t>(crc & 0xFF),
+    CHECK(frame == std::array<uint8_t, 6>{0x03, 0x01, 0x00, 0x00, static_cast<uint8_t>(crc & 0xFF),
                                           static_cast<uint8_t>(crc >> 8)});
 }
 

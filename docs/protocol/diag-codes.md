@@ -93,6 +93,7 @@ Every code the firmware can report through `diag` (events on MSG_TYPE `0xC0`, en
 | `link_aux` (0x48) | 0x000D | ReplySeqError | warning | counter | no | - | - | A cyclic reply did not echo the previous request's SEQ (a lost request). |
 | `link_aux` (0x48) | 0x000E | BusError | warning | counter | no | - | - | The bus failed an exchange (NACK, timeout or driver error). |
 | `link_aux` (0x48) | 0x000F | RequestRetried | warning | counter | no | - | - | A mailbox request was sent again after its stall allowance expired. |
+| `link_aux` (0x48) | 0x0010 | BoardMismatch | warning | latched | yes | - | - | The aux HELLO board or table hash could not be verified. Only the zero-channel image is exchanged. Clears on a matching HELLO. |
 | `bus_spi` (0x40) | 0x0001 | InitFailed | error | record | no | stage (1 pins, 2 SPI controller, 3 CS slot, 4 BOOT0; core 0x100..0x103 retain their meaning) | CS slot for stage 3, otherwise unused | The SPI master failed to start. esp_err gives the driver error. |
 | `bus_spi` (0x40) | 0x0002 | BusOverloaded | error | latched | yes | - | - | Estimated exchanges exceed half the loop time remaining after module ticks. |
 | `bus_spi` (0x40) | 0x0003 | BusFault | error | latched | yes | - | - | The SPI driver returned an unexpected error. Clears after a completed transfer. |
