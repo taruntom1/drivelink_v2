@@ -193,7 +193,7 @@ TEST_CASE("config apply splits SET at the payload cap and stops on an uncertain 
             else if (rebooted)
             {
                 Bytes boot(17, 0);
-                boot[0] = 3;
+                boot[0] = protocol::diag_wire::kVersion;
                 boot[3] = 4;
                 sendFrame(socket, protocol::defs::msg::kDiagEvent, boot);
             }
@@ -208,6 +208,7 @@ TEST_CASE("config apply splits SET at the payload cap and stops on an uncertain 
     Client client(session);
     DeviceSnapshot snapshot;
     snapshot.generation = session.generation();
+    snapshot.info.device_id = {0, 0, 0, 0, 0, 0};
     DeviceConfig config;
     config.version = 1;
     config.system.emplace();
@@ -224,6 +225,7 @@ TEST_CASE("config apply splits SET at the payload cap and stops on an uncertain 
     }
     const auto result = applyConfig(client, snapshot, config, {.patch = true}, {.skip_state_guards_for_tests = true});
     REQUIRE(result.error);
+    CAPTURE(result.error->what());
     CHECK(result.error->kind == (malformed || rebooted ? ErrorKind::Protocol : ErrorKind::Timeout));
     CHECK(result.error->outcome_unknown);
     CHECK(result.error->boot_changed == rebooted);
