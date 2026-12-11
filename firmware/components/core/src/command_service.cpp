@@ -1,4 +1,5 @@
 #include "core/command_service.hpp"
+#include "core/config_blob.hpp"
 #include "drivelink/protocol/gen/types.hpp"
 #include "drivelink/protocol/gen/diag_codes.hpp"
 #include <algorithm>
@@ -30,6 +31,55 @@ bool label(wire::Reader &r, char (&s)[kLabelBytes+1]) {
     s[n]=0; return r.done();
 }
 void page(wire::Writer &w,uint16_t total,uint16_t next,uint8_t n) { w.appendU16Le(total);w.appendU16Le(next);w.appendU8(n); }
+
+uint32_t hashDescriptorOverride(const defs::TypeDesc &type, uint32_t hash)
+{
+    // Generated descriptors use their canonical hashes. Native fixtures can
+    // substitute live descriptors, so include the fields they actually serve.
+    std::array<uint8_t, defs::kDescriptorMinPayload> bytes{};
+    wire::Writer header(bytes.data(), bytes.size());
+    header.appendU8(type.loops);
+    cw::string(header, type.name);
+    header.appendU16Le(static_cast<uint16_t>(type.items.size()));
+    hash = crc32(bytes.data(), header.size(), hash);
+    for (const auto &item : type.items) {
+        wire::Writer fields(bytes.data(), bytes.size());
+        cw::item(fields, item);
+        hash = crc32(bytes.data(), fields.size(), hash);
+        const uint8_t count = static_cast<uint8_t>(item.enum_values.size());
+        hash = crc32(&count, 1, hash);
+        for (const auto &value : item.enum_values) {
+            wire::Writer entry(bytes.data(), bytes.size());
+            entry.appendU8(value.value);
+            cw::string(entry, value.name);
+            hash = crc32(bytes.data(), entry.size(), hash);
+        }
+    }
+    return hash;
+}
+}
+
+void CommandService::prepareDescriptors()
+{
+    if (!m_types.empty()) { return; }
+    size_t n = 0;
+    m_type_storage[n++] = &m_core.systemType();
+    m_type_storage[n++] = &defs::loop::kDesc;
+    for (const auto *type : m_core.registry().types()) { m_type_storage[n++] = &type->desc; }
+    std::sort(m_type_storage.begin(), m_type_storage.begin() + n,
+              [](const auto *left, const auto *right) { return left->type_id < right->type_id; });
+    m_types = std::span{m_type_storage}.first(n);
+    m_descriptor_hash = defs::kDescriptorCommonHash;
+    for (const auto *type : m_types) {
+        const bool overridden = type != defs::findType(defs::kTypeTable, type->type_id);
+        std::array<uint8_t, 6> bytes{};
+        wire::Writer entry(bytes.data(), bytes.size());
+        entry.appendU8(type->type_id);
+        entry.appendU32Le(defs::descriptorTypeHash(type->type_id));
+        entry.appendU8(overridden ? 1 : 0);
+        m_descriptor_hash = crc32(bytes.data(), bytes.size(), m_descriptor_hash);
+        if (overridden) { m_descriptor_hash = hashDescriptorOverride(*type, m_descriptor_hash); }
+    }
 }
 static uint8_t captureFlags(const CaptureInfo &info, const CaptureSnapshot &snap)
 {
@@ -222,9 +272,10 @@ Status CommandService::dispatch(cw::Header h,wire::Reader &r,wire::Writer &w)
         }
         if (!r.done()) { return bad(); }
         switch (static_cast<defs::SystemOp>(h.op)) {
-        case defs::SystemOp::GetInfo:
+        case defs::SystemOp::GetInfo: {
+            prepareDescriptors();
             w.appendU8(cw::kVersion);cw::string(w,m_info.version);cw::string(w,m_info.build_id);
-            w.appendU32Le(defs::kDescriptorHash);w.appendU32Le(static_cast<uint32_t>(m_core.capture().capacityBytes()));
+            w.appendU32Le(m_descriptor_hash);w.appendU32Le(static_cast<uint32_t>(m_core.capture().capacityBytes()));
             w.appendU16Le(m_info.max_payload);w.appendU8(static_cast<uint8_t>(m_core.instanceCount()));
             w.appendU8((m_core.pendingReboot()?1:0)|(m_core.layoutInvalid()?2:0)|
                 (m_core.configLoadedFromNvs()?4:0)|(m_core.safeMode()?8:0));
@@ -236,10 +287,15 @@ Status CommandService::dispatch(cw::Header h,wire::Reader &r,wire::Writer &w)
                 w.appendU8(l->id());cw::string(w,l->name());w.appendU32Le(hz);
                 w.appendU8(l->realtime()?1:0);
             }
-            w.appendBytes(m_info.device_id.data(), m_info.device_id.size());
+            if (!drivelink::protocol::writeDeviceId(w, m_info.device_id)) { return bad(Detail::BufferTooSmall); }
             (void)drivelink::protocol::writeDeviceName(w, m_core.name());
             w.appendU32Le(m_core.linkTrialRemainingMs(core_os::nowUs()));
+            const auto &board = m_core.board();
+            drivelink::protocol::writePlatformIdentity(w, {
+                static_cast<uint8_t>(board.mcu->kind), board.mcu->cores,
+                static_cast<uint16_t>(board.id), board.hash, static_cast<uint8_t>(board.link_transport)});
             return {};
+        }
         case defs::SystemOp::BenchCrash:
             if(!m_info.bench_crash) { return bad(Detail::Unsupported); }
             if(m_core.params().armed()) { return Status::fail(Result::Armed,Detail::LockedWhileArmed); }
@@ -259,6 +315,11 @@ Status CommandService::dispatch(cw::Header h,wire::Reader &r,wire::Writer &w)
         case defs::SystemOp::Reboot:
             if(m_core.params().armed()) { return Status::fail(Result::Armed,Detail::LockedWhileArmed); }
             m_after=AfterReply::CommitAndReboot;return {};
+        case defs::SystemOp::RebootToLoader:
+            if (m_core.params().armed()) { return Status::fail(Result::Armed, Detail::LockedWhileArmed); }
+            if (!m_info.rom_loader) { return bad(Detail::Unsupported); }
+            m_after = AfterReply::RebootToLoader;
+            return {};
         case defs::SystemOp::LinkConfirm:return m_core.confirmLink(core_os::nowUs());
         default:return bad(Detail::Unsupported);
         }
@@ -392,16 +453,17 @@ Status CommandService::dispatch(cw::Header h,wire::Reader &r,wire::Writer &w)
         return st;
     }
     case defs::Family::Describe: {
+        prepareDescriptors();
         const auto op=static_cast<defs::DescribeOp>(h.op);
         uint8_t type=0;uint16_t item_id=0;
         if(op==defs::DescribeOp::GetItems || op==defs::DescribeOp::GetEnum) { type=r.readU8(); }
         if(op==defs::DescribeOp::GetEnum) { item_id=r.readU16Le(); }
         const auto start=r.readU16Le();if(!r.done()) { return bad(); }
-        const auto *t=type==defs::kSystemTypeId?&m_core.systemType():defs::findType(defs::kTypeTable,type);
+        const auto *t=defs::findType(m_types,type);
         const auto *item=t?defs::findItem(*t,item_id):nullptr;
         size_t total=0;
         switch(op) {
-        case defs::DescribeOp::GetTypes:total=defs::kTypeTable.size();break;
+        case defs::DescribeOp::GetTypes:total=m_types.size();break;
         case defs::DescribeOp::GetItems:if(!t) { return bad(Detail::UnknownType); }total=t->items.size();break;
         case defs::DescribeOp::GetEnum:if(!item) { return bad(Detail::UnknownRef); }total=item->enum_values.size();break;
         case defs::DescribeOp::GetCodes:total=defs::diag::kCodeTable.size();break;
@@ -411,12 +473,12 @@ Status CommandService::dispatch(cw::Header h,wire::Reader &r,wire::Writer &w)
         page(w,static_cast<uint16_t>(total),cw::kEnd,0);uint16_t next=start;uint8_t count=0;
         for(;next<total && count<255;++next) {
             size_t size=0;
-            if(op==defs::DescribeOp::GetTypes) { size=4+std::strlen(defs::kTypeTable[next]->name); }
+            if(op==defs::DescribeOp::GetTypes) { size=4+std::strlen(m_types[next]->name); }
             if(op==defs::DescribeOp::GetItems) { size=cw::itemSize(t->items[next]); }
             if(op==defs::DescribeOp::GetEnum) { size=3+std::strlen(item->enum_values[next].name); }
             if(op==defs::DescribeOp::GetCodes) { size=8+std::strlen(defs::diag::kCodeTable[next].name); }
             if(size>w.remaining()) { break; }
-            if(op==defs::DescribeOp::GetTypes) { const auto &d=*defs::kTypeTable[next];w.appendU8(d.type_id);w.appendU8(d.loops);cw::string(w,d.name); }
+            if(op==defs::DescribeOp::GetTypes) { const auto &d=*m_types[next];w.appendU8(d.type_id);w.appendU8(d.loops);cw::string(w,d.name); }
             if(op==defs::DescribeOp::GetItems) { cw::item(w,t->items[next]); }
             if(op==defs::DescribeOp::GetEnum) { auto e=item->enum_values[next];w.appendU8(e.value);cw::string(w,e.name); }
             if(op==defs::DescribeOp::GetCodes) {

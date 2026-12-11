@@ -1100,6 +1100,10 @@ QVariantMap LocalConnection::info() const {
     QVariantMap map{{"name",QString::fromStdString(i.name)},{"id",QString::fromStdString(hex(i.device_id))},
         {"firmware",QString::fromStdString(i.firmware_version)},{"buildId",QString::fromStdString(i.build_id)},
         {"protocol",i.protocol_version},{"hostProtocol",protocol::core_wire::kVersion},
+        {"board",QString::fromUtf8(hwcaps::nameOf(static_cast<hwcaps::BoardId>(i.platform.board_id)))},
+        {"mcu",QString::fromUtf8(hwcaps::nameOf(static_cast<hwcaps::McuKind>(i.platform.mcu_kind)))},
+        {"coreCount",i.platform.core_count},
+        {"transport",QString::fromUtf8(hwcaps::nameOf(static_cast<hwcaps::LinkTransport>(i.platform.link_transport)))},
         {"descriptorHash",QStringLiteral("%1").arg(i.descriptor_hash,8,16,QLatin1Char('0'))},
         {"captureCapacity",i.capture_capacity},{"maxPayload",i.max_payload},{"runningInstances",i.running_instances},
         {"layoutInvalid",(i.flags&2)!=0},{"configLoaded",(i.flags&4)!=0}};

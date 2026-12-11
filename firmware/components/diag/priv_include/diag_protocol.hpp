@@ -1,15 +1,17 @@
 #pragma once
 
-/// Diagnostic wire v3: pure byte-in/byte-out codec with no
+/// Diagnostic wire v4: pure byte-in/byte-out codec with no
 /// ESP-IDF or FreeRTOS dependency, so the host unit tests cover it.
 /// docs/protocol/diag.md is the spec. MSG_TYPEs come from the generated registry (diag_reporter.hpp).
 
 #include <cstddef>
 #include <cstdint>
+#include "drivelink/protocol/diag_codec.hpp"
 
 namespace diag::protocol {
 
-constexpr uint8_t kProtocolVersion = 0x03;
+constexpr uint8_t kProtocolVersion = drivelink::protocol::diag_wire::kVersion;
+using ErrorCategory = drivelink::protocol::diag_wire::ErrorCategory;
 /// Echoed as the subcommand when a query header could not be parsed.
 constexpr uint8_t kUnparsedHeaderByte = 0xFF;
 /// GetEntries `next` value when no listed slot remains.
@@ -48,7 +50,7 @@ enum class ResultCode : uint8_t {
 
 // ── Sizes ───────────────────────────────────────────────────────────────
 constexpr size_t kEventHeaderSize = 5;          // version, seq u16, kind, flags
-constexpr size_t kRecordBodySize = 25;
+constexpr size_t kRecordBodySize = 26;
 constexpr size_t kClearedBodySize = 12;
 constexpr size_t kBootBodySize = 12;
 constexpr size_t kCounterDeltaFixedSize = 9;    // timestamp u64, n u8
@@ -98,9 +100,10 @@ struct RecordEvent {
     uint8_t source = 0;
     uint8_t instance = 255;
     uint16_t code = 0;
-    int32_t esp_err = 0;
+    int32_t raw_error = 0;
     uint32_t arg0 = 0;
     uint32_t arg1 = 0;
+    ErrorCategory error_category = ErrorCategory::Ok;
 };
 
 struct CounterEntry {

@@ -83,7 +83,7 @@ TEST_CASE("agent envelopes round trip")
 {
     Command command{7, 2, {1, 2, 3}};
     auto bytes = encodeCommand(command);
-    CHECK(bytes == Bytes{3, 7, 2, 1, 2, 3});
+    CHECK(bytes == Bytes{kVersion, 7, 2, 1, 2, 3});
     auto decoded = decodeCommand(bytes);
     REQUIRE(decoded.has_value());
     CHECK(decoded->seq == 7);
@@ -92,7 +92,7 @@ TEST_CASE("agent envelopes round trip")
 
     Response response{9, 1, 3, 4, {5, 6}};
     bytes = encodeResponse(response);
-    CHECK(bytes == Bytes{3, 9, 1, 3, 4, 5, 6});
+    CHECK(bytes == Bytes{kVersion, 9, 1, 3, 4, 5, 6});
     auto decodedResponse = decodeResponse(bytes);
     REQUIRE(decodedResponse.has_value());
     CHECK(decodedResponse->version == kVersion);
@@ -104,7 +104,7 @@ TEST_CASE("agent envelopes round trip")
 
     Event event{1, {2}};
     bytes = encodeEvent(event);
-    CHECK(bytes == Bytes{3, 1, 2});
+    CHECK(bytes == Bytes{kVersion, 1, 2});
     auto decodedEvent = decodeEvent(bytes);
     REQUIRE(decodedEvent.has_value());
     CHECK(decodedEvent->event == 1);
@@ -152,7 +152,7 @@ TEST_CASE("agent envelopes refuse short input and wrong versions")
 
 TEST_CASE("agent Hello golden bytes and round trip")
 {
-    const Bytes golden{0x03, 0x05, 0x01, // version, seq, op
+    const Bytes golden{kVersion, 0x05, 0x01, // version, seq, op
                        0x0a,             // core_version
                        0x03, 'a', 'b', 'c', // token
                        0x00,             // device (lobby)
@@ -291,7 +291,7 @@ TEST_CASE("agent HelloAccepted device golden bytes and round trip")
                        0x01,                                     // kind: device
                        0x02, 'm', '1',                           // alias
                        0x01,                                     // online
-                       0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,       // device_id
+                       0x06, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, // device_id
                        0x01, 'x',                                // name
                        0x04, 't', 'c', 'p', ':',                 // endpoint
                        0x03,                                     // clients
@@ -396,6 +396,7 @@ TEST_CASE("agent device list round trip, bounds and malformed input")
     devices[1].alias = "offline";
     devices[2].online = false;
     devices[2].clients = 64;
+    REQUIRE(parseDeviceId("000102030405060708090a0b0c0d0e0f", devices[2].device_id));
     const auto body = encodeDeviceList(devices);
     auto decoded = decodeDeviceList(body);
     REQUIRE(decoded.has_value());
@@ -429,7 +430,7 @@ TEST_CASE("agent device record appends and rejects a bad online flag")
 {
     Bytes out{0x7f};
     appendDeviceRecord(out, sampleRecord());
-    CHECK(out.size() == 1 + 3 + 1 + 6 + 2 + 5 + 1 + 2 + 4 + 1);
+    CHECK(out.size() == 1 + 3 + 1 + 1 + 6 + 2 + 5 + 1 + 2 + 4 + 1);
     CHECK(out[0] == 0x7f);
     Bytes list{1};
     appendDeviceRecord(list, sampleRecord());
@@ -475,11 +476,11 @@ TEST_CASE("agent messages compose: Hello refusal response and Closing event")
 
 TEST_CASE("agent device id formatting and parsing")
 {
-    const std::array<uint8_t, 6> id{0x00, 0xab, 0xCD, 0x09, 0xf0, 0xff};
+    const protocol::DeviceId id{0x00, 0xab, 0xCD, 0x09, 0xf0, 0xff};
     CHECK(formatDeviceId(id) == "00abcd09f0ff");
-    CHECK(formatDeviceId({}) == "000000000000");
+    CHECK(formatDeviceId({}).empty());
 
-    std::array<uint8_t, 6> parsed{};
+    protocol::DeviceId parsed{};
     CHECK(parseDeviceId("00abcd09f0ff", parsed));
     CHECK(parsed == id);
     parsed = {};
@@ -489,7 +490,7 @@ TEST_CASE("agent device id formatting and parsing")
     CHECK(parseDeviceId("00AbCd09f0Ff", parsed));
     CHECK(parsed == id);
 
-    const std::array<uint8_t, 6> sentinel{1, 2, 3, 4, 5, 6};
+    const protocol::DeviceId sentinel{1, 2, 3, 4, 5, 6};
     for (const char *bad : {"", "00abcd09f0f", "00abcd09f0ff0", "00abcd09f0fg", "00abcd09f0f ", "00:bcd09f0ff",
                             "0xabcd09f0ff", "-0abcd09f0ff"})
     {
@@ -543,11 +544,11 @@ HistoryEntry entry(uint8_t kind, uint64_t unix_ms, Bytes body)
 }
 } // namespace
 
-TEST_CASE("agent device record v3 golden bytes")
+TEST_CASE("agent device record v4 golden bytes")
 {
     Bytes out;
     appendDeviceRecord(out, sampleRecord());
-    const Bytes golden{0x02, 'm', '1', 0x01, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x01, 'x',
+    const Bytes golden{0x02, 'm', '1', 0x01, 6, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x01, 'x',
                        0x04, 't', 'c', 'p', ':', 0x03, 0x04, 0x03, 0x03, 'c', 'l', 'i', 0x02};
     CHECK(out == golden);
     DeviceRecord none = sampleRecord();

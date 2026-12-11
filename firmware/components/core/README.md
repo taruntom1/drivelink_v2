@@ -73,6 +73,12 @@ REVERT reapplies saved live values through the parameter service in single-domai
 
 ## Serial link
 
+The board declares the active transport. UART boards reserve the running and
+saved link pins. USB boards leave those pins available and reject UART
+setting edits before staging. GET_INFO identifies the board and transport.
+Describe enumerates the running registry plus system and loop, and the
+descriptor hash uses that same type set.
+
 The [link settings](../../../docs/protocol/core.md#link-settings-and-trial) are system settings whose values live in their own NVS namespace, `link`, not in the generations: `conf_a`/`conf_b` hold the confirmed link by its own generation, and `trial` one record with its state (none, armed, used). A configuration erase leaves the namespace alone. Every write is a single blob and the order makes each power loss safe: SAVE arms the trial after the layout commit, `bootLink()` marks it used before it returns, and LINK_CONFIRM writes the other confirmed slot, reads it back and only then closes the trial record.
 
 - `loadBoot()` yields `BootPlan::link`. The caller opens its transport on `link.running` and calls `fallBackLink()` after a failure until one opens. The pin checks of the pending layout and of the running config close the running, staged, confirmed and saved link pins to modules (`CoreConfig::closed_pins`). A saved link whose pins are not link pins of the board reads as missing.

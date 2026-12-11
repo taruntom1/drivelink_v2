@@ -4,7 +4,8 @@
 sensor loop at 100 Hz. `imu.mock` (`0x72`) provides the same calibration and
 signal contract on vdev and the bare board. Discover items through the ordinary
 core describe family; the generated [BNO055](types/imu.bno055.md) and
-[mock](types/imu.mock.md) tables hold their IDs. The IMU adds no core wire change (core v5 then, v6 since F7a capture) and diag stays v3.
+[mock](types/imu.mock.md) tables hold their IDs. IMU diagnostic records use the
+portable category and raw code from [diag v4](diag.md).
 
 ## Configuration and signals
 

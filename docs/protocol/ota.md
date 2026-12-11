@@ -1,8 +1,8 @@
-# OTA (core v12, family 0x09)
+# OTA (core v13, family 0x09)
 
 OTA uses ordinary core requests/replies, with the core version/sequence/family/
 op header and result/detail. Integers are little-endian. There is no separate
-OTA protocol version. Time v1 and diag v3 are unchanged. No image is signed or
+OTA protocol version. Time uses v1 and diagnostics use v4. No image is signed or
 encrypted: SHA-256 checks integrity, not authenticity.
 
 ## Operations
@@ -60,7 +60,7 @@ acceptance, not proof of commit or reboot. Query STATUS after an uncertain
 outcome; never automatically repeat REBOOT. Other reset paths, including
 EXIT_SAFE_MODE, do not commit a prepared image; a physical reset before commit
 keeps the confirmed baseline. The new app boots pending confirmation.
-The host reconnects, checks GET_INFO/core v12, the running slot, and the full
+The host reconnects, checks GET_INFO/core v13, the running slot, and the full
 ELF hash against its uploaded app descriptor, then sends CONFIRM. Firmware
 never confirms itself at startup. The next reset without confirmation rolls
 back; there is no confirmation timeout. CONFIRM is idempotent on an already

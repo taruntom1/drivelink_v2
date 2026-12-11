@@ -8,6 +8,7 @@
 
 #include "core/instance.hpp"
 #include "core/loop.hpp"
+#include "core/loop_instance.hpp"
 #include "drivelink/hwcaps/board.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
 #include "drivelink/protocol/gen/registry.hpp"
@@ -194,6 +195,15 @@ size_t validateLayout(std::span<const LayoutEntry> entries, const ValidationConf
             st = invalid(Detail::BadValue);
         } else if (is_loop) {
             if (e.loop != kNoLoop) { st = invalid(Detail::LoopMismatch); }
+            if (st.ok() && config.board->mcu->cores == 1) {
+                for (size_t k = 0; k < e.desc->items.size(); ++k) {
+                    if (e.desc->items[k].id == defs::loop::kCore &&
+                        e.values[k] == static_cast<uint32_t>(LoopCore::Core1)) {
+                        st = invalid(Detail::LoopCoreUnavailable);
+                        break;
+                    }
+                }
+            }
         } else {
             const size_t owner = findEntry(entries, defs::kLoopTypeId, e.loop);
             if (owner == kNoEntry || !entries[owner].desc || entries[owner].loop != kNoLoop) {

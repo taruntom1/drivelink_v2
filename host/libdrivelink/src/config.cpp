@@ -1,4 +1,5 @@
 #include "drivelink/config.hpp"
+#include "drivelink/protocol/core_codec.hpp"
 #include "config_internal.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
@@ -278,9 +279,11 @@ void checkInputHeader(const DeviceSnapshot &snapshot, const DeviceConfig &config
     }
     if (config.id)
     {
-        if (config.id->size() != 12 || config.id->find_first_not_of("0123456789abcdef") != std::string::npos)
+        if (config.id->empty() || config.id->size() % 2 != 0 ||
+            config.id->size() > 2 * protocol::kMaxDeviceIdBytes ||
+            config.id->find_first_not_of("0123456789abcdef") != std::string::npos)
         {
-            issues.push_back({"device.id", "expected 12 lowercase hexadecimal digits"});
+            issues.push_back({"device.id", "expected 1–16 bytes in lowercase hexadecimal"});
         }
         else if (!options.force_device && *config.id != hex(snapshot.info.device_id))
         {
@@ -628,16 +631,17 @@ void Planner::checkLayout()
     const auto loops = std::ranges::count_if(nodes, [](const auto &entry) { return entry.second.isLoop(); });
     checkCount(defs::system::kLimitsLoops, static_cast<size_t>(loops), "loops");
     checkCount(defs::system::kLimitsInstances, nodes.size() - static_cast<size_t>(loops), "instances");
-    std::map<uint32_t, std::string> pins{{43, "GPIO 43"}, {44, "GPIO 44"}};
-    for (const auto id : {defs::system::kLinkTxPin, defs::system::kLinkRxPin})
-    {
-        for (const auto *params : {&snapshot.system_params, &snapshot.pending_system_params})
-        {
-            const auto pin = rawParam(*params, id);
-            if (pin && *pin != defs::kNoGpio) { pins.emplace(*pin, "the serial link"); }
+    std::map<uint32_t, std::string> pins;
+    if (!snapshot.info.usbLink()) {
+        for (const auto id : {defs::system::kLinkTxPin, defs::system::kLinkRxPin}) {
+            for (const auto *params : {&snapshot.system_params, &snapshot.pending_system_params}) {
+                const auto pin = rawParam(*params, id);
+                if (pin && *pin != defs::kNoGpio) { pins.emplace(*pin, "the serial link"); }
+            }
         }
     }
     Graph refs, ticks;
+    const auto *board = snapshot.info.matchingBoard();
     for (const auto &[label, node] : nodes)
     {
         if (!node.isLoop())
@@ -663,6 +667,10 @@ void Planner::checkLayout()
             const auto &desc = node.type.items.at(id).descriptor;
             if (hasFlag(desc, defs::ItemFlag::Gpio) && param.bits != defs::kNoGpio)
             {
+                if (!board && snapshot.info.protocol_version == protocol::core_wire::kVersion)
+                {
+                    issues.push_back({param.path, "pin planning requires a matching board capability table"});
+                }
                 const auto [claim, inserted] = pins.emplace(param.bits, param.path);
                 if (!inserted)
                 {

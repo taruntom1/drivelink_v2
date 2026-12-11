@@ -1,10 +1,11 @@
 #pragma once
-// Agent protocol v3 (docs/protocol/agent.md): the messages between a host
+// Agent protocol v4 (docs/protocol/agent.md): the messages between a host
 // client and drivelink-agent. Pure codecs shared by the agent and its clients;
 // payloads only (framing is protocol/framing.hpp). Decoders validate exact
 // lengths and string bounds and return Error{ErrorKind::Protocol} otherwise.
 #include "error.hpp"
 #include "time.hpp"
+#include "drivelink/protocol/identity_codec.hpp"
 #include <array>
 #include <cstdint>
 #include <expected>
@@ -16,7 +17,7 @@
 namespace drivelink::agent
 {
 using Bytes = std::vector<uint8_t>;
-inline constexpr uint8_t kVersion = 3;
+inline constexpr uint8_t kVersion = 4;
 // AgentClientKind (registry): Other 0, Gui 1, Cli 2, Ros 3; decoders refuse a larger value.
 inline constexpr uint8_t kMaxClientKind = 3;
 inline constexpr uint16_t kDefaultPort = 47620;
@@ -65,13 +66,13 @@ struct Hello
 Bytes encodeHello(const Hello &hello);           // throws Error{Usage} on a bound violation
 std::expected<Hello, Error> decodeHello(std::span<const uint8_t> body);
 
-// Device record: alias str8 | online u8 | device_id[6] | name str8 | endpoint str8 | clients u8 |
+// Device record: alias str8 | online u8 | id_len u8 | device_id bytes | name str8 | endpoint str8 | clients u8 |
 //                holder_id u16 | holder_name str8 | holder_kind u8   (holder_id 0: nobody holds the lease)
 struct DeviceRecord
 {
     std::string alias;
     bool online = false;
-    std::array<uint8_t, 6> device_id{};
+    protocol::DeviceId device_id{};
     std::string name, endpoint;
     uint8_t clients = 0;
     uint16_t holder_id = 0;
@@ -147,7 +148,7 @@ ClockModel composeClock(const ClockModel &device_to_agent, const ClockModel &age
 //   DiagEvent: the diag_event payload as the device sent it
 //   Arm:       state u8 | last_disarm_reason u8 (from the status stream)
 //   Lease:     a Lease event body
-//   Online:    device_id[6]
+//   Online:    id_len u8 | device_id bytes
 //   Offline:   empty
 struct HistoryEntry
 {
@@ -169,8 +170,8 @@ std::vector<Bytes> encodeHistory(std::span<const HistoryEntry> entries, size_t m
 std::expected<HistoryChunk, Error> decodeHistory(std::span<const uint8_t> body);
 
 // Device ids are written as 12 lowercase hex digits (GET_INFO order).
-std::string formatDeviceId(const std::array<uint8_t, 6> &id);
-bool parseDeviceId(std::string_view text, std::array<uint8_t, 6> &id); // exactly 12 hex digits, either case
+std::string formatDeviceId(const protocol::DeviceId &id);
+bool parseDeviceId(std::string_view text, protocol::DeviceId &id); // 1–16 bytes of hex, either case
 // Constant-time equality for the token (length is not secret).
 bool tokenEquals(std::string_view a, std::string_view b);
 } // namespace drivelink::agent

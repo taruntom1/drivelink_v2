@@ -54,7 +54,7 @@ def finish(lines: list[str]) -> str:
 # -- registry.hpp --------------------------------------------------------------
 
 
-def gen_registry(defs: dict, hash_value: int) -> str:
+def gen_registry(defs: dict, hash_value: int, common_hash: int) -> str:
     reg = defs["registry"]
     msgs = reg["msg_types"]
     out = header("protocol/defs/registry.yaml (and the other files in protocol/defs/ for the hash)")
@@ -73,6 +73,7 @@ def gen_registry(defs: dict, hash_value: int) -> str:
     w("")
     w("/// CRC-32 over all definitions (registry, diag codes, module types); see docs/protocol/definitions.md.")
     w(f"inline constexpr uint32_t kDescriptorHash = 0x{hash_value:08X};")
+    w(f"inline constexpr uint32_t kDescriptorCommonHash = 0x{common_hash:08X};")
     w("")
     for name, values in reg["wire_enums"].items():
         w(f"enum class {name} : uint8_t {{")
@@ -337,7 +338,7 @@ def gen_type(t: dict) -> str:
     return finish(out)
 
 
-def gen_types(defs: dict) -> str:
+def gen_types(defs: dict, type_hashes: dict[int, int]) -> str:
     types = defs["types"]
     out = header("protocol/defs/*.yaml (the module types)")
     w = out.append
@@ -359,6 +360,16 @@ def gen_types(defs: dict) -> str:
         w("inline constexpr std::array<const TypeDesc *, 0> kTypeTable{};")
     w("")
     w('static_assert(typeIdsUnique(kTypeTable), "two module types share a type id");')
+    w("")
+    w("/// Fingerprint of a normalized type, including annotations kept off the wire.")
+    w("constexpr uint32_t descriptorTypeHash(uint8_t type_id)")
+    w("{")
+    w("    switch (type_id) {")
+    for type_id, value in sorted(type_hashes.items()):
+        w(f"    case 0x{type_id:02X}: return 0x{value:08X}U;")
+    w("    default: return 0;")
+    w("    }")
+    w("}")
     w("")
     w("} // namespace drivelink::protocol::defs")
     return finish(out)

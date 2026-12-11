@@ -207,6 +207,7 @@ Card {
             required property string description
             required property string editor
             required property string valueText
+            required property string pinName
             required property string pendingText
             required property bool isPending
             required property bool unsaved
@@ -233,7 +234,7 @@ Card {
                 objectName: "setting_" + entry.name
                 width: parent.width
                 name: entry.name; unit: entry.unit; description: entry.description; editor: entry.editor
-                valueText: entry.valueText; pendingText: entry.pendingText; isPending: entry.isPending
+                valueText: entry.valueText; pinName: entry.pinName; pendingText: entry.pendingText; isPending: entry.isPending
                 unsaved: entry.unsaved; locked: entry.locked; readOnly: entry.readOnly
                 rebootRequired: entry.rebootRequired; rangeText: entry.rangeText; enums: entry.enums
                 valueBits: entry.valueBits; editState: entry.editState; editNote: entry.editNote; editText: entry.editText

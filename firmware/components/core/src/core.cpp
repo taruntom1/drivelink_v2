@@ -123,7 +123,9 @@ CoreConfig withSystemSettings(CoreConfig base, std::span<const uint32_t> values)
     if (base.configure_system != nullptr) {
         base.configure_system(base, values);
     }
-    base.closed_pins |= linkFrom(*base.system_type, values).pins();
+    if (drivelink::hwcaps::usesUartLink(*base.board)) {
+        base.closed_pins |= linkFrom(*base.system_type, values).pins();
+    }
     return base;
 }
 
@@ -321,7 +323,8 @@ Status Core::boot(BootPlan plan)
             entry.type_id = defs::kLoopTypeId; entry.instance = id; entry.loop = kNoLoop;
             std::strncpy(entry.label, name, kLabelBytes);
             entry.pairs = {{lp::kRateHz, realtime ? 1000U : 100U}, {lp::kRealtime, realtime ? 1U : 0U},
-                           {lp::kCore, realtime ? 1U : 0U}, {lp::kPriority, realtime ? 20U : 10U}};
+                           {lp::kCore, realtime && board().mcu->cores > 1 ? 1U : 0U},
+                           {lp::kPriority, realtime ? 20U : 10U}};
             cfg.instances.push_back(std::move(entry));
         };
         factory(kFactoryControlLoop, "control", true);
@@ -681,7 +684,7 @@ Status Core::save()
     m_newest_gen = gen;
     m_complete_gen = gen;
     // Last, when the configuration that goes with it is committed.
-    st = m_link.save(pendingLink());
+    if (drivelink::hwcaps::usesUartLink(board())) { st = m_link.save(pendingLink()); }
     if (!st.ok()) {
         m_saved_differs = m_pending.active();
         return st;
@@ -757,7 +760,7 @@ Status Core::factoryReset()
     if (m_params.armed()) {
         return Status::fail(Result::Armed, Detail::None);
     }
-    Status st = m_link.dropSaved();
+    Status st = drivelink::hwcaps::usesUartLink(board()) ? m_link.dropSaved() : Status::success();
     if (st.ok()) {
         st = persist::eraseAll(*m_store);
     }
@@ -780,6 +783,9 @@ Status Core::exitSafeMode()
 Status Core::linkChangeAllowed(void *ctx)
 {
     const auto *self = static_cast<const Core *>(ctx);
+    if (!drivelink::hwcaps::usesUartLink(self->board())) {
+        return Status::fail(Result::InvalidArgument, Detail::UartSettingsUnavailable);
+    }
     if (self->m_link.trialActive()) {
         return Status::fail(Result::Busy, Detail::LinkTrialActive);
     }
@@ -801,11 +807,15 @@ LinkSettings Core::pendingLink() const
 
 bool Core::linkChangePending() const
 {
-    return !m_link.trialActive() && (m_link.saved() || !(pendingLink() == m_link.confirmed()));
+    return drivelink::hwcaps::usesUartLink(board()) && !m_link.trialActive() &&
+           (m_link.saved() || !(pendingLink() == m_link.confirmed()));
 }
 
 Status Core::confirmLink(int64_t now_us)
 {
+    if (!drivelink::hwcaps::usesUartLink(board())) {
+        return Status::fail(Result::InvalidArgument, Detail::UartSettingsUnavailable);
+    }
     const Status st = m_link.confirm(now_us);
     if (st.ok()) {
         m_pending.setSavedLink(m_link.next());

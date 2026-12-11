@@ -10,11 +10,14 @@ import argparse
 import hashlib
 from pathlib import Path
 import struct
+import sys
 import tempfile
 import time
 
 from bench import Device, is_vdev
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'firmware/test/uart_comm'))
+from protocol import CORE_PROTOCOL_VERSION
 # vdev reports the root VERSION with the -vdev marker (host/vdev/CMakeLists.txt).
 VDEV_VERSION = (Path(__file__).resolve().parents[2] / 'VERSION').read_text(encoding='utf-8').strip() + '-vdev'
 
@@ -41,7 +44,7 @@ def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
     original = cli('instances')
     assert all(x['type'] == 5 for x in original), 'requires a loops-only bare-board layout'
     info = cli('info')
-    assert info['protocol_version'] == 12 and not (info['flags'] & 9), info
+    assert info['protocol_version'] == CORE_PROTOCOL_VERSION and not (info['flags'] & 9), info
     refs = [f"5:{loop['id']}:1" for loop in info['loops']] + ['0:0:3', '0:0:4']
     settings = cli('get', *refs)['values']
     a, hash_a = identity(baseline)

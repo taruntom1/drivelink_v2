@@ -54,7 +54,7 @@ bool getString(Reader &reader, const uint8_t *data, size_t min, size_t max, std:
 
 size_t recordSize(const DeviceRecord &record)
 {
-    return strSize(record.alias) + 1 + record.device_id.size() + strSize(record.name) + strSize(record.endpoint) + 1 + 2 +
+    return strSize(record.alias) + 2 + record.device_id.size() + strSize(record.name) + strSize(record.endpoint) + 1 + 2 +
            strSize(record.holder_name) + 1;
 }
 
@@ -64,6 +64,8 @@ void checkRecord(const DeviceRecord &record)
     checkString(record.name, 0, kMaxString, "agent device name too long");
     checkString(record.endpoint, 0, kMaxString, "agent device endpoint too long");
     checkString(record.holder_name, 0, kMaxString, "agent device holder name too long");
+    if (record.online && record.device_id.empty())
+        usage("online agent device is missing its ID");
     if (record.holder_kind > kMaxClientKind)
         usage("agent device holder kind is not an AgentClientKind");
 }
@@ -72,7 +74,7 @@ void writeRecord(Writer &writer, const DeviceRecord &record)
 {
     putString(writer, record.alias);
     writer.appendU8(record.online ? 1 : 0);
-    writer.appendBytes(record.device_id.data(), record.device_id.size());
+    protocol::writeDeviceId(writer, record.device_id, !record.online);
     putString(writer, record.name);
     putString(writer, record.endpoint);
     writer.appendU8(record.clients);
@@ -89,8 +91,8 @@ bool readRecord(Reader &reader, const uint8_t *data, DeviceRecord &record)
     if (!reader.ok() || online > 1)
         return false;
     record.online = online == 1;
-    for (auto &byte : record.device_id)
-        byte = reader.readU8();
+    if (!protocol::readDeviceId(reader, record.device_id, !record.online))
+        return false;
     if (!getString(reader, data, 0, kMaxString, record.name) || !getString(reader, data, 0, kMaxString, record.endpoint))
         return false;
     record.clients = reader.readU8();
@@ -578,11 +580,11 @@ std::expected<HistoryChunk, Error> decodeHistory(std::span<const uint8_t> body)
     return chunk;
 }
 
-std::string formatDeviceId(const std::array<uint8_t, 6> &id)
+std::string formatDeviceId(const protocol::DeviceId &id)
 {
     static constexpr char digits[] = "0123456789abcdef";
     std::string text;
-    text.reserve(12);
+    text.reserve(2 * id.size());
     for (const uint8_t byte : id)
     {
         text.push_back(digits[byte >> 4]);
@@ -591,20 +593,20 @@ std::string formatDeviceId(const std::array<uint8_t, 6> &id)
     return text;
 }
 
-bool parseDeviceId(std::string_view text, std::array<uint8_t, 6> &id)
+bool parseDeviceId(std::string_view text, protocol::DeviceId &id)
 {
-    if (text.size() != 12)
+    if (text.empty() || text.size() % 2 != 0 || text.size() > 2 * protocol::kMaxDeviceIdBytes)
         return false;
-    std::array<uint8_t, 6> parsed{};
-    for (size_t i = 0; i < parsed.size(); ++i)
+    std::array<uint8_t, protocol::kMaxDeviceIdBytes> parsed{};
+    const size_t size = text.size() / 2;
+    for (size_t i = 0; i < size; ++i)
     {
         const int high = hexValue(text[2 * i]), low = hexValue(text[2 * i + 1]);
         if (high < 0 || low < 0)
             return false;
         parsed[i] = static_cast<uint8_t>(high << 4 | low);
     }
-    id = parsed;
-    return true;
+    return id.assign(std::span{parsed}.first(size));
 }
 
 bool tokenEquals(std::string_view a, std::string_view b)

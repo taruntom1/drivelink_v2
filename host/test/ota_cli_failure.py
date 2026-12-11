@@ -10,7 +10,7 @@ import time
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'firmware/test/uart_comm'))
-from protocol import UartCommProto, encode_frame, CORE_PROTOCOL_VERSION
+from protocol import UartCommProto, encode_frame, CORE_PROTOCOL_VERSION, DIAG_PROTOCOL_VERSION
 
 
 def check(cli_path, endpoint, image, mismatch=False, hold_commit=False, boot_reconnect=False):
@@ -51,7 +51,7 @@ def check(cli_path, endpoint, image, mismatch=False, hold_commit=False, boot_rec
                     if incoming and boot_reconnect and not seen['boot_injected'] and seen['reboot'] and kind == 0x41 and body[2:4] == bytes((1, 1)):
                         # UART can deliver Boot while reconnect GET_INFO is in
                         # flight. Restart only readiness reads, never REBOOT.
-                        boot = struct.pack('<BHBBQBBBB', 3, 0, 4, 0, 0, 0, 2, 0, 0)
+                        boot = struct.pack('<BHBBQBBBB', DIAG_PROTOCOL_VERSION, 0, 4, 0, 0, 0, 2, 0, 0)
                         with client_write:
                             destination.sendall(encode_frame(0xc0, boot) + encode_frame(kind, body))
                         seen['boot_injected'] = True

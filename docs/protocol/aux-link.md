@@ -2,7 +2,7 @@
 
 The aux link connects DriveLink to an auxiliary controller ("aux") on the same
 board. It is **board-internal**: the host never sees it, and it has its own
-version byte, independent of core v12, time v1 and diag v3. Peers with
+version byte, independent of core v13, time v1 and diag v4. Peers with
 different versions refuse each other. The design is in
 [the aux controller design](../../plans/aux_controller/design.md#5-aux-link-protocol);
 the implementation is the pure C++20 library in

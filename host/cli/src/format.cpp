@@ -115,6 +115,11 @@ Json toJson(const DeviceInfo &v)
             {"running_instances", v.running_instances},
             {"flags", v.flags},
             {"link_trial_ms", v.link_trial_ms},
+            {"mcu_kind", v.platform.mcu_kind},
+            {"core_count", v.platform.core_count},
+            {"board_id", v.platform.board_id},
+            {"hwcaps_hash", v.platform.hwcaps_hash},
+            {"link_transport", v.platform.link_transport},
             {"loops", toJson(v.loops)}};
 }
 Json toJson(const OperationResult &v)
@@ -296,6 +301,7 @@ Json toJson(const DiagRecord &v)
     return {{"sequence", v.sequence}, {"flags", v.flags},   {"timestamp_us", v.timestamp_us},
             {"severity", v.severity}, {"source", v.source}, {"instance", v.instance},
             {"code", v.code},         {"error", v.error},   {"arg0", v.arg0},
+            {"error_category", static_cast<uint8_t>(v.error_category)},
             {"arg1", v.arg1},         {"msg_type", 192},    {"kind", 1}};
 }
 Json toJson(const CounterDelta &v)
@@ -356,7 +362,7 @@ Json toJson(const Event &v)
 }
 Json toJson(const agent::DeviceRecord &v)
 {
-    const bool has_id = std::any_of(v.device_id.begin(), v.device_id.end(), [](uint8_t b) { return b != 0; });
+    const bool has_id = !v.device_id.empty();
     return {{"alias", v.alias},
             {"online", v.online},
             {"device_id", has_id ? Json(agent::formatDeviceId(v.device_id)) : Json(nullptr)},
@@ -388,7 +394,7 @@ std::string clientLine(const agent::ClientRecord &v)
 }
 std::string deviceLine(const agent::DeviceRecord &v)
 {
-    const bool has_id = std::any_of(v.device_id.begin(), v.device_id.end(), [](uint8_t b) { return b != 0; });
+    const bool has_id = !v.device_id.empty();
     std::string name = "-";
     if (!v.name.empty())
     {

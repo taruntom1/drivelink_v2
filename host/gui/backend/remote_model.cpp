@@ -136,7 +136,7 @@ QString leaseBlock(bool remote,const LeaseTracker &lease,int armState,bool armin
 QVariantList agentDeviceRows(const std::vector<agent::DeviceRecord> &devices) {
     QVariantList rows;
     for(const auto &d:devices) {
-        const bool hasId=std::any_of(d.device_id.begin(),d.device_id.end(),[](uint8_t b){return b!=0;});
+        const bool hasId=!d.device_id.empty();
         rows.push_back(QVariantMap{{"alias",fromStd(d.alias)},{"id",hasId?fromStd(agent::formatDeviceId(d.device_id)):QString()},
             {"name",fromStd(d.name)},{"endpoint",fromStd(d.endpoint)},{"online",d.online},{"clients",int(d.clients)},
             {"holderId",int(d.holder_id)},{"holderName",fromStd(d.holder_name)},{"holderKind",int(d.holder_kind)},

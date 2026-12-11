@@ -10,6 +10,7 @@
 #include "core_os/native_kv.hpp"
 #include "diag_table.hpp"
 #include "drivelink/client.hpp"
+#include "drivelink/hwcaps/gen/boards.hpp"
 #include "core_os/native_ota.hpp"
 #include "drivelink/protocol/framing.hpp"
 #include "drivelink/protocol/time_codec.hpp"
@@ -21,6 +22,7 @@
 #include "mod_mock/modules.hpp"
 #include "mod_motor/modules.hpp"
 #include "mod_servo/modules.hpp"
+#include <algorithm>
 #include <array>
 #include <asio.hpp>
 #include <deque>
@@ -242,7 +244,8 @@ struct Server
     uint16_t counter = 0;
     uint64_t last_rt_violations = 0;
     int64_t next_status = 0;
-    p::DeviceId device_id{0x02, 0x44, 0x4C, 0, 0, 1};
+    p::DeviceId device_id{};
+    const drivelink::hwcaps::Board *board = &drivelink::hwcaps::kBoardEsp32s3Devkit;
     bool crash_enabled = false, stopping = false;
     bool test_setting = false;
     // Opt-in, local test controls. No device wire operation is added.
@@ -288,6 +291,7 @@ struct Server
                 (void)ctx; (void)code; (void)n; (void)inst;
             });
         core::CoreConfig config;
+        config.board = board;
         if (link_trial_ms) { config.link_trial = {link_trial_ms, link_trial_ms}; }
         if (test_setting) { config.system_type = &testSystemType(); }
         static const std::array<const core::ModuleType *, 12> types{
@@ -628,7 +632,8 @@ struct Server
                                    v.code.code,
                                    v.err,
                                    v.arg0,
-                                   v.arg1};
+                                   v.arg1,
+                                   v.err ? dp::ErrorCategory::Fail : dp::ErrorCategory::Ok};
                 const auto n = dp::encodeRecordEvent(diag->sequence, 0, ev, reply.data(), reply.size());
                 if (peer->send(msg::kDiagEvent, reply.data(), n))
                 {
@@ -1107,7 +1112,9 @@ int main(int argc, char **argv)
     {
         std::filesystem::path state = "vdev-state";
         unsigned port = 8765;
-        p::DeviceId device_id{0x02, 0x44, 0x4C, 0, 0, 1};
+        namespace hw = drivelink::hwcaps;
+        p::DeviceId device_id;
+        const hw::Board *board = &hw::kBoardEsp32s3Devkit;
         bool pty = false, bench = false;
         bool safe_mode=false, test_setting = false;
         uint32_t link_trial_ms = 0;
@@ -1135,8 +1142,16 @@ int main(int argc, char **argv)
             else if (arg == "--device-id")
             {
                 const auto bytes = drivelink::parseHex(value());
-                if (bytes.size() != device_id.size()) { throw std::runtime_error("device id needs 12 hex digits"); }
-                std::copy(bytes.begin(), bytes.end(), device_id.begin());
+                if (bytes.empty() || !device_id.assign(bytes)) { throw std::runtime_error("device id needs 1–16 bytes of hex"); }
+            }
+            else if (arg == "--board")
+            {
+                const auto key = value();
+                const auto found = std::ranges::find_if(hw::kAllBoards, [&](const hw::Board *entry) {
+                    return key == hw::nameOf(entry->id);
+                });
+                if (found == hw::kAllBoards.end()) { throw std::runtime_error("unknown board " + key); }
+                board = *found;
             }
             else if (arg == "--pty")
             {
@@ -1157,7 +1172,7 @@ int main(int argc, char **argv)
             else if (arg == "--help")
             {
                 std::cout << "drivelink-vdev [--state DIR] [--port PORT | --pty] [--allow-crash] "
-                             "[--device-id HEX12] [--fail-writes-after N] [--scenario-file PATH] [--safe-mode] [--test-setting] "
+                             "[--board ID] [--device-id HEX] [--fail-writes-after N] [--scenario-file PATH] [--safe-mode] [--test-setting] "
                              "[--link-trial-ms N]\n";
                 return 0;
             }
@@ -1180,6 +1195,13 @@ int main(int argc, char **argv)
         s.scenario_file=scenario_file;
         s.test_setting=test_setting;
         s.link_trial_ms=link_trial_ms;
+        s.board = board;
+        if (device_id.empty()) {
+            const auto board_id = static_cast<uint8_t>(board->id);
+            const std::array<uint8_t, 12> simulated_id{0x02, 0x44, 0x4C, 0, 0, board_id};
+            const size_t size = board->mcu->kind == hw::McuKind::Esp32s3 ? 6U : simulated_id.size();
+            device_id.assign(std::span{simulated_id}.first(size));
+        }
         s.device_id = device_id;
         if (core_os::native::openFileStore(s.store, state / "kv") != 0 ||
             core_os::native::openBootFile(state / "boot.state") != 0)

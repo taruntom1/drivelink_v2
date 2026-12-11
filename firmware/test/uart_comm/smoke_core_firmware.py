@@ -37,11 +37,14 @@ class Client:
             name=p[offset:offset+name_len].decode();offset+=name_len
             rate,loop_flags=struct.unpack_from("<IB",p,offset);offset+=5
             loops.append(dict(id=id_,name=name,rate_hz=rate,realtime=bool(loop_flags&1)))
-        device_id=p[offset:offset+6].hex();offset+=6
+        id_len=p[offset];offset+=1
+        device_id=p[offset:offset+id_len].hex();offset+=id_len
         n=p[offset];offset+=1
         name=p[offset:offset+n].decode("utf-8");offset+=n
         link_trial_ms,=struct.unpack_from("<I",p,offset);offset+=4
-        assert len(device_id)==12 and n<=16 and offset==len(p)
+        mcu,cores,board,hwcaps_hash,transport=struct.unpack_from("<BBHIB",p,offset);offset+=9
+        assert id_len==6 and n<=16 and offset==len(p)
+        assert (mcu,cores,board,transport)==(1,2,1,1) and hwcaps_hash
         return dict(hash=hash_,limit=limit,count=count,flags=flags,loops=loops,device_id=device_id,name=name,link_trial_ms=link_trial_ms)
     def connect(self):
         deadline=time.monotonic()+12

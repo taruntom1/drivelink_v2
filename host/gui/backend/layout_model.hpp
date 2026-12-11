@@ -119,7 +119,7 @@ public:
     explicit ParamTable(QObject *parent=nullptr) : QAbstractListModel(parent) {}
     enum Role { Key=Qt::UserRole+1, Name, Group, Unit, Description, Editor, ValueText, PendingText,
                 IsPending, Unsaved, Locked, ReadOnly, RebootRequired, RangeText, Enums, ValueBits,
-                EditState, EditNote, EditText, Minimum, Maximum, ValueType, SafeNote, GroupStart };
+                EditState, EditNote, EditText, Minimum, Maximum, ValueType, SafeNote, GroupStart, PinName };
     int rowCount(const QModelIndex &p={}) const override { return p.isValid()?0:int(m_rows.size()); }
     QVariant data(const QModelIndex &,int) const override;
     QHash<int,QByteArray> roleNames() const override;
@@ -141,7 +141,7 @@ public:
     int pendingCount() const { return m_pending; }
     int unsavedCount() const { return m_unsaved; }
 private:
-    struct Row { QString key, name, group, unit, description, editor, value, pendingValue, range,
+    struct Row { QString key, name, group, unit, description, editor, value, pendingValue, range, pinName,
                  editState, editNote, editText, safeNote; QVariantList enums; uint32_t bits=0; int valueType=0;
                  QVariant minimum, maximum;
                  bool pending=false, unsaved=false, locked=false, readOnly=false, reboot=false; };

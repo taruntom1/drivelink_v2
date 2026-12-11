@@ -42,7 +42,7 @@ msg_types:
   - {name: time_request, value: 0x02, direction: host_to_esp, description: "Host time ping, answered directly in RX."}
   - {name: time_response, value: 0x42, direction: esp_to_host, description: "Time reply with monotonic RX and TX-submission timestamps."}
 
-  # -- agent protocol v3 (H3a, H3b-1): between a host client and drivelink-agent only,
+  # -- agent protocol v4: between a host client and drivelink-agent only,
   #    never forwarded to a device. docs/protocol/agent.md.
   - {name: agent_command,  value: 0x30, direction: host_to_agent, description: "Agent command (op): hello, device list, lease, client list, time ping. Answered by the agent, never forwarded."}
   - {name: agent_response, value: 0x70, direction: agent_to_host, description: "Answer to an agent command."}
@@ -130,6 +130,19 @@ wire_enums:
     LinkTrialActive: 59
     NoLinkTrial: 60
     NotEnoughMemory: 61
+    LoopCoreUnavailable: 62
+    UartSettingsUnavailable: 63
+  ErrorCategory:
+    Ok: 0
+    Fail: 1
+    NoMem: 2
+    InvalidArg: 3
+    InvalidState: 4
+    Timeout: 5
+    Busy: 6
+    NotFound: 7
+    NotSupported: 8
+    Io: 9
   Family:
     System: 1
     Layout: 2
@@ -152,6 +165,7 @@ wire_enums:
     ExitSafeMode: 9
     SetName: 10
     LinkConfirm: 11
+    RebootToLoader: 12
     BenchStall: 253
     BenchCrash: 254
   LayoutOp:

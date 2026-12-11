@@ -25,7 +25,7 @@ TEST_CASE("diag page sizes")
     CHECK(maxEntriesPerPage(7) == 0);
     CHECK(maxCounterEntries(0) == 0);
     CHECK(maxCounterEntries(100000) == 255);
-    CHECK(kMaxFixedEventSize == 30);
+    CHECK(kMaxFixedEventSize == 31);
     CHECK(kMaxInfoResponseSize == 58);
 }
 
@@ -36,7 +36,8 @@ TEST_CASE("diag Record event")
     ev.severity = 1;
     ev.source = 0x10;
     ev.code = 0xA1B2;
-    ev.esp_err = -1; // ESP_FAIL
+    ev.raw_error = -1;
+    ev.error_category = ErrorCategory::Fail;
     ev.arg0 = 0x11223344;
     ev.arg1 = 0xDEADBEEF;
 
@@ -47,7 +48,7 @@ TEST_CASE("diag Record event")
         kProtocolVersion, 0x34, 0x12, 0x01, 0x00,             // header: seq LE, kind Record, flags
         0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,       // timestamp
         0x01, 0x10, 0xFF, 0xB2, 0xA1,                               // severity, source, code
-        0xFF, 0xFF, 0xFF, 0xFF,                               // esp_err -1
+        0x01, 0xFF, 0xFF, 0xFF, 0xFF,                         // fail, raw code -1
         0x44, 0x33, 0x22, 0x11,                               // arg0
         0xEF, 0xBE, 0xAD, 0xDE,                               // arg1
     };

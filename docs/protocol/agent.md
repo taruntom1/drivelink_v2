@@ -1,4 +1,4 @@
-# Agent protocol v3 (H3a, H3b)
+# Agent protocol v4
 
 `drivelink-agent` owns the serial ports of one or more devices on a Linux host
 (the robot's Pi, or WSL on the PC) and lets several clients share each device
@@ -11,7 +11,8 @@ H3a-2 added the control lease, command groups for the lease holder, exclusive
 operations, the clock model with agent time pings, history and the client
 list (v2). H3b-1 added the client kind, so the GUI can tell ROS and other GUIs
 apart (v3). H3b-2 added discovery over mDNS/DNS-SD ("Discovery" below), which
-is outside the TCP protocol and left the version at 3.
+is outside the TCP protocol and left the version at 3. M4a (v4) adds
+length-prefixed device IDs to the device list, Hello and Online history.
 
 ## Connection
 
@@ -20,7 +21,7 @@ is outside the TCP protocol and left the version at 3.
 - Every frame uses the device framing ([framing.md](framing.md)), with the
   agent's own `MAX_PAYLOAD` of 1024.
 - The client's first frame must be an `agent_command` Hello (below). An
-  `agent_command` with a version byte other than 3 is answered with the version
+  `agent_command` with a version byte other than 4 is answered with the version
   refusal and closed; any other first frame closes the connection without a
   reply. Bytes that never form a valid frame are discarded, so a client that
   sends no Hello within the hello timeout (5 s) is closed. Nothing from a
@@ -43,8 +44,8 @@ is outside the TCP protocol and left the version at 3.
 ## Agent messages
 
 All three MSG_TYPEs are agent-only ([registry.md](registry.md)); the agent
-never forwards them to a device. Version byte `3` is the agent protocol
-version, independent of core (12), time (1) and diag (3). Strings are
+never forwards them to a device. Version byte `4` is the agent protocol
+version, independent of core (13), time (1) and diag (4). Strings are
 `length u8 | bytes` (no terminator); integers are little-endian; `f64` is an
 IEEE 754 binary64, little-endian.
 
@@ -86,7 +87,7 @@ client_kind u8`.
 
 - `core_version` is the core protocol version the client speaks.
 - `token` is 1..128 bytes, compared in constant time with the agent's token.
-- `device` is empty (lobby), a device alias, or a device id as 12 lowercase hex
+- `device` is empty (lobby), a device alias, or a device ID as 2–32 lowercase hex
   digits (the GET_INFO id). An alias never looks like a device id.
 - `client_name` is 0..32 bytes chosen by the client (for example
   `drivelink-cli`), shown to other clients in ClientList and as the lease
@@ -101,14 +102,14 @@ The agent checks, in this order, and answers the first failure:
 
 | Check | Result / detail | Body |
 |---|---|---|
-| The command's `version` byte is 3 and `core_version` is the agent's core version | `InvalidArgument/AgentVersion` | `agent_version u8 \| core_version u8` (what the agent speaks) |
+| The command's `version` byte is 4 and `core_version` is the agent's core version | `InvalidArgument/AgentVersion` | `agent_version u8 \| core_version u8` (what the agent speaks) |
 | The token matches | `InvalidArgument/BadToken` | empty |
 | The agent has room for another client (64) | `NoMemory/Capacity` | empty |
 | The device names a configured alias or a known device id | `NotFound/UnknownDevice` | empty |
 | That device is online | `Busy/DeviceOffline` | empty |
 | That device has fewer than 16 connections | `NoMemory/Capacity` | empty |
 
-On a version refusal the response's own version byte is still 3. The refusal
+On a version refusal the response's own version byte is still 4. The refusal
 body's layout is the same in every agent version, so a client of any version
 can read what the agent speaks. After any refusal the agent closes the
 connection once the response is sent. A second Hello on an accepted
@@ -124,13 +125,14 @@ are reused after 65535 connections).
 
 Answer: `count u8 | count * record`, in config order.
 
-Device record: `alias str8 | online u8 | device_id[6] | name str8 |
+Device record: `alias str8 | online u8 | id_len u8 | device_id bytes | name str8 |
 endpoint str8 | clients u8 | holder_id u16 | holder_name str8 | holder_kind u8`.
 
 - `online` is 1 once the agent has opened the port and read GET_INFO, until the
   link fails.
-- `device_id` and `name` are the last ones read from the device (zero bytes and
-  empty before it was ever online). The agent rereads them on connect, on a
+- `device_id` and `name` are the last ones read from the device. Zero ID
+  length means the agent has never read the ID. A known ID has 1–16 bytes,
+  including when the device is offline. The agent rereads them on connect, on a
   device Boot, and after an accepted SET_NAME, REVERT or FACTORY_RESET.
 - `endpoint` is the device's configured endpoint (`serial:///dev/...`, or
   `tcp://...` for vdev).
@@ -208,7 +210,7 @@ agent's system clock when it recorded the entry.
 | DiagEvent 1 | the `diag_event` payload as the device sent it |
 | Arm 2 | `state u8 \| last_disarm_reason u8`, a change of the status stream's arm state |
 | Lease 3 | a Lease event body |
-| Online 4 | `device_id[6]` |
+| Online 4 | `id_len u8 \| device_id bytes`, length 1–16 |
 | Offline 5 | empty |
 
 ## The lease
@@ -377,7 +379,7 @@ the agent's responder is `host/agent/src/mdns.cpp`.
   weight 0, the agent's TCP port, the target host); TXT; A (the interface's
   address). TTLs: 120 s for SRV and A, 4500 s for PTR and TXT. SRV, TXT and A
   carry the cache-flush bit.
-- **TXT.** `txtvers=1`, `proto=<agent protocol version>` (3), `version=<the
+- **TXT.** `txtvers=1`, `proto=<agent protocol version>` (4), `version=<the
   DriveLink version>`. Nothing about the devices: listing them needs the token
   (ListDevices). A client shows an agent whose `proto` differs as incompatible.
 - **Answers.** A PTR question for the service (or for

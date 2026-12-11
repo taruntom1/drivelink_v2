@@ -249,6 +249,8 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
 
 ### M4a — Identity, errors and system commands
 
+[Approved checklist](phase-m4a.md).
+
 - **Scope:** design §6 items 1 (GET_INFO identity, the length-prefixed
   device id), 2 (registered types, per-target hash), 3 (loop core
   validation), 5 (portable errors), 7 (reboot to loader, on the S3: ROM

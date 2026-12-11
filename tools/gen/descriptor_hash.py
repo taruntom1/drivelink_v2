@@ -19,3 +19,15 @@ def canonical_json(defs: dict) -> str:
 
 def descriptor_hash(defs: dict) -> int:
     return zlib.crc32(canonical_json(defs).encode("ascii")) & 0xFFFFFFFF
+
+
+def _hash(value: dict) -> int:
+    return zlib.crc32(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii"))
+
+
+def common_hash(defs: dict) -> int:
+    return _hash({"registry": defs["registry"], "diag": defs["diag"]})
+
+
+def type_hash(type_def: dict) -> int:
+    return _hash(type_def)

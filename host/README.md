@@ -28,6 +28,10 @@ Preset binaries are under `host/superbuild/build/<preset>/` in component directo
 
 ## Verification
 
+Use `drivelink-vdev --board weact_mini_stm32h723` to try the WeAct identity,
+single-core layout validation and USB link policy. The default is
+`esp32s3_devkit`. Vdev advertises the module backends it can simulate.
+
 The automated host checks exercise discovery, identity, concurrency and transport through vdev. See the [library checks](../docs/development.md#library-checks) for probe commands and serial prerequisites. The read-only `model_probe ENDPOINT` loads and reloads the device snapshot. For integration failures, run `ctest --preset linux -V -R '^host-integration$' --no-tests=error` from the superbuild, substituting the Windows preset as needed.
 
 New smoke scripts use the [bench library](test/bench/README.md) for CLI calls, readiness polling, vdev processes, layout recovery, console capture and evidence. The offline `host-bench-lib` CTest covers the shared helpers.

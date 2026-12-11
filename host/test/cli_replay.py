@@ -16,7 +16,7 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'firmware/test/uart_comm'))
-from protocol import CORE_PROTOCOL_VERSION as V, encode_frame
+from protocol import CORE_PROTOCOL_VERSION as V, DIAG_PROTOCOL_VERSION as D, encode_frame
 
 
 def pack(fmt, *args):
@@ -38,17 +38,18 @@ def exact(peer, count):
     return bytes(data)
 
 
-INFO = pack('B', V) + string('replay') + string('0123456789abcdef') + pack('IIHBBB', 123, 4096, 1024, 2, 0, 0) + bytes.fromhex('02444c00000100') + bytes(4)
+INFO = (pack('B', V) + string('replay') + string('0123456789abcdef') + pack('IIHBBB', 123, 4096, 1024, 2, 0, 0)
+        + bytes.fromhex('0602444c00000100') + pack('IBBHIB', 0, 1, 2, 1, 123, 1))
 REF = pack('BBH', 112, 0, 1)
 CAPTURE = (pack('BBBHIIB', 3, 1, 0, 1, 2, 1, 0) + bytes(4) + pack('BIIIIQB', 0, 0, 2, 1, 1000, 42, 1) + REF)
 EVENTS = [
     (128, pack('BBHQBBBBBB', V, 7, 65535, 123456, 1, 3, 2, 11, 22, 2) + pack('BIBIB', 3, 5, 19, 9, 4)),
     (193, pack('BBIIB', V, 1, 2, 1, 2)),
     (193, pack('BB BIB', V, 2, 3, 99, 2)),
-    (192, pack('BHBBQBBBHiII', 3, 65535, 1, 0, 123, 2, 112, 7, 42, -1, 99, 101)),
-    (192, pack('BHBBQB BBHII', 3, 2, 2, 0, 124, 1, 112, 7, 42, 3, 9)),
-    (192, pack('BHBBQBBH', 3, 3, 3, 0, 125, 112, 7, 42)),
-    (192, pack('BHBBQBBBB', 3, 4, 4, 0, 126, 1, 2, 0, 1)),
+    (192, pack('BHBBQBBBHBiII', D, 65535, 1, 0, 123, 2, 112, 7, 42, 1, -1, 99, 101)),
+    (192, pack('BHBBQB BBHII', D, 2, 2, 0, 124, 1, 112, 7, 42, 3, 9)),
+    (192, pack('BHBBQBBH', D, 3, 3, 0, 125, 112, 7, 42)),
+    (192, pack('BHBBQBBBB', D, 4, 4, 0, 126, 1, 2, 0, 1)),
     (224, b'\x01\xab'),
 ]
 
@@ -102,7 +103,7 @@ def run_case(cli, command, json_mode, interrupt_readiness=None):
                             body = pack('IIIIH', int(readiness_calls == 1), 0, 0, 0, 0)
                             if readiness_calls == 2 and interrupt_readiness == 'boot':
                                 # Boot invalidates the pending readiness request.
-                                peer.sendall(encode_frame(192, pack('BHBBQI', 3, 0, 4, 0, 0, 123)))
+                                peer.sendall(encode_frame(192, pack('BHBBQI', D, 0, 4, 0, 0, 123)))
                                 continue
                             if readiness_calls == 2 and interrupt_readiness == 'sigint':
                                 assert child_ready.wait(timeout=5)

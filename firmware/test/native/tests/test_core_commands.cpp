@@ -38,7 +38,7 @@ TEST_CASE("Core wire rejects malformed commands before mutation") {
 TEST_CASE("Every wire reboot path is refused while armed") {
     Fixture f;
     f.core.params().setArmed(true);
-    for(uint8_t op : {uint8_t{7},uint8_t{8},uint8_t{9}}) {
+    for(uint8_t op : {uint8_t{7},uint8_t{8},uint8_t{9},uint8_t{12}}) {
         CHECK(f.call({drivelink::protocol::core_wire::kVersion,1,1,op})==6);
         CHECK(f.out[4]==static_cast<uint8_t>(core::Result::Armed));
         CHECK(f.service.takeAfterReply()==core::AfterReply::None);
@@ -50,10 +50,17 @@ TEST_CASE("Every wire reboot path is refused while armed") {
 TEST_CASE("Core describe fits whole descriptors and makes paging progress") {
     Fixture f;
     for(const auto *type:drivelink::protocol::defs::kTypeTable) {
+        const bool registered = type->type_id == drivelink::protocol::defs::kSystemTypeId ||
+                                f.core.registry().find(type->type_id) != nullptr;
         size_t cursor=0;
         do {
             const uint8_t lo=static_cast<uint8_t>(cursor),hi=static_cast<uint8_t>(cursor>>8);
             const auto n=f.call({drivelink::protocol::core_wire::kVersion,9,3,2,type->type_id,lo,hi},drivelink::protocol::defs::kDescriptorMinPayload);
+            if (!registered) {
+                CHECK(n == 6);
+                CHECK(f.out[5] == static_cast<uint8_t>(core::Detail::UnknownType));
+                break;
+            }
             REQUIRE(f.out[4]==0);REQUIRE(n>11);
             const size_t next=f.out[8]|(f.out[9]<<8);
             REQUIRE((next==65535 || next>cursor));
@@ -166,7 +173,17 @@ TEST_CASE("SET_NAME validates the entire request before applying and GET_INFO ex
     core::CommandService service(f.core, info);
     const std::array<uint8_t,4> request{v,1,1,1};
     const auto n = service.handle(request, f.out);
-    REQUIRE(n >= 13); CHECK(f.out[4] == 0);
-    CHECK(std::equal(info.device_id.begin(), info.device_id.end(), f.out.begin() + n - 11));
-    CHECK(f.out[n-1] == 0);
+    REQUIRE(n >= 21); CHECK(f.out[4] == 0);
+    namespace p = drivelink::protocol;
+    p::wire::Reader tail(f.out.data() + n - 21, 21);
+    p::DeviceId id;
+    REQUIRE(p::readDeviceId(tail, id));
+    CHECK(id == info.device_id);
+    CHECK(tail.readU8() == 0);
+    CHECK(tail.readU32Le() == 0);
+    const auto platform = p::readPlatformIdentity(tail);
+    CHECK(platform.board_id == static_cast<uint16_t>(f.core.board().id));
+    CHECK(platform.core_count == 2);
+    CHECK(platform.hwcaps_hash == f.core.board().hash);
+    CHECK(tail.done());
 }
