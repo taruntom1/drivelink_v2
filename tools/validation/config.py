@@ -8,6 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 FW_S3 = 'firmware/targets/esp32s3'
+FW_H723 = 'firmware/targets/stm32h723'
 OUT = ROOT / 'build' / 'validate'  # ignored by .gitignore (build/)
 WINDOWS = os.name == 'nt'
 CI = bool(os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS'))
@@ -42,6 +43,21 @@ CCACHE_WIN_URL = (
     f'v{CCACHE_WIN_VERSION}/ccache-{CCACHE_WIN_VERSION}-windows-x86_64.zip'
 )
 CCACHE_LOCAL_MAXSIZE = '5G'
+
+# Pinned Arm GNU Toolchain release (shared by stm32h723 and aux-f411).
+ARM_TOOLCHAIN_VERSION = '14.3.rel1'
+ARM_GCC_VERSION = '14.3.1'
+ARM_BASE_URL = (
+    f'https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu/'
+    f'{ARM_TOOLCHAIN_VERSION}/binrel'
+)
+ARM_WIN_URL = (
+    f'{ARM_BASE_URL}/arm-gnu-toolchain-{ARM_TOOLCHAIN_VERSION}-mingw-w64-x86_64-arm-none-eabi.zip'
+)
+ARM_WIN_SHA256 = '864c0c8815857d68a1bbba2e5e2782255bb922845c71c97636004a3d74f60986'
+ARM_LINUX_X86_64_SHA256 = '8f6903f8ceb084d9227b9ef991490413014d991874a1e34074443c2a72b14dbd'
+ARM_LINUX_AARCH64_SHA256 = '2d465847eb1d05f876270494f51034de9ace9abe87a4222d079f3360240184d3'
+ARM_LINUX_PREFIX = f'/opt/arm-gnu-toolchain-{ARM_TOOLCHAIN_VERSION}'
 
 # Paths that no check reads, and paths that only `gen` reads.
 NOT_CODE = ['plans', '.claude', '.agents', '.github']

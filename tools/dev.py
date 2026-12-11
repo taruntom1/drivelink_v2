@@ -42,7 +42,7 @@ GUIDE_NODE_MODULES = ROOT / 'guide' / 'node_modules'
 IDF_ACTIONS = {'build': ['build'], 'menuconfig': ['menuconfig'], 'size': ['size-components'],
                'fullclean': ['fullclean']}
 NOTICES = [[], *(['--manifest', f'{folder}/notices.json', '--output', f'{folder}/THIRD_PARTY_NOTICES.txt']
-                 for folder in (f'{config.FW_S3}/notices', 'host/notices'))]  # []: the GUI's, the script's default
+                 for folder in (f'{config.FW_S3}/notices', f'{config.FW_H723}/notices', 'host/notices'))]  # []: the GUI's, the script's default
 
 
 class ToolError(Exception):

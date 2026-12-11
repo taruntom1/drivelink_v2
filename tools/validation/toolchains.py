@@ -90,6 +90,58 @@ def windows_ccache_exe(env=None):
     return directory / 'ccache.exe' if directory is not None else None
 
 
+def windows_arm_dir(env=None):
+    src = os.environ if env is None else env
+    local_app_data = src.get('LOCALAPPDATA', '')
+    if not local_app_data:
+        return None
+    return Path(local_app_data) / 'drivelink' / 'tools' / f'arm-gnu-toolchain-{config.ARM_TOOLCHAIN_VERSION}'
+
+
+def arm_toolchain_env():
+    """Return environment with the pinned Arm GNU Toolchain (14.3.rel1 / GCC 14.3.1)."""
+    env = dict(os.environ)
+    if config.WINDOWS:
+        arm_dir = windows_arm_dir(env)
+        arm_bin = arm_dir / 'bin' if arm_dir is not None else None
+        gcc = arm_bin / 'arm-none-eabi-gcc.exe' if arm_bin is not None else None
+        cmake = config.QT_DIRS[1] / 'cmake.exe'
+        ninja = config.QT_DIRS[2] / 'ninja.exe'
+        if gcc is None or not gcc.is_file():
+            raise config.Unavailable(
+                f'Arm GNU Toolchain {config.ARM_TOOLCHAIN_VERSION} not found at {arm_bin}; '
+                'run: python tools/setup_windows.py arm'
+            )
+        missing = [str(tool) for tool in (cmake, ninja) if not tool.is_file()]
+        if missing:
+            raise config.Unavailable('fw-h723 needs Qt CMake and Ninja; missing: ' + ', '.join(missing))
+        prepend = [str(arm_bin), str(config.QT_DIRS[1]), str(config.QT_DIRS[2])]
+        env['PATH'] = ';'.join([*prepend, env.get('PATH', '')])
+        fix = 'run: python tools/setup_windows.py arm --force'
+    else:
+        need('cmake', 'ninja')
+        arm_bin = Path(env.get('DRIVELINK_ARM_TOOLCHAIN_BIN') or f'{config.ARM_LINUX_PREFIX}/bin')
+        gcc = arm_bin / 'arm-none-eabi-gcc'
+        if not gcc.is_file():
+            raise config.Unavailable(
+                f'Arm GNU Toolchain {config.ARM_TOOLCHAIN_VERSION} not found at {arm_bin}; '
+                'run: sudo sh tools/setup_linux.sh arm'
+            )
+        env['PATH'] = f"{arm_bin}:{env.get('PATH', '')}"
+        fix = 'run: sudo sh tools/setup_linux.sh arm'
+    try:
+        version = subprocess.run([str(gcc), '-dumpfullversion'], env=env,
+                                 capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise config.Unavailable(f'cannot query Arm GCC {gcc}: {error}') from error
+    if version != config.ARM_GCC_VERSION:
+        raise config.Unavailable(
+            f'fw-h723 requires Arm GCC {config.ARM_GCC_VERSION} ({config.ARM_TOOLCHAIN_VERSION}), '
+            f'found {version!r} at {gcc}; {fix}'
+        )
+    return ccache_env(env)
+
+
 def find_ccache(env=None, *, windows=None):
     """Find ccache for the host OS (Windows uses only the pinned tools dir)."""
     is_win = config.WINDOWS if windows is None else windows

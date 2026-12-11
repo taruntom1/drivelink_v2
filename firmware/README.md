@@ -1,6 +1,11 @@
-# DriveLink firmware (ESP32-S3)
+# DriveLink firmware
 
-The ESP-IDF project is in [`targets/esp32s3/`](targets/esp32s3/). Its [`main.cpp`](targets/esp32s3/main/main.cpp) assembles the firmware. See the [startup rules](targets/esp32s3/main/CLAUDE.md) for initialization order and partial-failure handling.
+DriveLink builds main-controller firmware targets under `targets/`:
+
+- [`targets/esp32s3/`](targets/esp32s3/) — ESP-IDF project (`main.cpp` and [startup rules](targets/esp32s3/main/CLAUDE.md)).
+- [`targets/stm32h723/`](targets/stm32h723/) — Bare-metal CMake target (`README.md`, sector-0 loader + FreeRTOS app) built on shared platform code in [`platforms/stm32/`](platforms/stm32/README.md).
+
+Adding a target is documented in [docs/adding-a-target.md](../docs/adding-a-target.md).
 
 ## Components
 
@@ -43,4 +48,5 @@ Regenerate firmware notices from the repository root:
 
 ```bash
 python host/gui/notices/gen_notices.py --write --manifest firmware/targets/esp32s3/notices/notices.json --output firmware/targets/esp32s3/notices/THIRD_PARTY_NOTICES.txt
+python host/gui/notices/gen_notices.py --write --manifest firmware/targets/stm32h723/notices/notices.json --output firmware/targets/stm32h723/notices/THIRD_PARTY_NOTICES.txt
 ```

@@ -46,6 +46,7 @@ jobs:
       image-ros-jazzy: ${{ steps.select.outputs.image-ros-jazzy }}
       image-ros-deb-lyrical: ${{ steps.select.outputs.image-ros-deb-lyrical }}
       image-ros-deb-jazzy: ${{ steps.select.outputs.image-ros-deb-jazzy }}
+      image-arm: ${{ steps.select.outputs.image-arm }}
       build_images: ${{ steps.select.outputs.build_images }}
       missing_image_builds: ${{ steps.select.outputs.missing_image_builds }}
       missing_image_manifests: ${{ steps.select.outputs.missing_image_manifests }}
@@ -1057,6 +1058,67 @@ jobs:
           path: ${{ steps.ccache.outputs.dir }}
           key: ${{ steps.ccache.outputs.key }}
 
+  fw-h723:
+    name: STM32H723 firmware and loader (Arm GCC 14.3.1)
+    needs: [changes, images]
+    if: always() && !failure() && !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).jobs['fw-h723']
+    runs-on: ubuntu-latest
+    container: ${{ needs.changes.outputs.image-arm }}
+    timeout-minutes: 15
+    steps:
+      - name: Bootstrap git for the checkout
+        if: ${{ !startsWith(needs.changes.outputs.image-arm, 'ghcr.io/') }}
+        run: command -v git >/dev/null || (apt-get update && apt-get install -y --no-install-recommends git ca-certificates)
+      - uses: actions/checkout@v4
+      - name: Verify or install Arm GNU Toolchain
+        run: |
+          if [ "${{ startsWith(needs.changes.outputs.image-arm, 'ghcr.io/') }}" = true ]; then
+            sh tools/setup_linux.sh --check arm
+          else
+            sh tools/setup_linux.sh arm
+          fi
+      - name: Compiler cache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          job: fw-h723
+          os: ubuntu-26.04
+          arch: amd64
+          toolchain: arm-14.3.rel1
+          toolchain-file: tools/setup_linux.sh
+          max-size: 300M
+      - name: Configure and build (zero warnings)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 tools/validate.py --only fw-h723
+      - name: Compiler cache stats
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          if [ -n "${DRIVELINK_CCACHE_BIN:-}" ] && [ -x "$DRIVELINK_CCACHE_BIN" ]; then
+            "$DRIVELINK_CCACHE_BIN" -c
+            stats=$("$DRIVELINK_CCACHE_BIN" -s)
+            printf '%s\n' "$stats"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Compiler cache (`ccache -s`)'
+                echo
+                echo '```'
+                printf '%s\n' "$stats"
+                echo '```'
+                echo
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Save compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ccache.outputs.dir }}
+          key: ${{ steps.ccache.outputs.key }}
+
   guide-preview:
     name: User guide preview and apt repository
     needs: [changes, host-linux-tests, firmware-package, apt-repo]
@@ -1109,9 +1171,9 @@ jobs:
   # Release with the firmware, the Windows installer and the Linux .deb.
   release:
     name: GitHub Release
-    if: always() && !failure() && !cancelled() && needs.host-windows-tests.result == 'success' && needs.host-windows-package.result == 'success' && needs.host-linux-tests.result == 'success' && needs.agent.result == 'success' && needs.ros.result == 'success' && needs.linux-package.result == 'success' && needs.linux-install.result == 'success' && needs.apt-install.result == 'success' && needs.firmware.result == 'success' && needs.aux-s3.result == 'success' && needs.firmware-package.result == 'success' && needs.native-tests.result == 'success' && needs.guide-preview.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    if: always() && !failure() && !cancelled() && needs.host-windows-tests.result == 'success' && needs.host-windows-package.result == 'success' && needs.host-linux-tests.result == 'success' && needs.agent.result == 'success' && needs.ros.result == 'success' && needs.linux-package.result == 'success' && needs.linux-install.result == 'success' && needs.apt-install.result == 'success' && needs.firmware.result == 'success' && needs.aux-s3.result == 'success' && needs.firmware-package.result == 'success' && needs.fw-h723.result == 'success' && needs.native-tests.result == 'success' && needs.guide-preview.result == 'success' && startsWith(github.ref, 'refs/tags/v')
     needs: [host-windows-tests, host-windows-package, host-linux-tests, agent, ros, linux-package,
-            linux-install, apt-install, firmware, aux-s3, firmware-package, native-tests, guide-preview]
+            linux-install, apt-install, firmware, aux-s3, firmware-package, fw-h723, native-tests, guide-preview]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

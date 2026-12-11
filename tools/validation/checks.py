@@ -34,8 +34,8 @@ CHECKS = [
                          'tools/setup_linux.sh', *VALIDATE_INPUTS, 'host/gui/theme', 'packaging/apt',
                          'VERSION', 'LICENSE', 'NOTICE')),
     config.Check('native', 'native unit tests (firmware/test/native)', plans.plan_native,
-                 inputs=('firmware/test/native', 'firmware/components', 'protocol', 'hwcaps',
-                         'aux_controller/common', 'aux_controller/test/support',
+                 inputs=('firmware/test/native', 'firmware/components', 'firmware/platforms/stm32',
+                         'protocol', 'hwcaps', 'aux_controller/common', 'aux_controller/test/support',
                          'tools/gen', 'tools/hwcaps', 'tools/setup_linux.sh', *VALIDATE_INPUTS)),
     config.Check('aux-native', 'aux firmware native tests (aux_controller/test/native)', plans.plan_aux_native,
                  inputs=('aux_controller', 'protocol', 'firmware/test/native/third_party/doctest',
@@ -131,6 +131,11 @@ CHECKS = [
                  inputs=(*FW_PROJECT_INPUTS, 'LICENSE', 'NOTICE', 'tools/package_fw.py',
                          'tools/package_common.py', 'tools/version.py'),
                  locks=(f'{config.FW_S3}/build',)),
+    config.Check('fw-h723', 'STM32H723 loader and firmware builds, zero warnings',
+                 plans.plan_fw_h723,
+                 build_dir=config.ROOT / config.FW_H723 / 'build',
+                 inputs=(config.FW_H723, f':(exclude){config.FW_H723}/notices', 'firmware/platforms/stm32',
+                         'vendor', 'hwcaps', 'cmake', 'VERSION', 'tools/setup_linux.sh', *VALIDATE_INPUTS)),
 ]
 
 

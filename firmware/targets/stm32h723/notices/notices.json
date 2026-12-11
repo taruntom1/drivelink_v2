@@ -1,0 +1,74 @@
+{
+  "components": [
+    {
+      "name": "CMSIS_5 Core (STMicroelectronics cmsis-core)",
+      "version": "v5.9.0_20250520",
+      "license": "Apache-2.0",
+      "copyright": "Copyright (c) 2009-2022 ARM Limited\nModifications Copyright (c) 2024-2025 STMicroelectronics",
+      "url": "https://github.com/STMicroelectronics/cmsis-core/tree/b7487de1303e2eb77c402432e368691e9dcfb5f0",
+      "license_files": ["../../../../host/gui/notices/licenses/Apache-2.0.txt"],
+      "note": "Cortex-M core headers and cache/MPU helpers (vendor/cmsis_core).",
+      "dll_patterns": []
+    },
+    {
+      "name": "STM32H7 CMSIS Device Headers",
+      "version": "v1.10.8",
+      "license": "Apache-2.0",
+      "copyright": "Copyright (c) 2017 STMicroelectronics",
+      "url": "https://github.com/STMicroelectronics/cmsis-device-h7/tree/277b283ad9ab79ea85ee42920e371b019d7defb0",
+      "license_files": ["../../../../host/gui/notices/licenses/Apache-2.0.txt"],
+      "note": "STM32H723xx CMSIS device headers, system_stm32h7xx.c, and GCC startup vector table (vendor/cmsis_device_h7).",
+      "dll_patterns": []
+    },
+    {
+      "name": "STM32H7xx LL Drivers (stm32h7xx-hal-driver)",
+      "version": "v1.11.7",
+      "license": "BSD-3-Clause",
+      "copyright": "Copyright (c) 2017 STMicroelectronics",
+      "url": "https://github.com/STMicroelectronics/stm32h7xx-hal-driver/tree/65e5c7e40456f4d76d79f972738a16cb3a17762c",
+      "license_files": ["../../../../host/gui/notices/licenses/BSD-3-Clause.txt"],
+      "note": "STM32H7 Low-Layer (LL) peripheral headers and RCC query driver (vendor/stm32h7xx_hal_driver).",
+      "dll_patterns": []
+    },
+    {
+      "name": "FreeRTOS Kernel",
+      "version": "V11.3.3",
+      "license": "MIT",
+      "copyright": "Copyright (C) 2021 Amazon.com, Inc. or its affiliates. All Rights Reserved.\nCopyright 2026 Arm Limited and/or its affiliates",
+      "url": "https://github.com/FreeRTOS/FreeRTOS-Kernel/tree/89592801dd8b73329a7583719b7e3567b50910e5",
+      "license_files": ["../../../../host/gui/notices/licenses/MIT.txt"],
+      "note": "FreeRTOS kernel, heap_4 allocator, and ARM_CM4F port (vendor/freertos_kernel).",
+      "dll_patterns": []
+    },
+    {
+      "name": "STM32_open_pin_data",
+      "version": "STM32CubeMX-DB.6.0.190",
+      "license": "BSD-3-Clause",
+      "copyright": "Copyright (c) 2020, STMicroelectronics",
+      "url": "https://github.com/STMicroelectronics/STM32_open_pin_data/tree/45c04599e2e0a788c5ed9b6218dc5a28a36041f7",
+      "license_files": ["../../../../host/gui/notices/licenses/BSD-3-Clause.txt"],
+      "note": "The STM32 pin and alternate-function tables of the hwcaps library, linked into this firmware, are generated from its XML files (vendor/stm32_open_pin_data).",
+      "dll_patterns": []
+    },
+    {
+      "name": "Newlib / newlib-nano C library (libc, libm)",
+      "version": "Arm GNU Toolchain 14.3.rel1",
+      "license": "BSD and similar permissive licenses (see the newlib text)",
+      "copyright": "Copyright of various parties, as described in COPYING.NEWLIB",
+      "url": "https://sourceware.org/newlib/",
+      "license_files": ["../../esp32s3/notices/licenses/newlib.txt"],
+      "dll_patterns": []
+    },
+    {
+      "name": "GCC runtime (libgcc, libstdc++)",
+      "version": "14.3.1 (Arm GNU Toolchain 14.3.rel1)",
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "copyright": "Copyright (C) Free Software Foundation, Inc.",
+      "url": "https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads",
+      "license_files": ["../../../../host/gui/notices/licenses/GPL-3.0-only.txt",
+                        "../../../../host/gui/notices/licenses/GCC-exception-3.1.txt"],
+      "note": "Compiler runtime of the Arm GNU Toolchain, linked into the firmware. The GCC Runtime Library Exception permits distribution with software under other licenses.",
+      "dll_patterns": []
+    }
+  ]
+}

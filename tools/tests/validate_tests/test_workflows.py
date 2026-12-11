@@ -54,7 +54,8 @@ class WorkflowCacheTest(unittest.TestCase):
     """Enforce CI compiler and FetchContent cache wiring and save gates (stdlib only)."""
     EXPECTED_CCACHE_JOBS = {
         'host-windows-tests', 'host-windows-package', 'host-linux-tests', 'agent',
-        'ros', 'linux-package', 'ros-deb', 'firmware', 'aux-s3', 'firmware-package', 'native-tests',
+        'ros', 'linux-package', 'ros-deb', 'firmware', 'aux-s3', 'firmware-package',
+        'fw-h723', 'native-tests',
     }
     EXPECTED_DEPS_JOBS = {
         'host-windows-tests', 'host-windows-package', 'host-linux-tests', 'agent',

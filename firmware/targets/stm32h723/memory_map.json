@@ -1,0 +1,52 @@
+{
+  "flash": {
+    "loader": {
+      "origin": "0x08000000",
+      "length": "128K",
+      "size_bytes": 131072
+    },
+    "app": {
+      "origin": "0x08020000",
+      "length": "896K",
+      "size_bytes": 917504
+    }
+  },
+  "ram": {
+    "itcm": {
+      "origin": "0x00000000",
+      "length": "64K",
+      "size_bytes": 65536
+    },
+    "dtcm": {
+      "origin": "0x20000000",
+      "length": "128K",
+      "size_bytes": 131072
+    },
+    "axisram": {
+      "origin": "0x24000000",
+      "length": "320K",
+      "size_bytes": 327680
+    },
+    "d2_dma": {
+      "origin": "0x30000000",
+      "length": "32K",
+      "size_bytes": 32768
+    },
+    "sram4_ret": {
+      "origin": "0x38000000",
+      "length": "4K",
+      "size_bytes": 4096
+    },
+    "sram4_bdma": {
+      "origin": "0x38001000",
+      "length": "12K",
+      "size_bytes": 12288
+    }
+  },
+  "main_stack": {
+    "loader_bytes": 4096,
+    "app_bytes": 8192
+  },
+  "handoff_offset": 0,
+  "ecc_flush_offset": 256
+}

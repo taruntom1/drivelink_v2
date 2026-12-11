@@ -89,6 +89,9 @@ def plan_gen(jobs):
         config.Step('firmware notices are current', [py, 'host/gui/notices/gen_notices.py', '--check',
                                                      '--manifest', f'{config.FW_S3}/notices/notices.json',
                                                      '--output', f'{config.FW_S3}/notices/THIRD_PARTY_NOTICES.txt']),
+        config.Step('H723 firmware notices are current', [py, 'host/gui/notices/gen_notices.py', '--check',
+                                                          '--manifest', f'{config.FW_H723}/notices/notices.json',
+                                                          '--output', f'{config.FW_H723}/notices/THIRD_PARTY_NOTICES.txt']),
         config.Step('CLI and agent package notices are current', [py, 'host/gui/notices/gen_notices.py', '--check',
                                                                   '--manifest', 'host/notices/notices.json',
                                                                   '--output', 'host/notices/THIRD_PARTY_NOTICES.txt']),
@@ -434,3 +437,19 @@ def plan_guide(jobs):
 def plan_aux_s3(jobs):
     app = 'aux_controller/targets/esp32s3'
     return idf_build(app, *AUX_S3_SPI)(jobs) + idf_build(app, *AUX_S3_I2C)(jobs)
+
+
+def plan_fw_h723(jobs):
+    env = toolchains.arm_toolchain_env()
+    cmake = (config.QT_DIRS[1] / 'cmake.exe').as_posix() if config.WINDOWS else 'cmake'
+    build = f'{config.FW_H723}/build'
+    toolchain = (config.ROOT / 'firmware/platforms/stm32/cmake/arm-none-eabi.cmake').as_posix()
+    configure = [cmake, '-S', config.FW_H723, '-B', build, '-G', 'Ninja',
+                 f'-DCMAKE_TOOLCHAIN_FILE={toolchain}']
+    if config.WINDOWS:
+        configure.append(f'-DCMAKE_MAKE_PROGRAM={(config.QT_DIRS[2] / "ninja.exe").as_posix()}')
+    return [
+        config.Step('configure', configure, env=env, warning_free=True, kind='build'),
+        config.Step('build', [cmake, '--build', build, '--parallel', jobs],
+                    env=env, warning_free=True, kind='build'),
+    ]
