@@ -4,16 +4,16 @@
 #include "task.h"
 
 #include "stm32h7xx.h"
+#include "stm32h7xx_ll_bus.h"
 #include "stm32h7xx_ll_iwdg.h"
 
 #include "board_io.hpp"
 #include "clocks.hpp"
 #include "drivelink/hwcaps/registry.hpp"
-#include "startup_init.hpp"
+#include "mpu_config.hpp"
 #include "stm32_boot/handoff.hpp"
 #include "stm32_boot/led_code.hpp"
 #include "stm32_cm7/fault_handlers.hpp"
-#include "stm32_cm7/mpu_cache.hpp"
 #include "stm32_cm7/sram_retention.hpp"
 #include "target/memory_map.hpp"
 #include "target_config.hpp"
@@ -105,6 +105,23 @@ bool startSoftwareIwdg() noexcept {
     return false;
 }
 
+bool isPeripheralResetClean() noexcept {
+    if ((RCC->AHB1ENR & RCC_AHB1ENR_USB1OTGHSEN) != 0u) {
+        return false;
+    }
+    if ((RCC->AHB4ENR & RCC_AHB4ENR_GPIOAEN) != 0u) {
+        return false;
+    }
+    LL_AHB4_GRP1_EnableClock(LL_AHB4_GRP1_PERIPH_GPIOA);
+    (void)RCC->AHB4ENR;
+    const uint32_t moder_a = GPIOA->MODER;
+    LL_AHB4_GRP1_DisableClock(LL_AHB4_GRP1_PERIPH_GPIOA);
+    (void)RCC->AHB4ENR;
+    // PA11 (bits 23:22) and PA12 (bits 25:24) must be Analog (0b11) at reset, not ROM DFU AF.
+    constexpr uint32_t kUsbPinsMask = (0x3u << (11u * 2u)) | (0x3u << (12u * 2u));
+    return (moder_a & kUsbPinsMask) == kUsbPinsMask;
+}
+
 [[noreturn]] void clockFailureLoop() noexcept {
     SystemCoreClockUpdate();
     const uint32_t reload = (SystemCoreClock >= 1000u) ? (SystemCoreClock / 1000u) : 64'000u;
@@ -182,10 +199,13 @@ void appTask(void* /*arg*/) {
 }  // namespace
 
 int main() {
-    target_stm32h723::initExtendedBss();
-    stm32_cm7::initMpuAndCaches();
+    target_stm32h723::initMpuAndCaches();
     stm32_cm7::configureFaultHandlers(target_stm32h723::mem::handoffBlock(),
                                       target_stm32h723::mem::eccFlushWord());
+    if (!isPeripheralResetClean()) {
+        drivelinkStm32FaultHandler(
+            nullptr, static_cast<uint32_t>(stm32_boot::CrashReason::Assert), 0u);
+    }
     target_stm32h723::boardIoInit();
 
     if (drivelink::hwcaps::findBoard(target_stm32h723::kSelectedBoard.board_id) == nullptr) {

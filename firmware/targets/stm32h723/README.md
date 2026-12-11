@@ -17,29 +17,32 @@ reads the same JSON.
 | `FLASH_LOADER` | `0x08000000` | 128 KB | Sector 0 minimal loader (immutable after M9 except via ROM DFU) |
 | `FLASH_APP` | `0x08020000` | 896 KB | Sectors 1–7 application (`SCB->VTOR = 0x08020000`) |
 | `ITCM` | `0x00000000` | 64 KB | Unused in M6; 32 B null guard at `0x00000000` |
-| `DTCM` | `0x20000000` | 128 KB | Main stack at bottom growing toward `0x20000000`, then `.data`/`.bss` |
-| `AXISRAM` | `0x24000000` | 320 KB | `.axisram_bss` including FreeRTOS `ucHeap` (32 KB) |
-| `D2_DMA` | `0x30000000` | 32 KB | D2 SRAM1+2 (`DRIVELINK_DMA_DATA` / `DRIVELINK_DMA_BUFFER`, Non-Cacheable) |
-| `SRAM4_RET` | `0x38000000` | 4 KB | Versioned `NOLOAD` loader–app `HandoffBlock` + ECC flush word |
+| `DTCM` | `0x20000000` | 128 KB | Main stack at bottom growing toward `0x20000000` (overflow faults rather than corrupting `.data`/`.bss`), then `.data`/`.bss` |
+| `AXISRAM` | `0x24000000` | 320 KB | `.axisram_bss` including FreeRTOS `ucHeap` (32 KB), zeroed before `__libc_init_array` |
+| `D2_DMA` | `0x30000000` | 32 KB | D2 SRAM1+2 (`DRIVELINK_DMA_DATA` / `DRIVELINK_DMA_BUFFER`, Non-Cacheable, initialized before `__libc_init_array`) |
+| `SRAM4_RET` | `0x38000000` | 4 KB | `.sram4_handoff` (versioned `HandoffBlock` + ECC flush word) followed by `.sram4_retained` |
 | `SRAM4_BDMA` | `0x38001000` | 12 KB | Reserved for D3 BDMA buffers (M11) |
 
 ## MPU Map (Cortex-M7)
 
-Configured by `stm32_cm7::initMpuAndCaches()` in [mpu_cache.cpp](../../platforms/stm32/cortex_m7/src/mpu_cache.cpp):
+Configured from `target_stm32h723::initMpuAndCaches()` in [mpu_config.cpp](src/mpu_config.cpp)
+via `stm32_cm7::initMpuAndCaches()` ([mpu_cache.cpp](../../platforms/stm32/cortex_m7/src/mpu_cache.cpp)),
+which first disables and clears all 16 hardware MPU regions (`MPU->TYPE.DREGION`):
 
 | Region | Address | Size | Permissions / XN | Attributes | Notes |
 |---|---|---|---|---|---|
-| 0 | `0x00000000` | 4 GB | No access, XN | Strongly Ordered | Background deny; blocks speculative reads to uninitialized OCTOSPI (`0x90000000`) and catches DTCM stack underflow |
+| 0 | `0x00000000` | 4 GB | No access, XN | Strongly Ordered | Background deny; blocks speculative reads to uninitialized OCTOSPI (`0x90000000`) and stops DTCM stack overflow below `0x20000000` |
 | 1 | `0x08000000` | 1 MB | RO, exec | Normal WBWA | Internal Flash |
 | 2 | `0x20000000` | 128 KB | RW, XN | Normal Non-Cacheable | DTCM (CPU-only `.data`/`.bss` and main stack) |
 | 3 | `0x24000000` | 320 KB (`512 KB`, `SRD=0xE0`) | RW, XN | Normal WBWA | AXI SRAM (`ucHeap`) |
 | 4 | `0x30000000` | 32 KB | RW, XN | Normal Non-Cacheable (`TEX=1,C=0,B=0,S=0`) | D2 SRAM1+2 DMA buffers |
-| 5 | `0x38000000` | 16 KB | RW, XN | Normal Non-Cacheable | Full SRAM4 (4 KB handoff + 12 KB BDMA) |
+| 5 | `0x38000000` | 16 KB | RW, XN | Normal Non-Cacheable | Full SRAM4 (4 KB handoff/retained + 12 KB BDMA) |
 | 6 | `0x40000000` | 512 MB | RW, XN | Shareable Device | Peripheral registers |
-| 7 | `0x00000000` | 32 B | No access, XN | Strongly Ordered | Null-pointer dereference guard over ITCM base |
+| 15 | `0x00000000` | 32 B | No access, XN | Strongly Ordered | Null-pointer dereference guard in highest region (cannot be overridden by lower regions) |
 
 > [!NOTE]
 > `UID_BASE` (`0x1FF1E800`, STM32 96-bit unique device ID) is blocked by Region 0 in M6. M7 must add a Read-Only MPU region for the system memory / UID range before reading device identity.
+> Note on stack overflow: crossing below `0x20000000` on exception entry fails stacking and locks up the core until `IWDG1` resets it (no crash record is written).
 
 ## Clock Tree (`480 MHz`, VOS0, LDO)
 

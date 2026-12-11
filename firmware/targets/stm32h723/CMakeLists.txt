@@ -22,36 +22,76 @@ set(_mm_json_path "${CMAKE_CURRENT_SOURCE_DIR}/memory_map.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_mm_json_path}")
 file(READ "${_mm_json_path}" _mm_json)
 
+string(JSON MM_FLASH_SECTOR_BYTES  GET "${_mm_json}" "flash_sector_bytes")
 string(JSON MM_FLASH_LOADER_ORIGIN GET "${_mm_json}" "flash" "loader" "origin")
-string(JSON MM_FLASH_LOADER_LENGTH GET "${_mm_json}" "flash" "loader" "length")
 string(JSON MM_FLASH_LOADER_SIZE   GET "${_mm_json}" "flash" "loader" "size_bytes")
 string(JSON MM_FLASH_APP_ORIGIN    GET "${_mm_json}" "flash" "app" "origin")
-string(JSON MM_FLASH_APP_LENGTH    GET "${_mm_json}" "flash" "app" "length")
 string(JSON MM_FLASH_APP_SIZE      GET "${_mm_json}" "flash" "app" "size_bytes")
 
 string(JSON MM_RAM_ITCM_ORIGIN       GET "${_mm_json}" "ram" "itcm" "origin")
-string(JSON MM_RAM_ITCM_LENGTH       GET "${_mm_json}" "ram" "itcm" "length")
 string(JSON MM_RAM_ITCM_SIZE         GET "${_mm_json}" "ram" "itcm" "size_bytes")
 string(JSON MM_RAM_DTCM_ORIGIN       GET "${_mm_json}" "ram" "dtcm" "origin")
-string(JSON MM_RAM_DTCM_LENGTH       GET "${_mm_json}" "ram" "dtcm" "length")
 string(JSON MM_RAM_DTCM_SIZE         GET "${_mm_json}" "ram" "dtcm" "size_bytes")
 string(JSON MM_RAM_AXISRAM_ORIGIN    GET "${_mm_json}" "ram" "axisram" "origin")
-string(JSON MM_RAM_AXISRAM_LENGTH    GET "${_mm_json}" "ram" "axisram" "length")
 string(JSON MM_RAM_AXISRAM_SIZE      GET "${_mm_json}" "ram" "axisram" "size_bytes")
 string(JSON MM_RAM_D2_DMA_ORIGIN     GET "${_mm_json}" "ram" "d2_dma" "origin")
-string(JSON MM_RAM_D2_DMA_LENGTH     GET "${_mm_json}" "ram" "d2_dma" "length")
 string(JSON MM_RAM_D2_DMA_SIZE       GET "${_mm_json}" "ram" "d2_dma" "size_bytes")
 string(JSON MM_RAM_SRAM4_RET_ORIGIN  GET "${_mm_json}" "ram" "sram4_ret" "origin")
-string(JSON MM_RAM_SRAM4_RET_LENGTH  GET "${_mm_json}" "ram" "sram4_ret" "length")
 string(JSON MM_RAM_SRAM4_RET_SIZE    GET "${_mm_json}" "ram" "sram4_ret" "size_bytes")
 string(JSON MM_RAM_SRAM4_BDMA_ORIGIN GET "${_mm_json}" "ram" "sram4_bdma" "origin")
-string(JSON MM_RAM_SRAM4_BDMA_LENGTH GET "${_mm_json}" "ram" "sram4_bdma" "length")
 string(JSON MM_RAM_SRAM4_BDMA_SIZE   GET "${_mm_json}" "ram" "sram4_bdma" "size_bytes")
 
 string(JSON MM_LOADER_STACK_BYTES GET "${_mm_json}" "main_stack" "loader_bytes")
 string(JSON MM_APP_STACK_BYTES    GET "${_mm_json}" "main_stack" "app_bytes")
 string(JSON MM_HANDOFF_OFFSET     GET "${_mm_json}" "handoff_offset")
 string(JSON MM_ECC_FLUSH_OFFSET   GET "${_mm_json}" "ecc_flush_offset")
+
+# Validate memory_map.json layout invariants at configure time (D-85).
+if(NOT MM_FLASH_SECTOR_BYTES EQUAL 131072)
+    message(FATAL_ERROR "Expected STM32H723 128 KB flash_sector_bytes, got ${MM_FLASH_SECTOR_BYTES}")
+endif()
+math(EXPR _loader_end "${MM_FLASH_LOADER_ORIGIN} + ${MM_FLASH_LOADER_SIZE}")
+math(EXPR _app_origin_dec "${MM_FLASH_APP_ORIGIN} + 0")
+math(EXPR _loader_origin_mod "${MM_FLASH_LOADER_ORIGIN} % ${MM_FLASH_SECTOR_BYTES}")
+math(EXPR _loader_size_mod "${MM_FLASH_LOADER_SIZE} % ${MM_FLASH_SECTOR_BYTES}")
+math(EXPR _app_size_mod "${MM_FLASH_APP_SIZE} % ${MM_FLASH_SECTOR_BYTES}")
+math(EXPR _total_flash "${MM_FLASH_LOADER_SIZE} + ${MM_FLASH_APP_SIZE}")
+if(NOT _loader_origin_mod EQUAL 0 OR NOT _loader_size_mod EQUAL 0 OR NOT _app_size_mod EQUAL 0)
+    message(FATAL_ERROR "Flash regions must align to ${MM_FLASH_SECTOR_BYTES}-byte sectors")
+endif()
+if(MM_FLASH_LOADER_SIZE LESS_EQUAL 0 OR MM_FLASH_APP_SIZE LESS_EQUAL 0)
+    message(FATAL_ERROR "Flash slots must have positive size")
+endif()
+if(NOT _loader_end EQUAL _app_origin_dec)
+    message(FATAL_ERROR "FLASH_APP (${MM_FLASH_APP_ORIGIN}) must follow FLASH_LOADER end (${_loader_end})")
+endif()
+if(_total_flash GREATER 1048576)
+    message(FATAL_ERROR "Combined flash slots (${_total_flash}) exceed 1 MB STM32H723VG flash")
+endif()
+
+math(EXPR _sram4_ret_end "${MM_RAM_SRAM4_RET_ORIGIN} + ${MM_RAM_SRAM4_RET_SIZE}")
+math(EXPR _sram4_bdma_origin_dec "${MM_RAM_SRAM4_BDMA_ORIGIN} + 0")
+math(EXPR _sram4_total "${MM_RAM_SRAM4_RET_SIZE} + ${MM_RAM_SRAM4_BDMA_SIZE}")
+if(NOT _sram4_ret_end EQUAL _sram4_bdma_origin_dec OR NOT _sram4_total EQUAL 16384)
+    message(FATAL_ERROR "SRAM4 regions must be contiguous and sum to 16384 bytes")
+endif()
+
+math(EXPR _handoff_mod "${MM_HANDOFF_OFFSET} % 4")
+math(EXPR _flush_mod "${MM_ECC_FLUSH_OFFSET} % 4")
+math(EXPR _handoff_end "${MM_HANDOFF_OFFSET} + 256")
+math(EXPR _flush_end "${MM_ECC_FLUSH_OFFSET} + 4")
+if(NOT _handoff_mod EQUAL 0 OR NOT _flush_mod EQUAL 0 OR
+   _handoff_end GREATER MM_ECC_FLUSH_OFFSET OR _flush_end GREATER MM_RAM_SRAM4_RET_SIZE)
+    message(FATAL_ERROR "Invalid handoff_offset / ecc_flush_offset within SRAM4_RET")
+endif()
+math(EXPR MM_SRAM4_HANDOFF_RESERVED_BYTES "((${MM_ECC_FLUSH_OFFSET} + 4 + 7) / 8) * 8")
+
+math(EXPR _loader_stack_mod "${MM_LOADER_STACK_BYTES} % 8")
+math(EXPR _app_stack_mod "${MM_APP_STACK_BYTES} % 8")
+if(NOT _loader_stack_mod EQUAL 0 OR NOT _app_stack_mod EQUAL 0 OR
+   NOT MM_LOADER_STACK_BYTES LESS MM_RAM_DTCM_SIZE OR NOT MM_APP_STACK_BYTES LESS MM_RAM_DTCM_SIZE)
+    message(FATAL_ERROR "Main stack sizes must be 8-byte aligned and smaller than DTCM")
+endif()
 
 math(EXPR MM_APP_VECT_TAB_OFFSET "${MM_FLASH_APP_ORIGIN} - ${MM_FLASH_LOADER_ORIGIN}" OUTPUT_FORMAT HEXADECIMAL)
 
@@ -98,7 +138,7 @@ add_library(stm32h723_ll STATIC
 )
 target_link_libraries(stm32h723_ll PUBLIC drivelink_stm32_cmsis)
 
-# Vendored CMSIS system_stm32h7xx.c for loader (VTOR at 0x08000000, no PWR_CR3 write).
+# Vendored CMSIS system_stm32h7xx.c for loader (provides SystemCoreClock / SystemCoreClockUpdate; loader never calls SystemInit or writes PWR_CR3).
 add_library(stm32h723_sys_loader STATIC
     "${DRIVELINK_ROOT}/vendor/cmsis_device_h7/Source/Templates/system_stm32h7xx.c"
 )
@@ -175,9 +215,10 @@ drivelink_h723_finalize_elf(drivelink_h723_loader "${CMAKE_CURRENT_SOURCE_DIR}/l
 
 # Minimal FreeRTOS + IWDG application (Sectors 1..7)
 add_executable(drivelink_h723_app
-    "${DRIVELINK_ROOT}/vendor/cmsis_device_h7/Source/Templates/gcc/startup_stm32h723xx.s"
+    app/app_startup.s
     app/main.cpp
     src/startup_init.cpp
+    src/mpu_config.cpp
     src/clocks.cpp
     src/board_io.cpp
     src/syscalls.cpp

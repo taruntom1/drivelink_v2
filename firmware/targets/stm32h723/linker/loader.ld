@@ -102,10 +102,21 @@ SECTIONS
     __bss_end__ = _ebss;
   } >DTCM
 
+  .sram4_handoff (NOLOAD) :
+  {
+    _s_sram4_handoff = .;
+    . = . + __SRAM4_HANDOFF_RESERVED;
+    _e_sram4_handoff = .;
+  } >SRAM4_RET
+
   .sram4_retained (NOLOAD) :
   {
-    . = ALIGN(4);
+    . = ALIGN(8);
+    _s_sram4_retained = .;
     *(.sram4_retained*)
-    . = ALIGN(4);
+    . = ALIGN(8);
+    _e_sram4_retained = .;
   } >SRAM4_RET
+  ASSERT(ADDR(.sram4_retained) >= ORIGIN(SRAM4_RET) + __SRAM4_HANDOFF_RESERVED,
+         ".sram4_retained overlaps HandoffBlock / ECC flush word")
 }

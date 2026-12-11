@@ -41,8 +41,8 @@ Components
    Source: https://github.com/STMicroelectronics/cmsis-device-h7/tree/277b283ad9ab79ea85ee42920e371b019d7defb0
    License text: [Apache-2.0] in the appendix
 
-   STM32H723xx CMSIS device headers, system_stm32h7xx.c, and GCC startup vector
-   table (vendor/cmsis_device_h7).
+   STM32H723xx CMSIS device headers and system_stm32h7xx.c
+   (vendor/cmsis_device_h7).
 
 3. STM32H7xx LL Drivers (stm32h7xx-hal-driver) v1.11.7
    License: BSD-3-Clause

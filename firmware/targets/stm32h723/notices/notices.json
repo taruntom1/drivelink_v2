@@ -17,7 +17,7 @@
       "copyright": "Copyright (c) 2017 STMicroelectronics",
       "url": "https://github.com/STMicroelectronics/cmsis-device-h7/tree/277b283ad9ab79ea85ee42920e371b019d7defb0",
       "license_files": ["../../../../host/gui/notices/licenses/Apache-2.0.txt"],
-      "note": "STM32H723xx CMSIS device headers, system_stm32h7xx.c, and GCC startup vector table (vendor/cmsis_device_h7).",
+      "note": "STM32H723xx CMSIS device headers and system_stm32h7xx.c (vendor/cmsis_device_h7).",
       "dll_patterns": []
     },
     {
@@ -56,7 +56,7 @@
       "license": "BSD and similar permissive licenses (see the newlib text)",
       "copyright": "Copyright of various parties, as described in COPYING.NEWLIB",
       "url": "https://sourceware.org/newlib/",
-      "license_files": ["../../esp32s3/notices/licenses/newlib.txt"],
+      "license_files": ["licenses/newlib.txt"],
       "dll_patterns": []
     },
     {

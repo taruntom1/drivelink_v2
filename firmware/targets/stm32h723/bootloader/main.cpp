@@ -6,6 +6,7 @@
 #include "stm32_boot/app_vector.hpp"
 #include "stm32_boot/handoff.hpp"
 #include "stm32_boot/led_code.hpp"
+#include "stm32_cm7/fault_handlers.hpp"
 #include "stm32_cm7/rom_jump.hpp"
 #include "stm32_cm7/sram_retention.hpp"
 #include "target/memory_map.hpp"
@@ -15,6 +16,10 @@ extern "C" void loaderEarlyCheck(void) {
     // Minimal register-only entry: must not rely on .data, .bss, or PWR_CR3 writes.
     const uint32_t rsr = RCC->RSR;
     const bool is_por_or_bor = (rsr & (RCC_RSR_PORRSTF | RCC_RSR_BORRSTF)) != 0u;
+    const bool entered_without_reset =
+        (SCB->VTOR != target_stm32h723::mem::kLoaderFlashOrigin) ||
+        ((RCC->AHB1ENR & RCC_AHB1ENR_USB1OTGHSEN) != 0u) ||
+        ((RCC->CR & (RCC_CR_PLL1ON | RCC_CR_HSI48ON)) != 0u);
 
     stm32_boot::HandoffBlock block{};
     bool enter_dfu = false;
@@ -30,18 +35,28 @@ extern "C" void loaderEarlyCheck(void) {
             stm32_boot::initEmptyHandoff(block, rsr);
         } else {
             stm32_boot::setResetFlags(block, rsr);
-            enter_dfu = stm32_boot::isDfuRequested(block);
-            if (enter_dfu) {
+            enter_dfu = !entered_without_reset && stm32_boot::isDfuRequested(block);
+            if (stm32_boot::isDfuRequested(block)) {
                 stm32_boot::clearDfuRequest(block);
             }
         }
     }
 
-    // Loader owns RCC->RSR: snapshot into handoff and clear so flags do not accumulate.
-    RCC->RSR |= RCC_RSR_RMVF;
+    // Write the handoff block first, then clear RCC->RSR so a reset mid-POR cannot
+    // clear PORRSTF before SRAM4 ECC is initialized.
     stm32_cm7::writeHandoffBlock(*target_stm32h723::mem::handoffBlock(),
                                  block,
                                  target_stm32h723::mem::eccFlushWord());
+    RCC->RSR |= RCC_RSR_RMVF;
+    __DSB();
+
+    if (entered_without_reset) {
+        // Entered without a hardware reset (e.g. ROM DFU Go -s 0x08000000): reset MCU so
+        // GPIOs (PA11/PA12), USB OTG core, clocks, VTOR, and NVIC return to reset defaults.
+        NVIC_SystemReset();
+        for (;;) {
+        }
+    }
 
     if (enter_dfu) {
         stm32_cm7::jumpToVectorTable(target_stm32h723::kRomDfuBase);
@@ -49,6 +64,10 @@ extern "C" void loaderEarlyCheck(void) {
 }
 
 int main() {
+    stm32_cm7::configureFaultHandlers(
+        target_stm32h723::mem::handoffBlock(), target_stm32h723::mem::eccFlushWord());
+    __enable_irq();
+
     const auto* app_vec =
         reinterpret_cast<const volatile uint32_t*>(target_stm32h723::mem::kAppFlashOrigin);
     const uint32_t app_sp = app_vec[0];

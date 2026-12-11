@@ -4,16 +4,23 @@
   .thumb
 
 .global g_pfnVectors
-.global Default_Handler
 .global Reset_Handler
+.extern NMI_Handler
+.extern HardFault_Handler
+.extern MemManage_Handler
+.extern BusFault_Handler
+.extern UsageFault_Handler
+.extern Default_Handler
 
 .section .text.Reset_Handler
   .weak Reset_Handler
   .type Reset_Handler, %function
 Reset_Handler:
+  /* Mask inherited interrupts (e.g. ROM DFU -s entry) before touching SP or SRAM4. */
+  cpsid i
   ldr   sp, =_estack
 
-  /* DFU magic / POR-BOR SRAM4 check runs FIRST, before .data/.bss or SystemInit. */
+  /* DFU magic / POR-BOR SRAM4 check / non-reset normalization runs FIRST. */
   bl    loaderEarlyCheck
 
   /* Copy .data from flash to DTCM. */
@@ -53,12 +60,12 @@ LoopForever:
   b     LoopForever
 .size Reset_Handler, .-Reset_Handler
 
-.section .text.Default_Handler,"ax",%progbits
-  .type Default_Handler, %function
+.section .text.Default_Handler_Fallback,"ax",%progbits
+  .type Default_Handler_Fallback, %function
   .thumb_func
-Default_Handler:
+Default_Handler_Fallback:
   b     Default_Handler
-.size Default_Handler, .-Default_Handler
+.size Default_Handler_Fallback, .-Default_Handler_Fallback
 
 .section .isr_vector,"a",%progbits
   .type g_pfnVectors, %object
@@ -81,21 +88,11 @@ g_pfnVectors:
   .word SysTick_Handler
 .size g_pfnVectors, .-g_pfnVectors
 
-  .weak NMI_Handler
-  .thumb_set NMI_Handler,Default_Handler
-  .weak HardFault_Handler
-  .thumb_set HardFault_Handler,Default_Handler
-  .weak MemManage_Handler
-  .thumb_set MemManage_Handler,Default_Handler
-  .weak BusFault_Handler
-  .thumb_set BusFault_Handler,Default_Handler
-  .weak UsageFault_Handler
-  .thumb_set UsageFault_Handler,Default_Handler
   .weak SVC_Handler
-  .thumb_set SVC_Handler,Default_Handler
+  .thumb_set SVC_Handler,Default_Handler_Fallback
   .weak DebugMon_Handler
-  .thumb_set DebugMon_Handler,Default_Handler
+  .thumb_set DebugMon_Handler,Default_Handler_Fallback
   .weak PendSV_Handler
-  .thumb_set PendSV_Handler,Default_Handler
+  .thumb_set PendSV_Handler,Default_Handler_Fallback
   .weak SysTick_Handler
-  .thumb_set SysTick_Handler,Default_Handler
+  .thumb_set SysTick_Handler,Default_Handler_Fallback
