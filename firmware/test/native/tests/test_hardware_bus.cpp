@@ -135,7 +135,8 @@ TEST_CASE("The SPI bus retains a pending exchange across node reattachment")
     using namespace fake_bus_master;
     {
         namespace d = defs::bus_spi;
-        BusFixture fixture(mod_bus::kSpiType, true, {{d::kSclk, 10}, {d::kMosi, 11}, {d::kMiso, 12}, {d::kCs0, 13}});
+        BusFixture fixture(mod_bus::kSpiType, true,
+                           {{d::kUnit, 2}, {d::kSclk, 10}, {d::kMosi, 11}, {d::kMiso, 12}, {d::kCs0, 13}});
         auto &bus = *fixture.bus;
         REQUIRE(bus.attach(0));
         REQUIRE(bus.start(0, kRequest, kRequest.size()));

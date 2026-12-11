@@ -1,6 +1,6 @@
 # Phase M4b1 — Explicit units, type needs, the device checker, S3 pools
 
-Next: step 4, core validation on the checker and boot from the board's layout.
+Next: step 5, module seams, S3 pools and the aux pass-through.
 
 Approved 2026-12-11. Base: `multi_controller-v13` at `750142b` (M4a merged;
 `main` unchanged since `f104ef3`). The PR targets `multi_controller-v13`.
@@ -83,11 +83,15 @@ Logged as D-86 to D-96 in [decisions.md](decisions.md).
   checks structure, ranges, pins and loop placement; the native tests run
   the C++ checks when the core boots each board's layout (step 4). Aux
   board hashes stay as they were.
-- [ ] 4. Core: validation on the checker with the workspace, the details
+- [x] 4. Core: validation on the checker with the workspace, the details
   mapped, `checkPins` removed, boot from the board's default layout.
   Tests: `test_core_layout` (one refusal per detail, straps, units),
   `core_test_modules.hpp`, `test_core_boot`, `test_core_link`, module
   tests.
+  The S3 pool tests now expect validation refusals (`InvalidUnit` for a
+  9th LEDC channel, `FrequencyConflict` for a 5th frequency). The link
+  tests already boot on the S3 board, so no link case moved. The GUI
+  detail strings go with the host in step 6.
 - [ ] 5. Module seams carry units. S3 pools take explicit units, through
   the HALs, adapters, fakes and vdev sims. The aux S3 HAL passes the
   planner's units. Tests: native module tests, `aux-native`. READMEs.

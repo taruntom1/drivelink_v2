@@ -76,6 +76,7 @@ struct Manual {
 
 struct Options {
     uint8_t pwm_pin = 4, dir_pin = 5, pin_a = 6, pin_b = 7;
+    uint8_t pwm_unit = 0, quad_unit = 0; ///< the MCPWM operator and PCNT unit (D-87)
     bool controller = true;
     core_os::Err pwm_open_error = 0, quadrature_open_error = 0;
     std::vector<core::ParamPair> pwm_extra{}, quadrature_extra{};
@@ -103,8 +104,8 @@ struct Hw {
             std::snprintf(layout[i].label, sizeof(layout[i].label), "h%u", static_cast<unsigned>(i));
         }
         layout[0].pairs = {{1, 1000}, {2, 1}};
-        layout[1].pairs = {{pwm::kPwmPin, o.pwm_pin}, {pwm::kDirPin, o.dir_pin}};
-        layout[2].pairs = {{quad::kPinA, o.pin_a}, {quad::kPinB, o.pin_b}};
+        layout[1].pairs = {{pwm::kPwmPin, o.pwm_pin}, {pwm::kDirPin, o.dir_pin}, {pwm::kUnit, o.pwm_unit}};
+        layout[2].pairs = {{quad::kPinA, o.pin_a}, {quad::kPinB, o.pin_b}, {quad::kUnit, o.quad_unit}};
         layout[1].pairs.insert(layout[1].pairs.end(), o.pwm_extra.begin(), o.pwm_extra.end());
         layout[2].pairs.insert(layout[2].pairs.end(), o.quadrature_extra.begin(), o.quadrature_extra.end());
         if (o.controller) {
@@ -446,8 +447,8 @@ TEST_CASE("Two actuators run at their own PWM frequencies") {
         std::snprintf(layout[i].label, sizeof(layout[i].label), "m%u", static_cast<unsigned>(i));
     }
     layout[0].pairs = {{1, 1000}, {2, 1}};
-    layout[1].pairs = {{pwm::kPwmPin, 4}, {pwm::kDirPin, 5}, {pwm::kPwmFreqHz, 5000}};
-    layout[2].pairs = {{pwm::kPwmPin, 6}, {pwm::kDirPin, 7}, {pwm::kPwmFreqHz, 100000}};
+    layout[1].pairs = {{pwm::kPwmPin, 4}, {pwm::kDirPin, 5}, {pwm::kPwmFreqHz, 5000}, {pwm::kUnit, 0}};
+    layout[2].pairs = {{pwm::kPwmPin, 6}, {pwm::kDirPin, 7}, {pwm::kPwmFreqHz, 100000}, {pwm::kUnit, 1}};
     REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
     core::Core c{core::CoreConfig{}};
     const std::array<const core::ModuleType *, 1> types{mod_motor::kHardwareTypes[0]};

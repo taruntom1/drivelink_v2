@@ -83,6 +83,7 @@ struct Manual {
 
 struct ServoOptions {
     uint8_t pwm_pin = 4;
+    uint8_t unit = 0, ledc_timer = 0; ///< the LEDC channel and timer (D-87, D-70)
     uint32_t loop_rate_hz = 100; // 10 ms tick period by default for readable slew math
     bool loop_realtime = true;
     core_os::Err open_error = 0;
@@ -115,7 +116,7 @@ struct ServoFixture {
         layout[1].instance = 0;
         layout[1].loop = 0;
         std::snprintf(layout[1].label, sizeof(layout[1].label), "servo0");
-        layout[1].pairs = {{srv::kPwmPin, o.pwm_pin}};
+        layout[1].pairs = {{srv::kPwmPin, o.pwm_pin}, {srv::kUnit, o.unit}, {srv::kLedcTimer, o.ledc_timer}};
         layout[1].pairs.insert(layout[1].pairs.end(), o.extra.begin(), o.extra.end());
 
         REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
@@ -285,26 +286,38 @@ TEST_CASE("Servo start stages: unset pin, driver error, and no hardware claimed 
 
 TEST_CASE("Servo LEDC pool: 8 channels, 4 shared frequency timers, and clean release on destruction")
 {
-    SUBCASE("8 channels share 1 timer; 9th fails with ESP_ERR_NOT_FOUND")
-    {
-        Manual manual;
-        core_os::KvStore store;
-        std::vector<core::persist::StoredInstance> layout(10);
+    namespace core_codes = defs::diag::codes::core;
+    // The S3's LEDC channels 0..7 and timers 0..3 are named in the layout
+    // (D-87, D-70): validation refuses what the pool can't hold.
+    const auto servoLayout = [](std::span<const uint8_t> units, std::span<const uint8_t> ledc,
+                                std::span<const uint16_t> freqs) {
+        std::vector<core::persist::StoredInstance> layout(units.size() + 1U);
         layout[0].type_id = defs::kLoopTypeId;
         layout[0].instance = 0;
         layout[0].loop = core::kNoLoop;
         std::snprintf(layout[0].label, sizeof(layout[0].label), "loop0");
         layout[0].pairs = {{lp::kRateHz, 100}, {lp::kRealtime, 1}};
-
-        const std::array<uint8_t, 9> pins{4, 5, 6, 7, 8, 9, 10, 11, 12};
-        for (size_t i = 0; i < 9; ++i) {
-            layout[i + 1].type_id = kServo;
-            layout[i + 1].instance = static_cast<uint8_t>(i);
-            layout[i + 1].loop = 0;
-            std::snprintf(layout[i + 1].label, sizeof(layout[i + 1].label), "s%u", static_cast<unsigned>(i));
-            layout[i + 1].pairs = {{srv::kPwmPin, pins[i]}, {srv::kPwmFreqHz, 50}};
+        for (size_t i = 0; i < units.size(); ++i) {
+            auto &e = layout[i + 1];
+            e.type_id = kServo;
+            e.instance = static_cast<uint8_t>(i);
+            e.loop = 0;
+            std::snprintf(e.label, sizeof(e.label), "s%u", static_cast<unsigned>(i));
+            e.pairs = {{srv::kPwmPin, static_cast<uint32_t>(4U + i)}, {srv::kUnit, units[i]},
+                       {srv::kLedcTimer, ledc[i]}, {srv::kPwmFreqHz, freqs[i]}};
         }
-        REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
+        return layout;
+    };
+
+    SUBCASE("8 channels share 1 timer; a 9th channel is refused by validation")
+    {
+        Manual manual;
+        core_os::KvStore store;
+        const std::array<uint8_t, 9> units{0, 1, 2, 3, 4, 5, 6, 7, 8};
+        const std::array<uint8_t, 9> ledc_timers{};
+        std::array<uint16_t, 9> freqs{};
+        freqs.fill(50);
+        REQUIRE(core::persist::saveConfig(store, 1, servoLayout(units, ledc_timers, freqs), {}).ok());
 
         {
             core::CoreConfig cfg;
@@ -313,17 +326,18 @@ TEST_CASE("Servo LEDC pool: 8 channels, 4 shared frequency timers, and clean rel
             const std::array<const core::ModuleType *, 1> types{&mod_servo::kServoPwmType};
             REQUIRE(c.init(types).ok());
             REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
+            CHECK(c.layoutInvalid());
             CHECK(c.instancesFailed() == 1);
+            CHECK(c.findRecord(kServo, 8)->state == core::InstanceState::Invalid);
             CHECK(fake_servo_hw::open_channel_count == 8);
             CHECK(fake_servo_hw::activeTimerCount() == 1);
             CHECK(timers[0].ref_count == 8);
             CHECK(timers[0].freq_hz == 50);
 
-            const auto fails = startFailures(codes::kInitFailed);
-            REQUIRE(fails.size() == 1);
-            CHECK(fails[0].instance == 8);
-            CHECK(fails[0].arg0 == 2);
-            CHECK(fails[0].err == fake_servo_hw::kErrNotFound);
+            const auto invalid = startFailures(core_codes::kLayoutInvalid);
+            REQUIRE(invalid.size() == 1);
+            CHECK(invalid[0].arg1 == static_cast<uint32_t>(core::Detail::InvalidUnit));
+            CHECK(startFailures(codes::kInitFailed).empty());
         }
         // Destructor releases all 8 channels and the shared timer.
         CHECK(fake_servo_hw::open_channel_count == 0);
@@ -334,27 +348,14 @@ TEST_CASE("Servo LEDC pool: 8 channels, 4 shared frequency timers, and clean rel
         }
     }
 
-    SUBCASE("4 distinct frequencies succeed, 5th fails, and existing frequency still shares")
+    SUBCASE("4 timers at their own frequencies; another frequency on a used timer is refused")
     {
         Manual manual;
         core_os::KvStore store;
-        std::vector<core::persist::StoredInstance> layout(7);
-        layout[0].type_id = defs::kLoopTypeId;
-        layout[0].instance = 0;
-        layout[0].loop = core::kNoLoop;
-        std::snprintf(layout[0].label, sizeof(layout[0].label), "loop0");
-        layout[0].pairs = {{lp::kRateHz, 100}, {lp::kRealtime, 1}};
-
-        const std::array<uint8_t, 6> pins{4, 5, 6, 7, 8, 9};
+        const std::array<uint8_t, 6> units{0, 1, 2, 3, 4, 5};
+        const std::array<uint8_t, 6> ledc_timers{0, 1, 2, 3, 0, 0};
         const std::array<uint16_t, 6> freqs{50, 100, 200, 333, 150, 50};
-        for (size_t i = 0; i < 6; ++i) {
-            layout[i + 1].type_id = kServo;
-            layout[i + 1].instance = static_cast<uint8_t>(i);
-            layout[i + 1].loop = 0;
-            std::snprintf(layout[i + 1].label, sizeof(layout[i + 1].label), "f%u", static_cast<unsigned>(i));
-            layout[i + 1].pairs = {{srv::kPwmPin, pins[i]}, {srv::kPwmFreqHz, freqs[i]}};
-        }
-        REQUIRE(core::persist::saveConfig(store, 1, layout, {}).ok());
+        REQUIRE(core::persist::saveConfig(store, 1, servoLayout(units, ledc_timers, freqs), {}).ok());
 
         {
             core::Core c(core::CoreConfig{});
@@ -362,16 +363,15 @@ TEST_CASE("Servo LEDC pool: 8 channels, 4 shared frequency timers, and clean rel
             REQUIRE(c.init(types).ok());
             REQUIRE(c.boot(core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
             CHECK(c.instancesFailed() == 1);
+            CHECK(c.findRecord(kServo, 4)->state == core::InstanceState::Invalid); // 150 Hz on the 50 Hz timer
             CHECK(fake_servo_hw::open_channel_count == 5);
             CHECK(fake_servo_hw::activeTimerCount() == 4);
             CHECK(timers[0].freq_hz == 50);
             CHECK(timers[0].ref_count == 2); // instances 0 and 5 share the 50 Hz timer
 
-            const auto fails = startFailures(codes::kInitFailed);
-            REQUIRE(fails.size() == 1);
-            CHECK(fails[0].instance == 4); // 150 Hz = 5th distinct frequency
-            CHECK(fails[0].arg0 == 2);
-            CHECK(fails[0].err == fake_servo_hw::kErrNotFound);
+            const auto invalid = startFailures(core_codes::kLayoutInvalid);
+            REQUIRE(invalid.size() == 1);
+            CHECK(invalid[0].arg1 == static_cast<uint32_t>(core::Detail::FrequencyConflict));
         }
         CHECK(fake_servo_hw::open_channel_count == 0);
         CHECK(fake_servo_hw::activeTimerCount() == 0);
@@ -394,13 +394,13 @@ TEST_CASE("Servo LEDC pool: 8 channels, 4 shared frequency timers, and clean rel
         layout[1].instance = 0;
         layout[1].loop = 0;
         std::snprintf(layout[1].label, sizeof(layout[1].label), "servo0");
-        layout[1].pairs = {{srv::kPwmPin, 4}};
+        layout[1].pairs = {{srv::kPwmPin, 4}, {srv::kUnit, 0}, {srv::kLedcTimer, 0}};
 
         layout[2].type_id = quad::kTypeId;
         layout[2].instance = 0;
         layout[2].loop = 0;
         std::snprintf(layout[2].label, sizeof(layout[2].label), "enc0");
-        layout[2].pairs = {{quad::kPinA, 6}, {quad::kPinB, 7}};
+        layout[2].pairs = {{quad::kPinA, 6}, {quad::kPinB, 7}, {quad::kUnit, 0}};
 
         layout[3].type_id = pid::kTypeId;
         layout[3].instance = 0;

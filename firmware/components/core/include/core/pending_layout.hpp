@@ -50,7 +50,9 @@ struct PendingEntry {
 /// accepted.
 class PendingLayout {
 public:
-    PendingLayout(const Registry &registry, detail::InstanceTable &table, const CoreConfig &config);
+    /// `checker` is the core's (D-88): validation runs on it, serialized with boot.
+    PendingLayout(const Registry &registry, detail::InstanceTable &table, const CoreConfig &config,
+                  drivelink::hwcaps::LayoutChecker &checker);
 
     PendingLayout(const PendingLayout &) = delete;
     PendingLayout &operator=(const PendingLayout &) = delete;
@@ -145,6 +147,7 @@ private:
     const Registry &m_registry;
     detail::InstanceTable &m_table;
     const CoreConfig m_config;
+    drivelink::hwcaps::LayoutChecker &m_checker;
     LinkGateFn m_link_gate = nullptr;
     void *m_link_gate_ctx = nullptr;
     bool m_active = false;

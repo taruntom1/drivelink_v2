@@ -7,6 +7,7 @@
 
 #include "core/core_config.hpp"
 #include "core/status.hpp"
+#include "drivelink/hwcaps/checker.hpp"
 #include "drivelink/protocol/defs.hpp"
 
 namespace core {
@@ -31,10 +32,13 @@ struct ValidationConfig {
     size_t max_instances;       ///< the layout's capacity
     size_t max_loops = 4;
     size_t link_values = 32;     ///< distinct values per ordered pair of different loops
+    /// The pin and unit checker (D-88), owned by the core and reset by each
+    /// `validateLayout`; never null there.
+    drivelink::hwcaps::LayoutChecker *checker = nullptr;
 };
 
-/// The limits of a core built from `config` (normalized first).
-ValidationConfig validationConfig(const CoreConfig &config);
+/// The limits of a core built from `config` (normalized first), checked with `checker`.
+ValidationConfig validationConfig(const CoreConfig &config, drivelink::hwcaps::LayoutChecker &checker);
 
 inline constexpr size_t kNoEntry = static_cast<size_t>(-1);
 
@@ -63,9 +67,13 @@ uint8_t signalLoop(const LayoutEntry &entry);
 ///   - the loop is one the type allows (`LoopMismatch`)
 ///   - the label is non-empty, at most 16 characters (`BadLabel`) and not used
 ///     by an earlier entry (`LabelInUse`)
-///   - every pin (`gpio` param other than `kNoGpio`) is allowed
-///     (`GpioNotAllowed`) and not claimed by the entry itself or an earlier
-///     valid entry (`GpioConflict`)
+///   - its pins and units pass the hwcaps checker (the type's `pin_needs`,
+///     D-96, with explicit units and unsafe-at-reset outputs refused): a pin
+///     the board or the closed pins refuse (`GpioNotAllowed`), one claimed
+///     by the entry itself or an earlier valid entry (`GpioConflict`), and
+///     `PinUnsafeAtReset`, `PinInputOnly`, `PinFunction`, `UnitRequired`,
+///     `InvalidUnit`, `UnitPinMismatch`, `GroupMismatch`, `ChannelConflict`,
+///     `UnitBusy`, `FrequencyConflict` and `Capacity` (too many claims)
 ///   - every wiring value is 0, or names an existing entry of the ref's
 ///     category (`BadRef`) in the same loop (`LoopMismatch`)
 ///   - the entry is on no cycle of the ref graph or the tick graph

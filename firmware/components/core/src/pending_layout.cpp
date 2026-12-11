@@ -73,8 +73,9 @@ std::vector<LayoutEntry> viewOf(const std::vector<PendingEntry> &entries)
 
 } // namespace
 
-PendingLayout::PendingLayout(const Registry &registry, detail::InstanceTable &table, const CoreConfig &config)
-    : m_registry(registry), m_table(table), m_config(config)
+PendingLayout::PendingLayout(const Registry &registry, detail::InstanceTable &table, const CoreConfig &config,
+                             drivelink::hwcaps::LayoutChecker &checker)
+    : m_registry(registry), m_table(table), m_config(config), m_checker(checker)
 {
 }
 
@@ -101,7 +102,7 @@ uint32_t PendingLayout::systemValue(size_t index) const
 
 ValidationConfig PendingLayout::limits(const std::vector<uint32_t> &system) const
 {
-    return validationConfig(configFor(system));
+    return validationConfig(configFor(system), m_checker);
 }
 
 CoreConfig PendingLayout::configFor(const std::vector<uint32_t> &system) const

@@ -250,6 +250,9 @@ private:
     TestgenService m_testgen;
     OtaService m_ota;
     SourceService m_sources;
+    /// The layout checker's workspace (D-88, about 2.3 KB), allocated here so no
+    /// task stack holds it; boot and the config task use it in turn.
+    std::unique_ptr<drivelink::hwcaps::LayoutChecker> m_checker;
     PendingLayout m_pending;
     LinkService m_link;
     core_os::OneShotTimer m_crash_clear;
