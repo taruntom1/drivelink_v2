@@ -27,14 +27,14 @@ phase. The phase's planning stage re-rates it.
 | M2a | Shared FreeRTOS backend, host link and identity | 8 | 9 | merged | [#226](https://github.com/drivelinkorg/drivelink_v2/pull/226) |
 | M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | merged | [#227](https://github.com/drivelinkorg/drivelink_v2/pull/227) |
 | M3a | `hwcaps`: core library, checker, `vendor/` tool, MCU generator | 7 | 9 | merged | [#228](https://github.com/drivelinkorg/drivelink_v2/pull/228) |
-| M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 6 | 9 | in review | [#229](https://github.com/drivelinkorg/drivelink_v2/pull/229) |
+| M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 6 | 9 | merged | [#229](https://github.com/drivelinkorg/drivelink_v2/pull/229) |
 | M4a | v13: identity, errors, system commands | 6 | 8 | planned | |
 | M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | planned | |
 | M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 6 | 7 | planned | |
 | M4c | v13: app descriptor, OTA identity, structured diagnostics | 7 | 8 | planned | |
 | M4 promote | `multi_controller-v13` → `main` | 3 | 8 | planned | |
 | M5 | Retire the S3 console | 4 | 4 | planned | |
-| M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | planned | |
+| M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | in progress | |
 | M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | planned | |
 | M8 | Bench and HIL with two main boards | 5 | 7 | planned | |
 | M9 | H723 bootloader and OTA | 8 | 8 | planned | |
@@ -62,7 +62,7 @@ Why the highest ratings:
 ## Decisions
 
 Every decision is logged with its id in [decisions.md](decisions.md) (D-0a
-to D-80, 2026-12-10). D-65 to D-77 settle an independent review's open
+to D-85, 2026-12-11). D-65 to D-77 settle an independent review's open
 points. The most consequential:
 
 - **No release from `main` until this line is done; correctness and

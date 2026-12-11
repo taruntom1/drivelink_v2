@@ -311,45 +311,52 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
 
 ## M6 — Arm toolchain, `vendor/` and the H723 skeleton
 
+[Implementation checklist](phase-m6.md).
+
 - **Scope:**
-  - The pinned Arm GNU Toolchain (a `tools/setup_linux.sh` profile, a
-    version-checked Windows install), shared with `aux-f411` (D-6).
-  - In `vendor/`: CMSIS core, the CMSIS H7 device headers, the H7 LL/HAL
-    drivers, the FreeRTOS kernel, TinyUSB and littlefs, with notices
-    entries.
+  - The pinned Arm GNU Toolchain (`14.3.rel1`, GCC 14.3.1: a `tools/setup_linux.sh` `arm` profile, a
+    version-checked `tools/setup_windows.py arm` install), shared with `aux-f411` (D-6).
+  - In `vendor/`: CMSIS core, the CMSIS H7 device headers, the H7 LL
+    drivers used by M6 (HAL waits for phases that use it), and the FreeRTOS kernel
+    (`ARM_CM4F` port per `ARM_CM7/ReadMe.txt` for CM7 `r1p2`), with notices
+    entries. TinyUSB and littlefs move to M7.
   - The `firmware/platforms/stm32/` skeleton and
-    `firmware/targets/stm32h723/` (toolchain file, linker scripts for the
-    app and bootloader, startup, clocks, caches and MPU (D-46), and a
-    minimal app: LED blink code and crash record).
-  - The minimal sector-0 loader (D-71): the magic-word check and ROM DFU
-    entry before anything starts, otherwise a jump to the app in sector 1.
-    M9 grows it.
-  - DFU flashing through the STM32CubeProgrammer CLI, found through a
-    setting (D-72), and `firmware/targets/stm32h723/notices/` (D-76).
-  - The `fw-h723` check and its CI job.
-  - Verify the facts this phase relies on: RM0468 flash and RAM and that a
-    system reset stops a software-started IWDG, the WeAct schematic (supply
-    configuration, VBUS sensing), the reset pin states (design §19).
+    `firmware/targets/stm32h723/` (toolchain file, single-source memory map
+    and linker scripts for the app and bootloader, startup, clocks, caches
+    and full MPU map (D-46), and a minimal FreeRTOS + IWDG app: LED blink
+    codes, K1 fault/DFU triggers, and versioned SRAM4 crash/handoff record).
+  - The minimal sector-0 loader (D-71): POR/BOR ECC guard, magic-word check,
+    reset-flags capture, and ROM DFU entry before `.data`/`.bss`/anything starts,
+    otherwise a jump to the app in sector 1. M9 grows it.
+  - DFU flashing through the STM32CubeProgrammer CLI, found through
+    `DRIVELINK_STM32_PROGRAMMER_CLI` (or `PATH`, D-72), and
+    `firmware/targets/stm32h723/notices/` (D-76).
+  - The `fw-h723` check and its `amd64` CI job (`image-arm`).
+  - Verify the facts this phase relies on: RM0468 flash, RAM, wait states and
+    that a system reset stops a software-started IWDG, the reset pin states
+    (design §19), and AN2606 system-memory entry.
   - Add `docs/adding-a-target.md`.
 - **Gate:** CI with `ci:full`, and `fw-h723` once locally on Windows (the
-  Windows toolchain install). On the bench: flash the loader and the app
-  through ROM DFU with the BOOT0 key, see the LED code, force a fault and
-  read the crash record's LED code after reset, and enter DFU through the
-  magic word.
+  Windows toolchain install). On the bench: read option bytes, loader-only
+  no-app LED code, flash loader+app and start via `-s` and `NRST`, power-cycle,
+  force a `UsageFault` and read the crash record's LED code once, and enter
+  ROM DFU through the magic word past the ~4 s IWDG timeout.
 - **Depends on:** M1, M3 (the `vendor/` manifest tool). Can run in parallel
   with M2 and M4.
 
 ## M7 — H723 core bring-up
 
 - **Scope:**
+  - Vendor TinyUSB and littlefs (`vendor/MANIFEST` and H723 notices).
   - The STM32 `core_os` backends (D-31): clock and `TaskTimer` on a pinless
     timer and DWT (D-44), memory, atomics, boot info, the crash record.
   - The USB CDC transport on TinyUSB with the detach-DISARM rule (D-35,
     D-36) and the USB identity: a pid.codes test PID and the UID as serial
     (D-52, D-75).
-  - Core and the mock types, the littlefs KV on the NOR (D-43), the IWDG
-    supervisor (D-45), the device identity (UID), the WeAct factory layout
-    as the default layout in its board YAML (D-83).
+  - Core and the mock types, the littlefs KV on the NOR (D-43, plus ST HAL
+    OSPI/SPI files as needed), the IWDG supervisor (D-45), the device
+    identity (UID), the WeAct factory layout as the default layout in its
+    board YAML (D-83).
   - Reboot-to-loader to ROM DFU.
   - Agent discovery, and `bench_fw.py` DFU flashing. The deploy udev rules
     (`host/agent/deploy/70-drivelink.rules`, shipped in the `.deb`) match
