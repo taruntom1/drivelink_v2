@@ -1,0 +1,34 @@
+# M4b2 — Aux link v3 and explicit units
+
+Next: Add the v3 HELLO and CONFIGURE codecs and their native tests.
+
+One PR into `multi_controller-v13`, estimated at 2,700–3,800 added
+and removed lines excluding generated files. Branch from M4b1 (#233).
+
+- [ ] Replace the HELLO pin table with the little-endian board ID and hash.
+  Add the class-specific CONFIGURE units, including the S3 servo timer.
+  Bump the aux frame version to 3. Test exact bytes, round trips,
+  truncation, an old-version frame and the 277-byte maximum request.
+- [ ] Switch aux common and the S3 target to generated `hwcaps` boards
+  and explicit claims. Remove automatic allocation. Test valid requests
+  and refusal of missing, conflicting and unsafe claims. Build both S3
+  aux targets.
+- [ ] Add explicit unit parameters and remote pin requirements to the
+  four aux types. Use the board reported by HELLO to validate each node
+  before CONFIGURE. Unknown IDs and hash mismatches allow zero-channel
+  diagnostics while requested channels stay unavailable. Test identity
+  changes, the arm interlock and separation of resource claims by node.
+- [ ] Update vdev, host and bench layouts and protocol and component
+  documentation. Regenerate outputs and verify explicit units in simulation.
+- [ ] Run the selected local checks and `quick`. Run the inherited S3
+  bench cases and the disarmed Phase 7 SPI and I2C smoke if the boards and
+  approval are available. Record run or deferred criteria, publish the
+  handoff and open a draft PR into `multi_controller-v13`.
+
+The software gate includes `gen`, `native`, `aux-native`, `fw-s3`,
+`fw-s3-hil-app`, `fw-nolog`, `aux-s3`, `host-win` and `hil-unit`,
+with `agent`, `ros` and `host-linux` as the PC allows. CI selects jobs
+by changed paths. On the bench, the pair must reach clean steady exchange,
+recover after reset and drive unloaded servo pads as expected, with over
+1 KiB free on both aux stacks. If the pair is unavailable, carry its
+checks to M4 promotion.

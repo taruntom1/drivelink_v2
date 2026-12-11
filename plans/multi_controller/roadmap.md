@@ -276,7 +276,7 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
     default layout, the WeAct's with its loops only (D-83, D-89); the I2C
     `port` of `bus.i2c` and `imu.bno055` becomes the hwcaps `unit` (STM32
     numbers from 1). A v12 layout falls to factory; no migration (D-69).
-  - **M4b2:** item 11: the aux HELLO with board id and hash, CONFIGURE
+    - **M4b2** ([approved checklist](phase-m4b2.md)): item 11: the aux HELLO with board id and hash, CONFIGURE
     records with explicit units, `kAnyUnit` gone, the aux link bump (D-25,
     D-29, D-68), `aux_common` on `hwcaps`, the aux devkit boards with
     explicit units, and type-need annotations on the aux-pin types
