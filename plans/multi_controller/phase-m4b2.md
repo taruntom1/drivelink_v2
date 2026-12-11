@@ -1,6 +1,6 @@
 # M4b2 — Aux link v3 and explicit units
 
-Next: Review the M4b2 draft PR.
+Next: Review [draft PR #234](https://github.com/drivelinkorg/drivelink_v2/pull/234).
 
 One PR into `multi_controller-v13`, estimated at 2,700–3,800 added
 and removed lines excluding generated files. Branch from M4b1 (#233).
