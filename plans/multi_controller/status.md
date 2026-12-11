@@ -28,7 +28,7 @@ phase. The phase's planning stage re-rates it.
 | M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | merged | [#227](https://github.com/drivelinkorg/drivelink_v2/pull/227) |
 | M3a | `hwcaps`: core library, checker, `vendor/` tool, MCU generator | 7 | 9 | merged | [#228](https://github.com/drivelinkorg/drivelink_v2/pull/228) |
 | M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 6 | 9 | merged | [#229](https://github.com/drivelinkorg/drivelink_v2/pull/229) |
-| M4a | v13: identity, errors, system commands | 7 | 9 | in review | |
+| M4a | v13: identity, errors, system commands | 7 | 9 | in review | [#232](https://github.com/drivelinkorg/drivelink_v2/pull/232) |
 | M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | planned | |
 | M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 6 | 7 | planned | |
 | M4c | v13: app descriptor, OTA identity, structured diagnostics | 7 | 8 | planned | |

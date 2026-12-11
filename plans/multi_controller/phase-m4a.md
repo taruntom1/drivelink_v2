@@ -1,6 +1,6 @@
 # Phase M4a — Identity, errors and system commands
 
-Next: Open the draft PR into `multi_controller-v13`.
+Next: M4a implementation is complete. [Draft PR #232](https://github.com/drivelinkorg/drivelink_v2/pull/232) is in review.
 
 Approved 2026-12-11. Base: `main` at `f104ef3`, including the M3 review
 fixes. Target the `multi_controller-v13` integration branch. Estimated
@@ -36,7 +36,7 @@ fixes. Target the `multi_controller-v13` integration branch. Estimated
   synchronization with automatic reset disabled and the same ID and
   restored configuration after returning to the app.
 - [x] Finish the M4a software gates.
-- [ ] Record validation and the phase handoff and open the draft PR.
+- [x] Record validation and the phase handoff and open the draft PR.
 
 The `gen`, `hil-unit`, `native`, `aux-native`, `host-win`, `host-linux`,
 `agent`, and `ros` checks passed. The Windows host check passed separately
