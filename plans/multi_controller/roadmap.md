@@ -266,14 +266,16 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
 ### M4b — Explicit units, type needs and the device checker
 
 - **Scope:** design §6 item 4 and §5, in two sub-phases:
-  - **M4b1:** `unit` params on peripheral types (with `ledc_timer` on the
-    S3's `servo_pwm`, D-70); the `hwcaps` checker at layout validation with
-    a detail per conflict; the S3 pools take explicit units only (D-68),
+  - **M4b1** ([approved checklist](phase-m4b1.md)): `unit` params on
+    peripheral types (with `ledc_timer` on the S3's `servo_pwm`, D-70) and
+    the `HwUnit` item flag (D-86, D-90); the `hwcaps` checker at layout
+    validation with a detail per conflict (D-91), unsafe-at-reset outputs
+    refused (D-93); the S3 pools take explicit units only (D-68, D-94),
     and the aux's existing CONFIGURE planner passes the unit it picks until
-    M4b2; the S3 factory layout gains units and moves into the S3 board's YAML
-    as its default layout (D-83); the I2C `port` of `bus.i2c` and
-    `imu.bno055` becomes the hwcaps unit (STM32 numbers from 1). A v12
-    layout falls to factory; no migration (D-69).
+    M4b2; the factory layout moves into the main boards' YAML as their
+    default layout, the WeAct's with its loops only (D-83, D-89); the I2C
+    `port` of `bus.i2c` and `imu.bno055` becomes the hwcaps `unit` (STM32
+    numbers from 1). A v12 layout falls to factory; no migration (D-69).
   - **M4b2:** item 11: the aux HELLO with board id and hash, CONFIGURE
     records with explicit units, `kAnyUnit` gone, the aux link bump (D-25,
     D-29, D-68), `aux_common` on `hwcaps`, the aux devkit boards with

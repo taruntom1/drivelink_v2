@@ -1,0 +1,89 @@
+# Phase M4b1 — Explicit units, type needs, the device checker, S3 pools
+
+Next: step 1, definitions and generator.
+
+Approved 2026-12-11. Base: `multi_controller-v13` at `750142b` (M4a merged;
+`main` unchanged since `f104ef3`). The PR targets `multi_controller-v13`.
+Estimated 3,800–4,600 changed lines excluding generated output, one PR.
+D 8, I 9.
+
+## Agreed decisions
+
+Logged as D-86 to D-95 in [decisions.md](decisions.md).
+
+1. **Wire flag.** `ItemFlag::HwUnit = 0x0200` marks unit params, inside
+   the core v13 bump. Hosts treat it like `Gpio` (D-86).
+2. **Unset units.** A unit param is u8, default `0xFF` (none), with a loose
+   0..254 descriptor range. A peripheral pin without its unit is refused
+   with `UnitRequired`. The device never picks a unit. Tests, scripts and
+   conformance set units until M12 (D-87, D-69).
+3. **Checker memory.** `hwcaps::CheckWorkspace` is caller-provided (layout
+   state, delta, claim arrays). Core owns one, allocated at setup and shared
+   by boot and the config task. No task stack grows (D-88).
+4. **Default layouts.** Every main board's YAML carries `default_layout`.
+   The S3 keeps today's two loops. The WeAct gets the same loops on core 0
+   now, and M7 adds its modules. Core's factory lambda goes (D-89).
+5. **Names.** Unit params are named `unit`, annotated
+   `unit_of: <pin param | group>`:
+   - `pwm_dir` and `servo_pwm`: `unit_of: pwm_pin`;
+   - `quadrature`: `unit_of: enc`;
+   - `bus.spi`: `unit_of: bus`;
+   - `servo_pwm` also gets `ledc_timer` (`sub_unit_of: pwm_pin`), none on
+     boards without LEDC;
+   - `bus.i2c` and `imu.bno055` rename `port` to `unit` (same ids).
+
+   The peripheral follows from the MCU (D-90).
+6. **Details.** `PinConflict` stays 23. `NoSuchPin`, `PinReserved`,
+   link-only and closed pins stay 24. `TooManyClaims` is 30 (Capacity).
+   New details from 64: PinUnsafeAtReset, PinInputOnly, PinFunction,
+   UnitRequired, InvalidUnit, UnitPinMismatch, GroupMismatch,
+   ChannelConflict, UnitBusy, FrequencyConflict. `PoolExhausted` maps to
+   UnitBusy defensively (D-91).
+7. **`function` is required** on every gpio param. Fixtures gain
+   annotations, and `checkPins` goes (D-92).
+8. **Unsafe-at-reset outputs are refused** on every board: S3 straps 0, 3,
+   45 and 46, and the WeAct's `PA15`. Inputs stay allowed (D-93).
+9. **S3 pool units are owned slots.** The LEDC channel and timer and the
+   MCPWM group (unit / 3) go to IDF. IDF picks the MCPWM operator in the
+   group and the PCNT unit (D-94).
+10. **Bench gate.** The bare suite, the UART HIL campaign, the Phase 7
+    two-devkit aux smoke (disarmed), and the `core_cfg` and `main` stack
+    marks after a SAVE with a full layout (D-95).
+
+## Checklist
+
+- [x] 0. Branch, this plan, status rows, decisions D-86 to D-95, roadmap
+  link, design §5.
+- [ ] 1. Definitions and generator: `unit_of`/`sub_unit_of` keys,
+  required `function`, the `HwUnit` flag, unit ids in `type_needs.hpp`,
+  unit params on the types, S3 counts out of descriptions, details 64–73,
+  fixture annotations. Tests: `tools/gen/tests/test_gen.py`,
+  `hwcaps/test/test_type_needs.cpp`.
+- [ ] 2. `hwcaps` checker: `CheckWorkspace`, `require_explicit_units` and
+  `UnitRequired`, full frequency table reported, sub-unit on an MCU
+  without frequency pools refused, a hwcaps 256-bit pin set for extra
+  reserved pins, `claimsFor()`. Tests: `hwcaps/test/test_checker.cpp`,
+  including zero allocations.
+- [ ] 3. Board `default_layout` in the YAML, generator and `Board`. The S3
+  and WeAct layouts, and the board docs. Tests:
+  `tools/hwcaps/tests/test_gen.py`, `hwcaps/test/test_boards.cpp`.
+- [ ] 4. Core: validation on the checker with the workspace, the details
+  mapped, `checkPins` removed, boot from the board's default layout.
+  Tests: `test_core_layout` (one refusal per detail, straps, units),
+  `core_test_modules.hpp`, `test_core_boot`, `test_core_link`, module
+  tests.
+- [ ] 5. Module seams carry units. S3 pools take explicit units, through
+  the HALs, adapters, fakes and vdev sims. The aux S3 HAL passes the
+  planner's units. Tests: native module tests, `aux-native`. READMEs.
+- [ ] 6. Host: `HwUnit` in `libdrivelink`, the config file and schema,
+  GUI unit names and detail strings, conformance, and test scripts with
+  explicit units. Re-record the CLI golden output.
+- [ ] 7. Docs: `core.md`, `definitions.md`, `imu.md`, type pages,
+  `hwcaps` and core READMEs, `docs/bench.md`, the guide data. Later
+  scopes: M4b2, M7, M12.
+- [ ] 8. Local checks (`gen`, `native`, `fw-s3`, `fw-s3-hil-app`,
+  `fw-nolog`, `aux-native`, `aux-s3`, `host-win`, `hil-unit`, `agent`,
+  `ros`, `host-linux` as the PC allows, then `quick`) and the S3 bench
+  gate, logged.
+- [ ] 9. Status handoff, PR into `multi_controller-v13`, PR link in the
+  status row.
