@@ -784,7 +784,7 @@ TEST_CASE("aux link engine: another link version, UNSUPPORTED and a malformed HE
         CHECK_FALSE(engine.versionMismatch());
         CHECK(engine.state() == LinkState::Down);
     }
-    SUBCASE("a good HELLO, no channels: cyclic")
+    SUBCASE("an unknown board, no channels: cyclic diagnostics")
     {
         ScriptedAux aux([](uint8_t, std::vector<uint8_t> &body) {
             body = helloBody();
@@ -794,6 +794,7 @@ TEST_CASE("aux link engine: another link version, UNSUPPORTED and a malformed HE
         engine.setTiming(kPeriodUs, 0);
         tickScripted(engine, aux, 150);
         CHECK(engine.helloValid());
+        CHECK(engine.boardMismatch());
         CHECK(engine.state() == LinkState::Cyclic);
     }
 }

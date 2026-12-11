@@ -74,16 +74,6 @@ inline constexpr hw::Board kLargeSpiBoard{.id = static_cast<hw::BoardId>(0xF004)
 inline constexpr hw::Board kLargeI2cBoard{.id = static_cast<hw::BoardId>(0xF005), .mcu = &kLargeMcu,
                                          .link_transport = hw::LinkTransport::I2cSlave, .hash = 0x33335555};
 
-inline const hw::Board *findTestBoard(hw::BoardId id)
-{
-    for (const hw::Board *board : {&kStmBoard, &kEspI2cBoard, &kEspSpiBoard}) {
-        if (board->id == id) {
-            return board;
-        }
-    }
-    return nullptr;
-}
-
 inline Board stmBoard()
 {
     Board b;
