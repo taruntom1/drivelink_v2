@@ -30,6 +30,9 @@ the repository root through the file's containing directory.
   commit generated headers/docs. Never hand-edit generated outputs.
 - One version for the repo: the root `VERSION` (firmware, host, `package.xml`,
   installer, `.deb`); `tools/version.py --check` enforces it.
+- Poll long-running checks only when they are expected to emit progress logs.
+  Wait at least seven minutes between polls. For checks that only report
+  completion, wait for the result.
 - **CI is the PR gate** ([checks before a PR](docs/development.md#checks-before-a-pr)):
   - On every pull request, CI runs only the jobs whose inputs its changes
     touch (`tools/validate.py --affected`), in their `amd64` cells, with
