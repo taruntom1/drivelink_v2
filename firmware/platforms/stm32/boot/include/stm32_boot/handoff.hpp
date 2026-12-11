@@ -18,6 +18,7 @@ enum class CrashReason : uint32_t {
     Watchdog = 5u,
     ClockInitFail = 6u,
     Assert = 7u,
+    UnexpectedException = 8u,
 };
 
 struct CrashInfo {
@@ -75,9 +76,19 @@ uint32_t computeHandoffCrc32(const HandoffBlock& block, uint32_t size_bytes);
 void refreshHandoffCrc(HandoffBlock& block);
 
 void initEmptyHandoff(HandoffBlock& block, uint32_t reset_flags);
-bool validateHandoff(const HandoffBlock& block, uint32_t max_known_version = kHandoffCurrentVersion);
+bool validateHandoff(const HandoffBlock& block);
 
-// Normalizes an older or newer valid block into a v1-compatible copy (returns false if invalid).
+// Compute the pre-exception stack pointer from the stacked frame address, EXC_RETURN
+// (bit 4 == 0 signals the 26-word extended FPU frame), and stacked xPSR (bit 9 signals
+// hardware 8-byte stack alignment padding).
+constexpr uint32_t computeUnstackedSp(uint32_t frame_addr, uint32_t exc_return, uint32_t stacked_psr) {
+    const uint32_t frame_bytes = ((exc_return & 0x10u) == 0u) ? 104u : 32u;
+    const uint32_t align_pad = ((stacked_psr & (1u << 9)) != 0u) ? 4u : 0u;
+    return frame_addr + frame_bytes + align_pad;
+}
+
+// Validates and copies a v1 or newer block while preserving its version, size,
+// and any trailing fields beyond v1 (zeroing bytes after raw.size); returns false if invalid.
 bool decodeHandoff(const HandoffBlock& raw, HandoffBlock& out);
 
 bool isDfuRequested(const HandoffBlock& block);

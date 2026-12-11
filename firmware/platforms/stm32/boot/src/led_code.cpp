@@ -53,6 +53,7 @@ LedCode ledCodeForCrash(CrashReason reason) {
         case CrashReason::ClockInitFail:
             return LedCode::ClockInitFail;
         case CrashReason::Assert:
+        case CrashReason::UnexpectedException:
             return LedCode::CrashOther;
     }
     return LedCode::CrashOther;

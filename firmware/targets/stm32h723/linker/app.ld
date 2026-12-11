@@ -68,8 +68,9 @@ SECTIONS
     PROVIDE_HIDDEN(__fini_array_end = .);
   } >FLASH_APP
 
-  /* Main stack at the bottom of DTCM growing down toward 0x20000000, so an
-     overflow faults against MPU Region 0 instead of corrupting .data/.bss. */
+  /* Main stack at the bottom of DTCM growing down toward 0x20000000 so overflow
+     does not corrupt .data/.bss; overflowing below 0x20000000 fails exception
+     stacking and locks up the core until IWDG reset (no crash record). */
   .main_stack (NOLOAD) :
   {
     . = ALIGN(8);
@@ -133,12 +134,23 @@ SECTIONS
     _e_dma_bss = .;
   } >D2_DMA
 
+  .sram4_handoff (NOLOAD) :
+  {
+    _s_sram4_handoff = .;
+    . = . + __SRAM4_HANDOFF_RESERVED;
+    _e_sram4_handoff = .;
+  } >SRAM4_RET
+
   .sram4_retained (NOLOAD) :
   {
-    . = ALIGN(4);
+    . = ALIGN(8);
+    _s_sram4_retained = .;
     *(.sram4_retained*)
-    . = ALIGN(4);
+    . = ALIGN(8);
+    _e_sram4_retained = .;
   } >SRAM4_RET
+  ASSERT(ADDR(.sram4_retained) >= ORIGIN(SRAM4_RET) + __SRAM4_HANDOFF_RESERVED,
+         ".sram4_retained overlaps HandoffBlock / ECC flush word")
 
   .sram4_bdma (NOLOAD) :
   {

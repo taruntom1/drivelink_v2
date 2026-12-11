@@ -84,19 +84,19 @@ TEST_CASE("stm32_boot: HandoffBlock rejects power-on garbage, bad version, trunc
     CHECK_FALSE(validateHandoff(unaligned));
 }
 
-TEST_CASE("stm32_boot: HandoffBlock supports older and newer format versions") {
-    // Older v1 block checked by a reader supporting up to v2.
+TEST_CASE("stm32_boot: HandoffBlock supports v1 and newer format versions") {
     HandoffBlock v1{};
     initEmptyHandoff(v1, 0x00800000u);
     setDfuRequest(v1);
-    CHECK(validateHandoff(v1, 2u));
+    CHECK(validateHandoff(v1));
     HandoffBlock decoded{};
     CHECK(decodeHandoff(v1, decoded));
     CHECK(decoded.version == 1u);
+    CHECK(decoded.size == kHandoffV1Size);
     CHECK(decoded.reset_flags == 0x00800000u);
     CHECK(isDfuRequested(decoded));
 
-    // Newer v2 block with extra trailing words ignored by v1 decoder.
+    // Newer v2 block preserves version, size, and trailing reserved words when decoded/updated.
     HandoffBlock v2 = v1;
     v2.version = 2u;
     v2.size = kHandoffV1Size + 16u;
@@ -105,8 +105,22 @@ TEST_CASE("stm32_boot: HandoffBlock supports older and newer format versions") {
     refreshHandoffCrc(v2);
     CHECK(validateHandoff(v2));
     CHECK(decodeHandoff(v2, decoded));
+    CHECK(decoded.version == 2u);
+    CHECK(decoded.size == kHandoffV1Size + 16u);
+    CHECK(decoded.reserved[0] == 7u);
+    CHECK(decoded.reserved[1] == 0xCAFEBABEu);
     CHECK(decoded.reset_flags == 0x00800000u);
     CHECK(isDfuRequested(decoded));
+
+    clearDfuRequest(decoded);
+    setResetFlags(decoded, 0x00010000u);
+    CHECK(validateHandoff(decoded));
+    CHECK(decoded.version == 2u);
+    CHECK(decoded.size == kHandoffV1Size + 16u);
+    CHECK(decoded.reserved[0] == 7u);
+    CHECK(decoded.reserved[1] == 0xCAFEBABEu);
+    CHECK(decoded.reset_flags == 0x00010000u);
+    CHECK_FALSE(isDfuRequested(decoded));
 }
 
 TEST_CASE("stm32_boot: HandoffBlock DFU request and crash record round-trips") {
@@ -194,6 +208,14 @@ TEST_CASE("stm32_boot: LED codes give distinct patterns per fault handler") {
     CHECK(ledCodeForCrash(CrashReason::UsageFault) == LedCode::CrashUsageFault);
     CHECK(ledCodeForCrash(CrashReason::Watchdog) == LedCode::CrashWatchdog);
     CHECK(ledCodeForCrash(CrashReason::ClockInitFail) == LedCode::ClockInitFail);
+    CHECK(ledCodeForCrash(CrashReason::Assert) == LedCode::CrashOther);
+    CHECK(ledCodeForCrash(CrashReason::UnexpectedException) == LedCode::CrashOther);
+
+    // computeUnstackedSp accounts for basic (32 B) vs FPU (104 B) frame and xPSR bit-9 padding.
+    CHECK(computeUnstackedSp(0x20001000u, 0xFFFFFFFDu, 0x01000000u) == 0x20001020u);
+    CHECK(computeUnstackedSp(0x20001000u, 0xFFFFFFFDu, 0x01000200u) == 0x20001024u);
+    CHECK(computeUnstackedSp(0x20001000u, 0xFFFFFFEDu, 0x01000000u) == 0x20001068u);
+    CHECK(computeUnstackedSp(0x20001000u, 0xFFFFFFEDu, 0x01000200u) == 0x2000106Cu);
 
     // Healthy heartbeat: on at t=0, off at t=200.
     CHECK(ledStateAt(LedCode::HealthyHeartbeat, 0u));
@@ -241,8 +263,29 @@ TEST_CASE("stm32_boot: H723ClockPlan validates 480 MHz VOS0 and rejects invalid 
     // Wrong PLL input range for 5 MHz ref.
     auto bad_in = makeValidWeAct480Plan();
     bad_in.pll1.input_range = PllInputRange::Range2To4MHz;
-    CHECK(validateHandoff(HandoffBlock{}) == false);
     CHECK(validateH723ClockPlan(bad_in).error == ClockError::InvalidPllInputRange);
+
+    // Wide VCO rejects Range1To2MHz; Medium VCO rejects >= 2 MHz input range.
+    auto bad_wide = makeValidWeAct480Plan();
+    bad_wide.pll1.m = 25u;  // 1 MHz ref
+    bad_wide.pll1.n = 480u;
+    bad_wide.pll1.input_range = PllInputRange::Range1To2MHz;
+    bad_wide.pll1.vco_range = PllVcoRange::Wide192To836MHz;
+    CHECK(validateH723ClockPlan(bad_wide).error == ClockError::InvalidPllVcoRange);
+
+    auto bad_med = makeValidWeAct480Plan();
+    bad_med.pll1.vco_range = PllVcoRange::Medium150To420MHz;
+    bad_med.pll1.n = 60u;
+    CHECK(validateH723ClockPlan(bad_med).error == ClockError::InvalidPllVcoRange);
+
+    // HSE limit allows 50 MHz (DS13313) and rejects 51 MHz.
+    auto hse50 = makeValidWeAct480Plan();
+    hse50.hse_hz = 50'000'000u;
+    hse50.pll1.m = 10u;  // 5 MHz ref
+    CHECK(validateH723ClockPlan(hse50).valid);
+    auto hse51 = hse50;
+    hse51.hse_hz = 51'000'000u;
+    CHECK(validateH723ClockPlan(hse51).error == ClockError::InvalidHse);
 
     // USB clock not exactly 48 MHz.
     auto bad_usb = makeValidWeAct480Plan();
@@ -254,14 +297,20 @@ TEST_CASE("stm32_boot: H723ClockPlan validates 480 MHz VOS0 and rejects invalid 
     odd_p.pll1.p = 3u;
     CHECK(validateH723ClockPlan(odd_p).error == ClockError::InvalidPllConfig);
 
-    // Flash timing table checks across VOS0..VOS3.
+    // Flash timing table checks across VOS0..VOS3 (RM0468 Table 16: WRHIGHFREQ == wait_states).
     CHECK(deriveH723FlashTiming(VoltageScale::Vos0, 70'000'000u).wait_states == 0u);
+    CHECK(deriveH723FlashTiming(VoltageScale::Vos0, 70'000'000u).wrhighfreq == 0u);
     CHECK(deriveH723FlashTiming(VoltageScale::Vos0, 140'000'000u).wait_states == 1u);
+    CHECK(deriveH723FlashTiming(VoltageScale::Vos0, 140'000'000u).wrhighfreq == 1u);
     CHECK(deriveH723FlashTiming(VoltageScale::Vos0, 210'000'000u).wait_states == 2u);
+    CHECK(deriveH723FlashTiming(VoltageScale::Vos0, 210'000'000u).wrhighfreq == 2u);
     CHECK(deriveH723FlashTiming(VoltageScale::Vos0, 240'000'000u).wait_states == 3u);
     CHECK(deriveH723FlashTiming(VoltageScale::Vos0, 240'000'000u).wrhighfreq == 3u);
     CHECK(deriveH723FlashTiming(VoltageScale::Vos1, 200'000'000u).wait_states == 2u);
+    CHECK(deriveH723FlashTiming(VoltageScale::Vos1, 200'000'000u).wrhighfreq == 2u);
     CHECK_FALSE(deriveH723FlashTiming(VoltageScale::Vos1, 201'000'000u).valid);
     CHECK(deriveH723FlashTiming(VoltageScale::Vos2, 150'000'000u).wait_states == 2u);
+    CHECK(deriveH723FlashTiming(VoltageScale::Vos2, 150'000'000u).wrhighfreq == 2u);
     CHECK(deriveH723FlashTiming(VoltageScale::Vos3, 85'000'000u).wait_states == 2u);
+    CHECK(deriveH723FlashTiming(VoltageScale::Vos3, 85'000'000u).wrhighfreq == 2u);
 }

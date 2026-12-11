@@ -300,11 +300,14 @@ def find_stm32_programmer(explicit=None):
     if found:
         return found
     if os.name == 'nt':
-        for candidate in (
-            Path(os.environ.get('ProgramFiles', r'C:\Program Files')) /
-            'STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin/STM32_Programmer_CLI.exe',
-            Path(r'E:\programs\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe'),
-        ):
+        for env_var in ('ProgramFiles', 'ProgramFiles(x86)'):
+            base_dir = os.environ.get(env_var)
+            if not base_dir:
+                continue
+            candidate = (
+                Path(base_dir) /
+                'STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin/STM32_Programmer_CLI.exe'
+            )
             if candidate.exists():
                 return str(candidate)
     raise config.Unavailable(
@@ -328,13 +331,43 @@ def h723_build_steps(firmware_dir=None):
     ]
 
 
+def validate_h723_args(args):
+    erase_all = getattr(args, 'erase_all', False)
+    if (args.erase or erase_all) and args.read_option_bytes:
+        raise ValueError('--erase / --erase-all cannot be combined with --read-option-bytes')
+    if erase_all and args.app_only:
+        raise ValueError(
+            '--erase-all cannot be combined with --app-only (would wipe sector-0 loader); use --erase')
+
+
+def h723_sector_range(slot_cfg, flash_base, sector_bytes):
+    origin = int(slot_cfg['origin'], 0)
+    size = int(slot_cfg['size_bytes'])
+    if sector_bytes <= 0 or (origin - flash_base) % sector_bytes != 0 or size % sector_bytes != 0:
+        raise ValueError(f'flash slot {slot_cfg} is not aligned to {sector_bytes}-byte sectors')
+    start = (origin - flash_base) // sector_bytes
+    end = start + (size // sector_bytes) - 1
+    return start, end
+
+
 def h723_programmer_args(cli, args, mmap, build_dir):
+    validate_h723_args(args)
     cmd = [cli, '-c', f'port={args.port}']
     if args.read_option_bytes:
         return [*cmd, '-ob', 'displ']
-    if args.erase:
-        cmd.extend(['-e', 'all'])
     flash_cfg = mmap['flash']
+    erase_all = getattr(args, 'erase_all', False)
+    if erase_all or (args.erase and not args.loader_only and not args.app_only):
+        cmd.extend(['-e', 'all'])
+    elif args.erase:
+        flash_base = int(flash_cfg['loader']['origin'], 0)
+        sector_bytes = int(mmap.get('flash_sector_bytes', 131072))
+        slot_cfg = flash_cfg['loader'] if args.loader_only else flash_cfg['app']
+        start_sec, end_sec = h723_sector_range(slot_cfg, flash_base, sector_bytes)
+        if start_sec == end_sec:
+            cmd.extend(['-e', str(start_sec)])
+        else:
+            cmd.extend(['-e', f'[{start_sec}', f'{end_sec}]'])
     loader_bin = build_dir / 'drivelink_h723_loader.bin'
     app_bin = build_dir / 'drivelink_h723_app.bin'
     program_loader = not args.app_only
@@ -359,29 +392,36 @@ def check_h723_binaries(args, mmap, build_dir):
         if not path.exists():
             raise ValueError(f'missing H723 {role} binary: {path}')
         size = path.stat().st_size
-        if not 0 < size <= max_bytes:
+        if size == 0:
+            raise ValueError(f'H723 {role} binary {path} is empty (0 bytes)')
+        if size > max_bytes:
             raise ValueError(f'H723 {role} binary {path} size {size} exceeds slot limit {max_bytes}')
 
 
 def run_h723(args):
-    mmap = h723_memory_map(H723_FIRMWARE)
-    build_dir = H723_FIRMWARE / 'build'
-    cli_preview = args.programmer or os.environ.get('DRIVELINK_STM32_PROGRAMMER_CLI') or 'STM32_Programmer_CLI'
-    if args.dry_run:
-        print(f'DRY RUN in {H723_FIRMWARE}')
-        if not args.no_build and not args.read_option_bytes:
-            print(f'cmake -S {H723_FIRMWARE} -B {build_dir} -G Ninja '
-                  f'-DCMAKE_TOOLCHAIN_FILE={config.ROOT / "firmware/platforms/stm32/cmake/arm-none-eabi.cmake"}')
-            print(f'cmake --build {build_dir}')
-        cmd = h723_programmer_args(cli_preview, args, mmap, build_dir)
-        print(f'lock: {h723_lock_path()}')
-        print(subprocess.list2cmdline(cmd))
-        return 0
+    try:
+        mmap = h723_memory_map(H723_FIRMWARE)
+        build_dir = H723_FIRMWARE / 'build'
+        cli_preview = args.programmer or os.environ.get('DRIVELINK_STM32_PROGRAMMER_CLI') or 'STM32_Programmer_CLI'
+        if args.dry_run:
+            cmd = h723_programmer_args(cli_preview, args, mmap, build_dir)
+            print(f'DRY RUN in {H723_FIRMWARE}')
+            if not args.no_build and not args.read_option_bytes:
+                print(f'cmake -S {H723_FIRMWARE} -B {build_dir} -G Ninja '
+                      f'-DCMAKE_TOOLCHAIN_FILE={config.ROOT / "firmware/platforms/stm32/cmake/arm-none-eabi.cmake"}')
+                print(f'cmake --build {build_dir}')
+            print(f'lock: {h723_lock_path()}')
+            print(subprocess.list2cmdline(cmd))
+            return 0
+    except ValueError as error:
+        print(f'FAIL h723: {error}')
+        return 1
 
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / 'h723.log'
     with path.open('w', encoding='utf-8') as log:
         try:
+            validate_h723_args(args)
             cli = find_stm32_programmer(args.programmer)
             if not args.no_build and not args.read_option_bytes:
                 for step in h723_build_steps(H723_FIRMWARE):
@@ -432,7 +472,11 @@ def main(argv=None):
     mode_group.add_argument('--app-only', action='store_true', help='flash only sectors 1-7 app')
     mode_group.add_argument('--read-option-bytes', action='store_true',
                             help='read-only option bytes display (-ob displ; never writes)')
-    h723_cmd.add_argument('--erase', action='store_true', help='full chip erase (-e all) before flashing')
+    erase_group = h723_cmd.add_mutually_exclusive_group()
+    erase_group.add_argument('--erase', action='store_true',
+                             help='erase only the target slot sectors before flashing')
+    erase_group.add_argument('--erase-all', action='store_true',
+                             help='full chip erase (-e all) before flashing (for --loader-only / full flash)')
     start_group = h723_cmd.add_mutually_exclusive_group()
     start_group.add_argument('--start', dest='start', action='store_true',
                              help='jump to loader (-s) after flashing (default)')

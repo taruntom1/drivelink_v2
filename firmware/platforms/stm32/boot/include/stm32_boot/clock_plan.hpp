@@ -201,6 +201,17 @@ constexpr PllEval evaluatePll(uint32_t hse_hz, const PllConfig& pll, bool allow_
         res.error = ClockError::InvalidPllInputRange;
         return res;
     }
+    // RM0468: Medium VCO (150-420 MHz) requires 1-2 MHz ref; Wide VCO (192-836 MHz) requires >= 2 MHz ref.
+    if (pll.vco_range == PllVcoRange::Medium150To420MHz &&
+        pll.input_range != PllInputRange::Range1To2MHz) {
+        res.error = ClockError::InvalidPllVcoRange;
+        return res;
+    }
+    if (pll.vco_range == PllVcoRange::Wide192To836MHz &&
+        pll.input_range == PllInputRange::Range1To2MHz) {
+        res.error = ClockError::InvalidPllVcoRange;
+        return res;
+    }
     const uint64_t vco_hz = static_cast<uint64_t>(ref_hz) * pll.n;
     if (!vcoMatchesRange(vco_hz, pll.vco_range)) {
         res.error = ClockError::InvalidPllVcoRange;
@@ -219,8 +230,9 @@ constexpr uint32_t timerClockFromApb(uint32_t axi_hz, uint32_t apb_hz, uint8_t a
 
 }  // namespace detail
 
-// Derive STM32H723/H733 (RM0468, DEV_ID 0x483) wait states and WRHIGHFREQ from
-// AXI clock and VOS (matching stm32h7xx_ll_utils.c and LL_FLASH_PROGRAMMING_DELAY_*).
+// Derive STM32H723/H733 (RM0468 Table 16, DEV_ID 0x483) wait states and
+// WRHIGHFREQ programming delay from AXI clock and VOS. For STM32H72x/73x,
+// WRHIGHFREQ tracks the wait-state row (0..3). Note: at 240 MHz VOS0 both are 3.
 constexpr FlashTiming deriveH723FlashTiming(VoltageScale vos, uint32_t axi_hz) {
     if (axi_hz == 0u) {
         return {false, 0u, 0u};
@@ -254,22 +266,12 @@ constexpr FlashTiming deriveH723FlashTiming(VoltageScale vos, uint32_t axi_hz) {
         return {false, 0u, 0u};
     }
 
-    uint8_t wrhighfreq = 0u;
-    if (axi_hz <= 70'000'000u) {
-        wrhighfreq = 0u;
-    } else if (axi_hz <= 185'000'000u) {
-        wrhighfreq = 1u;
-    } else if (axi_hz <= 225'000'000u) {
-        wrhighfreq = 2u;
-    } else {
-        wrhighfreq = 3u;
-    }
-    return {true, ws, wrhighfreq};
+    return {true, ws, ws};
 }
 
 constexpr ClockValidationResult validateH723ClockPlan(const H723ClockPlan& plan) {
     ClockValidationResult out{};
-    if (plan.hse_hz < 4'000'000u || plan.hse_hz > 48'000'000u) {
+    if (plan.hse_hz < 4'000'000u || plan.hse_hz > 50'000'000u) {
         out.error = ClockError::InvalidHse;
         return out;
     }

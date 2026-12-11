@@ -78,9 +78,6 @@ sources:
   - src: Source/Templates/system_stm32h7xx.c
     dst: Source/Templates/system_stm32h7xx.c
     sha256: 29459e922f8c9e99fbee1008c09d5242fcd5ac4ceff4125b0133a73fc5731302
-  - src: Source/Templates/gcc/startup_stm32h723xx.s
-    dst: Source/Templates/gcc/startup_stm32h723xx.s
-    sha256: 0ffb354f56e04ae8735835c95231fef4f773cb5ba2dd2329546cb999434a0106
 - name: stm32h7xx_hal_driver
   upstream: https://github.com/STMicroelectronics/stm32h7xx-hal-driver
   ref: v1.11.7

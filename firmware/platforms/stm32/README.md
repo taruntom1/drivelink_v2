@@ -9,7 +9,7 @@ Shared bare-metal and FreeRTOS platform layer for DriveLink STM32 targets
 |---|---|---|
 | `cmake/arm-none-eabi.cmake` | Cross-compilation toolchain file (Arm GCC, `--specs=nano.specs`) | Arm targets |
 | `boot/` | Pure C++20 boot contract: versioned SRAM4 `HandoffBlock`, app vector checks, `LedCode` patterns, checked `H723ClockPlan` | `native` & Arm targets |
-| `cortex_m7/` | Cortex-M7 bare-metal helpers: 8-region MPU & I/D-cache setup, D2/AXI/SRAM4 section macros & ECC flush, fault trampolines, vector-table jump | Arm Cortex-M7 targets |
+| `cortex_m7/` | Cortex-M7 bare-metal helpers: table-driven 16-region MPU & I/D-cache setup, D2/AXI/SRAM4 section macros & ECC flush, fault trampolines, vector-table jump | Arm Cortex-M7 targets |
 
 ## Constraints
 

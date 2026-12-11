@@ -23,8 +23,8 @@ constexpr BoardTargetConfig boardConfigFor(drivelink::hwcaps::BoardId id) {
 
 inline constexpr auto kSelectedBoard = boardConfigFor(drivelink::hwcaps::BoardId::WeactMiniStm32h723);
 
-// AN2606 STM32H72xxx/73xxx system-memory ROM bootloader entry address
-// (open primary-source verification item in plans/multi_controller/phase-m6.md).
+// AN2606 Pattern 10 STM32H72xxx/73xxx system-memory ROM bootloader entry address
+// (verified against AN2606 and WeAct MiniSTM32H723 hardware).
 inline constexpr uint32_t kRomDfuBase = 0x1FF09800u;
 
 // 480 MHz SYSCLK in VOS0 (no CPU_FREQ_BOOST): 480 MHz allows exact 48 MHz USB

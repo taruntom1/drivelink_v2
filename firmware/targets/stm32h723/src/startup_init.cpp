@@ -37,3 +37,7 @@ void initExtendedBss() noexcept {
 }
 
 }  // namespace target_stm32h723
+
+extern "C" void drivelinkH723InitExtendedBss(void) {
+    target_stm32h723::initExtendedBss();
+}

@@ -13,3 +13,8 @@ void configureFaultHandlers(
     volatile uint32_t* ecc_flush_word);
 
 }  // namespace stm32_cm7
+
+extern "C" [[noreturn]] void drivelinkStm32FaultHandler(
+    const uint32_t* stacked_frame,
+    uint32_t reason_raw,
+    uint32_t exc_return);

@@ -34,7 +34,7 @@ phase. The phase's planning stage re-rates it.
 | M4c | v13: app descriptor, OTA identity, structured diagnostics | 7 | 8 | planned | |
 | M4 promote | `multi_controller-v13` → `main` | 3 | 8 | planned | |
 | M5 | Retire the S3 console | 4 | 4 | planned | |
-| M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | in review | [#235](https://github.com/drivelinkorg/drivelink_v2/pull/235) |
+| M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | merged | [#235](https://github.com/drivelinkorg/drivelink_v2/pull/235) |
 | M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | planned | |
 | M8 | Bench and HIL with two main boards | 5 | 7 | planned | |
 | M9 | H723 bootloader and OTA | 8 | 8 | planned | |
@@ -176,7 +176,7 @@ Pins Arm GNU Toolchain `14.3.rel1` (`tools/setup_windows.py arm`, `tools/setup_l
 vendors `cmsis-core` `v5.9.0_20250520` (`fix_620`), `cmsis-device-h7` `v1.10.8`,
 `stm32h7xx-hal-driver` LL `v1.11.7`, and `FreeRTOS-Kernel` `V11.3.3` (`ARM_CM4F`),
 adds `firmware/platforms/stm32/` (`boot/` pure helpers + `test_stm32_boot` native tests,
-and `cortex_m7/` 8-region deny-background MPU, caches, ECC flush, fault trampolines, ROM jump),
+and `cortex_m7/` table-driven 16-region deny-background MPU, caches, ECC flush, fault trampolines, ROM jump),
 single-source `firmware/targets/stm32h723/memory_map.json`, sector-0 loader + FreeRTOS/IWDG
 minimal app, `tools/bench_fw.py h723` (separate `bench-h723.lock`), `docs/adding-a-target.md`,
 and the warning-free `fw-h723` check and `amd64`-only `image-arm` CI job. All 7 bare-board
@@ -320,14 +320,14 @@ Known limits: TinyUSB, littlefs, and HAL `.c` drivers are deferred to M7 (P15–
   and `test_loop_affinity.py` reads placement from the console. Both move to
   the link in M4c, before M5 removes the console.
 - **M6, M7 (resolved in M6).** Arm GNU Toolchain `14.3.rel1`, `vendor/`, and `STMicroelectronics` LL/CMSIS/FreeRTOS sources are now in place (`tools/setup_windows.py arm`, `tools/bench_fw.py h723` reading `DRIVELINK_STM32_PROGRAMMER_CLI` with separate `bench-h723.lock`), and M6 verified LDO `PWR_CR3` handling (app-only single-write) and `0x1FF09800` ROM DFU entry on hardware. ST's `LL_RCC_GetSystemClocksFreq()` leaves `CPUCLK_Frequency` unset (`0`), so `queryClockRates()` computes CPU clock from `SYSCLK_Frequency` via `D1CorePrescTable`.
-- **M7.** `UID_BASE` (`0x1FF1E800`) is blocked by MPU Region 0 (4 GB background deny); add a Read-Only MPU region before reading device identity.
+- **M7, M9.** `UID_BASE` (`0x1FF1E800`) is blocked by MPU Region 0 (4 GB background deny); add a Read-Only MPU region before reading device identity. `PWR_CR3.USB33DEN` is a valid second `PWR_CR3` write (only the supply-configuration bits are write-once). Reset the USB OTG core via `AHB1RSTR` before starting TinyUSB, and add a boot counter / crash-loop guard in the reserved handoff words so an early crash shows its LED code before rebooting. M9 adds an RW MPU flash window with cache maintenance when programming flash, a flash image CRC + fault handler for flash ECC errors during app validation, and support for hardware-IWDG boards (`IWDG1_SW = 0`). M11 must zero/initialize SRAM4 BDMA and unused D2/AXI SRAM buffers before DMA/BDMA reads them.
 - **M7, M9, M11.** `PLL1Q` (`48 MHz` for USB) is also the default kernel clock for `SPI1/2/3` and `SDMMC1`, capping the WeAct board's `SPI1` NOR at `24 MHz`; move USB or SPI1 to `PLL3` inside `kClockPlan` (`target_config.hpp`) when higher NOR clock is needed.
 - **M7.** VBUS reaches no MCU pin on the WeAct board (schematic V1.2,
   checked in M3b), so the board can't sense a cable detach. The detach
   rule relies on the suspend or bus reset it sees (D-73).
 - **M7.** Without a probe, a fault before USB enumerates shows only as the
   LED code. Write the crash record and blink the code before USB starts.
-- **M7, M9.** AN2606 Pattern 10 `0x1FF09800` for ROM DFU entry and software-started `IWDG1` stop on system reset were confirmed on hardware in M6; reuse `stm32_cm7::jumpToVectorTable(kRomDfuBase)` after setting the `HandoffBlock` DFU request.
+- **M7, M9.** AN2606 Pattern 10 `0x1FF09800` for ROM DFU entry and software-started `IWDG1` stop on system reset were confirmed on hardware in M6; the app must **never** jump directly to `kRomDfuBase` (a running software `IWDG1` cannot be stopped without reset and would reset ROM DFU after ~4 s) — instead set the `HandoffBlock` DFU request, flush ECC, and call `NVIC_SystemReset()` so only the sector-0 loader calls `stm32_cm7::jumpToVectorTable(kRomDfuBase)`.
 - **M7.** The detach test disables the board's USB device from the PC
   (D-73). Whether Windows then stops sending frames, so the board sees a
   suspend or reset, is unverified: if not, stop and ask.
