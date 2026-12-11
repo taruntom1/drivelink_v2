@@ -28,8 +28,12 @@ extern "C" {
 void drivelinkStm32FaultHandler(const uint32_t* stacked_frame, uint32_t reason_raw) {
     __disable_irq();
     if (stm32_cm7::g_fault_handoff != nullptr) {
+        stm32_boot::HandoffBlock raw{};
+        stm32_boot::copyHandoffFromVolatile(*stm32_cm7::g_fault_handoff, raw);
         stm32_boot::HandoffBlock block{};
-        stm32_boot::copyHandoffFromVolatile(*stm32_cm7::g_fault_handoff, block);
+        if (!stm32_boot::decodeHandoff(raw, block)) {
+            stm32_boot::initEmptyHandoff(block, 0u);
+        }
 
         stm32_boot::CrashInfo info{};
         info.reason = static_cast<stm32_boot::CrashReason>(reason_raw);

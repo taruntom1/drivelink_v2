@@ -71,7 +71,7 @@ void initMpuAndCaches() {
         0x00000000UL,
         ARM_MPU_RASR_EX(1U, ARM_MPU_AP_NONE, ARM_MPU_ACCESS_ORDERED, 0x00U, ARM_MPU_REGION_SIZE_32B));
 
-    ARM_MPU_Enable(0U);
+    ARM_MPU_Enable(MPU_CTRL_PRIVDEFENA_Msk);
 
     SCB_EnableICache();
     SCB_EnableDCache();

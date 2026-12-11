@@ -18,8 +18,8 @@ void writeRetainedWords(
         (void)readback;
     }
     if (ecc_flush_word != nullptr) {
-        const uint32_t next = *ecc_flush_word ^ 0xA5A55A5Au;
-        *ecc_flush_word = next;
+        // Write-only (never read before writing on POR/BOR uninitialized ECC).
+        *ecc_flush_word = 0x5A5AA5A5u;
         __DSB();
         const volatile uint32_t flush_rb = *ecc_flush_word;
         (void)flush_rb;

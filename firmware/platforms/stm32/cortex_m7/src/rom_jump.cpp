@@ -37,7 +37,9 @@ namespace stm32_cm7 {
 
     __set_MSP(target_sp);
     __set_CONTROL(0u);
+    __set_BASEPRI(0u);
     __ISB();
+    __enable_irq();
 
     using EntryFn = void (*)(void);
     const auto entry = reinterpret_cast<EntryFn>(target_pc);
