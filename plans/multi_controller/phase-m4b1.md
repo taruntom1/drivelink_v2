@@ -1,6 +1,6 @@
 # Phase M4b1 — Explicit units, type needs, the device checker, S3 pools
 
-Next: step 9, the status handoff and the PR.
+Next: done. M4b1 is in review; M4b2 starts when the user says so.
 
 Approved 2026-12-11. Base: `multi_controller-v13` at `750142b` (M4a merged;
 `main` unchanged since `f104ef3`). The PR targets `multi_controller-v13`.
@@ -135,5 +135,5 @@ Logged as D-86 to D-96 in [decisions.md](decisions.md).
   frequency check, and full-layout stack marks (`main` 2072 B, `core_cfg`
   2460 B free). The runner's pool cases cover the direct pool checks. The
   Phase 7 aux pair check moves to M4b2: the aux devkit was not connected.
-- [ ] 9. Status handoff, PR into `multi_controller-v13`, PR link in the
+- [x] 9. Status handoff, PR into `multi_controller-v13`, PR link in the
   status row.
