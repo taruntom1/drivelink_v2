@@ -1,6 +1,6 @@
 # Phase M4a — Identity, errors and system commands
 
-Next: Finish the host checks and generator retest, then open the review PR.
+Next: Open the draft PR into `multi_controller-v13`.
 
 Approved 2026-12-11. Base: `main` at `f104ef3`, including the M3 review
 fixes. Target the `multi_controller-v13` integration branch. Estimated
@@ -30,14 +30,20 @@ fixes. Target the `multi_controller-v13` integration branch. Estimated
   wire bytes, malformed IDs, version refusals and hash inputs.
 - [x] Implement firmware and vdev support. Test registered types and paging,
   single-core factory and refusal paths, USB pin policy, and loader dispatch.
-- [ ] Update the CLI, GUI, agent, ROS consumers and protocol docs. Run vdev
+- [x] Update the CLI, GUI, agent, ROS consumers and protocol docs. Run vdev
   integration with the S3 and WeAct profiles, including agent history.
 - [x] Run the S3 bare suite, UART HIL and loader smoke. Verify ROM
   synchronization with automatic reset disabled and the same ID and
   restored configuration after returning to the app.
-- [ ] Finish the M4a software gates.
+- [x] Finish the M4a software gates.
 - [ ] Record validation and the phase handoff and open the draft PR.
 
-The normal ESP32-S3, no-log, and standalone HIL app builds passed.
-The [hardware log](../hardware-log.md) records the two guarded bench suites
-and the loader probe on COM3.
+The `gen`, `hil-unit`, `native`, `aux-native`, `host-win`, `host-linux`,
+`agent`, and `ros` checks passed. The Windows host check passed separately
+before the remaining quick checks. The `fw-s3`, `fw-nolog`, and
+`fw-s3-hil-app` builds passed.
+
+The [hardware log](../hardware-log.md) records 22 passing bare-board
+cases, 22 passing standalone UART cases, and the loader probe on COM3.
+Both campaigns verified the restored normal image and saved settings.
+The explicit-image OTA test stays in M4c.
