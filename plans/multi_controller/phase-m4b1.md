@@ -1,6 +1,6 @@
 # Phase M4b1 — Explicit units, type needs, the device checker, S3 pools
 
-Next: step 8, the local checks and the S3 bench gate.
+Next: step 9, the status handoff and the PR.
 
 Approved 2026-12-11. Base: `multi_controller-v13` at `750142b` (M4a merged;
 `main` unchanged since `f104ef3`). The PR targets `multi_controller-v13`.
@@ -126,9 +126,14 @@ Logged as D-86 to D-96 in [decisions.md](decisions.md).
   set units, and its servo troubleshooting rows describe SET refusals. The
   generated guide data needed no change. M13 also changed (GUI unit names).
   The guide check needs Node, which this PC lacks: CI runs it.
-- [ ] 8. Local checks (`gen`, `native`, `fw-s3`, `fw-s3-hil-app`,
+- [x] 8. Local checks (`gen`, `native`, `fw-s3`, `fw-s3-hil-app`,
   `fw-nolog`, `aux-native`, `aux-s3`, `host-win`, `hil-unit`, `agent`,
   `ros`, `host-linux` as the PC allows, then `quick`) and the S3 bench
   gate, logged.
+  All of these passed; `guide` needs Node, which this PC lacks, so CI runs
+  it. Bench: bare-bench 27 pass (OTA deferred to M4c), UART 22 pass, the
+  frequency check, and full-layout stack marks (`main` 2072 B, `core_cfg`
+  2460 B free). The runner's pool cases cover the direct pool checks. The
+  Phase 7 aux pair check moves to M4b2: the aux devkit was not connected.
 - [ ] 9. Status handoff, PR into `multi_controller-v13`, PR link in the
   status row.

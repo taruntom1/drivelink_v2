@@ -183,6 +183,27 @@ M4c applies the shared error categories to OTA. See the
 and [agent](../../docs/protocol/agent.md) contracts and the
 [phase checklist](phase-m4a.md).
 
+**M4b1 (explicit units, type needs, device checker, S3 pools).** Peripheral
+types name their units in `unit` params (`ItemFlag::HwUnit` 0x0200, `0xFF`
+none), and the S3 servo names its `ledc_timer`. Each type's `TypeDesc`
+carries its pin needs (`pin_needs`, `frequency_param_id`; D-96), which
+`hwcaps::claimsFor` turns into checker claims. Layout validation runs the
+incremental `hwcaps::LayoutChecker` in a workspace that core allocates at
+setup, with explicit units required, unsafe-at-reset outputs refused and a
+detail for each refusal (64–73, D-91). The S3 pools take only the units they
+are given and refuse a taken or missing one. Every main board's YAML carries
+its `default_layout`, which the boot builds (the WeAct's has its two loops on
+core 0). The host writes unit params like pins (`null` = none) and clears an
+entry whose unit moves. Known limits: the GUI shows unit numbers, not
+peripheral names (M13); the host has no pin needs, so `unit: auto` waits for
+M12. On the S3 the bare-bench suite (27 cases, including the explicit-unit
+pool checks) and the UART campaign (22) passed, six MCPWM units ran at six
+PWM frequencies, and with a 13-module layout saved `main` kept 2072 B and
+`core_cfg` 2460 B of stack free; the aux pair check moves to M4b2. See the [core contract](../../docs/protocol/core.md#pins-and-units),
+the [definitions](../../docs/protocol/definitions.md), the
+[hwcaps README](../../hwcaps/README.md) and the
+[phase checklist](phase-m4b1.md).
+
 ## Notes for later phases
 
 - **All phases.** Nothing in the repo may be named `aux`, with or without
@@ -248,8 +269,8 @@ and [agent](../../docs/protocol/agent.md) contracts and the
   - describe walks the whole `defs::kTypeTable` in
     `core/src/command_service.cpp`, and `tools/gen/descriptor_hash.py`
     gives one hash for every build;
-  - pins are checked on `CoreConfig::board` in
-    `core/src/layout_validation.cpp` (`checkPins`, M3b), and the gpio flag
+  - pins and units are checked by the `hwcaps` `LayoutChecker` in
+    `core/src/layout_validation.cpp` (M4b1), and the gpio and unit flag
     rules are in `tools/gen/model.py` (`GPIO_NONE = 0xFF`);
   - the loop `core` enum is in `protocol/defs/loop.yaml` and
     `core/include/core/loop_instance.hpp` (`LoopCore`);
@@ -259,13 +280,8 @@ and [agent](../../docs/protocol/agent.md) contracts and the
     UART link (the WeAct, `usb_cdc`) any non-reserved pin pair passes, and
     the factory link 43/44 closes `PC11`/`PC12` (codes `0x2B`/`0x2C`) to
     modules through `closed_pins` (M4a, item 9);
-  - the I2C `port` param of `bus.i2c` and `imu.bno055` is 0..1, default 0,
-    which is the S3's numbering. `hwcaps` numbers STM32 I2C units from 1
-    (I2C1 = 1), so on the WeAct the default port 0 is always refused and
-    only I2C1 can be named (`mod_imu_bno055/src/bus.cpp` `portServes`). It
-    becomes the hwcaps unit in M4b1;
-  - some defs descriptions state S3 counts ("MCPWM… at most 6", "PCNT… at
-    most 4");
+  - the I2C `unit` of `bus.i2c` and `imu.bno055` (`port` before M4b1) is
+    the hwcaps unit, so STM32 I2C1 is 1;
   - the diag record's `esp_err i32` is in `docs/protocol/diag.md`, and
     `docs/protocol/imu.md` refers to it;
   - OTA: `protocol/include/drivelink/protocol/ota_image.hpp` parses the ESP
@@ -281,31 +297,14 @@ and [agent](../../docs/protocol/agent.md) contracts and the
   (`docs/bench.md`), and COM4 is the native USB. Reboot-to-loader enters ROM
   download mode from firmware; check which port the ROM then serves on and
   how the bench reconnects afterwards.
-- **M4b1, M4b2.** S3 pools today assign units dynamically at start
-  (`pcnt_pool` `kMaxUnits = 4`, `ledc_pool` 8 channels and 4 timers,
-  `mcpwm_pool` 6 operators). With explicit units they take the layout's
-  choice and check it (D-68). The aux S3 target links the same pools
-  (`aux_controller/targets/esp32s3/CMakeLists.txt`), and the aux picks
-  units today through `kAnyUnit`
-  (`protocol/include/drivelink/protocol/aux_link/channels.hpp`, the aux
-  devkit board files, `configure_check.cpp`): in M4b1 that planner passes
-  its pick to the pools, and M4b2 removes it.
-- **M4b1.** From M3b: the device checks only `kReserved` and `kLinkOnly`.
-  The checker must start refusing outputs on `kUnsafeAtReset` pins (S3 straps
-  0, 3, 45 and 46; WeAct `PA15`) and check `type_needs.hpp` functions, groups
-  and frequencies; that changes S3 behaviour, so the S3 bench pin tests and
-  `test_core_layout`'s refusal cases need review. `validBusConfig()`
-  (`mod_imu_bno055/src/bus.cpp`) already resolves the I2C unit from the
-  board. The S3 default layout goes into `esp32s3_devkit.yaml` (D-83).
-  From the M3a/M3b review: the checker's `LayoutState` is about 2 KB and
-  `LocalDelta` about 0.25 KB, so running it on the config task needs a
-  stack budget (more than 1 KB must stay free); `CheckOptions::extra_reserved_pins`
-  is a span of codes while core keeps a `PinSet` of closed pins, so one of
-  them changes; and `testConfig()`'s test board accepts link pins 22–37,
-  which the S3 refuses (`bootCore()` boots on the S3 board), so link refusal
-  cases under `testConfig()` should move to a board that refuses them. The
-  board loader does not yet check that an `external_flash` bus and unit
-  exist on the MCU.
+- **M4b2.** Since M4b1 the S3 pools take only the units they are given:
+  the aux S3 target passes the `kAnyUnit` planner's `unit` and `freq_slot`
+  (`aux_controller/targets/esp32s3/main/s3_hal.cpp`), so M4b2 changes where
+  the units come from (`aux_link/channels.hpp`, the aux devkit board files,
+  `configure_check.cpp`), not the pools.
+- **M7.** The board loader does not yet check that an `external_flash` bus
+  and unit exist on the MCU. The WeAct's default layout has its two loops
+  on core 0 and no modules; the boot already builds it (D-89).
 - **M4b2.** The aux devkit boards exist as hwcaps YAML
   (`esp32s3_aux_devkit_{spi,i2c}.yaml`) and `aux-native` checks them against
   the board files (`test_s3_target.cpp`); M4b2 replaces the board files with
