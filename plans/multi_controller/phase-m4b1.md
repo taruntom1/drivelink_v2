@@ -1,6 +1,6 @@
 # Phase M4b1 — Explicit units, type needs, the device checker, S3 pools
 
-Next: step 6, the host (WIP). Done: libdrivelink null units and unit-move clearing, schema, GUI unit numbers and details 64-73, conformance units, explicit units in the probe, CLI integration, motor/servo/IMU smokes and aux benches. Left: test_config.cpp unit cases, the host-win and hil-unit results, cli-golden check, the GUI-names deviation (deferred to M13, roadmap edited). Step 7 docs are drafted in core.md, imu.md, bench.md and roadmap.md.
+Next: step 7, the docs (drafts are in core.md, imu.md, bench.md and roadmap.md).
 
 Approved 2026-12-11. Base: `multi_controller-v13` at `750142b` (M4a merged;
 `main` unchanged since `f104ef3`). The PR targets `multi_controller-v13`.
@@ -58,6 +58,12 @@ Logged as D-86 to D-96 in [decisions.md](decisions.md).
     and fixture types get needs too. `hwcaps/gen/type_needs.hpp` goes, and
     `protocol::defs::PinFunction` mirrors `hwcaps::PinFunction`, checked by
     `protocol/test/test_pin_needs.cpp` (D-96).
+12. **Bench pin approval** (asked 2026-12-11, before step 8): drive output
+    pins on the unloaded S3 (motor and driver supply off) for the
+    `hil.py` bare and UART HIL suites, the direct `motor_smoke.py
+    --no-motor --pool-check --freq-check` and `servo_smoke.py --no-servo
+    --pool-check` runs, and the Phase 7 two-devkit aux smoke, disarmed.
+    The layout and settings are restored after each run.
 
 ## Checklist
 
@@ -100,9 +106,18 @@ Logged as D-86 to D-96 in [decisions.md](decisions.md).
   selects than the unit has fail the controller stage), and the I2C
   `port` fields are `unit` throughout. A module also refuses an unset unit
   at its pin stage, though validation refuses it first.
-- [ ] 6. Host: `HwUnit` in `libdrivelink`, the config file and schema,
+- [x] 6. Host: `HwUnit` in `libdrivelink`, the config file and schema,
   GUI unit names and detail strings, conformance, and test scripts with
   explicit units. Re-record the CLI golden output.
+  **Deviation:** the GUI shows the unit number ("No unit" for none), not
+  a peripheral name. The host has no pin needs (they stay off the wire,
+  and the host compiles no module table), so names move to M13 on what
+  M12 brings; the roadmap says so. A changed unit makes the host clear
+  that entry's pins and units in the Clear phase and restage them, since
+  it cannot tell which peripheral a unit names. The motor and servo
+  smokes' pool checks now expect SET refusals (`InvalidUnit`,
+  `UnitBusy`, `FrequencyConflict`) instead of a failed start. The golden
+  output changed only in the descriptor and hwcaps hashes.
 - [ ] 7. Docs: `core.md`, `definitions.md`, `imu.md`, type pages,
   `hwcaps` and core READMEs, `docs/bench.md`, the guide data. Later
   scopes: M4b2, M7, M12.
