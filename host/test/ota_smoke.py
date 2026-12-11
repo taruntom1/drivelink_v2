@@ -71,6 +71,14 @@ def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
         cli('ota-begin', len(b), digest); cli('ota-write', 0, b[:512].hex(), timeout=OTA_WRITE_TIMEOUT)
         partial = cli.reboot()
         assert partial['elf_sha256'] == hash_a and not partial['pending_confirm'] and partial['state'] == 0, partial
+        wrong_board = bytearray(b[:512])
+        wrong_board[298] ^= 0x80
+        cli('ota-begin', len(wrong_board), hashlib.sha256(wrong_board).hexdigest())
+        cli('ota-write', 0, wrong_board.hex(), timeout=OTA_WRITE_TIMEOUT)
+        assert cli('ota-finish', code=5)['detail'] == 51
+        rejected = cli('ota-status')
+        assert rejected['boot_slot'] == rejected['running_slot'] and rejected['elf_sha256'] == hash_a, rejected
+        cli('ota-abort')
         cli('ota-begin', 512, '00' * 32); cli('ota-write', 0, b[:512].hex(), timeout=OTA_WRITE_TIMEOUT)
         assert cli('ota-finish', code=5)['detail'] == 50
         cli('ota-abort')
