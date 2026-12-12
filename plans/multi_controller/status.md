@@ -33,7 +33,7 @@ phase. The phase's planning stage re-rates it.
 | M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 8 | 9 | merged | [#234](https://github.com/drivelinkorg/drivelink_v2/pull/234) |
 | M4c | v13: app descriptor, OTA identity, structured diagnostics | 8 | 9 | merged | [#236](https://github.com/drivelinkorg/drivelink_v2/pull/236) |
 | M4 promote | `multi_controller-v13` → `main` | 3 | 8 | merged | [Sync #238](https://github.com/drivelinkorg/drivelink_v2/pull/238), [Promotion #239](https://github.com/drivelinkorg/drivelink_v2/pull/239) |
-| M5 | Retire the S3 console | 4 | 5 | in progress | |
+| M5 | Retire the S3 console | 4 | 5 | in review | |
 | M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | merged | [#235](https://github.com/drivelinkorg/drivelink_v2/pull/235) |
 | M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | planned | |
 | M8 | Bench and HIL with two main boards | 5 | 7 | planned | |
@@ -233,6 +233,23 @@ refusal, per-unit SPI CS limits (`SpiCs`), and the `validateLayout` comment. See
 [M4b2 hardware checklist](../hardware-checklist.md#m4b2-aux-link-v3-on-the-devkit-pair), and
 [M4 review fixes bare-board checks](../hardware-checklist.md#m4-review-fixes-bare-board-checks).
 
+**M5 (retire the S3 console).** Retired `diag.stack_log_s` (`0x0022`) from
+`protocol/defs/system.yaml`, core/diag, docs, and `cli-golden.json`; silenced
+the S3 console (`CONFIG_ESP_CONSOLE_NONE=y`, `CONFIG_ESP_CONSOLE_SECONDARY_NONE=y`,
+`CONFIG_LOG_DEFAULT_LEVEL_NONE=y`, `CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y`) and
+stripped `ESP_LOGx`, `LINK_LOG*`, `DIAG_CONSOLE_LOG`, `sdkconfig.ci.nolog`,
+`diag_log.hpp`, `bench_affinity.hpp`, and `esp_log.h` in favor of text-free
+4-arg `DIAG_ERROR`/`DIAG_WARN`. Kept `esp_driver_usb_serial_jtag` in
+`firmware/targets/esp32s3/CMakeLists.txt` (`CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=y`,
+with `esp_vfs_console` and `vfs` excluded) because omitting it causes IDF's
+`esp_system/clk.c` to power off USB-Serial-JTAG on boot and break built-in JTAG.
+Retired `fw-nolog`, `fw monitor`, `MainBoard.console`, the main `console` tag/fixture,
+and switched `aux_hil_bench.py` main stacks to `cli task-stats` (keeping COM5
+`aux_console`). Verified `bare-bench` (`26` pass, `1` pass-after-rerun, `1`
+deferred explicit-image OTA; min free stack `1608 B`) and `jtag.py info` on the
+S3 (`24f42cb`). See [phase-m5.md](phase-m5.md), [firmware/CLAUDE.md](../../firmware/CLAUDE.md),
+and [hardware-log.md](../hardware-log.md).
+
 **M6 (Arm toolchain, `vendor/`, H723 skeleton, minimal loader, `fw-h723`).**
 Pins Arm GNU Toolchain `14.3.rel1` (`tools/setup_windows.py arm`, `tools/setup_linux.sh arm`),
 vendors `cmsis-core` `v5.9.0_20250520` (`fix_620`), `cmsis-device-h7` `v1.10.8`,
@@ -355,8 +372,6 @@ Known limits: TinyUSB, littlefs, and HAL `.c` drivers are deferred to M7 (P15–
   (`esp32s3_aux_devkit_{spi,i2c}.yaml`) and `aux-native` checks them against
   the board files (`test_s3_target.cpp`); M4b2 replaces the board files with
   them. The `aux_*` pin types still lack `function` keys.
-- **M5.** The A3 stack gate and loop-placement smoke now read the link. Check
-  other COM4 consumers when retiring the S3 console and `diag.stack_log_s`.
 - **M6, M7 (resolved in M6).** Arm GNU Toolchain `14.3.rel1`, `vendor/`, and `STMicroelectronics` LL/CMSIS/FreeRTOS sources are now in place (`tools/setup_windows.py arm`, `tools/bench_fw.py h723` reading `DRIVELINK_STM32_PROGRAMMER_CLI` with separate `bench-h723.lock`), and M6 verified LDO `PWR_CR3` handling (app-only single-write) and `0x1FF09800` ROM DFU entry on hardware. ST's `LL_RCC_GetSystemClocksFreq()` leaves `CPUCLK_Frequency` unset (`0`), so `queryClockRates()` computes CPU clock from `SYSCLK_Frequency` via `D1CorePrescTable`.
 - **M7, M9.** `UID_BASE` (`0x1FF1E800`) is blocked by MPU Region 0 (4 GB background deny); add a Read-Only MPU region before reading device identity. `PWR_CR3.USB33DEN` is a valid second `PWR_CR3` write (only the supply-configuration bits are write-once). Reset the USB OTG core via `AHB1RSTR` before starting TinyUSB, and add a boot counter / crash-loop guard in the reserved handoff words so an early crash shows its LED code before rebooting. M9 adds an RW MPU flash window with cache maintenance when programming flash, a flash image CRC + fault handler for flash ECC errors during app validation, and support for hardware-IWDG boards (`IWDG1_SW = 0`). M11 must zero/initialize SRAM4 BDMA and unused D2/AXI SRAM buffers before DMA/BDMA reads them.
 - **M7, M9, M11.** `PLL1Q` (`48 MHz` for USB) is also the default kernel clock for `SPI1/2/3` and `SDMMC1`, capping the WeAct board's `SPI1` NOR at `24 MHz`; move USB or SPI1 to `PLL3` inside `kClockPlan` (`target_config.hpp`) when higher NOR clock is needed.

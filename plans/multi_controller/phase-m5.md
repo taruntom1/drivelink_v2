@@ -1,6 +1,6 @@
 # M5 — Retire the S3 console
 
-Next: Step 7 — Local gate, S3 bench runs & PR closeout
+Next: done
 
 Estimate: ~1,400–1,600 changed lines excluding generated files. Difficulty 4, importance 5.
 
@@ -19,7 +19,7 @@ Estimate: ~1,400–1,600 changed lines excluding generated files. Difficulty 4, 
 - [x] **Step 4 — Retire `fw-nolog`, CI job cleanup & remove `fw monitor`.** Remove `fw-nolog` from `tools/validation/`, `tools/validate.py`, `.github/workflows/ci.yml`, and `.vscode/tasks.json`, remove `fw monitor` from `tools/dev.py` and `.vscode/tasks.json`, and update `tools/tests/test_dev.py` and `tools/tests/validate_tests/`. *Tests:* `gen` (`CiJobsTest`, `TasksTest`, `validate_tests`, `test_dev.py`).
 - [x] **Step 5 — HIL inventory, harness, bench scripts, agent & JTAG cleanup.** Remove `MainBoard.console` and `'console'` tag from `inventory.py` and `docs/bench.example.toml`, remove main `console` fixture from `conftest.py` and `tools/hil.py`, switch `host/test/aux_hil_bench.py` main stacks to `cli task-stats`, update unit tests (`test_inventory.py`, `test_runner.py`, `test_aux_hil_bench.py`), update `host/agent` port descriptions/udev comments/tests, update `tools/jtag.py` help text and smoke script `--stack-wait` comments. *Tests:* `hil-unit`, `host-win`, `agent` (WSL if available).
 - [x] **Step 6 — Firmware rules, docs & user guide.** Update `firmware/CLAUDE.md`, `firmware/components/CLAUDE.md`, `firmware/targets/esp32s3/main/CLAUDE.md`, `firmware/test/CLAUDE.md`, `docs/bench.md`, `docs/development.md`, `docs/adding-a-module.md`, `docs/protocol/framing.md`, `host/README.md`, `host/test/bench/README.md`, `guide/src/content/docs/pi/agent.mdx`, `guide/src/content/docs/troubleshooting.mdx`, and `plans/hil_automation/status.md`. *Tests:* `gen`, `guide` (if Node 22 is available).
-- [ ] **Step 7 — Local gate, S3 bench runs & PR closeout.** Run local checks and `quick`, run S3 `bare` and `bare-bench` suites without COM4 console capture plus `tools/jtag.py info` check, restore board, log in `plans/hardware-log.md` and `plans/hardware-checklist.md`, update `status.md` (`in review` + handoff), and open the PR into `main`.
+- [x] **Step 7 — Local gate, S3 bench runs & PR closeout.** Run local checks and `quick`, run S3 `bare` and `bare-bench` suites without COM4 console capture plus `tools/jtag.py info` check, restore board, log in `plans/hardware-log.md` and `plans/hardware-checklist.md`, update `status.md` (`in review` + handoff), and open the PR into `main`.
 
 ## Gate & Exit Criteria
 
