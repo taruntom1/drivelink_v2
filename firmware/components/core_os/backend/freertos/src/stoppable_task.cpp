@@ -61,14 +61,12 @@ void StoppableTask::stop()
         return;
     }
     if (handle == xTaskGetCurrentTaskHandle()) {
-        task_platform::logSelfStop(m_name);
         return;
     }
 
     requestStop();
 
     while (xSemaphoreTake(m_state.done, kJoinWarnInterval) != pdTRUE) {
-        task_platform::logJoinWait(m_name);
         notify();
     }
 

@@ -6,7 +6,7 @@ if(ESP_PLATFORM)
         SRCS ${diag_sources} "${idf_backend}/src/diag.cpp" "${idf_backend}/src/diag_reporter.cpp"
         INCLUDE_DIRS "include" "${idf_backend}/include"
         PRIV_INCLUDE_DIRS "priv_include"
-        REQUIRES protocol log
+        REQUIRES protocol
         PRIV_REQUIRES freertos link rtos_util esp_timer esp_system esp_app_format)
 else()
     add_library(drivelink_diag STATIC ${diag_sources})

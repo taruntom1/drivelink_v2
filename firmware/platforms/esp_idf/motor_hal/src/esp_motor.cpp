@@ -1,13 +1,10 @@
 #include "esp_motor.hpp"
 #include "mcpwm_pool.hpp"
-#include "esp_log.h"
 #include "driver/gpio.h"
 #include "driver/mcpwm_prelude.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
-
-static const char *const TAG = "esp_motor";
 
 namespace motor_hal {
 
@@ -32,8 +29,6 @@ Motor::Motor(uint8_t unit, gpio_num_t pwm_gpio, gpio_num_t dir_gpio, uint32_t pw
     m_impl->init_error = ESP_ERR_INVALID_ARG;
 
     if (!GPIO_IS_VALID_OUTPUT_GPIO(pwm_gpio) || !GPIO_IS_VALID_OUTPUT_GPIO(dir_gpio) || pwm_gpio == dir_gpio) {
-        ESP_LOGE(TAG, "Invalid motor pins: pwm_gpio=%d dir_gpio=%d (must be distinct output-capable GPIOs)",
-                 pwm_gpio, dir_gpio);
         return;
     }
 
@@ -47,8 +42,6 @@ Motor::Motor(uint8_t unit, gpio_num_t pwm_gpio, gpio_num_t dir_gpio, uint32_t pw
 
     esp_err_t ret = gpio_config(&io_conf);
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to configure direction GPIO %d: %s",
-                 dir_gpio, esp_err_to_name(ret));
         m_impl->init_error = ret;
         return;
     }
@@ -58,8 +51,6 @@ Motor::Motor(uint8_t unit, gpio_num_t pwm_gpio, gpio_num_t dir_gpio, uint32_t pw
     ret = detail::McpwmPool::allocate(unit, static_cast<int>(pwm_gpio), pwm_freq_hz, m_impl->channel,
                                       options.start_forced);
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to allocate MCPWM unit %u for GPIO %d: %s",
-                 static_cast<unsigned>(unit), pwm_gpio, esp_err_to_name(ret));
         gpio_reset_pin(dir_gpio); // leave the object consistent: release DIR
         m_impl->init_error = ret;
         return;
@@ -67,7 +58,6 @@ Motor::Motor(uint8_t unit, gpio_num_t pwm_gpio, gpio_num_t dir_gpio, uint32_t pw
 
     m_impl->init_error = ESP_OK;
     m_impl->valid = true;
-    ESP_LOGI(TAG, "Motor created: pwm_gpio=%d dir_gpio=%d", pwm_gpio, dir_gpio);
 }
 
 Motor::~Motor()

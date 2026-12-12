@@ -12,12 +12,9 @@
 #include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_err.h"
-#include "esp_log.h"
 #include "esp_system.h"
 #include "nvs.h"
 #include "nvs_flash.h"
-
-static const char *const TAG = "core_os_kv";
 
 namespace core_os {
 
@@ -123,7 +120,6 @@ NvsInitResult nvsInit()
     esp_err_t err = nvs_flash_init();
     r.first_err = err;
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGW(TAG, "NVS init: %s; erasing the partition", esp_err_to_name(err));
         err = nvs_flash_erase();
         if (err == ESP_OK) {
             r.erased = true;

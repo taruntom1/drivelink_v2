@@ -1,9 +1,6 @@
 #include "ledc_pool.hpp"
 #include "esp_servo.hpp"
-#include "esp_log.h"
 #include <cassert>
-
-static const char *const TAG = "ledc_pool";
 
 namespace servo_hal {
 namespace detail {
@@ -47,21 +44,13 @@ void LedcPool::releaseTimerLocked(size_t timer_idx)
 
     const auto timer = static_cast<ledc_timer_t>(timer_idx);
     // ESP-IDF 5.5 requires the timer to be paused before deconfigure = true.
-    const esp_err_t pause_err = ledc_timer_pause(kSpeedMode, timer);
-    if (pause_err != ESP_OK) {
-        ESP_LOGW(TAG, "Failed to pause LEDC timer %u: %s",
-                 static_cast<unsigned>(timer_idx), esp_err_to_name(pause_err));
-    }
+    (void)ledc_timer_pause(kSpeedMode, timer);
 
     ledc_timer_config_t deconf{};
     deconf.speed_mode = kSpeedMode;
     deconf.timer_num = timer;
     deconf.deconfigure = true;
-    const esp_err_t del_err = ledc_timer_config(&deconf);
-    if (del_err != ESP_OK) {
-        ESP_LOGW(TAG, "Failed to deconfigure LEDC timer %u: %s",
-                 static_cast<unsigned>(timer_idx), esp_err_to_name(del_err));
-    }
+    (void)ledc_timer_config(&deconf);
 
     s_timers[timer_idx] = {};
 }
@@ -70,19 +59,12 @@ esp_err_t LedcPool::allocate(gpio_num_t pwm_gpio, uint8_t channel_idx, uint8_t t
                             LedcChannel &out)
 {
     if (!GPIO_IS_VALID_OUTPUT_GPIO(pwm_gpio)) {
-        ESP_LOGE(TAG, "Invalid servo GPIO %d (must be output-capable)", static_cast<int>(pwm_gpio));
         return ESP_ERR_INVALID_ARG;
     }
     if (pwm_freq_hz < kMinFreqHz || pwm_freq_hz > kMaxFreqHz) {
-        ESP_LOGE(TAG, "Servo PWM frequency %u Hz is out of range (%u..%u Hz)",
-                 static_cast<unsigned>(pwm_freq_hz), static_cast<unsigned>(kMinFreqHz),
-                 static_cast<unsigned>(kMaxFreqHz));
         return ESP_ERR_INVALID_ARG;
     }
     if (channel_idx >= kMaxChannels || timer_idx >= kMaxTimers) {
-        ESP_LOGE(TAG, "LEDC channel %u or timer %u does not exist (channels 0..%u, timers 0..%u)",
-                 static_cast<unsigned>(channel_idx), static_cast<unsigned>(timer_idx),
-                 static_cast<unsigned>(kMaxChannels - 1U), static_cast<unsigned>(kMaxTimers - 1U));
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -93,8 +75,6 @@ esp_err_t LedcPool::allocate(gpio_num_t pwm_gpio, uint8_t channel_idx, uint8_t t
     for (size_t i = 0; i < kMaxChannels; ++i) {
         if (s_channels[i].in_use && s_channels[i].pwm_gpio == pwm_gpio) {
             xSemaphoreGive(mtx);
-            ESP_LOGE(TAG, "GPIO %d is already in use by LEDC channel %u",
-                     static_cast<int>(pwm_gpio), static_cast<unsigned>(i));
             return ESP_ERR_INVALID_ARG;
         }
     }
@@ -103,15 +83,12 @@ esp_err_t LedcPool::allocate(gpio_num_t pwm_gpio, uint8_t channel_idx, uint8_t t
     const size_t ch_idx = channel_idx;
     if (s_channels[ch_idx].in_use) {
         xSemaphoreGive(mtx);
-        ESP_LOGE(TAG, "LEDC channel %u is taken", static_cast<unsigned>(ch_idx));
         return ESP_ERR_INVALID_STATE;
     }
 
     const bool reused_timer = s_timers[timer_idx].in_use;
     if (reused_timer && s_timers[timer_idx].freq_hz != pwm_freq_hz) {
         xSemaphoreGive(mtx);
-        ESP_LOGE(TAG, "LEDC timer %u runs at %u Hz, not %u Hz", static_cast<unsigned>(timer_idx),
-                 static_cast<unsigned>(s_timers[timer_idx].freq_hz), static_cast<unsigned>(pwm_freq_hz));
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -129,9 +106,6 @@ esp_err_t LedcPool::allocate(gpio_num_t pwm_gpio, uint8_t channel_idx, uint8_t t
         const esp_err_t ret = ledc_timer_config(&timer_cfg);
         if (ret != ESP_OK) {
             xSemaphoreGive(mtx);
-            ESP_LOGE(TAG, "Failed to configure LEDC timer %u at %u Hz: %s",
-                     static_cast<unsigned>(timer_idx), static_cast<unsigned>(pwm_freq_hz),
-                     esp_err_to_name(ret));
             return ret;
         }
         s_timers[timer_idx].in_use = true;
@@ -158,8 +132,6 @@ esp_err_t LedcPool::allocate(gpio_num_t pwm_gpio, uint8_t channel_idx, uint8_t t
     if (ret != ESP_OK) {
         releaseTimerLocked(timer_idx);
         xSemaphoreGive(mtx);
-        ESP_LOGE(TAG, "Failed to configure LEDC channel %u on GPIO %d: %s",
-                 static_cast<unsigned>(ch_idx), static_cast<int>(pwm_gpio), esp_err_to_name(ret));
         return ret;
     }
 
@@ -168,8 +140,6 @@ esp_err_t LedcPool::allocate(gpio_num_t pwm_gpio, uint8_t channel_idx, uint8_t t
         releaseGpio(pwm_gpio);
         releaseTimerLocked(timer_idx);
         xSemaphoreGive(mtx);
-        ESP_LOGE(TAG, "Failed to stop LEDC channel %u after setup: %s",
-                 static_cast<unsigned>(ch_idx), esp_err_to_name(ret));
         return ret;
     }
 
@@ -180,11 +150,6 @@ esp_err_t LedcPool::allocate(gpio_num_t pwm_gpio, uint8_t channel_idx, uint8_t t
     out.channel = channel;
     out.timer = timer;
     out.freq_hz = pwm_freq_hz;
-
-    ESP_LOGI(TAG, "Allocated servo: ch=%u timer=%u (refs=%u) gpio=%d %u Hz (14-bit)",
-             static_cast<unsigned>(ch_idx), static_cast<unsigned>(timer_idx),
-             static_cast<unsigned>(s_timers[timer_idx].ref_count),
-             static_cast<int>(pwm_gpio), static_cast<unsigned>(pwm_freq_hz));
 
     xSemaphoreGive(mtx);
     return ESP_OK;
@@ -206,10 +171,6 @@ void LedcPool::deallocate(LedcChannel &ch)
     }
     releaseTimerLocked(timer_idx);
     ch = {};
-
-    ESP_LOGI(TAG, "Deallocated servo: ch=%u timer=%u gpio=%d",
-             static_cast<unsigned>(ch_idx), static_cast<unsigned>(timer_idx),
-             static_cast<int>(gpio));
 
     xSemaphoreGive(mtx);
 }

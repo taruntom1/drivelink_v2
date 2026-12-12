@@ -15,10 +15,7 @@ set(EXTRA_COMPONENT_DIRS "${firmware_dir}/../protocol" "${firmware_dir}/../hwcap
                          "${firmware_dir}/platforms/esp_idf/servo_hal")
 # Build only main and what it REQUIRES, not every IDF component. A component
 # must list each IDF component it uses in its REQUIRES or PRIV_REQUIRES.
-# esp_vfs_console is named here because no component requires it: it brings in
-# vfs and puts the console on the USB-Serial-JTAG driver. Without it the build
-# still links, and stdout falls back to the ROM's output routine.
-set(COMPONENTS main esp_vfs_console)
+set(COMPONENTS main)
 
 # The app version (esp_app_desc_t.version, GET_INFO's firmware_version) comes
 # from the root VERSION file; bench_fw.py's -D PROJECT_VER override wins.
@@ -35,28 +32,3 @@ add_custom_command(TARGET gen_project_binary POST_BUILD
     COMMAND "${idf_python}" "${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/stamp_app_descriptor.py"
             "${CMAKE_BINARY_DIR}/${PROJECT_NAME}.bin"
     VERBATIM)
-
-# CONFIG_DIAG_CONSOLE_LOG=n: compile out every ESP_LOGx in the first-party
-# components (components/, platforms/esp_idf/ and main/), not only the text part of the DIAG_*
-# macros. ESP-IDF's own components keep CONFIG_LOG_DEFAULT_LEVEL.
-if(NOT CONFIG_DIAG_CONSOLE_LOG)
-    set(first_party_components "${firmware_dir}/components")
-    set(first_party_platform "${firmware_dir}/platforms/esp_idf")
-    set(first_party_main "${CMAKE_SOURCE_DIR}/main")
-    idf_build_get_property(build_components BUILD_COMPONENTS)
-    foreach(component ${build_components})
-        idf_component_get_property(component_dir ${component} COMPONENT_DIR)
-        # Not managed_components/: those are third-party.
-        cmake_path(IS_PREFIX first_party_components "${component_dir}" NORMALIZE in_components)
-        cmake_path(IS_PREFIX first_party_platform "${component_dir}" NORMALIZE in_platform)
-        cmake_path(IS_PREFIX first_party_main "${component_dir}" NORMALIZE in_main)
-        if(NOT in_components AND NOT in_platform AND NOT in_main)
-            continue()
-        endif()
-        idf_component_get_property(component_lib ${component} COMPONENT_LIB)
-        get_target_property(lib_type ${component_lib} TYPE)
-        if(NOT lib_type STREQUAL "INTERFACE_LIBRARY")
-            target_compile_definitions(${component_lib} PRIVATE LOG_LOCAL_LEVEL=ESP_LOG_NONE)
-        endif()
-    endforeach()
-endif()
