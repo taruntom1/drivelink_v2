@@ -15,6 +15,15 @@ comes from the protocol library.
 | `openStream` and `sendData` | Open each slot during setup. It has two buffers, so a writer can replace pending data while TX sends another value. `sendData` makes one nonblocking attempt. A busy slot returns `Timeout` and increments `stream_skipped`. |
 | `waitTxIdle` | Waits for every command buffer to return, including any buffer the TX worker currently owns. Uses the remaining timeout to drain the transport. An OTA reboot requires success. |
 
+For a session-aware transport, `connection()` identifies the current
+connection. RX discards its scanner window on a change, and queued frames and
+TX slots carry the token captured when they were received or queued. A handler
+that replies to a request passes the request token to `sendCommand`. The
+transport checks the token at I/O handoff so a reconnect between enqueue and
+write cannot send data to the new connection. Permanent transports such as
+UART use token zero. `registerTimeResponder` installs the shared time protocol
+handler and reports errors through an optional caller-supplied function.
+
 RX retains buffered bytes after frame rejection and rescans after a partial
 frame goes stale. The link joins both workers before releasing the transport.
 The native suite uses a fake transport to exercise those contracts.

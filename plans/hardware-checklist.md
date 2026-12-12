@@ -571,3 +571,23 @@ firmware and disarmed 1,000/100 Hz loops-only layout after cleanup; COM4 and
 COM5 were absent during the A2 run. See the [hardware log](hardware-log.md).
 
 A WeAct MiniSTM32H723 V1.2 (STM32H723VGT6, Device ID `0x483`, SN `357334493035`) is on the bench for multi-controller support ([roadmap](multi_controller/roadmap.md)). On 2026-12-11, M6 (`88f6e0d`) read default option bytes (`RDP=0xAA`, `TCM_AXI_SHARED=0x0`, `IWDG1_SW=0x1`, `BOOT_CM7_ADD0=0x8000000`), flashed `drivelink_h723_loader` (`0x08000000`) and `drivelink_h723_app` (`0x08020000`) via ROM USB DFU (`tools/bench_fw.py h723`), verified all 7 bring-up checks (`LoaderNoValidApp` 2 blinks, `NRST` and `-s 0x08000000` boot paths, USB power-cycle POR/BOR SRAM4 guard, K1 `UDF #0` 7 blinks + `NRST` recovery, and K1 `>= 2 s` software jump to `0x1FF09800` staying in DFU past ~4 s IWDG), and left the board bare running the healthy `1 Hz` heartbeat app. On 2026-12-12, the M6 review-fix branch (`multi_controller-phase-m6-review`) re-verified all 6 H723 checks (including M4 scoped `--app-only --erase` `[1 7]` and M5 loader self-reset + `isPeripheralResetClean()`) and left the board bare running the healthy `1 Hz` heartbeat app. See [hardware-log.md](hardware-log.md).
+
+
+## M7a H723 USB CDC and recovery
+
+Deferred to the next H723 bench session. Windows did not enumerate the
+H723 in CDC or ROM DFU or expose the expected S3 bench COM ports during
+M7a validation. No board was flashed. Follow the
+[M7a bench steps](../docs/bench.md#m7a-cdc-and-startup-recovery).
+
+- H723 loader holds on the third early fault and on the third early hang.
+  Confirm the corresponding LED patterns, NRST retries and K1 or BOOT0 DFU.
+- The normal image starts without a USB host. On Windows, verify UID and
+  descriptors and complete 100 valid idle pings with DTR clear and no losses.
+  Record RTT and prove that an old partial frame or reply cannot cross a
+  reset or suspend/reconnect. Restore the normal image and verify it boots.
+- Confirm over 1 KiB of free stack on each H723 task. If no SWD probe is
+  available, measure the high-water marks through M7c structured diagnostics.
+- Repeat the S3 bare-board checks for the shared Link, including the
+  firmware protocol smoke, and verify restoration. Revisit these before
+  M7c qualification if the S3 bench remains unavailable.

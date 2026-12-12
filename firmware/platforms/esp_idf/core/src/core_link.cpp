@@ -1,6 +1,5 @@
 #include "core/core_link.hpp"
 #include <algorithm>
-#include "drivelink/protocol/time_codec.hpp"
 #include "core/command_service.hpp"
 #include "core/cpu_load.hpp"
 #include "freertos/idf_additions.h"
@@ -145,18 +144,13 @@ CoreLink::CoreLink(Core &core, Link &uart)
     auto err=uart.openStream(msg::kStatusStream,d.status.size());
     if(err!=LinkResult::Ok) { return; }
     auto *impl=&d;
-    err=uart.registerCallback(msg::kTimeRequest, [impl](const RxFrame &f) {
-        const auto rx=static_cast<uint64_t>(core_os::nowUs());
-        uint16_t id=0;
-        if (!drivelink::protocol::time_wire::decodeRequest(f.payload,f.len,id)) {
-            DIAG_COUNT(diag::codes::core::kBadTimeRequest); return;
-        }
-        std::array<uint8_t,drivelink::protocol::time_wire::kResponseBytes> reply{};
-        const auto n=drivelink::protocol::time_wire::response(reply.data(),reply.size(),{id,rx,0});
-        if (impl->uart.sendCommand(msg::kTimeResponse,reply.data(),n,true)!=LinkResult::Ok) {
+    err=drivelink::link::registerTimeResponder(uart, d.time_registration, [](drivelink::link::TimeReplyError error) {
+        if (error == drivelink::link::TimeReplyError::BadRequest) {
+            DIAG_COUNT(diag::codes::core::kBadTimeRequest);
+        } else {
             DIAG_COUNT(diag::codes::core::kResponseDropped);
         }
-    }, d.time_registration);
+    });
     if(err!=LinkResult::Ok) { return; }
     err=uart.registerCallback(msg::kDisarm, [impl](const RxFrame &f) {
         std::array<uint8_t, 6> reply{};

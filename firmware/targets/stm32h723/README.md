@@ -18,7 +18,7 @@ reads the same JSON.
 | `FLASH_APP` | `0x08020000` | 896 KB | Sectors 1–7 application (`SCB->VTOR = 0x08020000`) |
 | `ITCM` | `0x00000000` | 64 KB | Unused in M6; 32 B null guard at `0x00000000` |
 | `DTCM` | `0x20000000` | 128 KB | Main stack at bottom growing toward `0x20000000` (overflow faults rather than corrupting `.data`/`.bss`), then `.data`/`.bss` |
-| `AXISRAM` | `0x24000000` | 320 KB | `.axisram_bss` including FreeRTOS `ucHeap` (32 KB), zeroed before `__libc_init_array` |
+| `AXISRAM` | `0x24000000` | 320 KB | `.axisram_bss` including FreeRTOS `ucHeap` (64 KB), shared by the RTOS and C++ allocations, zeroed before `__libc_init_array` |
 | `D2_DMA` | `0x30000000` | 32 KB | D2 SRAM1+2 (`DRIVELINK_DMA_DATA` / `DRIVELINK_DMA_BUFFER`, Non-Cacheable, initialized before `__libc_init_array`) |
 | `SRAM4_RET` | `0x38000000` | 4 KB | `.sram4_handoff` (versioned `HandoffBlock` + ECC flush word) followed by `.sram4_retained` |
 | `SRAM4_BDMA` | `0x38001000` | 12 KB | Reserved for D3 BDMA buffers (M11) |
@@ -38,10 +38,10 @@ which first disables and clears all 16 hardware MPU regions (`MPU->TYPE.DREGION`
 | 4 | `0x30000000` | 32 KB | RW, XN | Normal Non-Cacheable (`TEX=1,C=0,B=0,S=0`) | D2 SRAM1+2 DMA buffers |
 | 5 | `0x38000000` | 16 KB | RW, XN | Normal Non-Cacheable | Full SRAM4 (4 KB handoff/retained + 12 KB BDMA) |
 | 6 | `0x40000000` | 512 MB | RW, XN | Shareable Device | Peripheral registers |
+| 7 | `0x1FF1E800` | 32 B | RO, XN | Strongly Ordered | 96-bit MCU UID |
 | 15 | `0x00000000` | 32 B | No access, XN | Strongly Ordered | Null-pointer dereference guard in highest region (cannot be overridden by lower regions) |
 
 > [!NOTE]
-> `UID_BASE` (`0x1FF1E800`, STM32 96-bit unique device ID) is blocked by Region 0 in M6. M7 must add a Read-Only MPU region for the system memory / UID range before reading device identity.
 > Note on stack overflow: crossing below `0x20000000` on exception entry fails stacking and locks up the core until `IWDG1` resets it (no crash record is written).
 
 ## Clock Tree (`480 MHz`, VOS0, LDO)
@@ -66,10 +66,37 @@ Defined in [target_config.hpp](config/target_config.hpp) as `constexpr` `kClockP
 | 4 blinks | `CrashHardFault` |
 | 5 blinks | `CrashMemManage` |
 | 6 blinks | `CrashBusFault` |
-| 7 blinks | `CrashUsageFault` (triggered by K1 short press `50..1500 ms` -> `UDF #0`; shown once and cleared until next `NRST`) |
+| 7 blinks | `CrashUsageFault` (bench fault image) |
 | 8 blinks | `CrashWatchdog` (`RCC_RSR_IWDG1RSTF`) |
 | 9 blinks | `CrashOther` (`Assert`) |
 | Fast 10 Hz (`50 ms` on/off) | `DfuArming` (K1 held `1.5–2.0 s`; hold `>= 2.0 s` requests ROM DFU + resets) |
+
+## Startup and USB CDC
+
+The loader starts the software IWDG immediately before it transfers control
+to a valid app. If the app faults or the watchdog resets it before the
+clock, USB stack and Link are initialized, the loader retries. At the third
+consecutive failure the loader holds at the retained fault's LED code. K1
+held for two seconds requests ROM DFU. NRST clears the startup attempt count
+and retries. The SRAM4 record remains available after the app uses it for
+the LED. A power loss clears retained SRAM. The loader's startup guard is
+separate from Core safe mode and M9 update rollback.
+
+The board runs TinyUSB CDC ACM at full speed on USB1 OTG HS with the internal
+PHY and a 48 MHz PLL1Q clock. The VID/PID `1209:0010` is shared and reserved
+for private development. The descriptors say `DriveLink` and
+`DriveLink WeAct MiniSTM32H723` and use 24 lowercase hex digits of the MCU UID
+as the serial. Package builds must opt into `DRIVELINK_H723_RELEASE_ARTIFACT`,
+which currently rejects distribution. See [the pid.codes terms](https://pid.codes/1209/0010/).
+
+The USB service task owns enumeration and serializes access to TinyUSB.
+The USB interrupt invalidates the Link token on a bus reset or suspend
+before normal task processing. A configured device disconnects on suspend before the host can
+resume any old transfer. The service task reconnects after clearing the USB
+stack and endpoints. The board has no VBUS sense
+input. The link observes bus events and ignores DTR. M7a serves the time
+protocol on the shared Link. Core diagnostics, watchdog supervision and
+actuator arming enter in later phases.
 
 ## Build & Bench Flash
 

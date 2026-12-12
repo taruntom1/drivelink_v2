@@ -379,8 +379,12 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
     (`host/agent/deploy/70-drivelink.rules`, shipped in the `.deb`) match
     the H723's USB identity.
   - Measure time sync over CDC (design §7).
-  - Likely split into M7a (RTOS, `core_os`, crash record, USB link) and M7b
-    (KV, identity, factory layout, host tools).
+  - [M7a](phase-m7a.md): RTOS, platform clock and memory, loader recovery,
+    crash record, USB CDC and shared Link. Depends on M4 promoted and M6.
+  - M7b: NOR, KV, the remaining timer adapters and watchdog supervision.
+    Depends on M7a.
+  - M7c: Core and mock layout, USB-loss DISARM, agent discovery, host tools
+    and the full bench gate. Depends on M7b.
 - **Gate:** `fw-h723`, `native`, `host-win`, `agent`. On the bench: the
   device enumerates, the CLI reads `info`, layouts and params apply,
   SAVE/REVERT survive a reboot, the conformance suite on mock types passes

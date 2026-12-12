@@ -3,6 +3,7 @@
 #include "stm32_boot/app_vector.hpp"
 #include "stm32_boot/clock_plan.hpp"
 #include "stm32_boot/handoff.hpp"
+#include "stm32_boot/timer_sample.hpp"
 #include "stm32_boot/led_code.hpp"
 
 #include <cstring>
@@ -100,15 +101,15 @@ TEST_CASE("stm32_boot: HandoffBlock supports v1 and newer format versions") {
     HandoffBlock v2 = v1;
     v2.version = 2u;
     v2.size = kHandoffV1Size + 16u;
-    v2.reserved[0] = 7u;
-    v2.reserved[1] = 0xCAFEBABEu;
+    v2.early_pending = 7u;
+    v2.early_failures = 0xCAFEBABEu;
     refreshHandoffCrc(v2);
     CHECK(validateHandoff(v2));
     CHECK(decodeHandoff(v2, decoded));
     CHECK(decoded.version == 2u);
     CHECK(decoded.size == kHandoffV1Size + 16u);
-    CHECK(decoded.reserved[0] == 7u);
-    CHECK(decoded.reserved[1] == 0xCAFEBABEu);
+    CHECK(decoded.early_pending == 7u);
+    CHECK(decoded.early_failures == 0xCAFEBABEu);
     CHECK(decoded.reset_flags == 0x00800000u);
     CHECK(isDfuRequested(decoded));
 
@@ -117,8 +118,8 @@ TEST_CASE("stm32_boot: HandoffBlock supports v1 and newer format versions") {
     CHECK(validateHandoff(decoded));
     CHECK(decoded.version == 2u);
     CHECK(decoded.size == kHandoffV1Size + 16u);
-    CHECK(decoded.reserved[0] == 7u);
-    CHECK(decoded.reserved[1] == 0xCAFEBABEu);
+    CHECK(decoded.early_pending == 7u);
+    CHECK(decoded.early_failures == 0xCAFEBABEu);
     CHECK(decoded.reset_flags == 0x00010000u);
     CHECK_FALSE(isDfuRequested(decoded));
 }
@@ -313,4 +314,34 @@ TEST_CASE("stm32_boot: H723ClockPlan validates 480 MHz VOS0 and rejects invalid 
     CHECK(deriveH723FlashTiming(VoltageScale::Vos2, 150'000'000u).wrhighfreq == 2u);
     CHECK(deriveH723FlashTiming(VoltageScale::Vos3, 85'000'000u).wait_states == 2u);
     CHECK(deriveH723FlashTiming(VoltageScale::Vos3, 85'000'000u).wrhighfreq == 2u);
+}
+
+TEST_CASE("stm32_boot: the third consecutive early failure holds in recovery") {
+    stm32_boot::HandoffBlock block{};
+    stm32_boot::initEmptyHandoff(block, 0);
+    CHECK_FALSE(stm32_boot::countStartupFailure(block, false));
+    for (uint32_t n = 1; n <= stm32_boot::kEarlyFailureLimit; ++n) {
+        stm32_boot::markStartupPending(block);
+        stm32_boot::HandoffBlock copied{};
+        REQUIRE(stm32_boot::decodeHandoff(block, copied));
+        block = copied;
+        CHECK(stm32_boot::countStartupFailure(block, true) == (n == stm32_boot::kEarlyFailureLimit));
+        CHECK(block.early_failures == n);
+        CHECK(stm32_boot::validateHandoff(block));
+    }
+    CHECK_FALSE(stm32_boot::countStartupFailure(block, false));
+    stm32_boot::markStartupPending(block);
+    CHECK_FALSE(stm32_boot::countStartupFailure(block, true));
+    stm32_boot::markStartupPending(block);
+    stm32_boot::markStartupHealthy(block);
+    CHECK_FALSE(stm32_boot::countStartupFailure(block, true));
+    CHECK(block.early_failures == 0);
+}
+
+TEST_CASE("stm32_boot: clock samples extend across an unhandled TIM6 wrap") {
+    using stm32_boot::extendedTimerUs;
+    CHECK(extendedTimerUs(0, 65535, false) == 65535);
+    CHECK(extendedTimerUs(0, 0, true) == 65536);
+    CHECK(extendedTimerUs(1, 1, false) == 65537);
+    CHECK(extendedTimerUs(65536, 0, false) == (int64_t{1} << 32));
 }

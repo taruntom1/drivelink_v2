@@ -344,6 +344,20 @@ class H723BenchTest(unittest.TestCase):
         log_text = (self.root / 'logs' / 'h723.log').read_text(encoding='utf-8')
         self.assertIn('exceeds', log_text)
 
+    def test_h723_startup_injection_uses_separate_app_build(self):
+        rc, message = self.run_h723('--startup-test', 'fault', '--dry-run')
+        self.assertEqual(rc, 1)
+        self.assertIn('--app-only', message)
+        for mode in ('fault', 'hang'):
+            with self.subTest(mode=mode):
+                rc, message = self.run_h723('--app-only', '--startup-test', mode, '--dry-run')
+                self.assertEqual(rc, 0)
+                self.assertIn(f'startup-{mode}', message)
+                self.assertIn(f'-DDRIVELINK_H723_BENCH_STARTUP={mode}', message)
+        rc, message = self.run_h723('--app-only', '--dry-run')
+        self.assertEqual(rc, 0)
+        self.assertIn('-DDRIVELINK_H723_BENCH_STARTUP=off', message)
+
     def test_find_stm32_programmer_has_no_developer_local_fallback(self):
         with mock.patch.dict('os.environ', {}, clear=True), \
                 mock.patch.object(bench_fw.shutil, 'which', return_value=None), \

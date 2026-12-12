@@ -5,11 +5,14 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 
 namespace drivelink::link {
 
 enum class Result { Ok, InvalidArgument, InvalidState, NoMemory, Timeout, Io };
+using Connection = uint32_t;
+
 enum class ReceiveEvent { Wake, Overflow, LineError };
 
 /// Byte I/O called by the link workers. RX events only wake the reader or
@@ -21,14 +24,21 @@ public:
     virtual size_t read(std::span<uint8_t> bytes) = 0;
     virtual bool write(std::span<const uint8_t> bytes) = 0;
     virtual Result drain(uint32_t timeout_ms) = 0;
+
+    // Permanent links use token zero. Session-aware transports must reject I/O
+    // with a stale token, including when a reset races the actual handoff.
+    virtual Connection connection() const { return 0; }
+    virtual size_t readFor(Connection, std::span<uint8_t> bytes) { return read(bytes); }
+    virtual bool writeFor(Connection, std::span<const uint8_t> bytes) { return write(bytes); }
 };
 
 struct FrameHeader {
     uint16_t len;
     uint8_t msg_type;
     uint8_t reserved;
+    Connection connection;
 };
-static_assert(sizeof(FrameHeader) == 4);
+static_assert(sizeof(FrameHeader) == 8);
 
 /// Callback view. Its storage has a FrameHeader followed by max_payload bytes.
 /// The bytes remain valid until the callback returns.
@@ -37,6 +47,7 @@ struct RxFrame {
     uint16_t len;
     const uint8_t* payload;
     const void* storage;
+    Connection connection;
 };
 
 template<size_t Capacity>
@@ -89,7 +100,8 @@ public:
 
     bool isValid() const;
     size_t maxPayload() const;
-    Result sendCommand(uint8_t msg_type, const uint8_t* payload, size_t len, bool stamp_time = false);
+    Result sendCommand(uint8_t msg_type, const uint8_t* payload, size_t len, bool stamp_time = false,
+                       std::optional<Connection> connection = std::nullopt);
     Result waitTxIdle(uint32_t timeout_ms);
     Result openStream(uint8_t channel, size_t max_len);
     static size_t streamSlotBytes(size_t max_len);
@@ -134,5 +146,10 @@ private:
     Link::Impl* m_impl = nullptr;
     uint8_t m_msg_type = 0;
 };
+
+// Registers the production time handler. The registration must outlive its callback.
+enum class TimeReplyError { BadRequest, ResponseDropped };
+Result registerTimeResponder(Link& link, CallbackRegistration& registration,
+                             void (*report)(TimeReplyError));
 
 } // namespace drivelink::link

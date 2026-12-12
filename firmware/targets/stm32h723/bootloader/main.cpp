@@ -1,6 +1,7 @@
 #include <cstdint>
 
 #include "stm32h7xx.h"
+#include "stm32h7xx_ll_iwdg.h"
 
 #include "board_io.hpp"
 #include "stm32_boot/app_vector.hpp"
@@ -11,6 +12,26 @@
 #include "stm32_cm7/sram_retention.hpp"
 #include "target/memory_map.hpp"
 #include "target_config.hpp"
+
+namespace {
+
+constexpr uint32_t kIwdgReloadCount = 4000; // Approximately four seconds.
+
+bool startSoftwareIwdg() noexcept {
+    LL_IWDG_Enable(IWDG1);
+    LL_IWDG_EnableWriteAccess(IWDG1);
+    LL_IWDG_SetPrescaler(IWDG1, LL_IWDG_PRESCALER_32);
+    LL_IWDG_SetReloadCounter(IWDG1, kIwdgReloadCount);
+    for (uint32_t i = 0u; i < 1'000'000u; ++i) {
+        if (LL_IWDG_IsReady(IWDG1) != 0u) {
+            LL_IWDG_ReloadCounter(IWDG1);
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
 
 extern "C" void loaderEarlyCheck(void) {
     // Minimal register-only entry: must not rely on .data, .bss, or PWR_CR3 writes.
@@ -38,6 +59,7 @@ extern "C" void loaderEarlyCheck(void) {
             enter_dfu = !entered_without_reset && stm32_boot::isDfuRequested(block);
             if (stm32_boot::isDfuRequested(block)) {
                 stm32_boot::clearDfuRequest(block);
+                stm32_boot::markStartupHealthy(block);
             }
         }
     }
@@ -73,7 +95,21 @@ int main() {
     const uint32_t app_sp = app_vec[0];
     const uint32_t app_pc = app_vec[1];
 
-    if (stm32_boot::isValidAppVectorTable(
+    stm32_boot::HandoffBlock raw{};
+    stm32_boot::HandoffBlock block{};
+    stm32_boot::copyHandoffFromVolatile(*target_stm32h723::mem::handoffBlock(), raw);
+    if (!stm32_boot::decodeHandoff(raw, block)) {
+        stm32_boot::initEmptyHandoff(block, 0);
+    }
+    const bool crash_reset = (block.reset_flags & (RCC_RSR_IWDG1RSTF | RCC_RSR_SFTRSTF)) != 0;
+    const bool hold = stm32_boot::countStartupFailure(block, crash_reset);
+    if ((block.reset_flags & RCC_RSR_IWDG1RSTF) != 0) {
+        stm32_boot::recordCrash(block, {.reason = stm32_boot::CrashReason::Watchdog});
+    }
+    stm32_cm7::writeHandoffBlock(*target_stm32h723::mem::handoffBlock(),
+                                  block, target_stm32h723::mem::eccFlushWord());
+
+    if (!hold && stm32_boot::isValidAppVectorTable(
             app_sp,
             app_pc,
             target_stm32h723::mem::kAppRamRanges,
@@ -81,7 +117,13 @@ int main() {
                 sizeof(target_stm32h723::mem::kAppRamRanges[0]),
             target_stm32h723::mem::kAppFlashOrigin,
             target_stm32h723::mem::kAppFlashEnd)) {
-        stm32_cm7::jumpToVectorTable(target_stm32h723::mem::kAppFlashOrigin);
+        stm32_boot::markStartupPending(block);
+        stm32_cm7::writeHandoffBlock(*target_stm32h723::mem::handoffBlock(),
+                                      block, target_stm32h723::mem::eccFlushWord());
+        if (startSoftwareIwdg()) {
+            stm32_cm7::jumpToVectorTable(target_stm32h723::mem::kAppFlashOrigin);
+        }
+        NVIC_SystemReset();
     }
 
     // No valid app in sector 1: quiesce ROM state, set VTOR, and poll SysTick at current SYSCLK.
@@ -105,12 +147,30 @@ int main() {
     SysTick->VAL = 0u;
     SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_ENABLE_Msk;
 
+    auto code = stm32_boot::LedCode::LoaderNoValidApp;
+    if (hold) {
+        stm32_boot::CrashInfo fault{};
+        code = (block.reset_flags & RCC_RSR_IWDG1RSTF) != 0
+            ? stm32_boot::LedCode::CrashWatchdog
+            : stm32_boot::readCrash(block, fault)
+                ? stm32_boot::ledCodeForCrash(fault.reason)
+                : stm32_boot::LedCode::CrashOther;
+    }
     uint32_t elapsed_ms = 0u;
+    uint32_t pressed_ms = 0u;
     for (;;) {
         if ((SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk) != 0u) {
             ++elapsed_ms;
+            pressed_ms = target_stm32h723::keyPressed() ? pressed_ms + 1 : 0;
+            if (pressed_ms >= 2000) {
+                stm32_boot::markStartupHealthy(block);
+                stm32_boot::setDfuRequest(block);
+                stm32_cm7::writeHandoffBlock(*target_stm32h723::mem::handoffBlock(),
+                                              block, target_stm32h723::mem::eccFlushWord());
+                NVIC_SystemReset();
+            }
         }
         target_stm32h723::ledSet(
-            stm32_boot::ledStateAt(stm32_boot::LedCode::LoaderNoValidApp, elapsed_ms));
+            stm32_boot::ledStateAt(code, elapsed_ms));
     }
 }

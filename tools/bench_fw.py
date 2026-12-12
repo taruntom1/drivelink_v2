@@ -315,14 +315,18 @@ def find_stm32_programmer(explicit=None):
         'STM32_Programmer_CLI not found; pass --programmer, set DRIVELINK_STM32_PROGRAMMER_CLI, or add it to PATH')
 
 
-def h723_build_steps(firmware_dir=None):
+def h723_build_dir(base, startup_test):
+    return base / 'build' / f'startup-{startup_test}' if startup_test != 'off' else base / 'build'
+
+
+def h723_build_steps(firmware_dir=None, startup_test='off'):
     base = Path(firmware_dir) if firmware_dir is not None else H723_FIRMWARE
-    build = base / 'build'
+    build = h723_build_dir(base, startup_test)
     env = toolchains.arm_toolchain_env()
     cmake = (config.QT_DIRS[1] / 'cmake.exe').as_posix() if config.WINDOWS else 'cmake'
     toolchain = (config.ROOT / 'firmware/platforms/stm32/cmake/arm-none-eabi.cmake').as_posix()
     configure = [cmake, '-S', base.as_posix(), '-B', build.as_posix(), '-G', 'Ninja',
-                 f'-DCMAKE_TOOLCHAIN_FILE={toolchain}']
+                 f'-DCMAKE_TOOLCHAIN_FILE={toolchain}', f'-DDRIVELINK_H723_BENCH_STARTUP={startup_test}']
     if config.WINDOWS:
         configure.append(f'-DCMAKE_MAKE_PROGRAM={(config.QT_DIRS[2] / "ninja.exe").as_posix()}')
     return [
@@ -334,6 +338,8 @@ def h723_build_steps(firmware_dir=None):
 
 def validate_h723_args(args):
     erase_all = getattr(args, 'erase_all', False)
+    if args.startup_test != 'off' and (args.read_option_bytes or not args.app_only):
+        raise ValueError('--startup-test requires --app-only with the M7a loader already installed')
     if (args.erase or erase_all) and args.read_option_bytes:
         raise ValueError('--erase / --erase-all cannot be combined with --read-option-bytes')
     if erase_all and args.app_only:
@@ -402,14 +408,15 @@ def check_h723_binaries(args, mmap, build_dir):
 def run_h723(args):
     try:
         mmap = h723_memory_map(H723_FIRMWARE)
-        build_dir = H723_FIRMWARE / 'build'
+        build_dir = h723_build_dir(H723_FIRMWARE, args.startup_test)
         cli_preview = args.programmer or os.environ.get('DRIVELINK_STM32_PROGRAMMER_CLI') or 'STM32_Programmer_CLI'
         if args.dry_run:
             cmd = h723_programmer_args(cli_preview, args, mmap, build_dir)
             print(f'DRY RUN in {H723_FIRMWARE}')
             if not args.no_build and not args.read_option_bytes:
                 print(f'cmake -S {H723_FIRMWARE} -B {build_dir} -G Ninja '
-                      f'-DCMAKE_TOOLCHAIN_FILE={config.ROOT / "firmware/platforms/stm32/cmake/arm-none-eabi.cmake"}')
+                      f'-DCMAKE_TOOLCHAIN_FILE={config.ROOT / "firmware/platforms/stm32/cmake/arm-none-eabi.cmake"} '
+                      f'-DDRIVELINK_H723_BENCH_STARTUP={args.startup_test}')
                 print(f'cmake --build {build_dir}')
             print(f'lock: {h723_lock_path()}')
             print(subprocess.list2cmdline(cmd))
@@ -425,7 +432,7 @@ def run_h723(args):
             validate_h723_args(args)
             cli = find_stm32_programmer(args.programmer)
             if not args.no_build and not args.read_option_bytes:
-                for step in h723_build_steps(H723_FIRMWARE):
+                for step in h723_build_steps(H723_FIRMWARE, args.startup_test):
                     runner.run_step('bench_fw', step, log, verbose=False)
             if not args.read_option_bytes:
                 check_h723_binaries(args, mmap, build_dir)
@@ -484,6 +491,8 @@ def main(argv=None):
     start_group.add_argument('--no-start', dest='start', action='store_false',
                              help='skip -s after flashing and prompt for physical NRST')
     h723_cmd.set_defaults(start=True)
+    h723_cmd.add_argument('--startup-test', choices=('off', 'fault', 'hang'), default='off',
+                          help='build a separate early-fault or early-hang app for the unloaded bench')
     h723_cmd.add_argument('--no-build', action='store_true', help='skip CMake configure/build')
     h723_cmd.add_argument('--dry-run', action='store_true', help='show commands without building or flashing')
     args = parser.parse_args(argv)

@@ -18,6 +18,7 @@ CMSIS_5 Core (STMicroelectronics cmsis-core)  v5.9.0_20250520                   
 STM32H7 CMSIS Device Headers                  v1.10.8                               Apache-2.0
 STM32H7xx LL Drivers (stm32h7xx-hal-driver)   v1.11.7                               BSD-3-Clause
 FreeRTOS Kernel                               V11.3.3                               MIT
+TinyUSB                                       0.21.0                                MIT
 STM32_open_pin_data                           STM32CubeMX-DB.6.0.190                BSD-3-Clause
 Newlib / newlib-nano C library (libc, libm)   Arm GNU Toolchain 14.3.rel1           BSD and similar permissive licenses (see the newlib text)
 GCC runtime (libgcc, libstdc++)               14.3.1 (Arm GNU Toolchain 14.3.rel1)  GPL-3.0-or-later WITH GCC-exception-3.1
@@ -64,7 +65,15 @@ Components
    FreeRTOS kernel, heap_4 allocator, and ARM_CM4F port
    (vendor/freertos_kernel).
 
-5. STM32_open_pin_data STM32CubeMX-DB.6.0.190
+5. TinyUSB 0.21.0
+   License: MIT
+   Copyright: Copyright (c) 2012-2026, hathach (tinyusb.org)
+   Source: https://github.com/hathach/tinyusb/tree/dae3f9a366bfcddbf9dcf1b48d7500286a849539
+   License text: [LICENSE] in the appendix
+
+   Full-speed USB CDC device stack and Synopsys DWC2 driver.
+
+6. STM32_open_pin_data STM32CubeMX-DB.6.0.190
    License: BSD-3-Clause
    Copyright: Copyright (c) 2020, STMicroelectronics
    Source: https://github.com/STMicroelectronics/STM32_open_pin_data/tree/45c04599e2e0a788c5ed9b6218dc5a28a36041f7
@@ -74,13 +83,13 @@ Components
    into this firmware, are generated from its XML files
    (vendor/stm32_open_pin_data).
 
-6. Newlib / newlib-nano C library (libc, libm) Arm GNU Toolchain 14.3.rel1
+7. Newlib / newlib-nano C library (libc, libm) Arm GNU Toolchain 14.3.rel1
    License: BSD and similar permissive licenses (see the newlib text)
    Copyright: Copyright of various parties, as described in COPYING.NEWLIB
    Source: https://sourceware.org/newlib/
    License text: [newlib] in the appendix
 
-7. GCC runtime (libgcc, libstdc++) 14.3.1 (Arm GNU Toolchain 14.3.rel1)
+8. GCC runtime (libgcc, libstdc++) 14.3.1 (Arm GNU Toolchain 14.3.rel1)
    License: GPL-3.0-or-later WITH GCC-exception-3.1
    Copyright: Copyright (C) Free Software Foundation, Inc.
    Source: https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads
@@ -210,6 +219,32 @@ LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE A
 EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
 USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+[LICENSE]
+=========
+
+The MIT License (MIT)
+
+Copyright (c) 2012-2026, hathach (tinyusb.org)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 
 [newlib]

@@ -108,6 +108,38 @@ void clearDfuRequest(HandoffBlock& block) {
     refreshHandoffCrc(block);
 }
 
+bool countStartupFailure(HandoffBlock& block, bool crash_reset) {
+    if (block.size < kHandoffStartupSize) {
+        return false;
+    }
+    if (!crash_reset) {
+        block.early_failures = 0;
+    } else if (block.early_pending != 0 && block.early_failures < kEarlyFailureLimit) {
+        ++block.early_failures;
+    }
+    block.early_pending = 0;
+    refreshHandoffCrc(block);
+    return block.early_failures >= kEarlyFailureLimit;
+}
+
+void markStartupPending(HandoffBlock& block) {
+    if (block.version == kHandoffCurrentVersion) {
+        // Keep the v1 prefix readable by the M6 loader. Extend CRC coverage.
+        block.version = 2;
+        block.size = kHandoffStartupSize;
+    }
+    block.early_pending = 1;
+    refreshHandoffCrc(block);
+}
+
+void markStartupHealthy(HandoffBlock& block) {
+    if (block.size >= kHandoffStartupSize) {
+        block.early_pending = 0;
+        block.early_failures = 0;
+        refreshHandoffCrc(block);
+    }
+}
+
 void setResetFlags(HandoffBlock& block, uint32_t reset_flags) {
     if (!validateHandoff(block)) {
         initEmptyHandoff(block, reset_flags);
