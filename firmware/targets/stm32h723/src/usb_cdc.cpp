@@ -21,6 +21,8 @@ using namespace drivelink::link;
 constexpr uint8_t kPort = 0;
 constexpr uint8_t kCdcIn = 0x82;
 constexpr TickType_t kIoWait = 2;
+auto* const usb_device = reinterpret_cast<volatile USB_OTG_DeviceTypeDef*>(
+    USB1_OTG_HS_PERIPH_BASE + USB_OTG_DEVICE_BASE);
 
 class UsbCdc final : public ByteTransport {
 public:
@@ -35,9 +37,7 @@ public:
     bool writeFor(Connection token, std::span<const uint8_t> bytes) override;
     Result drain(uint32_t timeout_ms) override;
     void invalidate();
-    void mounted(bool mounted);
-    void suspend();
-    void resume();
+    void suspendFromIrq();
     void wakeFromEvent(bool in_isr);
     void wakeRx() { xSemaphoreGive(m_rx_event); }
     uint32_t stackFreeBytes() const { return m_task.stackHighWaterMark(); }
@@ -47,9 +47,7 @@ private:
     void run();
 
     std::atomic<Connection> m_connection{0}; // Odd values are configured connections.
-    bool m_was_suspended = false; // TinyUSB callbacks and service task, under m_io.
-    bool m_restart = false;
-    bool m_mounted = false;
+    std::atomic<bool> m_restart{false};
     rtos_util::TimedMutex m_io;
     StaticSemaphore_t m_usb_storage{};
     StaticSemaphore_t m_rx_storage{};
@@ -131,27 +129,18 @@ void UsbCdc::wakeFromEvent(bool in_isr)
     }
 }
 
-void UsbCdc::mounted(bool mounted_now)
+void UsbCdc::suspendFromIrq()
 {
-    m_mounted = mounted_now;
-    m_was_suspended = false;
-    if (!mounted_now) {
-        invalidate();
+    if ((connection() & 1U) == 0) {
+        return;
     }
-}
-
-void UsbCdc::suspend()
-{
-    m_was_suspended = m_mounted;
-}
-
-void UsbCdc::resume()
-{
-    // A suspended endpoint can still own a packet from the previous session.
-    // Re-enumerate before publishing another connection.
-    if (m_was_suspended) {
-        m_restart = true;
-    }
+    invalidate();
+    // A suspended endpoint can still own a packet from the old session.
+    // Remove the pull-up before the host can resume it. The USB service
+    // task restarts TinyUSB after a detectable disconnect interval.
+    usb_device->DCTL = usb_device->DCTL | USB_OTG_DCTL_SDIS;
+    m_restart.store(true);
+    wakeFromEvent(true);
 }
 
 void UsbCdc::run()
@@ -163,10 +152,7 @@ void UsbCdc::run()
         }
         auto token = connection();
         tud_task_ext(0, false);
-        if (m_restart) {
-            m_restart = false;
-            m_mounted = false;
-            m_was_suspended = false;
+        if (m_restart.exchange(false)) {
             (void)tusb_deinit(kPort);
             m_io.unlock();
             vTaskDelay(pdMS_TO_TICKS(30));
@@ -175,12 +161,10 @@ void UsbCdc::run()
             }
             continue;
         }
-        if ((token & 1U) == 0 && tud_cdc_ready() && !m_was_suspended) {
+        if ((token & 1U) == 0 && tud_cdc_ready()) {
             // A reset IRQ can run while TinyUSB processes an earlier mount.
             // The compare also requires a hardware address after that reset.
-            const auto* device = reinterpret_cast<volatile USB_OTG_DeviceTypeDef*>(
-                USB1_OTG_HS_PERIPH_BASE + USB_OTG_DEVICE_BASE);
-            if ((device->DCFG & USB_OTG_DCFG_DAD) != 0) {
+            if ((usb_device->DCFG & USB_OTG_DCFG_DAD) != 0) {
                 (void)m_connection.compare_exchange_strong(token, token | 1U);
             }
         }
@@ -257,9 +241,12 @@ uint32_t target_stm32h723::usbStackFreeBytes()
 extern "C" void OTG_HS_IRQHandler()
 {
     const auto pending = USB1_OTG_HS->GINTSTS & USB1_OTG_HS->GINTMSK;
-    if (owner && (pending & (USB_OTG_GINTSTS_USBRST | USB_OTG_GINTSTS_USBSUSP |
-                             USB_OTG_GINTSTS_DISCINT)) != 0) {
-        owner->invalidate();
+    if (owner) {
+        if ((pending & (USB_OTG_GINTSTS_USBRST | USB_OTG_GINTSTS_DISCINT)) != 0) {
+            owner->invalidate();
+        } else if ((pending & USB_OTG_GINTSTS_USBSUSP) != 0) {
+            owner->suspendFromIrq();
+        }
     }
     tusb_int_handler(kPort, true);
 }
@@ -271,10 +258,7 @@ extern "C" void tud_event_hook_cb(uint8_t, uint32_t, bool in_isr)
     }
 }
 
-extern "C" void tud_mount_cb() { owner->mounted(true); }
-extern "C" void tud_umount_cb() { owner->mounted(false); }
-extern "C" void tud_suspend_cb(bool) { owner->suspend(); }
-extern "C" void tud_resume_cb() { owner->resume(); }
+extern "C" void tud_umount_cb() { owner->invalidate(); }
 extern "C" void tud_cdc_rx_cb(uint8_t) { owner->wakeRx(); }
 
 extern "C" uint32_t tusb_time_millis_api()

@@ -91,8 +91,9 @@ which currently rejects distribution. See [the pid.codes terms](https://pid.code
 
 The USB service task owns enumeration and serializes access to TinyUSB.
 The USB interrupt invalidates the Link token on a bus reset or suspend
-before normal task processing. Suspend followed by resume re-enumerates
-to clear any packet the endpoint still owns. The board has no VBUS sense
+before normal task processing. A configured device disconnects on suspend before the host can
+resume any old transfer. The service task reconnects after clearing the USB
+stack and endpoints. The board has no VBUS sense
 input. The link observes bus events and ignores DTR. M7a serves the time
 protocol on the shared Link. Core diagnostics, watchdog supervision and
 actuator arming enter in later phases.
