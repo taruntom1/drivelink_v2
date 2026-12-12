@@ -442,3 +442,20 @@ TEST_CASE("Back-to-back frames fed in odd chunk sizes all arrive")
         }
     }
 }
+
+TEST_CASE("Scanner clears a connection without carrying a partial frame across")
+{
+    Scanner s(32);
+    const auto old = makeFrame(0x41, {1, 2, 3});
+    REQUIRE(feed(s, {old.begin(), old.end() - 1}) == old.size() - 1);
+    Scanner::Frame frame;
+    CHECK_FALSE(s.next(frame));
+    s.clear();
+    CHECK(s.buffered() == 0);
+
+    const auto current = makeFrame(0x42, {4, 5});
+    const auto got = run(s, concat({{old.back()}, current}), 32);
+    REQUIRE(got.size() == 1);
+    CHECK(got[0].type == 0x42);
+    CHECK(got[0].payload == std::vector<uint8_t>{4, 5});
+}

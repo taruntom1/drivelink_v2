@@ -163,6 +163,10 @@ void Link::Impl::runRx()
             if (current != connection) {
                 connection = current;
                 scanner.clear();
+                // RX is the only producer. Free the previous connection's
+                // FIFO slots before accepting any frames from the new one.
+                while (receive_queue.receive(rx_frame.get())) {
+                }
             }
             (void)fill();
             if (transport->connection() != connection) {
