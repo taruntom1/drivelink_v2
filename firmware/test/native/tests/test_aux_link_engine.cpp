@@ -670,7 +670,7 @@ TEST_CASE("aux link engine: a node id mismatch keeps the link down")
 TEST_CASE("aux link engine: a refused channel holds the link down with its reason")
 {
     Rig rig(link::Transport::Spi, false);
-    link::ChannelConfig bad = aux_test::motor(0x30, 0x10); // no such pin
+    link::ChannelConfig bad = aux_test::motor(0xFE, 0x10); // no such pin
     REQUIRE(rig.engine.addChannel(bad, 0x2405) == 0);
     REQUIRE(rig.tickUntil([&] { return rig.engine.lastRefusal() != 0U; }));
     Refusal refusal;
@@ -734,10 +734,10 @@ TEST_CASE("aux link engine: another firmware VERSION is a version mismatch")
 
 TEST_CASE("aux link engine: another link version, UNSUPPORTED and a malformed HELLO (scripted aux)")
 {
-    SUBCASE("link version 1")
+    SUBCASE("link version 2")
     {
         ScriptedAux aux([](uint8_t, std::vector<uint8_t> &body) {
-            body = helloBody(1);
+            body = helloBody(2);
             return link::msg::kHelloResponse;
         });
         AuxLinkEngine engine(aux, EngineConfig{0, kMajor, kMinor, kPatch});
@@ -748,7 +748,7 @@ TEST_CASE("aux link engine: another link version, UNSUPPORTED and a malformed HE
         }
         CHECK(engine.versionMismatch());
         CHECK_FALSE(engine.helloValid());
-        CHECK(engine.linkVersion() == 1U);
+        CHECK(engine.linkVersion() == 2U);
         CHECK(engine.state() == LinkState::Down);
     }
     SUBCASE("UNSUPPORTED")
@@ -784,7 +784,7 @@ TEST_CASE("aux link engine: another link version, UNSUPPORTED and a malformed HE
         CHECK_FALSE(engine.versionMismatch());
         CHECK(engine.state() == LinkState::Down);
     }
-    SUBCASE("a good HELLO, no channels: cyclic")
+    SUBCASE("an unknown board, no channels: cyclic diagnostics")
     {
         ScriptedAux aux([](uint8_t, std::vector<uint8_t> &body) {
             body = helloBody();
@@ -794,7 +794,46 @@ TEST_CASE("aux link engine: another link version, UNSUPPORTED and a malformed HE
         engine.setTiming(kPeriodUs, 0);
         tickScripted(engine, aux, 150);
         CHECK(engine.helloValid());
+        CHECK(engine.boardMismatch());
         CHECK(engine.state() == LinkState::Cyclic);
+    }
+}
+
+TEST_CASE("aux link engine: identity mismatch keeps only diagnostic exchanges")
+{
+    for (bool unknown_id : {false, true}) {
+        CAPTURE(unknown_id);
+        Rig rig(link::Transport::Spi);
+        REQUIRE(rig.toCyclic());
+        const auto *expected = rig.board.hardware;
+        auto other = *expected;
+        other.hash ^= 1U;
+        if (unknown_id) {
+            other.id = static_cast<drivelink::hwcaps::BoardId>(0xFEFF);
+        }
+        rig.board.hardware = &other;
+        rig.bootAux(identity(0x1002));
+        REQUIRE(rig.tickUntil([&] { return rig.engine.boardMismatch(); }));
+        REQUIRE(rig.engine.helloValid());
+        const uint32_t good = rig.engine.counters().good_cycles;
+        for (int i = 0; i < 30; ++i) {
+            rig.tick();
+        }
+        CHECK(rig.engine.counters().good_cycles >= good + 20U);
+        CHECK(rig.engine.epoch() == 0U);
+        CHECK(rig.slave->activeEpoch() == 0U);
+        CHECK_FALSE(rig.slave->pendingLayoutSwitch());
+        CHECK(rig.engine.state() == LinkState::Down);
+        rig.engine.setArmed(true);
+        rig.tick();
+        CHECK(rig.engine.takeLinkLost());
+        rig.engine.setArmed(false);
+
+        rig.board.hardware = expected;
+        rig.bootAux(identity(0x1003));
+        REQUIRE(rig.toCyclic());
+        CHECK_FALSE(rig.engine.boardMismatch());
+        CHECK(rig.slave->activeEpoch() != 0U);
     }
 }
 
@@ -823,10 +862,10 @@ TEST_CASE("aux link engine: the timeout floor and TimeoutTooShort")
     engine.setTiming(10'000, 0);
     const uint16_t before = engine.effectiveTimeoutMs();
     adapter.exchange_us = 2000;
-    REQUIRE(engine.addChannel(aux_test::encoder(0x06, 0x07), 1) == 0);
+    REQUIRE(engine.addChannel(aux_test::encoder(0x06, 0x07, 0, 3), 1) == 0);
     CHECK(engine.effectiveTimeoutMs() > before);
     // Channels only before the first exchange.
     REQUIRE(adapter.attach(2));
     engine.startExchange(static_cast<int64_t>(bus.now()));
-    CHECK(engine.addChannel(aux_test::encoder(0x00, 0x01), 2) == -1);
+    CHECK(engine.addChannel(aux_test::encoder(0x00, 0x01, 0, 2), 2) == -1);
 }

@@ -24,9 +24,9 @@ struct PeriodicTaskState {
     void *ctx = nullptr;
     std::atomic<uint32_t> period_us{0};
     std::atomic<int32_t> watchdog_ready{0};
-#if CONFIG_CORE_BENCH_CRASH
     const char *bench_name = nullptr;
     int32_t bench_requested = -2;
+#if CONFIG_CORE_BENCH_CRASH
     int32_t bench_initial = -2;
     int32_t bench_initial_cpu = -2;
     int32_t bench_after_cpu = -2;

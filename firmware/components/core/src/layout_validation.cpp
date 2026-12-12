@@ -4,11 +4,15 @@
 
 #include "core/layout_validation.hpp"
 
+#include <array>
+#include <cassert>
 #include <cstring>
 
 #include "core/instance.hpp"
 #include "core/loop.hpp"
+#include "core/loop_instance.hpp"
 #include "drivelink/hwcaps/board.hpp"
+#include "drivelink/hwcaps/claims.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
 #include "drivelink/protocol/gen/registry.hpp"
 
@@ -35,33 +39,67 @@ Status invalid(Detail detail)
     return Status::fail(Result::InvalidArgument, detail);
 }
 
-/// The pins of entry `e` (each `gpio` param other than kNoGpio): checks them
-/// against the board and the closed pins, each other, and `claimed`. Adds
-/// them to `mine`.
-Status checkPins(const LayoutEntry &e, const ValidationConfig &config, const PinSet &claimed, PinSet &mine)
+/// The validation detail of a checker conflict (D-91).
+Status conflictStatus(drivelink::hwcaps::ConflictKind kind)
 {
-    mine = PinSet{};
-    for (size_t k = 0; k < e.desc->items.size(); ++k) {
-        const defs::ItemDesc &item = e.desc->items[k];
-        if (item.kind != defs::ItemKind::Param || !defs::hasFlag(item, defs::ItemFlag::Gpio)) {
-            continue;
-        }
-        const uint32_t pin = e.values[k];
-        if (pin == defs::kNoGpio) {
-            continue;
-        }
-        // A u8 param: past 0xFE it is kNoGpio above, or out of range.
-        const auto code = static_cast<uint8_t>(pin);
-        if (pin > 0xFFU || !drivelink::hwcaps::isModulePinAllowed(*config.board, code) ||
-            config.closed_pins.contains(code)) {
+    using K = drivelink::hwcaps::ConflictKind;
+    switch (kind) {
+        case K::None: return Status::success();
+        case K::NoSuchPin:
+        case K::PinReserved: return invalid(Detail::GpioNotAllowed);
+        case K::PinConflict: return invalid(Detail::GpioConflict);
+        case K::UnsafeAtReset: return invalid(Detail::PinUnsafeAtReset);
+        case K::InputOnly: return invalid(Detail::PinInputOnly);
+        case K::PinFunction: return invalid(Detail::PinFunction);
+        case K::InvalidUnit: return invalid(Detail::InvalidUnit);
+        case K::UnitPinMismatch: return invalid(Detail::UnitPinMismatch);
+        case K::GroupMismatch: return invalid(Detail::GroupMismatch);
+        case K::ChannelConflict: return invalid(Detail::ChannelConflict);
+        case K::UnitBusy:
+        case K::PoolExhausted: return invalid(Detail::UnitBusy); // explicit units: not expected
+        case K::FrequencyConflict: return invalid(Detail::FrequencyConflict);
+        case K::TooManyClaims: return Status::fail(Result::NoMemory, Detail::Capacity);
+        case K::UnitRequired: return invalid(Detail::UnitRequired);
+    }
+    return invalid(Detail::BadValue);
+}
+
+/// Entry `e`'s pins and units (its type's pin needs, D-96) through the checker,
+/// against the board, the closed pins and the entries committed before it.
+/// On success the claims stay pending in the checker until the entry passes.
+Status checkHardware(const LayoutEntry &e, uint8_t caller, const ValidationConfig &config)
+{
+    namespace hw = drivelink::hwcaps;
+    const auto index = [&](uint16_t id) {
+        return static_cast<size_t>(defs::findItem(*e.desc, id) - e.desc->items.data());
+    };
+    // Pins and units are u8 params: past 0xFF a value names nothing.
+    for (const defs::PinNeed &need : e.desc->pin_needs) {
+        if (e.values[index(need.param_id)] > 0xFFU) {
             return invalid(Detail::GpioNotAllowed);
         }
-        if (mine.contains(code) || claimed.contains(code)) {
-            return invalid(Detail::GpioConflict);
+        for (const uint16_t unit : {need.unit_param_id, need.sub_unit_param_id}) {
+            if (unit != defs::kNoParam && e.values[index(unit)] > 0xFFU) {
+                return invalid(Detail::InvalidUnit);
+            }
         }
-        mine.insert(code);
     }
-    return Status::success();
+    if (e.desc->remote_pin_needs) {
+        for (const defs::PinNeed &need : e.desc->pin_needs) {
+            if (e.values[index(need.param_id)] != hw::kNoPin && need.unit_param_id != defs::kNoParam &&
+                e.values[index(need.unit_param_id)] == hw::kNoUnit) {
+                return invalid(Detail::UnitRequired);
+            }
+        }
+        return Status::success(); // link.aux checks these on its peer's hardware table.
+    }
+    std::array<hw::PinClaimRequest, hw::kMaxPinsPerInstance> claims{};
+    const size_t n = hw::claimsFor(e.desc->pin_needs, e.desc->frequency_param_id,
+                                   [&](uint16_t id) { return e.values[index(id)]; }, claims);
+    if (n != e.desc->pin_needs.size()) {
+        return Status::fail(Result::NoMemory, Detail::Capacity);
+    }
+    return conflictStatus(config.checker->check(hw::InstanceRequest{caller, std::span(claims.data(), n)}).conflict);
 }
 
 Status checkRefs(std::span<const LayoutEntry> entries, size_t i)
@@ -111,10 +149,10 @@ bool reaches(const std::vector<std::vector<size_t>> &edges, size_t from, size_t 
 
 } // namespace
 
-ValidationConfig validationConfig(const CoreConfig &config)
+ValidationConfig validationConfig(const CoreConfig &config, drivelink::hwcaps::LayoutChecker &checker)
 {
     const CoreConfig c = normalizedConfig(config);
-    return ValidationConfig{c.board, c.closed_pins, c.max_instances, c.max_loops, c.link_values};
+    return ValidationConfig{c.board, c.closed_pins, c.max_instances, c.max_loops, c.link_values, &checker};
 }
 
 size_t findEntry(std::span<const LayoutEntry> entries, uint8_t type_id, uint8_t instance)
@@ -175,7 +213,12 @@ std::vector<RefLink> refLinks(std::span<const LayoutEntry> entries, size_t i)
 size_t validateLayout(std::span<const LayoutEntry> entries, const ValidationConfig &config, std::span<Status> out)
 {
     const size_t n = entries.size();
-    PinSet claimed;
+    assert(config.checker != nullptr && n < drivelink::hwcaps::kNoInstance); // an entry index is its checker caller
+    drivelink::hwcaps::CheckOptions opts;
+    opts.extra_reserved_pins = config.closed_pins;
+    opts.enforce_unsafe_at_reset = true; // on every board (D-93)
+    opts.require_explicit_units = true;  // the device never picks a unit (D-87)
+    config.checker->reset(*config.board, opts);
     size_t loops = 0, modules = 0;
 
     // 1. Each entry on its own and against the earlier ones.
@@ -194,6 +237,15 @@ size_t validateLayout(std::span<const LayoutEntry> entries, const ValidationConf
             st = invalid(Detail::BadValue);
         } else if (is_loop) {
             if (e.loop != kNoLoop) { st = invalid(Detail::LoopMismatch); }
+            if (st.ok() && config.board->mcu->cores == 1) {
+                for (size_t k = 0; k < e.desc->items.size(); ++k) {
+                    if (e.desc->items[k].id == defs::loop::kCore &&
+                        e.values[k] == static_cast<uint32_t>(LoopCore::Core1)) {
+                        st = invalid(Detail::LoopCoreUnavailable);
+                        break;
+                    }
+                }
+            }
         } else {
             const size_t owner = findEntry(entries, defs::kLoopTypeId, e.loop);
             if (owner == kNoEntry || !entries[owner].desc || entries[owner].loop != kNoLoop) {
@@ -219,15 +271,14 @@ size_t validateLayout(std::span<const LayoutEntry> entries, const ValidationConf
                 }
             }
         }
-        PinSet mine;
         if (st.ok()) {
-            st = checkPins(e, config, claimed, mine);
+            st = checkHardware(e, static_cast<uint8_t>(i), config);
         }
         if (st.ok()) {
             st = checkRefs(entries, i);
         }
         if (st.ok()) {
-            claimed |= mine;
+            config.checker->commit(); // later entries see its pins and units
         }
         out[i] = st;
     }

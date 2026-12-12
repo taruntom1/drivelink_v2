@@ -56,7 +56,7 @@ constexpr const char *kHelp = R"(drivelink-cli --endpoint tcp://127.0.0.1:8765|s
   config apply FILE [--patch] [--reset-defaults] [--force-device] [--discard-pending]
                     [--allow-safe-mode] [--no-save | --reboot [--wait [--wait-timeout-ms N]]]
   action REF [ARG...] [--blob HEX]
-  save | revert | factory-reset | reboot | exit-safe-mode | link-confirm
+  save | revert | factory-reset | reboot | reboot-to-loader | exit-safe-mode | link-confirm
   arm | disarm | ack-fault
   status [COUNT] | events [COUNT] | diag-info | diag-entries | diag-clear
   groups | sub-config GROUP LOOP DIVIDER [REF...] | cmd-config GROUP LOOP [REF...]
@@ -65,6 +65,7 @@ constexpr const char *kHelp = R"(drivelink-cli --endpoint tcp://127.0.0.1:8765|s
   sub-csv GROUP COUNT | cmd-run GROUP PERIOD_MS COUNT [VALUE...]
   keepalive GROUP PERIOD_MS COUNT
   bench-stall LOOP DURATION_MS (bench-enabled firmware only)
+  task-stats | crash-record
   capture-config LOOP DIVIDER SAMPLES PRE_TRIGGER TRIGGER REF...
     TRIGGER: manual | value_change REF | threshold REF rising|falling VALUE
   capture-arm | capture-trigger | capture-abort | capture-status
@@ -219,6 +220,28 @@ Json run(Client &client, Session &session, const std::vector<std::string> &args,
         if (args.size() == 2) { (void)client.setName(args[1]); }
         return Json{{"name", client.info().name}};
     }
+    if (cmd=="task-stats") {
+        count(0);
+        Json rows = Json::array();
+        for (const auto &row : client.taskStats()) {
+            const auto name = row.kind==protocol::TaskKind::Loop ? "core_loop_"+std::to_string(row.loop)
+                : protocol::kFixedTaskNames[static_cast<uint8_t>(row.kind)];
+            const auto &p=row.placement;
+            rows.push_back({{"name",name},{"free_bytes",row.free_stack},{"requested",p.requested},
+                            {"initial",p.initial},{"initial_cpu",p.initial_cpu},{"effective",p.effective},{"cpu",p.cpu}});
+        }
+        return rows;
+    }
+    if (cmd=="crash-record") {
+        count(0);
+        const auto record=client.crashRecord();
+        Json out={{"reset_reason",record.reset_reason},{"kind",static_cast<uint8_t>(record.kind)}};
+        if (record.kind!=protocol::CrashKind::Reset) {
+            out.update(Json{{"cpu",record.cpu},{"pc",record.pc},{"cause",record.cause},{"address",record.address},
+                            {"task",record.task.data()},{"elf_sha256",hex(record.elf_sha256)}});
+        }
+        return out;
+    }
     if (cmd=="ota-status") { count(0);return toJson(client.otaStatus()); }
     if (cmd=="ota-abort") { count(0);return Json{{"aborted",client.otaAbort().ok}}; }
     if (cmd=="ota-confirm") { count(0);return Json{{"confirmed",client.otaConfirm().ok}}; }
@@ -340,7 +363,8 @@ Json run(Client &client, Session &session, const std::vector<std::string> &args,
         return out;
     }
     const std::map<std::string, uint8_t> ops{{"arm", 2}, {"disarm", 3}, {"ack-fault", 4}, {"save", 5}, {"revert", 6}, {"factory-reset", 7},
-                                             {"exit-safe-mode", 9}, {"bench-crash", 254}};
+                                             {"exit-safe-mode", 9}, {"bench-crash", 254},
+                                             {"reboot-to-loader", static_cast<uint8_t>(protocol::defs::SystemOp::RebootToLoader)}};
     if (auto it = ops.find(cmd); it != ops.end())
     {
         count(0);

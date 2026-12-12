@@ -196,6 +196,7 @@ public:
     const Registry &registry() const { return m_registry; }
     /// The system type's descriptor (type id 0x00).
     const defs::TypeDesc &systemType() const { return *m_config.system_type; }
+    const drivelink::hwcaps::Board &board() const { return *m_config.board; }
 
     /// Running layout instances, loops included (system excluded).
     size_t instanceCount() const;
@@ -215,6 +216,7 @@ public:
 
     /// The loop task's least free stack, in bytes (0 natively or when stopped).
     uint32_t loopStackHighWater(uint8_t id) const;
+    drivelink::protocol::TaskPlacement loopPlacement(uint8_t id) const;
 
 private:
     std::array<char, drivelink::protocol::kDeviceNameBytes + 1> m_name{};
@@ -249,6 +251,9 @@ private:
     TestgenService m_testgen;
     OtaService m_ota;
     SourceService m_sources;
+    /// The layout checker's workspace (D-88, about 2.3 KB), allocated here so no
+    /// task stack holds it; boot and the config task use it in turn.
+    std::unique_ptr<drivelink::hwcaps::LayoutChecker> m_checker;
     PendingLayout m_pending;
     LinkService m_link;
     core_os::OneShotTimer m_crash_clear;

@@ -12,6 +12,11 @@
 #include "core/layout_validation.hpp"
 #include "core/wiring_order.hpp"
 #include "core_test_modules.hpp"
+#include "drivelink/protocol/gen/type_actuator_aux_pwm_dir.hpp"
+#include "drivelink/protocol/gen/type_actuator_pwm_dir.hpp"
+#include "drivelink/protocol/gen/type_actuator_servo_pwm.hpp"
+#include "drivelink/protocol/gen/type_feedback_quadrature.hpp"
+#include "drivelink/protocol/gen/type_link_aux.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
 
@@ -368,7 +373,10 @@ TEST_CASE("Layout validation and wiring order, directly")
         {&lp::kDesc, defs::kLoopTypeId, 0, core::kNoLoop, "control", loop_values},
     };
     std::vector<core::Status> st(4);
-    CHECK(core::validateLayout(entries, {&test_board::kBoard, {}, 16}, st) == 0);
+    drivelink::hwcaps::LayoutChecker checker;
+    core::ValidationConfig limits{&test_board::kBoard, {}, 16};
+    limits.checker = &checker;
+    CHECK(core::validateLayout(entries, limits, st) == 0);
     const std::vector<bool> all{true, true, true, false};
     CHECK(core::creationOrder(entries, all) == std::vector<size_t>{0, 2, 1});
     CHECK(core::tickOrder(entries, all) == std::vector<size_t>{2, 1, 0});
@@ -379,8 +387,143 @@ TEST_CASE("Layout validation and wiring order, directly")
     // An unknown type in the middle: the entry wired to it misses a dependency.
     std::vector<core::LayoutEntry> broken = entries;
     broken[2].desc = nullptr;
-    CHECK(core::validateLayout(broken, {&test_board::kBoard, {}, 16}, st) == 2);
+    CHECK(core::validateLayout(broken, limits, st) == 2);
     CHECK(st[2].detail == Detail::UnknownType);
     CHECK(st[1].detail == Detail::BadRef); // its target is of no known category
     CHECK(st[0].ok());
+}
+
+namespace {
+
+namespace hw = drivelink::hwcaps;
+namespace pd = drivelink::protocol::defs;
+namespace pwm = pd::actuator_pwm_dir;
+namespace quad = pd::feedback_quadrature;
+namespace srv = pd::actuator_servo_pwm;
+
+/// One module entry of a validation case: its type and stored params.
+struct HwSpec {
+    const pd::TypeDesc *desc;
+    uint8_t type_id;
+    std::vector<core::ParamPair> pairs;
+};
+
+HwSpec motor(uint32_t pwm_pin, uint32_t dir_pin, uint32_t unit)
+{
+    return {&pwm::kDesc, pwm::kTypeId, {{pwm::kPwmPin, pwm_pin}, {pwm::kDirPin, dir_pin}, {pwm::kUnit, unit}}};
+}
+
+HwSpec encoder(uint32_t a, uint32_t b, uint32_t unit)
+{
+    return {&quad::kDesc, quad::kTypeId, {{quad::kPinA, a}, {quad::kPinB, b}, {quad::kUnit, unit}}};
+}
+
+HwSpec servo(uint32_t pin, uint32_t unit, uint32_t timer, uint32_t hz)
+{
+    return {&srv::kDesc, srv::kTypeId, {{srv::kPwmPin, pin}, {srv::kUnit, unit}, {srv::kLedcTimer, timer}, {srv::kPwmFreqHz, hz}}};
+}
+
+/// The details of `specs` (instance i each, in a real-time loop 0) validated on `board`.
+std::vector<Detail> detailsOn(const hw::Board &board, const std::vector<HwSpec> &specs, const hw::PinSet &closed = {})
+{
+    std::vector<std::vector<uint32_t>> values(specs.size() + 1U);
+    std::vector<std::string> labels(specs.size() + 1U);
+    std::vector<core::LayoutEntry> entries;
+    values[0].resize(lp::kDesc.items.size());
+    const std::array<core::ParamPair, 1> realtime{{{lp::kRealtime, 1}}};
+    core::persist::applyPairs(lp::kDesc, realtime, values[0].data());
+    entries.push_back({&lp::kDesc, pd::kLoopTypeId, 0, core::kNoLoop, "loop", values[0].data()});
+    for (size_t i = 0; i < specs.size(); ++i) {
+        values[i + 1U].resize(specs[i].desc->items.size());
+        core::persist::applyPairs(*specs[i].desc, specs[i].pairs, values[i + 1U].data());
+        labels[i + 1U] = "m" + std::to_string(i);
+        entries.push_back({specs[i].desc, specs[i].type_id, static_cast<uint8_t>(i), 0, labels[i + 1U].c_str(),
+                           values[i + 1U].data()});
+    }
+    hw::LayoutChecker checker;
+    core::ValidationConfig limits{&board, closed, 16};
+    limits.checker = &checker;
+    std::vector<core::Status> st(entries.size());
+    (void)core::validateLayout(entries, limits, st);
+    std::vector<Detail> out;
+    for (size_t i = 1; i < st.size(); ++i) {
+        out.push_back(st[i].ok() ? Detail::None : st[i].detail);
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("Layout validation: the checker refuses pins and units on the S3 (D-87, D-91, D-93)")
+{
+    const hw::Board &s3 = hw::kBoardEsp32s3Devkit;
+    using V = std::vector<Detail>;
+    CHECK(detailsOn(s3, {motor(4, 5, 0), encoder(6, 7, 0), servo(8, 0, 0, 50)}) == V{Detail::None, Detail::None, Detail::None});
+
+    // Units are named, never picked.
+    CHECK(detailsOn(s3, {{&pwm::kDesc, pwm::kTypeId, {{pwm::kPwmPin, 4}, {pwm::kDirPin, 5}}}}) == V{Detail::UnitRequired});
+    CHECK(detailsOn(s3, {servo(8, 0, pd::kNoUnit, 50)}) == V{Detail::UnitRequired});
+    CHECK(detailsOn(s3, {motor(4, 5, 6)}) == V{Detail::InvalidUnit}); // MCPWM 0..5
+    CHECK(detailsOn(s3, {servo(8, 0, 4, 50)}) == V{Detail::InvalidUnit}); // LEDC timers 0..3
+    CHECK(detailsOn(s3, {motor(4, 5, 2), motor(8, 9, 2)}) == V{Detail::None, Detail::UnitBusy});
+    CHECK(detailsOn(s3, {servo(8, 0, 0, 50), servo(9, 1, 0, 100)}) == V{Detail::None, Detail::FrequencyConflict});
+    CHECK(detailsOn(s3, {servo(8, 0, 0, 50), servo(9, 1, 0, 50)}) == V{Detail::None, Detail::None});
+
+    // Strap pins refuse outputs and take inputs.
+    CHECK(detailsOn(s3, {motor(0, 5, 0)}) == V{Detail::PinUnsafeAtReset});
+    CHECK(detailsOn(s3, {motor(4, 45, 0)}) == V{Detail::PinUnsafeAtReset});
+    CHECK(detailsOn(s3, {motor(3, 5, 0)}) == V{Detail::PinUnsafeAtReset});
+    CHECK(detailsOn(s3, {motor(46, 5, 0)}) == V{Detail::PinUnsafeAtReset});
+    CHECK(detailsOn(s3, {encoder(0, 3, 0)}) == V{Detail::None});
+
+    // Pins the board or the link close, and pins taken twice.
+    CHECK(detailsOn(s3, {motor(19, 5, 0)}) == V{Detail::GpioNotAllowed});
+    CHECK(detailsOn(s3, {motor(4, 43, 0)}) == V{Detail::GpioNotAllowed});
+    hw::PinSet closed;
+    closed.insert(17);
+    CHECK(detailsOn(s3, {motor(16, 17, 0)}, closed) == V{Detail::GpioNotAllowed});
+    CHECK(detailsOn(s3, {motor(4, 5, 0), encoder(4, 7, 0)}) == V{Detail::None, Detail::GpioConflict});
+    CHECK(detailsOn(s3, {motor(4, 4, 0)}) == V{Detail::GpioConflict});
+    // A failed entry claims nothing.
+    CHECK(detailsOn(s3, {motor(4, 5, 9), motor(4, 5, 0)}) == V{Detail::InvalidUnit, Detail::None});
+
+    // An input-only pin takes no output.
+    constexpr std::array<hw::PinOverlay, 1> kInputOnly{{{5U, hw::pin_flag::kInputOnly, "IN"}}};
+    const hw::Board in_only{hw::BoardId::Unknown, "in", &hw::kMcuEsp32s3, hw::LinkTransport::None, hw::kNoPin,
+                            hw::kNoPin, hw::kNoPin, 0U, kInputOnly};
+    CHECK(detailsOn(in_only, {motor(4, 5, 0)}) == V{Detail::PinInputOnly});
+    CHECK(detailsOn(in_only, {encoder(5, 6, 0)}) == V{Detail::None});
+}
+
+TEST_CASE("Layout validation: aux pins and units do not claim the main board's resources")
+{
+    namespace remote = pd::actuator_aux_pwm_dir;
+    namespace node = pd::link_aux;
+    const auto &s3 = hw::kBoardEsp32s3Devkit;
+    const HwSpec link{&node::kDesc, node::kTypeId, {}};
+    const auto remoteMotor = [](uint8_t instance, uint8_t unit) {
+        return HwSpec{&remote::kDesc, remote::kTypeId,
+                      {{remote::kNode, pd::wiringRef(node::kTypeId, instance)},
+                       {remote::kPwmPin, 4}, {remote::kDirPin, 5}, {remote::kUnit, unit}}};
+    };
+    using V = std::vector<Detail>;
+    CHECK(detailsOn(s3, {link, link, motor(4, 5, 0), remoteMotor(0, 0), remoteMotor(1, 0)}) ==
+          V{Detail::None, Detail::None, Detail::None, Detail::None, Detail::None});
+    CHECK(detailsOn(s3, {link, remoteMotor(0, pd::kNoUnit)}) == V{Detail::None, Detail::UnitRequired});
+}
+
+TEST_CASE("Layout validation: the checker refuses fixed-AF pins and units on the WeAct (D-91)")
+{
+    const hw::Board &weact = hw::kBoardWeactMiniStm32h723;
+    using V = std::vector<Detail>;
+    const uint32_t pa8 = hw::stm32Pin('A', 8), pe9 = hw::stm32Pin('E', 9), pb0 = hw::stm32Pin('B', 0);
+    const uint32_t pa6 = hw::stm32Pin('A', 6), pa7 = hw::stm32Pin('A', 7), pd10 = hw::stm32Pin('D', 10);
+    CHECK(detailsOn(weact, {motor(pa8, pb0, 1), encoder(pa6, pa7, 3)}) == V{Detail::None, Detail::None});
+    CHECK(detailsOn(weact, {motor(pa8, pb0, 2)}) == V{Detail::UnitPinMismatch});       // PA8 is TIM1 only
+    CHECK(detailsOn(weact, {motor(pd10, pb0, 1)}) == V{Detail::PinFunction});          // no timer on PD10
+    CHECK(detailsOn(weact, {encoder(pa8, pe9, 1)}) == V{Detail::GroupMismatch});       // both TIM1_CH1
+    CHECK(detailsOn(weact, {motor(pa8, pb0, 1), motor(pe9, pd10, 1)}) == V{Detail::None, Detail::ChannelConflict});
+    CHECK(detailsOn(weact, {servo(pa8, 1, 0, 50)}) == V{Detail::InvalidUnit});        // no LEDC timers
+    CHECK(detailsOn(weact, {servo(pa8, 1, pd::kNoUnit, 50)}) == V{Detail::None});
+    CHECK(detailsOn(weact, {motor(hw::stm32Pin('A', 15), pb0, 2)}) == V{Detail::PinUnsafeAtReset});
 }

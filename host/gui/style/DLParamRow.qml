@@ -17,6 +17,7 @@ Item {
     property string unit
     property string description
     property string valueText
+    property string pinName
     property string pendingText
     property bool isPending: false
     property bool unsaved: false
@@ -124,7 +125,7 @@ Item {
                 objectName: "paramField"
                 anchors.fill: parent
                 visible: row.editor === "number" || row.editor === "gpio"
-                unit: row.editor === "gpio" ? "" : row.unit
+                unit: row.editor === "gpio" ? row.pinName : row.unit
                 placeholderText: row.editor === "gpio" ? qsTr("No pin") : ""
                 status: row.locked ? DLNumberField.Locked
                       : row.editState === "rejected" || row.editState === "uncertain" ? DLNumberField.Rejected

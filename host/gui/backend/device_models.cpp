@@ -32,6 +32,8 @@ QString refusalText(uint8_t result,uint8_t detail) {
     case D::RebootPending: return tr("A reboot is pending; reboot the device first");
     case D::LinkTrialActive: return tr("The serial link settings are on trial; confirm them or wait until they revert");
     case D::NoLinkTrial: return tr("There is no link trial to confirm");
+    case D::LoopCoreUnavailable: return tr("This board does not have a second core");
+    case D::UartSettingsUnavailable: return tr("UART settings are unavailable on this link");
     case D::NotEnoughMemory: return tr("The device has not enough memory for this");
     case D::WrongState: return tr("The device is in the wrong state for this");
     case D::OtaActive: return tr("A firmware update is in progress");
@@ -45,6 +47,16 @@ QString refusalText(uint8_t result,uint8_t detail) {
     case D::BadLabel: return tr("Labels are 1 to 16 bytes without control characters");
     case D::GpioConflict: return tr("The pin is already used by another instance");
     case D::GpioNotAllowed: return tr("This pin cannot be used on this device");
+    case D::PinUnsafeAtReset: return tr("This pin is a strapping or debug pin; it cannot be an output");
+    case D::PinInputOnly: return tr("This pin is input-only; it cannot be an output");
+    case D::PinFunction: return tr("This pin cannot serve that function on this device");
+    case D::UnitRequired: return tr("Name the hardware unit for these pins");
+    case D::InvalidUnit: return tr("This device has no such hardware unit");
+    case D::UnitPinMismatch: return tr("The pin is not wired to that hardware unit");
+    case D::GroupMismatch: return tr("These pins must be on one hardware unit");
+    case D::ChannelConflict: return tr("Another pin already uses that channel of the unit");
+    case D::UnitBusy: return tr("Another instance already uses that hardware unit");
+    case D::FrequencyConflict: return tr("That timer already runs at another frequency");
     case D::BadRef: return tr("The target does not exist or has the wrong type");
     case D::WiringCycle: return tr("This would make a wiring cycle within the loop");
     case D::Referenced: return tr("Something still refers to it; rewire, move or remove that first");

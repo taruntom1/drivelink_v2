@@ -16,7 +16,7 @@ namespace drivelink::protocol::defs::actuator_aux_servo_pwm {
 /// Module type id of actuator.aux_servo_pwm.
 inline constexpr uint8_t kTypeId = 0x26;
 
-/// param pwm_pin: The aux's servo output pin, as the aux numbers it (the pin list in its HELLO). 255 is unset. The aux checks it at CONFIGURE (ConfigRejected).
+/// param pwm_pin: The aux's servo output pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO.
 inline constexpr uint16_t kPwmPin = 0x0001;
 /// param pwm_freq_hz: Pulse refresh frequency on the aux.
 inline constexpr uint16_t kPwmFreqHz = 0x0002;
@@ -44,6 +44,10 @@ inline constexpr uint16_t kTrim = 0x000C;
 inline constexpr uint16_t kMaxSpeed = 0x000D;
 /// param node: The link.aux node of the aux that drives the servo. Required.
 inline constexpr uint16_t kNode = 0x000E;
+/// param unit
+inline constexpr uint16_t kUnit = 0x000F;
+/// param ledc_timer
+inline constexpr uint16_t kLedcTimer = 0x0010;
 /// signal target_position: Clamped target position after soft limits (0.0 when inactive/waiting).
 inline constexpr uint16_t kTargetPosition = 0x0100;
 /// signal applied_position: Position currently being output after slew limiting (0.0 when stopped).
@@ -66,9 +70,12 @@ inline constexpr std::array<EnumValue, 2> kValues000A{{
     {"stop_pwm", 0},
     {"hold_park", 1},
 }};
+inline constexpr std::array<PinNeed, 1> kPinNeeds{{
+    {0x0001U, PinFunction::ServoPwm, 0U, 0x000FU, 0x0010U}, // pwm_pin
+}};
 } // namespace detail
 
-inline constexpr std::array<ItemDesc, 22> kItems{{
+inline constexpr std::array<ItemDesc, 24> kItems{{
     ItemDesc{
         .id = 0x0001,
         .kind = ItemKind::Param,
@@ -76,7 +83,7 @@ inline constexpr std::array<ItemDesc, 22> kItems{{
         .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist),
         .name = "pwm_pin",
         .unit = "",
-        .description = "The aux's servo output pin, as the aux numbers it (the pin list in its HELLO). 255 is unset. The aux checks it at CONFIGURE (ConfigRejected).",
+        .description = "The aux's servo output pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO.",
         .min_bits = 0x00000000,
         .max_bits = 0x00000000,
         .default_bits = 0x000000FF,
@@ -350,6 +357,46 @@ inline constexpr std::array<ItemDesc, 22> kItems{{
         .blob = BlobDir::None,
     },
     ItemDesc{
+        .id = 0x000F,
+        .kind = ItemKind::Param,
+        .type = ValueType::U8,
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "unit",
+        .unit = "",
+        .description = "",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
+    ItemDesc{
+        .id = 0x0010,
+        .kind = ItemKind::Param,
+        .type = ValueType::U8,
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "ledc_timer",
+        .unit = "",
+        .description = "",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
+    ItemDesc{
         .id = 0x0100,
         .kind = ItemKind::Signal,
         .type = ValueType::F32,
@@ -517,6 +564,9 @@ inline constexpr TypeDesc kDesc{
     .loops = loopMask(LoopClass::Realtime, LoopClass::NonRealtime),
     .items = kItems,
     .emergency_stop = true,
+    .pin_needs = detail::kPinNeeds,
+    .frequency_param_id = 0x0002U,
+    .remote_pin_needs = true,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of actuator.aux_servo_pwm share an id");

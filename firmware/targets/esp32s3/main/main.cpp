@@ -26,6 +26,7 @@
 #include "core/registry.hpp"
 #include "core_os/boot_info.hpp"
 #include "core_os/clock.hpp"
+#include "core_os/crash_capture.hpp"
 #include "core_os/kv_store.hpp"
 #include "core_os/bench_affinity.hpp"
 #include "diag_log.hpp"
@@ -231,6 +232,7 @@ void guardLinkTrial(const core::Core *core, bool trial)
 
 extern "C" void app_main(void)
 {
+    core_os::initializeCrashCapture();
     // First, so that anything below can report.
     diag::init();
 

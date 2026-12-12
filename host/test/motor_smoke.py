@@ -8,8 +8,9 @@ only. Two forms:
   --no-motor     bare bench board, nothing attached: the modules start on real
                  pins, the hardware force follows arm, disarm and the watchdog,
                  the duty cap holds and the count stays still. --pool-check
-                 also proves the MCPWM operator and PCNT unit limits, with a
-                 PWM frequency per motor. --freq-check arms and drives six
+                 also proves the MCPWM and PCNT unit limits (units 0..5 and
+                 0..3, refused at SET past them or when taken), with a PWM
+                 frequency per motor. --freq-check arms and drives six
                  actuators, each at its own PWM frequency.
   (default)      a real motor and encoder. First-run procedure, every time:
                  wheels off the ground, a current-limited supply, a low duty
@@ -46,6 +47,8 @@ import time
 from bench import Device, is_vdev, preflight, preserve_layout
 
 PID, MOCK_ACT, MOCK_FB, PWM_DIR, QUAD = 0x20, 112, 113, 0x21, 0x22
+PWM_DIR_UNIT, QUAD_UNIT = 6, 9  # the MCPWM and PCNT unit params (D-87)
+RESULT_INVALID_ARGUMENT, DETAIL_INVALID_UNIT, DETAIL_UNIT_BUSY = 1, 68, 72
 MOCK_MOTOR_LAYOUT = ((MOCK_ACT, 'motor_smoke'), (MOCK_FB, 'encoder_smoke'), (PID, 'pid_smoke'))
 REAL_MOTOR_LAYOUT = ((PWM_DIR, 'motor_real'), (QUAD, 'encoder_real'), (PID, 'pid_real'))
 MOTOR_RESTORED = 'PASS motor smoke restored original layout and settings'
@@ -271,6 +274,7 @@ def setup_real(cli, a, created):
     pid = f'{PID}:{controller}'
     flag = lambda value: 'true' if value else 'false'  # noqa: E731
     cli('set', f'{PWM_DIR}:{motor}:1={a.pwm_pin}', f'{PWM_DIR}:{motor}:2={a.dir_pin}',
+        f'{PWM_DIR}:{motor}:{PWM_DIR_UNIT}=0', f'{QUAD}:{encoder}:{QUAD_UNIT}=0',
         f'{PWM_DIR}:{motor}:3={flag(a.invert_motor)}', f'{PWM_DIR}:{motor}:4={a.duty_cap}',
         f'{QUAD}:{encoder}:1={a.enc_a}', f'{QUAD}:{encoder}:2={a.enc_b}',
         f'{QUAD}:{encoder}:3={flag(not a.no_pullup)}', f'{QUAD}:{encoder}:4={a.cpr}',
@@ -385,33 +389,39 @@ def run_motor(cli, io, a, pid, bounded):
 
 
 def pool_check(cli, a, *, pins=POOL_PINS):
-    """A 5th encoder and a 7th actuator fail start, and ARM is refused for it.
+    """Encoders on PCNT units 0..3 and actuators on MCPWM units 0..5 start; a unit past
+    those and a taken unit are refused at SET, before any start (D-87).
 
     The real modules of the main run are removed by then, so every pool pin
     is free (7 actuators need 14 of them).
     """
     assert len(pins) >= 14 and len(set(pins)) == len(pins), pins
-    for type_, count, label, first_param in ((QUAD, 5, 'enc', 1), (PWM_DIR, 7, 'act', 1)):
+    for type_, count, label, unit_param in ((QUAD, 5, 'enc', QUAD_UNIT), (PWM_DIR, 7, 'act', PWM_DIR_UNIT)):
         info, snapshot = preflight(cli)
         snapshot.temporary = [(type_, f'{label}{n}') for n in range(count)]
         with preserve_layout(cli, info, snapshot, message=MOTOR_RESTORED):
-            free = iter(pins)
-            for n, (_, name) in enumerate(snapshot.temporary):
-                instance = cli('add', type_, name, 0)['instance']
-                cli('set', f'{type_}:{instance}:{first_param}={next(free)}', f'{type_}:{instance}:{first_param + 1}={next(free)}')
+            instances = [cli('add', type_, name, 0)['instance'] for _, name in snapshot.temporary]
+
+            def assign(n, unit, **kw):
+                refs = [f'{type_}:{instances[n]}:1={pins[2 * n]}', f'{type_}:{instances[n]}:2={pins[2 * n + 1]}',
+                        f'{type_}:{instances[n]}:{unit_param}={unit}']
                 if type_ == PWM_DIR:
-                    cli('set', f'{type_}:{instance}:5={PWM_FREQS[n % len(PWM_FREQS)]}')
+                    refs.append(f'{type_}:{instances[n]}:5={PWM_FREQS[n % len(PWM_FREQS)]}')
+                return cli('set', *refs, **kw)
+
+            for n in range(count - 1):
+                assign(n, n)
+            for unit, detail in ((count - 1, DETAIL_INVALID_UNIT), (0, DETAIL_UNIT_BUSY)):
+                refused = assign(count - 1, unit, code=5)
+                assert (refused.get('result'), refused.get('detail')) == (RESULT_INVALID_ARGUMENT, detail), refused
+            cli('remove', type_, instances[-1])
             cli.reboot()
             states = [x['state'] for x in cli('instances') if x['type'] == type_]
-            assert sorted(states) == [0] * (count - 1) + [1], (type_, states)
-            # An empty command group satisfies the group condition, so the
-            # refusal can only be the failed start (Fault/StartFailed).
-            cli('cmd-config', 0, 0)
-            refused = cli('arm', code=5)
-            assert refused['result'] == 9 and refused['detail'] == 32, refused
-            print(f'PASS pool limit: instance {count} of type {type_:#x} failed start and ARM was refused (StartFailed)')
+            assert states == [0] * (count - 1), (type_, states)
+            print(f'PASS pool limit: {count - 1} instances of type {type_:#x} on units 0..{count - 2} started; '
+                  f'unit {count - 1} and a taken unit were refused at SET')
             if a.stack_wait:
-                time.sleep(a.stack_wait)  # the start-failure path is the deepest boot on main's stack
+                time.sleep(a.stack_wait)  # a full pool is the deepest boot on main's stack
 
 
 def freq_check(cli, a, trace):
@@ -432,13 +442,14 @@ def freq_check(cli, a, trace):
         free = iter(pin for pin in POOL_PINS if pin not in (a.enc_a, a.enc_b))
         encoder = cli('add', QUAD, encoder_label, 0)['instance']
         created.append((QUAD, encoder))
-        cli('set', f'{QUAD}:{encoder}:1={a.enc_a}', f'{QUAD}:{encoder}:2={a.enc_b}')
+        cli('set', f'{QUAD}:{encoder}:1={a.enc_a}', f'{QUAD}:{encoder}:2={a.enc_b}', f'{QUAD}:{encoder}:{QUAD_UNIT}=0')
         motors, pids = [], []
-        for name, freq in zip(actuator_labels, PWM_FREQS, strict=True):
+        for unit, (name, freq) in enumerate(zip(actuator_labels, PWM_FREQS, strict=True)):
             motors.append(cli('add', PWM_DIR, name, 0)['instance'])
             created.append((PWM_DIR, motors[-1]))
             m = f'{PWM_DIR}:{motors[-1]}'
-            cli('set', f'{m}:1={next(free)}', f'{m}:2={next(free)}', f'{m}:4={a.duty_cap}', f'{m}:5={freq}')
+            cli('set', f'{m}:1={next(free)}', f'{m}:2={next(free)}', f'{m}:{PWM_DIR_UNIT}={unit}',
+                f'{m}:4={a.duty_cap}', f'{m}:5={freq}')
         for name, motor in zip(controller_labels, motors, strict=True):
             pids.append(cli('add', PID, name, 0)['instance'])
             created.append((PID, pids[-1]))

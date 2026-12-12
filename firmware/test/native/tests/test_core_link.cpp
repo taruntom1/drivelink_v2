@@ -24,6 +24,7 @@
 #include "core_test_modules.hpp"
 #include "drivelink/protocol/gen/diag_codes.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
+#include "drivelink/protocol/gen/type_loop.hpp"
 #include "drivelink/protocol/link.hpp"
 
 using namespace testmod;
@@ -61,7 +62,8 @@ struct Device {
     }
 
     /// Reset and boot; `fail_uart` links fail to open, in order.
-    core::Core &boot(int fail_uart = 0)
+    core::Core &boot(int fail_uart = 0,
+                     const drivelink::hwcaps::Board &board = drivelink::hwcaps::kBoardEsp32s3Devkit)
     {
         core.reset();
         const uint32_t crashes = core_os::loadCrashCount();
@@ -69,12 +71,13 @@ struct Device {
         reset(); // a power-on; put the reset cause back
         core_os::storeCrashCount(crashes);
         native::setResetWasCrash(crash);
-        core::BootPlan plan = core::prepareBoot(store, drivelink::hwcaps::kBoardEsp32s3Devkit);
+        core::BootPlan plan = core::prepareBoot(store, board);
         for (; fail_uart > 0; --fail_uart) {
             CHECK(core::fallBackLink(plan.link, -5));
         }
         link = plan.link;
-        core::CoreConfig cfg; // the S3 devkit board
+        core::CoreConfig cfg;
+        cfg.board = &board;
         core::BringUp up = core::bringUp(std::move(plan), cfg, kTypes);
         REQUIRE(up.status.ok());
         core = std::move(up.core);
@@ -147,6 +150,34 @@ bool is(const core::Status &st, Result result, Detail detail)
 }
 
 } // namespace
+
+TEST_CASE("USB board leaves UART pins free and refuses UART settings before staging")
+{
+    namespace hw = drivelink::hwcaps;
+    namespace lp = drivelink::protocol::defs::loop;
+    Device d;
+    d.boot(0, hw::kBoardWeactMiniStm32h723);
+    CHECK_FALSE(d.core->linkChangePending());
+    CHECK(d.core->confirmLink(0).detail == Detail::UartSettingsUnavailable);
+    const auto link = d.set({{sys::kLimitsLoops, 3}, {sys::kLinkTxPin, 42}});
+    CHECK(link.detail == Detail::UartSettingsUnavailable);
+    CHECK(link.index == 1);
+    CHECK_FALSE(d.core->pendingReboot());
+
+    const core::Ref placement{lp::kTypeId, kCtl, lp::kCore};
+    uint32_t actual = UINT32_MAX;
+    REQUIRE(d.core->params().get({&placement, 1}, {&actual, 1}).ok());
+    CHECK(actual == 0);
+    const core::SetEntry unavailable{placement, 1};
+    CHECK(d.core->params().set({&unavailable, 1}, {&actual, 1}).detail == Detail::LoopCoreUnavailable);
+
+    uint8_t instance = 255;
+    REQUIRE(d.core->addInstance(act::kTypeId, kCtl, "pwm", instance).accepted());
+    CHECK(d.setPin(instance, act::kPin, 43).accepted());
+    CHECK(d.setPin(instance, act::kPin, 44).accepted());
+    CHECK(d.core->save().ok());
+    CHECK(d.records().state == linkstore::TrialState::None);
+}
 
 TEST_CASE("Link: the factory link runs, and nothing is written until a change is saved")
 {
@@ -723,7 +754,7 @@ TEST_CASE("Link: GET_INFO reports the trial, LINK_CONFIRM ends it, with an exact
         const size_t n = call({1, 1});
         REQUIRE(n > 10);
         REQUIRE(out[4] == 0);
-        drivelink::protocol::wire::Reader r(out.data() + n - 4U, 4);
+        drivelink::protocol::wire::Reader r(out.data() + n - 13U, 4);
         return r.readU32Le();
     };
     CHECK(trialMs() == 0);

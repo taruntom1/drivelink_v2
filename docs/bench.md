@@ -174,8 +174,8 @@ the run folders referenced by the hardware log. The report holds every attempt
 and points to pytest output, JUnit XML, stack captures, and bounded CLI
 transcripts. The run's summary line and drafted log row count the tests that
 passed only after a rerun; such a run still exits 0.
-The stack floor is more than 1,024 free bytes. After collecting comparable
-normal and bench COM4 captures, commit both maps in the HIL stack baseline
+The stack floor is more than 1,024 free bytes. The normal and guarded S3 builds
+report stack marks through `task-stats` on the DriveLink connection. Commit both maps in the HIL stack baseline
 with their run IDs in the hardware log. An empty map allows baseline
 collection and still applies the absolute floor. A seeded map additionally
 allows a decrease of up to 256 bytes.
@@ -297,7 +297,7 @@ python -m unittest discover -s host/test -p 'test_aux*bench.py'
 | Cases | Procedure and evidence |
 |---|---|
 | `steady` | Both buses. Let the counters accumulate 10,000 clean exchanges after START. |
-| `hello`, `reset`, `reject` | Both buses. Start with the active bus isolated for `hello` and `reject`. Retain matching HELLO and diagnostic device tick captures, arguments and record-rate evidence. |
+| `hello`, `reset`, `reject` | Both buses. Start with the active bus isolated for `hello` and `reject`. Retain HELLO's board ID and table hash, the explicit unit assignments, and the diagnostic tick captures and arguments. |
 | `servo`, `watchdog` | Both buses. Use a digital pad probe for unloaded 50 Hz outputs. Record command pulses and the fallback after DISARM and watchdog in both servo modes. On SPI, verify PWM and enable stay off until explicit re-arm and a fresh command. |
 | `link-loss`, `request-cut` | Both buses. Hold the stimulus while verifying the fault and interlock. For SPI request interruption, leave CS, SCLK and MISO connected. |
 | `sda-held`, `scl-held`, `i2c-abort` | Record held-line masks, diagnostic counts and cyclic recovery. For the missing-response trial, hold the aux in reset and save its abort, clear and reopen counts. |
@@ -400,9 +400,11 @@ bench commands.
 ## Pins for real modules
 
 Actuator PWM 4 / DIR 5, encoder 6 / 7 (nothing attached; pull-ups keep the count
-at 0). `motor_smoke.py`'s pool and frequency checks use 1, 2, 10–18, 21, 39–42 and 47. Avoid
-the strapping pins 0, 3, 45, 46, the example IMU's I2C 8/9, and 38/48 (RGB LED
-on some boards).
+at 0). `motor_smoke.py`'s pool and frequency checks use 1, 2, 10–18, 21, 39–42 and 47. Each
+module names its unit (MCPWM, PCNT and LEDC from 0; the smokes set them). Avoid
+the strapping pins 0, 3, 45, 46, which layout validation refuses as outputs
+(`PinUnsafeAtReset`; an encoder may use them), the example IMU's I2C 8/9, and
+38/48 (RGB LED on some boards).
 
 ## Stack rule
 

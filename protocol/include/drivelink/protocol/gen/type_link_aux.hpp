@@ -50,6 +50,10 @@ inline constexpr uint16_t kProgram = 0x010A;
 inline constexpr uint16_t kResetCount = 0x010B;
 /// signal last_refusal: The last refusal from the aux: kind << 8 | reason. Kind 1 REJECTED (reason 1 malformed, 2 wrong state), 2 a CONFIGURE channel result (the first channel not Ok), 3 a START result, 4 UNSUPPORTED; 0 none.
 inline constexpr uint16_t kLastRefusal = 0x010C;
+/// signal board_id: The board ID from the last valid HELLO.
+inline constexpr uint16_t kBoardId = 0x010D;
+/// signal hwcaps_hash: The board table CRC-32 from the last valid HELLO.
+inline constexpr uint16_t kHwcapsHash = 0x010E;
 
 namespace detail {
 inline constexpr std::array<EnumValue, 6> kValues0100{{
@@ -75,9 +79,12 @@ inline constexpr std::array<EnumValue, 3> kValues010A{{
     {"bootloader", 1},
     {"unknown", 255},
 }};
+inline constexpr std::array<PinNeed, 1> kPinNeeds{{
+    {0x0003U, PinFunction::GpioOpenDrain, 0U, kNoParam, kNoParam}, // nrst
+}};
 } // namespace detail
 
-inline constexpr std::array<ItemDesc, 17> kItems{{
+inline constexpr std::array<ItemDesc, 19> kItems{{
     ItemDesc{
         .id = 0x0001,
         .kind = ItemKind::Param,
@@ -418,6 +425,46 @@ inline constexpr std::array<ItemDesc, 17> kItems{{
         .results = {},
         .blob = BlobDir::None,
     },
+    ItemDesc{
+        .id = 0x010D,
+        .kind = ItemKind::Signal,
+        .type = ValueType::U16,
+        .flags = flagBits(),
+        .name = "board_id",
+        .unit = "",
+        .description = "The board ID from the last valid HELLO.",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x00000000,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
+    ItemDesc{
+        .id = 0x010E,
+        .kind = ItemKind::Signal,
+        .type = ValueType::U32,
+        .flags = flagBits(),
+        .name = "hwcaps_hash",
+        .unit = "",
+        .description = "The board table CRC-32 from the last valid HELLO.",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x00000000,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
 }};
 
 inline constexpr TypeDesc kDesc{
@@ -426,6 +473,7 @@ inline constexpr TypeDesc kDesc{
     .loops = loopMask(LoopClass::Realtime, LoopClass::NonRealtime),
     .items = kItems,
     .emergency_stop = false,
+    .pin_needs = detail::kPinNeeds,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of link.aux share an id");

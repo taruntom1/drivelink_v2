@@ -46,7 +46,7 @@ D_CAPACITY, D_AGENT_VERSION, D_BAD_TOKEN, D_UNKNOWN_DEVICE, D_DEVICE_OFFLINE, D_
 D_UNSUPPORTED = 9
 # Message types (docs/protocol/registry.md).
 T_CORE_COMMAND, T_CORE_RESPONSE, T_AGENT_COMMAND, T_AGENT_RESPONSE, T_STATUS, T_SUB0 = 0x01, 0x41, 0x30, 0x70, 0x80, 0x81
-AGENT_VERSION = 3
+AGENT_VERSION = 4
 KIND_OTHER, KIND_GUI, KIND_CLI, KIND_ROS = 0, 1, 2, 3   # AgentClientKind
 T_DISARM, T_DIAG_EVENT, T_AGENT_EVENT = 0x03, 0xC0, 0xF0
 D_UNKNOWN_REF, D_WRONG_STATE = 1, 46
@@ -1227,6 +1227,8 @@ def scenario_G_history_on_connect(ctx):
             expect(at == len(frame), 'History chunk length', at=at, length=len(frame))
         kinds_seen = {k for k, _ in entries}
         expect({H_ONLINE, H_LEASE, H_ARM} <= kinds_seen, 'History has Online, Lease and Arm entries', kinds=sorted(kinds_seen))
+        expect(any(k == H_ONLINE and b == bytes([len(BASE_ID) // 2]) + bytes.fromhex(BASE_ID) for k, b in entries),
+               'Online history carries the length-prefixed device ID')
         arms = [(b[0], b[1]) for k, b in entries if k == H_ARM]
         expect(any(s == ARM_ARMED for s, _ in arms) and arms[-1][0] == ARM_DISARMED, 'Arm entries show arm then disarm',
                arms=arms[-6:])
@@ -1561,9 +1563,10 @@ def scenario_S_aux_layout(ctx):
         pid = run('add', cascade, 'aux_pid', 0)['instance']
         items = {item['name']: item['id'] for item in run('items', cascade)}
         prefix = f'{cascade}:{pid}'
-        pins = dict(node=(link << 8) | node, pwm_pin=1, dir_pin=2, pin_a=3, pin_b=4)
+        pins = dict(node=(link << 8) | node, pwm_pin=1, dir_pin=2, pin_a=3, pin_b=4, motor_unit=0, encoder_unit=0)
         run('set', f'{link}:{node}:1={(bus_sim << 8) | bus}', f'{servo}:{arm}:14={(link << 8) | node}',
-            f'{servo}:{arm}:1=5', *(f'{prefix}:{items[name]}={value}' for name, value in pins.items()))
+            f'{servo}:{arm}:1=5', f'{servo}:{arm}:15=0', f'{servo}:{arm}:16=0',
+            *(f'{prefix}:{items[name]}={value}' for name, value in pins.items()))
         run('save')
         run('reboot')
         # The node raises LinkDown at start and clears it once the link is

@@ -19,6 +19,7 @@
 #include "core_os/mutex.hpp"
 #include "core_os/native_diag.hpp"
 #include "core_os/periodic_task.hpp"
+#include "core_os/system_diagnostics.hpp"
 #include "core_os/realtime.hpp"
 #include "diag_table.hpp"
 #include "diag_observer.hpp"
@@ -251,6 +252,12 @@ uint32_t PeriodicTask::stackHighWaterMark() const
 {
     return 0U;
 }
+
+drivelink::protocol::TaskPlacement PeriodicTask::placement() const { return {}; }
+
+size_t fixedTaskStats(std::span<drivelink::protocol::TaskStats>) { return 0; }
+
+drivelink::protocol::CrashRecord lastCrashRecord() { return {}; }
 
 // -- diag sink -----------------------------------------------------------------
 

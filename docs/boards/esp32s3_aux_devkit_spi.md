@@ -74,5 +74,6 @@ Flags:
 - `unsafe_at_reset`: pulled or driven at reset, before firmware runs.
 - `input_only`: the pin can't drive an output.
 
-Today only `reserved` and `link_only` refuse a pin. The other flags inform
-the device checker, which joins layout validation in M4b1.
+`reserved` and `link_only` refuse a pin for a module. `unsafe_at_reset` and
+`input_only` refuse it as an output (D-93); `board_used` and `strap` are for
+information.

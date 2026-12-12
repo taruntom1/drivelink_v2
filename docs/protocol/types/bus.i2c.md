@@ -4,13 +4,13 @@
 
 Type id `0x41`. Loops: non_realtime.
 
-ESP32-S3 I2C master for aux links. Each node claims one 7-bit address.
+I2C master for aux links. Each node claims one 7-bit address.
 
 ## Params
 
 | Id | Name | Type | Unit | Range | Default | Flags | Description |
 |---|---|---|---|---|---|---|---|
-| 0x0001 | `port` | u8 |  | 0 .. 1 | 0 | reboot_required, persist |  |
+| 0x0001 | `unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit | The I2C unit serving sda and scl, numbered as the board's MCU table names it. |
 | 0x0002 | `sda` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio |  |
 | 0x0003 | `scl` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio |  |
 | 0x0004 | `boot0` | u8 |  |  | 0xFF (no pin) | reboot_required, persist, gpio | Optional shared BOOT0 output, held low. |
@@ -19,11 +19,11 @@ ESP32-S3 I2C master for aux links. Each node claims one 7-bit address.
 
 ## Pin needs
 
-What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
-Pins of one group share one peripheral unit.
+What layout validation checks on the board (the descriptor's `pin_needs`, off the wire).
+Pins of one group share one peripheral unit, which the unit param names.
 
-| Param | Function | Group |
-|---|---|---|
-| `sda` | `i2c_sda` | bus |
-| `scl` | `i2c_scl` | bus |
-| `boot0` | `gpio_out` |  |
+| Param | Function | Group | Unit param |
+|---|---|---|---|
+| `sda` | `i2c_sda` | bus | `unit` |
+| `scl` | `i2c_scl` | bus | `unit` |
+| `boot0` | `gpio_out` |  |  |

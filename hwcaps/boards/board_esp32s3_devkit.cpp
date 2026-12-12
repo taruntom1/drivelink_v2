@@ -44,6 +44,25 @@ constexpr bool overlaysStrictlySorted() noexcept
 }
 static_assert(overlaysStrictlySorted(), "board overlay codes must be unique and sorted ascending");
 
+constexpr std::array<DefaultParam, 4> kDefaultParams0{ {
+    {0x0001U, 1000U}, // rate_hz
+    {0x0002U, 1U}, // realtime
+    {0x0003U, 1U}, // core
+    {0x0004U, 20U}, // priority
+} };
+
+constexpr std::array<DefaultParam, 4> kDefaultParams1{ {
+    {0x0001U, 100U}, // rate_hz
+    {0x0002U, 0U}, // realtime
+    {0x0003U, 0U}, // core
+    {0x0004U, 10U}, // priority
+} };
+
+constexpr std::array<DefaultInstance, 2> kDefaultLayout{ {
+    {0x05U, 0U, kNoLoop, "control", kDefaultParams0}, // loop
+    {0x05U, 1U, kNoLoop, "sensor", kDefaultParams1}, // loop
+} };
+
 } // namespace
 
 const Board kBoardEsp32s3Devkit{
@@ -54,10 +73,11 @@ const Board kBoardEsp32s3Devkit{
     0x2BU,
     0x2CU,
     kNoPin,
-    0x9F4473C8U,
+    kBoardEsp32s3DevkitHash,
     kOverlays,
     true,
     std::span<const ExternalFlash>{},
+    kDefaultLayout,
 };
 
 } // namespace drivelink::hwcaps

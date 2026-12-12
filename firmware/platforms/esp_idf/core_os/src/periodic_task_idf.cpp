@@ -71,9 +71,9 @@ Err PeriodicTask::start(const char *name, uint32_t stack_bytes, uint8_t priority
     m_state.ctx = ctx;
     m_state.period_us.store(period_us, std::memory_order_relaxed);
     m_state.watchdog_ready.store(0);
-#if CONFIG_CORE_BENCH_CRASH
     m_state.bench_name = name;
     m_state.bench_requested = core;
+#if CONFIG_CORE_BENCH_CRASH
     m_state.bench_after.store(-2);
 #endif
 
@@ -194,6 +194,28 @@ uint32_t PeriodicTask::periodUs() const
 uint32_t PeriodicTask::stackHighWaterMark() const
 {
     return m_state.task.stackHighWaterMark();
+}
+
+drivelink::protocol::TaskPlacement PeriodicTask::placement() const
+{
+    drivelink::protocol::TaskPlacement out;
+    if (!m_state.task.isRunning()) { return out; }
+    out.requested = static_cast<int8_t>(m_state.bench_requested);
+#if CONFIG_CORE_BENCH_CRASH
+    const auto after = m_state.bench_after.load(std::memory_order_acquire);
+    if (after != drivelink::protocol::kUnknownPlacement) {
+        out.initial = static_cast<int8_t>(m_state.bench_initial);
+        out.initial_cpu = static_cast<int8_t>(m_state.bench_initial_cpu);
+        out.effective = static_cast<int8_t>(after);
+        out.cpu = static_cast<int8_t>(m_state.bench_after_cpu);
+        return out;
+    }
+#endif
+    if (const auto handle = xTaskGetHandle(m_state.bench_name); handle) {
+        const auto affinity = xTaskGetCoreID(handle);
+        out.effective = affinity == tskNO_AFFINITY ? kNoAffinity : static_cast<int8_t>(affinity);
+    }
+    return out;
 }
 
 bool enterRealtime(bool) noexcept { return false; }

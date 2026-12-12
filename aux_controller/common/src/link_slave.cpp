@@ -393,7 +393,7 @@ void LinkSlave::handleHello()
     h.fw_minor = m_identity.fw_minor;
     h.fw_patch = m_identity.fw_patch;
     h.build_id = m_identity.build_id;
-    h.mcu = m_identity.mcu;
+    h.mcu = static_cast<link::McuKind>(m_board.hardware->mcu->kind);
     h.unique_id_len = m_identity.unique_id_len <= link::kMaxUniqueIdBytes
                           ? m_identity.unique_id_len
                           : static_cast<uint8_t>(link::kMaxUniqueIdBytes);
@@ -405,10 +405,8 @@ void LinkSlave::handleHello()
     h.max_channels = m_board.max_channels;
     h.max_command_bytes = m_identity.max_command_bytes;
     h.max_state_bytes = m_identity.max_state_bytes;
-    h.pin_count = static_cast<uint8_t>(m_board.pins.size());
-    for (size_t i = 0; i < m_board.pins.size(); ++i) {
-        h.pins[i] = m_board.pins[i];
-    }
+    h.board_id = static_cast<uint16_t>(m_board.hardware->id);
+    h.hwcaps_hash = m_board.hardware->hash;
 
     const size_t n = link::encodeHello(h, m_resp_buf.data(), m_resp_buf.size());
     if (n > 0U) {
@@ -437,7 +435,7 @@ void LinkSlave::handleConfigure(const uint8_t *body, size_t len)
         sendRejected(link::msg::kConfigureRequest, link::RejectReason::WrongState);
         return;
     }
-    link::ConfigureResponse resp = checkConfigure(m_board, m_scratch_configure, m_scratch_plan);
+    link::ConfigureResponse resp = checkConfigure(m_board, m_scratch_configure, m_scratch_plan, m_checker);
     checkFrameLimits(m_scratch_configure, frameLimitsOf(m_identity), resp);
     if (resp.accepted()) {
         m_staged_plan = m_scratch_plan;

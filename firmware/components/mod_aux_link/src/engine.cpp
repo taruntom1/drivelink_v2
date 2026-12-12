@@ -1,3 +1,6 @@
+#include "drivelink/aux_common/channel_claims.hpp"
+#include "drivelink/hwcaps/gen/boards.hpp"
+
 #include "mod_aux_link/engine.hpp"
 
 #include "core_os/atomics.hpp"
@@ -316,18 +319,19 @@ void AuxLinkEngine::poll(int64_t now_us)
             restartSession();
         }
         break;
+    case Phase::Diagnostics:
     case Phase::Running:
         if (now_us - m_last_good_us > static_cast<int64_t>(m_effective_ms) * 1000) {
             // No good reply for the effective timeout: the aux's watchdog has
             // tripped by now.
             lostWhileArmed();
             restartSession();
-        } else if (!m_armed && m_configure.count > 0U && m_good_since_switch &&
+        } else if (m_phase == Phase::Running && !m_armed && m_configure.count > 0U && m_good_since_switch &&
                    m_configure.timeout_ms != m_effective_ms && m_awaiting == 0U && !m_mailbox.sending()) {
             // A new effective timeout reaches the aux only by a new
             // CONFIGURE, which runs only while disarmed.
             sendConfigure();
-        } else if (m_good_since_switch) {
+        } else if (m_phase == Phase::Running && m_good_since_switch) {
             serviceControlRequests(now_us);
         }
         break;
@@ -744,10 +748,39 @@ void AuxLinkEngine::handleHello(const uint8_t *body, size_t len, int64_t now_us)
         return;
     }
     m_version_mismatch = false;
+    namespace hw = drivelink::hwcaps;
+    namespace ac = drivelink::aux_common;
+    const auto id = static_cast<hw::BoardId>(m_hello.board_id);
+    const auto *board = hw::findBoard(id);
+#ifndef ESP_PLATFORM
+    if (const auto *simulated = m_bus.simulatedBoard(); simulated != nullptr && simulated->id == id) {
+        board = simulated;
+    }
+#endif
+    const auto transport = m_transport == link::Transport::Spi ? hw::LinkTransport::SpiSlave
+                                                               : hw::LinkTransport::I2cSlave;
+    m_board_mismatch = board == nullptr || board->mcu == nullptr || board->hash != m_hello.hwcaps_hash ||
+                       board->link_transport != transport || m_hello.transport != m_transport ||
+                       static_cast<uint8_t>(board->mcu->kind) != static_cast<uint8_t>(m_hello.mcu);
+    if (m_board_mismatch) {
+        m_phase = Phase::Diagnostics;
+        m_last_good_us = now_us;
+        return;
+    }
     if (m_configure.count == 0U) {
         // Nothing to configure: run on the empty image.
         enterRunning(now_us);
         return;
+    }
+    m_checker.reset(*board, {.require_explicit_units = true});
+    for (uint8_t i = 0; i < m_configure.count; ++i) {
+        const auto claims = ac::claimsForChannel(m_configure.channels[i]);
+        m_results[i] = ac::checkChannel(m_checker, i, claims);
+        if (m_results[i] != link::ConfigResult::Ok) {
+            refused({refusal::kChannel, static_cast<uint8_t>(m_results[i]), m_owners[i]}, now_us);
+            return;
+        }
+        m_checker.commit();
     }
     if (m_armed) {
         m_phase = Phase::AwaitDisarm; // CONFIGURE only while disarmed
@@ -981,6 +1014,8 @@ LinkState AuxLinkEngine::state() const
     case Phase::NewSession:
     case Phase::Hold:
         return LinkState::Down;
+    case Phase::Diagnostics:
+        return m_configure.count == 0U ? LinkState::Cyclic : LinkState::Down;
     case Phase::Hello:
         return LinkState::Hello;
     case Phase::Running:

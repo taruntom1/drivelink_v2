@@ -20,6 +20,7 @@ class SourceService;
 class CaptureService;
 class TestgenService;
 
+/// The loops of every main board's default layout (hwcaps board YAML, D-89).
 inline constexpr uint8_t kFactoryControlLoop = 0;
 inline constexpr uint8_t kFactorySensorLoop = 1;
 inline constexpr size_t kMaxLoops = 8;

@@ -20,6 +20,15 @@ void checkReply(const Reply &reply,uint8_t operation) {
             Reader r(reply.body.data(),reply.body.size());const auto offset=r.readU32Le();if (!r.done()) { malformed(); }
             throw DeviceError("OTA offset/data rejected; expected offset "+std::to_string(offset),reply.result,reply.detail,kFamily,operation);
         }
+        if (reply.detail==static_cast<uint8_t>(p::defs::Detail::OtaBackend)) {
+            Reader reader(reply.body.data(),reply.body.size());
+            const auto category=reader.readU8();
+            const auto raw=reader.readI32Le();
+            const auto stage=reader.readU8();
+            if (!reader.done() || !category || category>9 || !stage || stage>8 || !raw) { malformed(); }
+            throw DeviceError("OTA backend failed at stage "+std::to_string(stage)+" (category "+
+                              std::to_string(category)+", error "+std::to_string(raw)+")",reply.result,reply.detail,kFamily,operation);
+        }
         empty(reply);throw DeviceError("OTA operation refused",reply.result,reply.detail,kFamily,operation);
     }
     if (reply.detail) { malformed(); }
@@ -40,11 +49,11 @@ Bytes readOtaImage(const std::string &path) {
     const std::u8string utf8(path.begin(), path.end());
     std::ifstream f(std::filesystem::path(utf8),std::ios::binary|std::ios::ate);
     if (!f) { throw Error(ErrorKind::Usage,"cannot open OTA image"); }
-    const auto size=f.tellg();if (size<=0 || size>p::kOtaSlotBytes) { throw Error(ErrorKind::Usage,"OTA image does not fit the 4 MiB slot"); }
+    const auto size=f.tellg();if (size<=0 || size>UINT32_MAX) { throw Error(ErrorKind::Usage,"OTA image size is out of range"); }
     Bytes bytes(static_cast<size_t>(size));f.seekg(0);
     if (!f.read(reinterpret_cast<char *>(bytes.data()),size)) { throw Error(ErrorKind::Usage,"cannot read OTA image"); }
-    p::Sha256Digest identity;
-    if (!p::otaImageIdentity(bytes,identity)) { throw Error(ErrorKind::Usage,"expected a complete unsigned ESP32-S3 application .bin"); }
+    p::AppDescriptor desc;
+    if (!p::otaImageDescriptor(bytes,desc)) { throw Error(ErrorKind::Usage,"invalid DriveLink application image"); }
     return bytes;
 }
 OtaStatus Client::otaStatus() try
@@ -53,15 +62,16 @@ OtaStatus Client::otaStatus() try
     Reader r(reply.body.data(),reply.body.size());
     const auto state=r.readU8(),running=r.readU8(),selected=r.readU8(),pending=r.readU8();
     const auto size=r.readU32Le(),offset=r.readU32Le(),capacity=r.readU32Le();
-    const auto chunk=r.readU16Le();const auto window=r.readU8();const auto error=r.readU32Le();const auto stage=r.readU8();
+    const auto chunk=r.readU16Le();const auto window=r.readU8();const auto category=r.readU8();
+    const auto error=r.readI32Le();const auto stage=r.readU8();
     p::Sha256Digest digest{},elf{};for (auto &b:digest) { b=r.readU8(); }for (auto &b:elf) { b=r.readU8(); }
-    if (!r.done() || state>3 || running>1 || selected>1 || pending>1 || size>p::kOtaSlotBytes ||
-        offset>size || capacity>p::kOtaSlotBytes || (!capacity && state!=3) || !chunk || chunk>p::kOtaChunkBytes ||
+    if (!r.done() || state>3 || running>1 || selected>1 || pending>1 ||
+        offset>size || (!capacity && state!=3) || !chunk || chunk>p::kOtaChunkBytes ||
         chunk+10U>m_session.maxPayload() ||
-        !window || window>p::kOtaWindow || stage>8 || (state==3 && (!stage || !error)) ||
-        (state!=3 && (stage || error))) { malformed(); }
+        !window || window>p::kOtaWindow || category>9 || stage>8 || (state==3 && (!stage || !category || !error)) ||
+        (state!=3 && (stage || category || error))) { malformed(); }
     return {state,running,selected,bool(pending),size,offset,capacity,chunk,window,
-            static_cast<int32_t>(error),stage,digest,elf};
+            error,stage,digest,elf,static_cast<p::defs::ErrorCategory>(category)};
 } catch(Error &e) { contextualize(e,9,6,false);throw; }
 uint32_t Client::otaBegin(uint32_t size,const p::Sha256Digest &digest) try
 {
@@ -81,8 +91,14 @@ OperationResult Client::otaAbort() try
 OperationResult Client::otaConfirm() try
 { const auto r=m_session.request(kFamily,op(p::defs::OtaOp::Confirm));checkReply(r,5);empty(r);return {}; } catch(Error &e) { contextualize(e,9,5,true);throw; }
 OtaStatus Client::otaUpload(std::span<const uint8_t> image,uint8_t window,const std::function<bool(const OtaProgress &)> &progress) {
-    p::Sha256Digest identity;
-    if (!window || window>p::kOtaWindow || !p::otaImageIdentity(image,identity)) { throw Error(ErrorKind::Usage,"invalid OTA image/window"); }
+    p::AppDescriptor desc;
+    if (!window || window>p::kOtaWindow || image.size()>UINT32_MAX || !p::otaImageDescriptor(image,desc)) {
+        throw Error(ErrorKind::Usage,"invalid OTA image/window");
+    }
+    const auto device=info();
+    if (desc.mcu_kind!=device.platform.mcu_kind || desc.board_id!=device.platform.board_id) {
+        throw Error(ErrorKind::Usage,"OTA image targets a different MCU or board");
+    }
     const auto digest=p::sha256(image);const auto size=static_cast<uint32_t>(image.size());
     auto status=otaStatus();
     if (status.pending_confirm==true || (status.state!=0 && status.state!=1)) {

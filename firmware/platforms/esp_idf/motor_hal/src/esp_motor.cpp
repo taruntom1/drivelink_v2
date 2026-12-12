@@ -18,12 +18,13 @@ struct Motor::Impl {
     bool valid;
 };
 
-Motor::Motor(gpio_num_t pwm_gpio, gpio_num_t dir_gpio, uint32_t pwm_freq_hz)
-    : Motor(pwm_gpio, dir_gpio, pwm_freq_hz, Options{})
+Motor::Motor(uint8_t unit, gpio_num_t pwm_gpio, gpio_num_t dir_gpio, uint32_t pwm_freq_hz)
+    : Motor(unit, pwm_gpio, dir_gpio, pwm_freq_hz, Options{})
 {
 }
 
-Motor::Motor(gpio_num_t pwm_gpio, gpio_num_t dir_gpio, uint32_t pwm_freq_hz, const Options &options)
+Motor::Motor(uint8_t unit, gpio_num_t pwm_gpio, gpio_num_t dir_gpio, uint32_t pwm_freq_hz,
+             const Options &options)
     : m_impl(new Impl{})
 {
     m_impl->dir_gpio = dir_gpio;
@@ -54,11 +55,11 @@ Motor::Motor(gpio_num_t pwm_gpio, gpio_num_t dir_gpio, uint32_t pwm_freq_hz, con
     gpio_set_level(dir_gpio, 0);
 
     // Allocate MCPWM channel
-    ret = detail::McpwmPool::allocate(static_cast<int>(pwm_gpio), pwm_freq_hz, m_impl->channel,
+    ret = detail::McpwmPool::allocate(unit, static_cast<int>(pwm_gpio), pwm_freq_hz, m_impl->channel,
                                       options.start_forced);
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to allocate MCPWM channel for GPIO %d: %s",
-                 pwm_gpio, esp_err_to_name(ret));
+        ESP_LOGE(TAG, "Failed to allocate MCPWM unit %u for GPIO %d: %s",
+                 static_cast<unsigned>(unit), pwm_gpio, esp_err_to_name(ret));
         gpio_reset_pin(dir_gpio); // leave the object consistent: release DIR
         m_impl->init_error = ret;
         return;

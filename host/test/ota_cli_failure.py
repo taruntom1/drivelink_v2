@@ -10,7 +10,7 @@ import time
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'firmware/test/uart_comm'))
-from protocol import UartCommProto, encode_frame, CORE_PROTOCOL_VERSION
+from protocol import UartCommProto, encode_frame, CORE_PROTOCOL_VERSION, DIAG_PROTOCOL_VERSION
 
 
 def check(cli_path, endpoint, image, mismatch=False, hold_commit=False, boot_reconnect=False):
@@ -51,14 +51,14 @@ def check(cli_path, endpoint, image, mismatch=False, hold_commit=False, boot_rec
                     if incoming and boot_reconnect and not seen['boot_injected'] and seen['reboot'] and kind == 0x41 and body[2:4] == bytes((1, 1)):
                         # UART can deliver Boot while reconnect GET_INFO is in
                         # flight. Restart only readiness reads, never REBOOT.
-                        boot = struct.pack('<BHBBQBBBB', 3, 0, 4, 0, 0, 0, 2, 0, 0)
+                        boot = struct.pack('<BHBBQBBBB', DIAG_PROTOCOL_VERSION, 0, 4, 0, 0, 0, 2, 0, 0)
                         with client_write:
                             destination.sendall(encode_frame(0xc0, boot) + encode_frame(kind, body))
                         seen['boot_injected'] = True
                         continue
                     if incoming and kind == 0x41 and len(body) >= 6 and body[2] == 9 and body[4:6] == bytes((0, 0)):
-                        if mismatch and body[3] == 6 and len(body) == 94 and body[9] == 1:
-                            body = bytearray(body); body[62] ^= 1; seen['mismatch'] = True
+                        if mismatch and body[3] == 6 and len(body) == 95 and body[9] == 1:
+                            body = bytearray(body); body[-32] ^= 1; seen['mismatch'] = True
                         elif not mismatch and not hold_commit and body[3] in (1, 2, 3, 5) and body[3] not in dropped:
                             dropped.add(body[3]); continue
                     if incoming:

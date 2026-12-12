@@ -92,9 +92,9 @@ uint32_t LinkSettings::rate() const
     return drivelink::protocol::linkBaudRate(baud);
 }
 
-PinSet LinkSettings::pins() const
+drivelink::hwcaps::PinSet LinkSettings::pins() const
 {
-    PinSet set;
+    drivelink::hwcaps::PinSet set;
     set.insert(tx_pin);
     set.insert(rx_pin);
     return set;
@@ -165,6 +165,7 @@ Records load(core_os::KvStore &store, const drivelink::hwcaps::Board &board)
 {
     Records records;
     records.confirmed = factoryLink();
+    if (!drivelink::hwcaps::usesUartLink(board)) { return records; }
     for (size_t slot = 0; slot < 2U; ++slot) {
         uint32_t gen = 0;
         LinkSettings link;

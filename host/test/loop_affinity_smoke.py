@@ -1,38 +1,44 @@
 """Loop placement workflow on vdev or a bare board; restores a clean loops-only layout.
 
---console COM4 checks stack marks; --bench additionally requires the bench-only
-initial/effective affinity observations. The console is closed before cleanup
-reboots. No motors, pins, IMU, or factory reset are used.
+--stacks checks stack marks over the DriveLink connection. --bench also checks
+the guarded initial and effective affinity observations. No motors, pins, IMU,
+or factory reset are used.
 """
 import argparse
 import json
 from pathlib import Path
-import re
 import time
 
-from bench import Device, capture as capture_console, preflight, preserve_layout, stacks
+from bench import Device, preflight, preserve_layout, stacks
 
 
-def observe_console(port, seconds, expected, bench, *, path=None):
-    text = capture_console(port, seconds=seconds, path=path)
-    free = stacks.parse(text)
+def observe_tasks(cli, seconds, expected, bench):
+    free = {}
+    observations = {}
+    deadline = time.monotonic() + seconds
+    while True:
+        for row in cli('task-stats'):
+            name, available = row['name'], row['free_bytes']
+            free[name] = min(free.get(name, available), available)
+            if bench and row['initial'] != -2:
+                observations[name] = [row[key] for key in ('requested', 'initial', 'initial_cpu', 'effective', 'cpu')]
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(1, remaining))
     names = {'main', 'uart_rx', 'uart_tx', 'diag', 'esp_timer', 'core_cfg'} | set(expected)
     stacks.require_free(free, names)
-    observations = {}
     if bench:
-        pattern = (r'Bench affinity: (\S+) requested=(-?\d+) initial=(-?\d+) '
-                   r'initial_cpu=(-?\d+) after=(-?\d+) after_cpu=(-?\d+)')
-        observations = {name: list(map(int, values)) for name, *values in re.findall(pattern, text)}
-        assert expected.keys() <= observations.keys(), ('missing affinity observations', observations, text)
+        assert expected.keys() <= observations.keys(), ('missing affinity observations', observations)
         for name, requested in expected.items():
             request, initial, initial_cpu, after, after_cpu = observations[name]
             assert request == initial == requested, (name, observations[name])
             assert initial_cpu in (0, 1) and after in (0, 1) and after_cpu == after
             assert requested == -1 or after == requested, (name, observations[name])
-    return {'stacks': free, 'affinities': observations, 'console': text}
+    return {'stacks': free, 'affinities': observations}
 
 
-def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=None, *, console_log=None):
+def run(cli_path, endpoint, check_stacks=False, stack_seconds=35, bench=False, report=None):
     cli = Device(cli_path, endpoint)
     info, snapshot = preflight(cli)
     assert cli('status')['arm_state'] == 0, 'requires a disarmed device'
@@ -49,10 +55,6 @@ def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=
     snapshot.refs.extend(core_refs)
     snapshot.values.extend(original_cores)
     snapshot.pending_refs = core_refs
-    stack_ref = '0:0:34'
-    if console_log is not None:
-        snapshot.refs.append(stack_ref)
-        snapshot.values.extend(cli('get', stack_ref)['typed_values'])
     placement = ((True, 'aff_rt', 112, 'aff_motor'), (False, 'aff_bg', 114, 'aff_imu'))
     snapshot.temporary = [entry for _, loop, module, label in placement for entry in ((5, loop), (module, label))]
     evidence = {'original_cores': original_cores}
@@ -100,14 +102,11 @@ def run(cli_path, endpoint, console=None, stack_seconds=35, bench=False, report=
         # SAVE/reboot the final selection a second time to prove persistence.
         cli.reboot()
         assert cli('get', *(f'5:{loop}:3' for loop in loops))['typed_values'] == [2, 2]
-        if console:
+        if check_stacks:
             expected = {f"core_loop_{loop['id']}": (-1 if value == 2 else value)
                         for loop, value in zip(info['loops'], original_cores)}
             expected.update({f'core_loop_{loop}': -1 for loop in loops})
-            if console_log is not None:
-                cli('set', f'{stack_ref}=5')
-            # The console closes before preserve_layout reconnects for cleanup.
-            evidence.update(observe_console(console, stack_seconds, expected, bench, path=console_log))
+            evidence.update(observe_tasks(cli, stack_seconds, expected, bench))
         print('PASS loop placement enum discovery, new default, choices, invalid values, pending edits, ticking and persistence', flush=True)
         print('Loop stats (ticks, overruns, last/max us):', evidence['loop_stats'], flush=True)
     evidence['pass'] = True
@@ -119,10 +118,10 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--cli', required=True)
     ap.add_argument('--endpoint', required=True)
-    ap.add_argument('--console')
+    ap.add_argument('--stacks', action='store_true')
     ap.add_argument('--bench', action='store_true')
     ap.add_argument('--stack-seconds', type=float, default=35)
     ap.add_argument('--report')
     args = ap.parse_args()
-    assert not args.bench or args.console, '--bench requires --console'
-    run(args.cli, args.endpoint, args.console, args.stack_seconds, args.bench, args.report)
+    assert not args.bench or args.stacks, '--bench requires --stacks'
+    run(args.cli, args.endpoint, args.stacks, args.stack_seconds, args.bench, args.report)

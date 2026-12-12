@@ -19,14 +19,14 @@ constexpr uint32_t kStartStageDriver = 2;
 /// The local type's hardware: GPIO pins on the PCNT backend.
 std::unique_ptr<hw::QuadratureCounter> openLocal(core::InstanceContext &ctx, QuadratureHw &hw) {
     const bool bound = ctx.bindParam(d::kPinA, &hw.pin_a) && ctx.bindParam(d::kPinB, &hw.pin_b) &&
-        ctx.bindParam(d::kPullup, &hw.pullup) && ctx.bindParam(d::kGlitchNs, &hw.glitch_ns);
+        ctx.bindParam(d::kPullup, &hw.pullup) && ctx.bindParam(d::kGlitchNs, &hw.glitch_ns) && ctx.bindParam(d::kUnit, &hw.unit);
     if (!bound) { return nullptr; }
-    if (hw.pin_a == defs::kNoGpio || hw.pin_b == defs::kNoGpio) {
+    if (hw.pin_a == defs::kNoGpio || hw.pin_b == defs::kNoGpio || hw.unit == defs::kNoUnit) {
         ctx.fail(kStartStagePins, -1);
         return nullptr;
     }
     core_os::Err err = core_os::kOk;
-    auto counter = hw::openQuadrature(hw.pin_a, hw.pin_b, hw.pullup, hw.glitch_ns, err);
+    auto counter = hw::openQuadrature(hw.unit, hw.pin_a, hw.pin_b, hw.pullup, hw.glitch_ns, err);
     if (!counter) { ctx.fail(kStartStageDriver, err != core_os::kOk ? err : -1); }
     return counter;
 }

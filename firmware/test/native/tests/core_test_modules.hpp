@@ -25,6 +25,7 @@
 #include "core/instance.hpp"
 #include "core/module_type.hpp"
 #include "core/persistence.hpp"
+#include "drivelink/hwcaps/gen/mcus.hpp"
 #include "core_os/kv_store.hpp"
 #include "core_os/native_boot.hpp"
 #include "core_os/native_diag.hpp"
@@ -378,7 +379,8 @@ inline constexpr std::array<hw::PinDesc, 49> kPins = [] {
     }
     return pins;
 }();
-inline constexpr hw::Mcu kMcu{hw::McuKind::Unknown, "TEST", 2U, 0U, 0U, true, 0U, kPins, {}};
+/// Two cores and the S3's peripheral pools, so units check as on the S3.
+inline const hw::Mcu kMcu{hw::McuKind::Unknown, "TEST", 2U, 0U, 0U, true, 0U, kPins, hw::kMcuEsp32s3.pools};
 inline constexpr std::array<hw::PinOverlay, 10> kOverlays = [] {
     std::array<hw::PinOverlay, 10> ovs{};
     ovs[0] = {13U, hw::pin_flag::kReserved, "TEST"};
@@ -388,7 +390,7 @@ inline constexpr std::array<hw::PinOverlay, 10> kOverlays = [] {
     return ovs;
 }();
 inline const hw::Board kBoard{hw::BoardId::Unknown, "test", &kMcu, hw::LinkTransport::Uart, 43U, 44U, hw::kNoPin,
-                              0U, kOverlays};
+                              0U, kOverlays, true, {}, hw::kBoardEsp32s3Devkit.default_layout};
 } // namespace test_board
 
 /// Limits fixed by the test: the `limits.*` settings do not size this core.

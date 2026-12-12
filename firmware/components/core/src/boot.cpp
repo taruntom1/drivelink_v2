@@ -68,8 +68,10 @@ CoreConfig bootConfig(const BootPlan &plan, const CoreConfig &base)
     CoreConfig config = withSystemSettings(base, runningSystemValues(plan, *base.system_type));
     config.saved_entries = plan.config.instances.size();
     // Besides the running link's pins, the ones a later boot may come up on.
-    config.closed_pins |= plan.link.records.confirmed.pins();
-    config.closed_pins |= plan.link.next().pins();
+    if (drivelink::hwcaps::usesUartLink(*base.board)) {
+        config.closed_pins |= plan.link.records.confirmed.pins();
+        config.closed_pins |= plan.link.next().pins();
+    }
     return config;
 }
 

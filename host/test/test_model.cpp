@@ -75,10 +75,11 @@ struct ModelPeer
             body.push_back(current == Mode::Version ? 99 : p::core_wire::kVersion);
             string(body, "test"); string(body, std::to_string(revision.load()));
             u32(body, 0x12345678); u32(body, 4096); u16(body, cap);
-            body.insert(body.end(), {0, 8, 0, 2, 0x44, 0x4c, 0, 0, 1});
+            body.insert(body.end(), {0, 8, 0, 6, 2, 0x44, 0x4c, 0, 0, 1});
             const auto name=std::to_string(revision.load());body.push_back(static_cast<uint8_t>(name.size()));
             body.insert(body.end(),name.begin(),name.end()); // safe mode, no running loops
             u32(body, 0); // no link trial
+            body.insert(body.end(), {1, 2, 1, 0}); u32(body, 123); body.push_back(1);
         }
         else if (family == 3)
         {
@@ -178,13 +179,13 @@ struct ModelPeer
                         w.appendU8(p::core_wire::kVersion);w.appendU8(0);w.appendU16Le(1);w.appendU64Le(100);
                         w.appendU8(1);w.appendU8(12);w.appendU8(0);w.appendU8(1);w.appendU8(2);w.appendU8(0);w.appendU8(0);
                     } else {
-                        w.appendU8(3);w.appendU16Le(0);w.appendU8(4);w.appendU8(0);w.appendU64Le(1);
+                        w.appendU8(p::diag_wire::kVersion);w.appendU16Le(0);w.appendU8(4);w.appendU8(0);w.appendU64Le(1);
                         w.appendU8(0);w.appendU8(0);w.appendU8(0);w.appendU8(0);
                     }
                     Bytes frame(p::frameSize(event.size()));p::encodeFrame(frame.data(),frame.size(),injection==1?0x80:0xc0,event.data(),event.size());
                     asio::write(socket,asio::buffer(frame));
                 }
-                const auto out = header[3]==p::defs::msg::kDiagQuery?Bytes{3,req[1],2,0,0,255,0}:respond(req);
+                const auto out = header[3]==p::defs::msg::kDiagQuery?Bytes{p::diag_wire::kVersion,req[1],2,0,0,255,0}:respond(req);
                 Bytes frame(p::frameSize(out.size()));
                 p::encodeFrame(frame.data(), frame.size(), header[3]==p::defs::msg::kDiagQuery?p::defs::msg::kDiagQueryResponse:p::defs::msg::kCoreResponse, out.data(), out.size());
                 asio::write(socket, asio::buffer(frame));

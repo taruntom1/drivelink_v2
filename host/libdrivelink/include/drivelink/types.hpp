@@ -1,4 +1,6 @@
 #pragma once
+#include "drivelink/protocol/diag_codec.hpp"
+#include "drivelink/hwcaps/gen/boards.hpp"
 #include "drivelink/protocol/defs.hpp"
 #include "drivelink/protocol/sha256.hpp"
 #include "drivelink/session.hpp"
@@ -136,6 +138,13 @@ struct DeviceInfo
     std::vector<LoopInfo> loops;
     // What is left of a link trial; 0 without one (drivelink/link.hpp).
     uint32_t link_trial_ms = 0;
+    protocol::PlatformIdentity platform;
+    bool usbLink() const { return platform.link_transport == static_cast<uint8_t>(hwcaps::LinkTransport::UsbCdc); }
+    const hwcaps::Board *matchingBoard() const
+    {
+        const auto *board = hwcaps::findBoard(static_cast<hwcaps::BoardId>(platform.board_id));
+        return board && board->hash == platform.hwcaps_hash ? board : nullptr;
+    }
 };
 struct OperationResult
 {
@@ -298,6 +307,7 @@ struct OtaStatus
     uint8_t stage = 0;
     protocol::Sha256Digest sha256{};
     protocol::Sha256Digest elf_sha256{};
+    protocol::defs::ErrorCategory error_category{};
 };
 // Upload progress: bytes the device acknowledged, and how many chunks were
 // sent again after a missing or rejected reply (identical data each time).
@@ -350,6 +360,7 @@ struct DiagRecord
     uint32_t arg0 = 0;
     uint32_t arg1 = 0;
     MappedTime time{};
+    protocol::diag_wire::ErrorCategory error_category = protocol::diag_wire::ErrorCategory::Ok;
 };
 struct CounterDelta
 {

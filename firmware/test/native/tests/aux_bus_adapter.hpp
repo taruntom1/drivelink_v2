@@ -22,6 +22,9 @@ class FakeBusAdapter final : public mod_bus::Bus {
 public:
     explicit FakeBusAdapter(aux_test::FakeBus &bus) : m_bus(bus) {}
 
+    const drivelink::hwcaps::Board *board = nullptr;
+    const drivelink::hwcaps::Board *simulatedBoard() const override { return board; }
+
     mod_bus::Framing framing() const override { return static_cast<mod_bus::Framing>(m_bus.transport()); }
 
     bool attach(uint8_t node_id) override

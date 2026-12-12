@@ -39,7 +39,8 @@ public:
             !ctx.bindParam(d::kMiso, &m_miso) || !ctx.bindParam(d::kCs0, &m_cs[0]) ||
             !ctx.bindParam(d::kCs1, &m_cs[1]) || !ctx.bindParam(d::kCs2, &m_cs[2]) ||
             !ctx.bindParam(d::kCs3, &m_cs[3]) || !ctx.bindParam(d::kBoot0, &m_boot0_pin) ||
-            !ctx.bindParam(d::kSpiMode, &m_mode) || !ctx.bindParam(d::kClockHz, &m_clock_hz)) {
+            !ctx.bindParam(d::kSpiMode, &m_mode) || !ctx.bindParam(d::kClockHz, &m_clock_hz) ||
+            !ctx.bindParam(d::kUnit, &m_unit)) {
             return false;
         }
         if (!bus_master::validOutputPin(m_sclk) || !bus_master::validOutputPin(m_mosi) ||
@@ -54,7 +55,7 @@ public:
         }
         const auto cs_count = std::count_if(m_cs.begin(), m_cs.end(),
             [](uint8_t pin) { return pin != core::defs::kNoGpio; });
-        err = m_master.open(m_sclk, m_mosi, m_miso, cs_count, m_clock_hz);
+        err = m_master.open(m_unit, m_sclk, m_mosi, m_miso, cs_count, m_clock_hz);
         if (err != core_os::kOk) {
             ctx.fail(kStageController, err);
             return false;
@@ -153,6 +154,7 @@ private:
     uint8_t m_miso = core::defs::kNoGpio;
     uint8_t m_boot0_pin = core::defs::kNoGpio;
     uint8_t m_mode = 0;
+    uint8_t m_unit = core::defs::kNoUnit; ///< the SPI host (D-87), validated by the core
 };
 
 core::Instance *make(const core::InstanceConfig &) { return new SpiBus(); }

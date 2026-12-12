@@ -3,7 +3,7 @@
 The target-independent part of the aux controller firmware
 ([design](../../plans/aux_controller/design.md) §7): pure C++20, namespace
 `drivelink::aux_common`, CMake target `drivelink_aux_common` (on
-`drivelink_protocol`, `cascade` and `velocity_estimator`). Every aux target builds it. The native tests are in
+`drivelink_protocol`, `hwcaps`, `cascade` and `velocity_estimator`). Every aux target builds it. The native tests are in
 [`../test/native/`](../test/native/) (the `aux-native` check) and the shared
 test harness (`FakeBus`, `FakeHal`, test boards) is in
 [`../test/support/`](../test/support/README.md).
@@ -33,56 +33,30 @@ A target's board file fills a `Board`:
 |---|---|
 | `transport` | SPI or I2C |
 | `node_id_base`, `strap_pins` | the node id is the base plus the straps read high (strap *i* adds 1 << *i*), up to 3 straps; on I2C every combination must stay in 0x08–0x77 |
-| `transport_pins`, `driver_enable_pin` | reserved: never in the pin table, refused by CONFIGURE |
-| `pins` | the pin table HELLO reports (`link::PinEntry`) |
-| `pools` | per peripheral kind, the units behind capabilities with unit `link::kAnyUnit` and how many distinct PWM frequencies they can run at once (0: each unit its own) |
+| `transport_pins`, `driver_enable_pin` | reserved, refused by CONFIGURE |
+| `hardware` | generated `hwcaps::Board` identifying the allowed pins and units. HELLO reports its ID and CRC-32. |
 | `max_channels`, `limits` | what CONFIGURE may ask for |
 
-`checkBoard()` returns the first `BoardError`; a target refuses to start the
-link on an error. Board-file rules it enforces:
-
-- each peripheral kind serves only its functions: GPIO motor DIR (and DIR
-  comes only from GPIO), a timer PWM or encoder, MCPWM and LEDC PWM, PCNT
-  encoder;
-- a fixed unit names its channel ("any channel" only with "any unit");
-- a kind is either pooled (every capability "any unit", one pool) or fixed
-  (no pool), so no hardware is handed out both ways;
-- at most one pool per kind, never GPIO.
+`checkBoard()` checks that the hardware table agrees with the selected
+transport and reserves its pins, straps and driver-enable output. The
+target refuses to start the link if any check fails.
 
 ## CONFIGURE check ([configure_check.hpp](include/drivelink/aux_common/configure_check.hpp))
 
-`configureNodeValid()` checks the node part (timeout 1–1000 ms; a request
-that fails it is refused whole). `checkConfigure()` is a dry run: it answers
-every record and, when all are Ok, fills a `Plan` with the resource behind
-each pin. Per record, in order:
+`configureNodeValid()` checks the timeout (1–1000 ms). `checkConfigure()`
+checks the channel limit, electrical limits and all explicit pin and unit
+claims using `hwcaps::LayoutChecker`. The checker workspace stays in
+`LinkSlave`. Each accepted record supplies its resolved pins to the HAL.
+A refused record takes no resources, and a request with any refused
+record cannot be applied by START.
 
-1. channel index below `max_channels` (`TooManyChannels`);
-2. the board serves the class and has a pin for its main function (`UnknownClass`);
-3. each pin: reserved (`PinConflict`), not in the table (`NoSuchPin`), used by
-   an earlier accepted record or twice in this one (`PinConflict`);
-4. an output (motor PWM and DIR, servo PWM) on a pin unsafe at reset
-   (`UnsafePin`);
-5. each pin serves its function (`PinFunction`);
-6. the PWM frequency, glitch filter and control rate within `limits` (`OutOfRange`);
-7. a peripheral: `PeripheralBusy` or `FrequencyConflict`.
+The motor's PWM and DIR use distinct pins. An encoder's A and B pins
+share its explicit counter unit. An S3 servo carries its LEDC channel and
+timer. Channels sharing a timer must use the same frequency. Closed-loop
+records reserve PWM, DIR, A and B together.
 
-Peripheral rules: a fixed unit's channels share one frequency; a channel of
-a fixed unit is taken once; an encoder takes one unit for both pins (A and
-B must name the same fixed unit, or the same pool) and a fixed unit whole.
-An encoder whose A and B can never share a unit gets `PinFunction` (a
-property of the board); `PeripheralBusy` means a fitting unit exists but is
-taken.
-`checkFrameLimits()` then holds an answer to the frame limits HELLO reports
-(`max_command_bytes`, `max_state_bytes`): from the first channel whose
-fields make either cyclic frame longer than its limit, every channel still
-Ok becomes `TooManyChannels`.
-
-Pool units are numbered from 0 in the order taken; `freq_slot` names the
-pool frequency a PWM channel shares. Units are picked greedily in record
-order and each pin's capabilities in table order, so a request a smarter
-search could fit may be refused; a refused record takes nothing.
-Closed-loop records resolve PWM, DIR, A and B in that order. The PWM and
-encoder units are reserved together only when both resolve.
+`checkFrameLimits()` marks records past the advertised cyclic frame limits
+as TooManyChannels.
 
 ## HAL ([hal.hpp](include/drivelink/aux_common/hal.hpp))
 

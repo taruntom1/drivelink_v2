@@ -8,6 +8,7 @@ cmake_minimum_required(VERSION 3.16)
 set(DRIVELINK_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../..")
 set(EXTRA_COMPONENT_DIRS
     "${DRIVELINK_ROOT}/protocol"
+    "${DRIVELINK_ROOT}/hwcaps"
     "${DRIVELINK_ROOT}/aux_controller/common"
     "${DRIVELINK_ROOT}/firmware/components/cascade"
     "${DRIVELINK_ROOT}/firmware/components/pid"

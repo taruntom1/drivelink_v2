@@ -6,8 +6,8 @@ A move-only wrapper for one positional RC PWM servo output on the ESP32-S3 LEDC 
 
 | Call | Contract |
 |---|---|
-| `Servo(pwm_gpio, pwm_freq_hz)` | Allocates an LEDC low-speed channel and a shared 14-bit timer for `pwm_freq_hz` (`50..333 Hz`), configuring the channel at duty 0 and immediately calling `ledc_stop(..., 0)` so the output starts forced low. Setup only: the pool is guarded by a FreeRTOS mutex. |
-| `isValid()`, `initError()` | `initError()` returns `ESP_OK` when valid, `ESP_ERR_INVALID_ARG` for a non-output or already-claimed GPIO or out-of-range frequency, `ESP_ERR_NOT_FOUND` when all 8 LEDC channels or all 4 frequency timers are in use, `ESP_ERR_INVALID_STATE` for a moved-from object, or the driver error. |
+| `Servo(pwm_gpio, channel, timer, pwm_freq_hz)` | Takes LEDC low-speed channel `channel` (0..7) on 14-bit timer `timer` (0..3), configured for `pwm_freq_hz` (`50..333 Hz`) or shared when it runs at that frequency already, configuring the channel at duty 0 and immediately calling `ledc_stop(..., 0)` so the output starts forced low. Setup only: the pool is guarded by a FreeRTOS mutex. |
+| `isValid()`, `initError()` | `initError()` returns `ESP_OK` when valid, `ESP_ERR_INVALID_ARG` for a non-output or already-claimed GPIO, a channel or timer out of range or an out-of-range frequency, `ESP_ERR_INVALID_STATE` when the channel is taken, the timer runs at another frequency or for a moved-from object, or the driver error. |
 | `writeDuty(duty_ticks)` | Writes a 14-bit duty tick count in `[0, 16383]` (`ledc_set_duty` + `ledc_update_duty`) and re-enables PWM output after `stop()`. Returns `ESP_ERR_INVALID_ARG` above `16383`. Non-blocking, allocation-free, non-logging; serialized against `stop()` with a per-channel spinlock. |
 | `stop()` | Forces the PWM output idle-low (`ledc_stop(..., 0)`). Idempotent, non-blocking, allocation-free, non-logging; serialized against `writeDuty()` with a per-channel spinlock. |
 | `resolutionBits()` | Returns `14`. |
@@ -18,8 +18,8 @@ Calls on an invalid or moved-from object return `ESP_ERR_INVALID_STATE`.
 ## Resources & LEDC Pool
 
 - **No MCPWM contention**: uses ESP32-S3 LEDC (`LEDC_LOW_SPEED_MODE`, the sole speed mode on ESP32-S3), leaving MCPWM completely free for `actuator.pwm_dir` ([motor_hal](../motor_hal/README.md)).
-- **Channel pool**: 8 slots (`LEDC_CHANNEL_0..LEDC_CHANNEL_7`), supporting up to 8 concurrent servo instances.
-- **Reference-counted timer pool**: 4 slots (`LEDC_TIMER_0..LEDC_TIMER_3`), keyed by `pwm_freq_hz`. Servos configured at the same PWM frequency share one timer; up to 4 distinct frequencies can run simultaneously. When the last channel referencing a timer is destroyed, the timer is paused (`ledc_timer_pause`) and deconfigured (`ledc_timer_config` with `deconfigure = true`).
+- **Channel pool**: 8 owned slots (`LEDC_CHANNEL_0..LEDC_CHANNEL_7`), supporting up to 8 concurrent servo instances. The caller names the channel (D-87); the pool never picks one and passes the index to IDF as it is.
+- **Reference-counted timer pool**: 4 slots (`LEDC_TIMER_0..LEDC_TIMER_3`), named by the caller (the servo's `ledc_timer`, D-70). Servos that name one timer share it at one frequency; a timer at another frequency is refused. Up to 4 distinct frequencies can run simultaneously. When the last channel referencing a timer is destroyed, the timer is paused (`ledc_timer_pause`) and deconfigured (`ledc_timer_config` with `deconfigure = true`).
 - **Setup rollback**: any partial allocation failure rolls back the channel slot, GPIO, and timer reference count cleanly under the pool mutex.
 
 ## 14-Bit Resolution Table

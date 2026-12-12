@@ -2,7 +2,7 @@ type: feedback.quadrature
 type_id: 0x22
 realtime: required
 items:
-  - {id: 1, kind: param, name: pin_a, type: u8, flags: [reboot_required], gpio: true, function: encoder_a, group: enc, description: "Encoder channel A. One PCNT unit per instance; at most 4."}
+  - {id: 1, kind: param, name: pin_a, type: u8, flags: [reboot_required], gpio: true, function: encoder_a, group: enc, description: "Encoder channel A."}
   - {id: 2, kind: param, name: pin_b, type: u8, flags: [reboot_required], gpio: true, function: encoder_b, group: enc, description: "Encoder channel B."}
   - {id: 3, kind: param, name: pullup, type: bool, flags: [reboot_required], default: true, description: "Internal pull-ups on A and B."}
   - {id: 4, kind: param, name: counts_per_rev, type: f32, min: 1, max: 1000000, default: 1440, flags: [reboot_required], description: "Counts per motor revolution after 4x decoding."}
@@ -10,6 +10,7 @@ items:
   - {id: 6, kind: param, name: velocity_cutoff, type: f32, unit: Hz, min: 0, max: 5000, default: 30}
   - {id: 7, kind: param, name: invert, type: bool, flags: [locked_while_armed], default: false, description: "Reverse the count direction. A change flips the count's sign."}
   - {id: 8, kind: param, name: glitch_ns, type: u16, unit: ns, min: 0, max: 10000, default: 1000, flags: [reboot_required], description: "Glitch filter on A and B: shorter pulses are ignored. 0 turns it off."}
+  - {id: 9, kind: param, name: unit, type: u8, flags: [reboot_required], unit_of: enc, description: "The counter unit serving pin_a and pin_b, numbered as the board's MCU table names it (a PCNT unit, or an encoder timer)."}
   - {id: 258, kind: signal, name: count, type: i32}
   - {id: 256, kind: signal, name: velocity, type: f32, unit: rad/s}
   - {id: 257, kind: signal, name: position, type: f32, unit: rad}

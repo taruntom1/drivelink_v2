@@ -337,8 +337,10 @@ VALUE_TYPES = SCALAR_TYPES + ("enum",)
 NUMERIC_TYPES = ("u8", "u16", "u32", "i32", "f32")
 INT_RANGES = {"u8": (0, 0xFF), "u16": (0, 0xFFFF), "u32": (0, 0xFFFFFFFF), "i32": (-(2**31), 2**31 - 1)}
 # Flag names in descriptor order. `persist`, `testgen` and `tune` are set from their own keys.
-# `gpio` and `ref_ticks_after` come from the `gpio` and `ref_order` keys.
-FLAG_ORDER = ("reboot_required", "persist", "read_only", "locked_while_armed", "testgen", "gpio", "ref_ticks_after", "source", "tune")
+# `gpio`, `ref_ticks_after` and `hw_unit` come from the `gpio`, `ref_order` and
+# `unit_of`/`sub_unit_of` keys.
+FLAG_ORDER = ("reboot_required", "persist", "read_only", "locked_while_armed", "testgen", "gpio", "ref_ticks_after", "source", "tune",
+              "hw_unit")
 LISTED_FLAGS = {"param": {"reboot_required", "read_only", "locked_while_armed"}, "signal": set(), "input": set(), "action": set()}
 PLACEMENTS = ("loop", "paused")
 BLOBS = ("none", "in", "out", "both")
@@ -346,9 +348,10 @@ MAX_ACTION_VALUES = 4
 RESERVED_CONSTANTS = {"kTypeId", "kItems", "kDesc"}
 REF_ORDERS = ("before", "after")
 GPIO_NONE = 0xFF  # the value of a gpio param that names no pin (its default)
+UNIT_NONE = 0xFF  # the value of a unit param that names no unit (its default, D-87)
 # Pin functions a gpio param may need: the hwcaps::PinFunction names
-# (tools/hwcaps/emit_cpp.py FN_CPP, less none). The checker reads them from
-# hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp (D-18, D-81).
+# (tools/hwcaps/emit_cpp.py FN_CPP, less none). They go into each type's
+# descriptor as firmware-internal pin needs (D-18, D-96).
 PIN_FUNCTIONS = (
     "gpio_in", "gpio_out", "gpio_open_drain", "motor_pwm", "servo_pwm", "encoder_a", "encoder_b",
     "i2c_sda", "i2c_scl", "spi_sclk", "spi_mosi", "spi_miso", "spi_nss", "uart_tx", "uart_rx",
@@ -363,7 +366,7 @@ GROUP_PERIPHERAL = {f: f.split("_")[0] if f.split("_")[0] in ("encoder", "i2c", 
 COMMON_KEYS = {"id", "kind", "name", "description", "retired"}
 KIND_KEYS = {
     "param": {"type", "unit", "min", "max", "default", "flags", "values", "ref", "ref_order", "persist", "gpio", "tune",
-              "function", "group", "frequency"},
+              "function", "group", "frequency", "unit_of", "sub_unit_of", "aux_pin"},
     "signal": {"type", "unit", "min", "max", "values"},
     "input": {"type", "unit", "min", "max", "values", "testgen"},
     "action": {"runs_in", "args", "results", "blob"},
@@ -494,6 +497,8 @@ def load_item(file: str, type_name: str, raw: Any) -> dict:
         "function": None,
         "group": None,
         "frequency": False,
+        "unit_of": None,
+        "sub_unit_of": None,
     }
 
     if kind == "action":
@@ -599,16 +604,24 @@ def load_item(file: str, type_name: str, raw: Any) -> dict:
         if raw["ref_order"] == "after":
             flags.add("ref_ticks_after")  # the referenced instance ticks after this one
 
-    if "gpio" in raw:
-        if not isinstance(raw["gpio"], bool):
+    aux_pin = raw.get("aux_pin", False)
+    if not isinstance(aux_pin, bool):
+        fail(where, "'aux_pin' must be true/false")
+    if aux_pin and raw.get("gpio", False):
+        fail(where, "'aux_pin' and 'gpio' are mutually exclusive")
+    if "gpio" in raw or aux_pin:
+        if not isinstance(raw.get("gpio", False), bool):
             fail(where, "'gpio' must be true/false")
-        if raw["gpio"]:
+        if raw.get("gpio", False) or aux_pin:
             if vtype != "u8" or "reboot_required" not in flags:
                 fail(where, "'gpio' is only for a u8 param flagged reboot_required")
             for k in ("min", "max", "default"):
                 if k in raw:
                     fail(where, f"'{k}' is not allowed on a gpio param (the default is 0xFF, no pin; the pin policy decides the rest)")
-            flags.add("gpio")
+            if aux_pin:
+                item["aux_pin"] = True
+            else:
+                flags.add("gpio")
             item["default"], item["default_bits"] = GPIO_NONE, GPIO_NONE
             if raw.get("function") not in PIN_FUNCTIONS:
                 fail(where, f"a gpio param needs 'function', one of {', '.join(PIN_FUNCTIONS)}")
@@ -619,7 +632,7 @@ def load_item(file: str, type_name: str, raw: Any) -> dict:
                 if item["function"] not in GROUP_FUNCTIONS:
                     fail(where, "'group' is only for a peripheral function (not gpio_*)")
                 item["group"] = raw["group"]
-    if ("function" in raw or "group" in raw) and "gpio" not in flags:
+    if ("function" in raw or "group" in raw) and "gpio" not in flags and not aux_pin:
         fail(where, "'function' and 'group' are only for a gpio param")
     if "frequency" in raw:
         if not isinstance(raw["frequency"], bool):
@@ -628,6 +641,20 @@ def load_item(file: str, type_name: str, raw: Any) -> dict:
             if vtype not in ("u16", "u32") or "reboot_required" not in flags:
                 fail(where, "'frequency' is only for a u16 or u32 param flagged reboot_required")
             item["frequency"] = True
+    unit_keys = [k for k in ("unit_of", "sub_unit_of") if k in raw]
+    if len(unit_keys) > 1:
+        fail(where, "a unit param names either 'unit_of' or 'sub_unit_of', not both")
+    for key in unit_keys:
+        if vtype != "u8" or "reboot_required" not in flags or "gpio" in flags:
+            fail(where, f"'{key}' is only for a u8 param flagged reboot_required (not a gpio param)")
+        for k in ("min", "max", "default"):
+            if k in raw:
+                fail(where, f"'{k}' is not allowed on a unit param (the default is 0xFF, no unit; the board decides the rest)")
+        if not isinstance(raw[key], str) or not SNAKE.match(raw[key]):
+            fail(where, f"'{key}' must name a gpio param or a group of this type")
+        flags.add("hw_unit")
+        item["default"], item["default_bits"] = UNIT_NONE, UNIT_NONE
+        item[key] = raw[key]
 
     item["flags"] = [fl for fl in FLAG_ORDER if fl in flags]
     return item
@@ -636,6 +663,11 @@ def load_item(file: str, type_name: str, raw: Any) -> dict:
 def check_pin_needs(where: str, items: list[dict]) -> None:
     """Groups pair two or more pins of one type; a frequency param sets a PWM pin's rate."""
     live = [i for i in items if not i["retired"] and i["kind"] == "param"]
+    if any(i.get("aux_pin", False) for i in live):
+        if any("gpio" in i["flags"] for i in live):
+            fail(where, "one type cannot mix aux and local pins")
+        if not any(i["name"] == "node" and i["ref"] == "link" for i in live):
+            fail(where, "aux pins need a node reference to link")
     groups: dict[str, list[dict]] = {}
     for i in live:
         if i["group"] is not None:
@@ -654,6 +686,48 @@ def check_pin_needs(where: str, items: list[dict]) -> None:
         fail(where, "at most one 'frequency' param per type")
     if freq and not any(i["function"] in PWM_FUNCTIONS for i in live):
         fail(where, "'frequency' needs a motor_pwm or servo_pwm gpio param in the type")
+    check_unit_params(where, live, groups)
+
+
+def check_unit_params(where: str, live: list[dict], groups: dict[str, list[dict]]) -> None:
+    """Every peripheral pin, alone or as its group, has exactly one unit param (D-87, D-90).
+
+    A grouped pin's unit names the group; an ungrouped pin's names the pin. A
+    sub-unit (the S3's LEDC timer, D-70) serves a PWM pin that has a unit."""
+    pins = {i["name"]: i for i in live if i["function"] is not None}
+    units: dict[str, str] = {}
+    sub_units: dict[str, str] = {}
+    for i in live:
+        for key, table in (("unit_of", units), ("sub_unit_of", sub_units)):
+            target = i[key]
+            if target is None:
+                continue
+            if target in groups and target in pins:
+                fail(where, f"'{target}' names both a group and a pin; rename one")
+            if target in groups:
+                pass
+            elif target in pins:
+                pin = pins[target]
+                if pin["group"] is not None:
+                    fail(where, f"'{i['name']}': pin '{target}' is in group '{pin['group']}'; name the group")
+                if pin["function"] not in GROUP_FUNCTIONS:
+                    fail(where, f"'{i['name']}': pin '{target}' is a plain gpio ({pin['function']}); it has no unit")
+            else:
+                fail(where, f"'{i['name']}': {key} '{target}' is not a gpio param or group of this type")
+            if target in table:
+                fail(where, f"'{target}' has two {key} params ('{table[target]}' and '{i['name']}')")
+            table[target] = i["name"]
+    for target, name in sub_units.items():
+        if target not in pins or pins[target]["function"] not in PWM_FUNCTIONS:
+            fail(where, f"'{name}': a sub-unit serves a motor_pwm or servo_pwm pin")
+        if target not in units:
+            fail(where, f"'{name}': pin '{target}' has a sub-unit but no unit")
+    for g in groups:
+        if g not in units:
+            fail(where, f"group '{g}' needs a unit param ('unit_of: {g}')")
+    for name, pin in pins.items():
+        if pin["group"] is None and pin["function"] in GROUP_FUNCTIONS and name not in units:
+            fail(where, f"pin '{name}' ({pin['function']}) needs a unit param ('unit_of: {name}')")
 
 
 def load_items(f: str, name: str, raw_items: Any, allowed_kinds: tuple[str, ...] = KIND_NAMES) -> list[dict]:

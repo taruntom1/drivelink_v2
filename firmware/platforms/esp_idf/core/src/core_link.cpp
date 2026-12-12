@@ -14,6 +14,8 @@
 #include "esp_system.h"
 #include "diag.hpp"
 #include "sdkconfig.h"
+#include "soc/rtc_cntl_reg.h"
+#include "soc/soc.h"
 
 static const char *const TAG="core_link";
 namespace core {
@@ -27,7 +29,9 @@ using CommandFrame = drivelink::link::FrameBuffer<CONFIG_UART_COMM_MAX_PAYLOAD>;
 drivelink::protocol::DeviceId wireDeviceId(const core_os::DeviceIdentity& identity)
 {
     drivelink::protocol::DeviceId result{};
-    std::copy_n(identity.id.begin(), result.size(), result.begin());
+    if (identity.id_size <= identity.id.size()) {
+        result.assign(std::span{identity.id}.first(identity.id_size));
+    }
     return result;
 }
 }
@@ -57,7 +61,7 @@ struct CoreLink::Impl {
 #else
         false
 #endif
-        ,static_cast<uint8_t>(std::min<int>(CONFIG_CORE_COMMAND_QUEUE_DEPTH,drivelink::protocol::kOtaWindow)),wireDeviceId(identity)}) {}
+        ,static_cast<uint8_t>(std::min<int>(CONFIG_CORE_COMMAND_QUEUE_DEPTH,drivelink::protocol::kOtaWindow)),wireDeviceId(identity),true}) {}
     void run() {
         if (queue.receive(&frame)) {
             const auto n=service.handle({frame.payload.data(), frame.header.len},reply);
@@ -72,6 +76,9 @@ struct CoreLink::Impl {
                 if(after==AfterReply::Crash) { esp_system_abort("bench crash command"); }
                 if(after==AfterReply::CommitAndReboot && !core.ota().commit().ok()) {
                     ESP_LOGE(TAG,"OTA selection failed; reboot cancelled, query OTA STATUS");return;
+                }
+                if (after == AfterReply::RebootToLoader) {
+                    REG_SET_BIT(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
                 }
                 core_os::reboot();
             }
@@ -132,7 +139,7 @@ CoreLink::CoreLink(Core &core, Link &uart)
     : m_impl(std::make_unique<Impl>(core, uart, core_os::deviceIdentity()))
 {
     const auto& identity = core_os::deviceIdentity();
-    if (identity.error != core_os::kOk || identity.id_size != drivelink::protocol::DeviceId{}.size()) {
+    if (identity.error != core_os::kOk || identity.id_size == 0 || identity.id_size > identity.id.size()) {
         ESP_LOGE(TAG, "factory MAC read: %s", esp_err_to_name(identity.error));
         return;
     }

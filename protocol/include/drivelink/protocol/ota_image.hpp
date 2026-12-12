@@ -1,7 +1,5 @@
 #pragma once
-#include "drivelink/protocol/sha256.hpp"
-#include "drivelink/protocol/wire_codec.hpp"
-#include <algorithm>
+#include "drivelink/protocol/app_descriptor.hpp"
 
 namespace drivelink::protocol {
 inline constexpr uint32_t kOtaSlotBytes = 0x400000;
@@ -10,8 +8,8 @@ inline constexpr uint8_t kOtaWindow = 4;
 // Preflight of an unsigned ESP32-S3 app binary. IDF remains the authoritative
 // chip/revision/image validator. Rejects trailing bytes and invalid checksums.
 // The returned ELF hash identifies a build; it is NOT the SHA of this file.
-inline bool otaImageIdentity(std::span<const uint8_t> bytes, Sha256Digest &elf) {
-    if (bytes.size()<288 || bytes.size()>kOtaSlotBytes) { return false; }
+inline bool esp32s3ImageIdentity(std::span<const uint8_t> bytes, Sha256Digest &elf) {
+    if (bytes.size()<288) { return false; }
     wire::Reader header(bytes.data(),24);
     if (header.readU8()!=0xe9) { return false; }
     const auto segments=header.readU8();
@@ -39,5 +37,22 @@ inline bool otaImageIdentity(std::span<const uint8_t> bytes, Sha256Digest &elf) 
         return std::equal(digest.begin(),digest.end(),bytes.begin()+end);
     }
     return bytes.size()==end;
+}
+
+inline bool otaImageDescriptor(std::span<const uint8_t> image, AppDescriptor &desc)
+{
+    if (!findAppDescriptor(image, desc)) { return false; }
+    constexpr uint8_t esp32s3 = 1; // hwcaps MCU registry value
+    if (desc.mcu_kind != esp32s3) { return true; }
+    Sha256Digest esp_elf;
+    return esp32s3ImageIdentity(image, esp_elf) && esp_elf == desc.elf_sha256;
+}
+
+inline bool otaImageIdentity(std::span<const uint8_t> image, Sha256Digest &elf)
+{
+    AppDescriptor desc;
+    if (!otaImageDescriptor(image, desc)) { return false; }
+    elf = desc.elf_sha256;
+    return true;
 }
 }

@@ -2,6 +2,7 @@
 #include "core_os/capture_memory.hpp"
 
 #include <algorithm>
+#include <bitset>
 #include <cstring>
 #include <cstdio>
 #include "core/loop_instance.hpp"
@@ -123,7 +124,9 @@ CoreConfig withSystemSettings(CoreConfig base, std::span<const uint32_t> values)
     if (base.configure_system != nullptr) {
         base.configure_system(base, values);
     }
-    base.closed_pins |= linkFrom(*base.system_type, values).pins();
+    if (drivelink::hwcaps::usesUartLink(*base.board)) {
+        base.closed_pins |= linkFrom(*base.system_type, values).pins();
+    }
     return base;
 }
 
@@ -138,7 +141,8 @@ Core::Core(const CoreConfig &config)
                 core_os::captureCapacity(m_config.capture_max_bytes)),
       m_testgen(m_table, std::span(m_loops.data(), m_config.max_loops), m_arm, m_capture),
       m_ota(*this),
-      m_pending(m_registry, m_table, m_config)
+      m_checker(std::make_unique<drivelink::hwcaps::LayoutChecker>()),
+      m_pending(m_registry, m_table, m_config, *m_checker)
 {
     m_params.setPendingLayout(&m_pending);
     m_params.useArmWord(&m_arm.word);
@@ -315,17 +319,29 @@ Status Core::boot(BootPlan plan)
     }
 
     if (!cfg.complete) {
-        namespace lp = defs::loop;
-        auto factory = [&](uint8_t id, const char *name, bool realtime) {
+        // The board's factory layout (D-89). A build with fewer loops than the
+        // board lists keeps the first ones, and the modules that run in them.
+        static_assert(drivelink::hwcaps::kNoLoop == kNoLoop);
+        std::bitset<256> kept_loops;
+        size_t loops = 0;
+        for (const drivelink::hwcaps::DefaultInstance &d : board().default_layout) {
+            const bool is_loop = d.type_id == defs::kLoopTypeId;
+            if (is_loop ? loops++ >= m_config.max_loops : !kept_loops.test(d.loop)) {
+                continue;
+            }
+            if (is_loop) {
+                kept_loops.set(d.instance);
+            }
             persist::StoredInstance entry{};
-            entry.type_id = defs::kLoopTypeId; entry.instance = id; entry.loop = kNoLoop;
-            std::strncpy(entry.label, name, kLabelBytes);
-            entry.pairs = {{lp::kRateHz, realtime ? 1000U : 100U}, {lp::kRealtime, realtime ? 1U : 0U},
-                           {lp::kCore, realtime ? 1U : 0U}, {lp::kPriority, realtime ? 20U : 10U}};
+            entry.type_id = d.type_id;
+            entry.instance = d.instance;
+            entry.loop = d.loop;
+            std::strncpy(entry.label, d.label, kLabelBytes);
+            for (const drivelink::hwcaps::DefaultParam &p : d.params) {
+                entry.pairs.push_back(ParamPair{p.id, p.value});
+            }
             cfg.instances.push_back(std::move(entry));
-        };
-        factory(kFactoryControlLoop, "control", true);
-        if (m_config.max_loops > 1) { factory(kFactorySensorLoop, "sensor", false); }
+        }
     }
 
     // 3. Validate.
@@ -345,7 +361,7 @@ Status Core::boot(BootPlan plan)
     std::vector<Status> status(n);
     // Safe mode runs the default limits, but the layout is judged by its own.
     const CoreConfig judged = m_safe_mode ? withSystemSettings(m_config, savedSystemValues(plan, *system.desc)) : m_config;
-    (void)validateLayout(entries, validationConfig(judged), status);
+    (void)validateLayout(entries, validationConfig(judged, *m_checker), status);
 
     // 4. Records.
     std::vector<detail::InstanceRecord *> records(n, nullptr);
@@ -681,7 +697,7 @@ Status Core::save()
     m_newest_gen = gen;
     m_complete_gen = gen;
     // Last, when the configuration that goes with it is committed.
-    st = m_link.save(pendingLink());
+    if (drivelink::hwcaps::usesUartLink(board())) { st = m_link.save(pendingLink()); }
     if (!st.ok()) {
         m_saved_differs = m_pending.active();
         return st;
@@ -757,7 +773,7 @@ Status Core::factoryReset()
     if (m_params.armed()) {
         return Status::fail(Result::Armed, Detail::None);
     }
-    Status st = m_link.dropSaved();
+    Status st = drivelink::hwcaps::usesUartLink(board()) ? m_link.dropSaved() : Status::success();
     if (st.ok()) {
         st = persist::eraseAll(*m_store);
     }
@@ -780,6 +796,9 @@ Status Core::exitSafeMode()
 Status Core::linkChangeAllowed(void *ctx)
 {
     const auto *self = static_cast<const Core *>(ctx);
+    if (!drivelink::hwcaps::usesUartLink(self->board())) {
+        return Status::fail(Result::InvalidArgument, Detail::UartSettingsUnavailable);
+    }
     if (self->m_link.trialActive()) {
         return Status::fail(Result::Busy, Detail::LinkTrialActive);
     }
@@ -801,11 +820,15 @@ LinkSettings Core::pendingLink() const
 
 bool Core::linkChangePending() const
 {
-    return !m_link.trialActive() && (m_link.saved() || !(pendingLink() == m_link.confirmed()));
+    return drivelink::hwcaps::usesUartLink(board()) && !m_link.trialActive() &&
+           (m_link.saved() || !(pendingLink() == m_link.confirmed()));
 }
 
 Status Core::confirmLink(int64_t now_us)
 {
+    if (!drivelink::hwcaps::usesUartLink(board())) {
+        return Status::fail(Result::InvalidArgument, Detail::UartSettingsUnavailable);
+    }
     const Status st = m_link.confirm(now_us);
     if (st.ok()) {
         m_pending.setSavedLink(m_link.next());
@@ -852,6 +875,12 @@ uint32_t Core::loopStackHighWater(uint8_t id) const
 {
     const size_t slot = loopSlot(id);
     return slot < m_config.max_loops ? m_tasks[slot].stackHighWaterMark() : 0U;
+}
+
+drivelink::protocol::TaskPlacement Core::loopPlacement(uint8_t id) const
+{
+    const size_t slot = loopSlot(id);
+    return slot < m_config.max_loops ? m_tasks[slot].placement() : drivelink::protocol::TaskPlacement{};
 }
 
 bool Core::applySystemParam(void *ctx, const Ref &ref, uint32_t bits)

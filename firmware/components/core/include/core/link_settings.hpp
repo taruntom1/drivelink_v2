@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <span>
 
-#include "core/pin_set.hpp"
+#include "drivelink/hwcaps/pin_set.hpp"
 #include "core/status.hpp"
 #include "core_os/kv_store.hpp"
 #include "core_os/types.hpp"
@@ -24,7 +24,7 @@ struct LinkSettings {
     bool operator==(const LinkSettings &) const = default;
     uint32_t rate() const; ///< bits per second
     bool samePins(const LinkSettings &o) const { return tx_pin == o.tx_pin && rx_pin == o.rx_pin; }
-    PinSet pins() const;
+    drivelink::hwcaps::PinSet pins() const;
     uint32_t diagArg() const; ///< arg0 of `core.LinkReverted`
 };
 

@@ -220,6 +220,7 @@ private:
     link::Hello m_scratch_hello;
     link::ConfigureRequest m_scratch_configure;
     Plan m_scratch_plan;
+    hwcaps::LayoutChecker m_checker;
 };
 
 } // namespace drivelink::aux_common

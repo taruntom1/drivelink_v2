@@ -337,6 +337,16 @@ class DescriptorHash(TempCase):
                           sort_keys=True, separators=(",", ":"))
         self.assertEqual(descriptor_hash.descriptor_hash(defs), zlib.crc32(text.encode()) & 0xFFFFFFFF)
 
+    def test_pin_need_change_only_changes_its_type_fingerprint(self) -> None:
+        before = model.load_defs(self.defs)
+        self.mutate("fixture.wired.yaml", "function: gpio_in, name: pin_a,",
+                    "function: gpio_out, name: pin_a,")
+        after = model.load_defs(self.defs)
+        self.assertEqual(descriptor_hash.common_hash(before), descriptor_hash.common_hash(after))
+        changed = [old["type_id"] for old, new in zip(before["types"], after["types"], strict=True)
+                   if descriptor_hash.type_hash(old) != descriptor_hash.type_hash(new)]
+        self.assertEqual(len(changed), 1)
+
 
 class UsableChannels(TempCase):
     def test_count_is_the_whole_range(self) -> None:
@@ -616,35 +626,139 @@ class PinNeeds(TempCase):
         )
         self.assertEqual(set(model.PIN_FUNCTIONS), set(fn_cpp) - {"none"})
 
-    def test_generated(self) -> None:
+    GAIN = "  - {id: 0x0020, kind: param, name: gain"
+
+    def add_param(self, text: str) -> None:
+        """Insert a param line before `gain` in the wired fixture."""
+        self.mutate(self.WIRED, self.GAIN, "  - {" + text + "}\n" + self.GAIN)
+
+    def unit(self, target: str, key: str = "unit_of", ident: int = 0x12, name: str = "unit") -> None:
+        self.add_param(f"id: 0x{ident:04X}, kind: param, name: {name}, type: u8, flags: [reboot_required], {key}: {target}")
+
+    def encoder_group(self) -> None:
         w = self.WIRED
         self.mutate(w, "function: gpio_in, name: pin_a", "function: encoder_a, group: enc, name: pin_a")
         self.mutate(w, "function: gpio_in, name: pin_b", "function: encoder_b, group: enc, name: pin_b")
+
+    def test_generated(self) -> None:
+        self.encoder_group()
+        self.unit("enc")
         code, _, err = self.run_gen()
         self.assertEqual(code, 0, err)
-        t = self.read("hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp")
-        self.assertIn("{0x0010U, PinFunction::EncoderA, 1U}, // pin_a", t)
-        self.assertIn("{0x0011U, PinFunction::EncoderB, 1U}, // pin_b", t)
-        self.assertIn("{0x06U, type_needs_detail::kFixtureWired, kNoParam}, // fixture.wired", t)
+        t = self.read(f"{GEN_DIR}/type_fixture_wired.hpp")
+        self.assertIn("{0x0010U, PinFunction::EncoderA, 1U, 0x0012U, kNoParam}, // pin_a", t)
+        self.assertIn("{0x0011U, PinFunction::EncoderB, 1U, 0x0012U, kNoParam}, // pin_b", t)
+        self.assertIn("    .pin_needs = detail::kPinNeeds,", t)
+        self.assertNotIn(".frequency_param_id", t)
+        self.assertIn(".flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),", t)
         doc = self.read("docs/protocol/types/fixture.wired.md")
-        self.assertIn("| `pin_a` | `encoder_a` | enc |", doc)
+        self.assertIn("| `pin_a` | `encoder_a` | enc | `unit` |", doc)
+        self.assertIn("| 0x0012 | `unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit |", doc)
+        # A type without gpio params has no pin needs.
+        self.assertNotIn("pin_needs", self.read(f"{GEN_DIR}/type_fixture_sensor.hpp"))
+
+    def test_aux_pins_keep_their_needs_without_local_gpio_flags(self) -> None:
+        self.encoder_group()
+        self.unit("enc")
+        for name, flags in (("pin_a", "reboot_required"), ("pin_b", "reboot_required, locked_while_armed")):
+            pin = f"name: {name}, type: u8, flags: [{flags}]"
+            self.mutate(self.WIRED, f"{pin}, gpio: true", f"{pin}, aux_pin: true")
+        self.add_param("id: 0x0013, kind: param, name: node, type: u32, flags: [reboot_required], ref: link")
+        code, _, err = self.run_gen()
+        self.assertEqual(code, 0, err)
+        header = self.read(f"{GEN_DIR}/type_fixture_wired.hpp")
+        self.assertIn(".remote_pin_needs = true", header)
+        self.assertIn("PinFunction::EncoderA", header)
+        self.assertNotIn("ItemFlag::Gpio", header)
+
+    def test_unit_param_defaults(self) -> None:
+        self.encoder_group()
+        self.unit("enc")
+        types = {t["type"]: t for t in model.load_defs(self.defs)["types"]}
+        unit = next(i for i in types["fixture.wired"]["items"] if i["name"] == "unit")
+        self.assertEqual(unit["flags"], ["reboot_required", "persist", "hw_unit"])
+        self.assertEqual(unit["default_bits"], 0xFF)  # no unit (D-87)
+        self.assertEqual(unit["unit_of"], "enc")
+        self.assertFalse(unit["has_min"] or unit["has_max"])
 
     def test_frequency(self) -> None:
         w = self.WIRED
         self.mutate(w, "function: gpio_in, name: pin_a", "function: motor_pwm, name: pin_a")
         self.mutate(w, "name: gain, type: f32, min: 0, max: 100, default: 1}",
                     "name: gain, type: u32, min: 0, max: 100, default: 1, flags: [reboot_required], frequency: true}")
+        self.unit("pin_a")
         code, _, err = self.run_gen()
         self.assertEqual(code, 0, err)
-        t = self.read("hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp")
-        self.assertIn("{0x06U, type_needs_detail::kFixtureWired, 0x0020U}, // fixture.wired", t)
+        t = self.read(f"{GEN_DIR}/type_fixture_wired.hpp")
+        self.assertIn("{0x0010U, PinFunction::MotorPwm, 0U, 0x0012U, kNoParam}, // pin_a", t)
+        self.assertIn("{0x0011U, PinFunction::GpioIn, 0U, kNoParam, kNoParam}, // pin_b", t)
+        self.assertIn("    .frequency_param_id = 0x0020U,", t)
         self.assertIn("`gain` sets the PWM frequency", self.read("docs/protocol/types/fixture.wired.md"))
+
+    def test_sub_unit(self) -> None:
+        self.mutate(self.WIRED, "function: gpio_in, name: pin_a", "function: servo_pwm, name: pin_a")
+        self.unit("pin_a")
+        self.unit("pin_a", key="sub_unit_of", ident=0x13, name="ledc_timer")
+        code, _, err = self.run_gen()
+        self.assertEqual(code, 0, err)
+        t = self.read(f"{GEN_DIR}/type_fixture_wired.hpp")
+        self.assertIn("{0x0010U, PinFunction::ServoPwm, 0U, 0x0012U, 0x0013U}, // pin_a", t)
 
     def test_group_needs_one_peripheral(self) -> None:
         w = self.WIRED
         self.mutate(w, "function: gpio_in, name: pin_a", "function: i2c_sda, group: bus, name: pin_a")
         self.mutate(w, "function: gpio_in, name: pin_b", "function: spi_sclk, group: bus, name: pin_b")
         self.assertSpecError(w, "group 'bus' mixes peripherals (i2c, spi)")
+
+    def test_unit_rejected(self) -> None:
+        w = self.WIRED
+        base = "id: 0x0012, kind: param, name: unit, type: u8, flags: [reboot_required]"
+
+        def enc() -> None:
+            self.encoder_group()
+
+        def pwm() -> None:
+            self.mutate(w, "function: gpio_in, name: pin_a", "function: motor_pwm, name: pin_a")
+
+        def servo() -> None:
+            self.mutate(w, "function: gpio_in, name: pin_a", "function: servo_pwm, name: pin_a")
+
+        def nothing() -> None:
+            pass
+
+        cases = [
+            ("group without a unit", enc, [], "group 'enc' needs a unit param ('unit_of: enc')"),
+            ("pwm pin without a unit", pwm, [], "pin 'pin_a' (motor_pwm) needs a unit param ('unit_of: pin_a')"),
+            ("unknown target", enc, [base + ", unit_of: nowhere"], "unit_of 'nowhere' is not a gpio param or group"),
+            ("a grouped pin named", enc, [base + ", unit_of: pin_a"], "pin 'pin_a' is in group 'enc'; name the group"),
+            ("a plain gpio", nothing, [base + ", unit_of: pin_a"], "pin 'pin_a' is a plain gpio (gpio_in); it has no unit"),
+            ("two units", enc, [base + ", unit_of: enc",
+                                "id: 0x0013, kind: param, name: unit2, type: u8, flags: [reboot_required], unit_of: enc"],
+             "'enc' has two unit_of params ('unit' and 'unit2')"),
+            ("both keys", enc, [base + ", unit_of: enc, sub_unit_of: enc"], "either 'unit_of' or 'sub_unit_of', not both"),
+            ("on a u16", enc, ["id: 0x0012, kind: param, name: unit, type: u16, flags: [reboot_required], unit_of: enc"],
+             "'unit_of' is only for a u8 param flagged reboot_required"),
+            ("without reboot_required", enc, ["id: 0x0012, kind: param, name: unit, type: u8, unit_of: enc"],
+             "'unit_of' is only for a u8 param flagged reboot_required"),
+            ("with a default", enc, [base + ", unit_of: enc, default: 0"], "'default' is not allowed on a unit param"),
+            ("with a max", enc, [base + ", unit_of: enc, max: 3"], "'max' is not allowed on a unit param"),
+            ("on a gpio param", enc, [base + ", gpio: true, function: gpio_out, unit_of: enc"],
+             "'unit_of' is only for a u8 param flagged reboot_required (not a gpio param)"),
+            ("sub-unit on an encoder", enc, [base + ", unit_of: enc",
+                                             "id: 0x0013, kind: param, name: t, type: u8, flags: [reboot_required], sub_unit_of: enc"],
+             "a sub-unit serves a motor_pwm or servo_pwm pin"),
+            ("sub-unit without a unit", servo,
+             ["id: 0x0013, kind: param, name: t, type: u8, flags: [reboot_required], sub_unit_of: pin_a"],
+             "pin 'pin_a' has a sub-unit but no unit"),
+        ]
+        for label, setup, params, expected in cases:
+            with self.subTest(label):
+                shutil.rmtree(self.defs)
+                shutil.copytree(FIXTURES, self.defs)
+                setup()
+                for p in params:
+                    self.add_param(p)
+                self.assertSpecError(w, expected)
 
 
 class EmergencyStop(TempCase):
@@ -654,7 +768,7 @@ class EmergencyStop(TempCase):
         code, _, err = self.run_gen()
         self.assertEqual(code, 0, err)
         self.assertIn("    .emergency_stop = true,\n};", self.read(f"{GEN_DIR}/type_fixture_estop.hpp"))
-        self.assertIn("    .emergency_stop = true,\n};", self.read(f"{GEN_DIR}/type_actuator_fixture.hpp"))  # implicit
+        self.assertIn("    .emergency_stop = true,\n    .pin_needs", self.read(f"{GEN_DIR}/type_actuator_fixture.hpp"))  # implicit
         self.assertIn("    .emergency_stop = false,\n};", self.read(f"{GEN_DIR}/type_fixture_full.hpp"))
         self.assertIn("    .emergency_stop = false,\n};", self.read(f"{GEN_DIR}/type_system.hpp"))
         self.assertIn("Loops: realtime, non_realtime. On the core's emergency-stop list.",

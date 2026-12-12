@@ -28,11 +28,11 @@ phase. The phase's planning stage re-rates it.
 | M2b | SPI/I2C, HAL and module backends, logging and build cleanup | 7 | 9 | merged | [#227](https://github.com/drivelinkorg/drivelink_v2/pull/227) |
 | M3a | `hwcaps`: core library, checker, `vendor/` tool, MCU generator | 7 | 9 | merged | [#228](https://github.com/drivelinkorg/drivelink_v2/pull/228) |
 | M3b | `hwcaps`: board YAML, boards, type needs, S3 switch-over, packaging | 6 | 9 | merged | [#229](https://github.com/drivelinkorg/drivelink_v2/pull/229) |
-| M4a | v13: identity, errors, system commands | 6 | 8 | planned | |
-| M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | planned | |
-| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 6 | 7 | planned | |
-| M4c | v13: app descriptor, OTA identity, structured diagnostics | 7 | 8 | planned | |
-| M4 promote | `multi_controller-v13` → `main` | 3 | 8 | planned | |
+| M4a | v13: identity, errors, system commands | 7 | 9 | merged | [#232](https://github.com/drivelinkorg/drivelink_v2/pull/232) |
+| M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | merged | [#233](https://github.com/drivelinkorg/drivelink_v2/pull/233) |
+| M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 8 | 9 | merged | [#234](https://github.com/drivelinkorg/drivelink_v2/pull/234) |
+| M4c | v13: app descriptor, OTA identity, structured diagnostics | 8 | 9 | merged | [#236](https://github.com/drivelinkorg/drivelink_v2/pull/236) |
+| M4 promote | `multi_controller-v13` → `main` | 3 | 8 | in review | [Sync #238](https://github.com/drivelinkorg/drivelink_v2/pull/238), [Promotion #239](https://github.com/drivelinkorg/drivelink_v2/pull/239) |
 | M5 | Retire the S3 console | 4 | 4 | planned | |
 | M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | merged | [#235](https://github.com/drivelinkorg/drivelink_v2/pull/235) |
 | M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | planned | |
@@ -62,7 +62,7 @@ Why the highest ratings:
 ## Decisions
 
 Every decision is logged with its id in [decisions.md](decisions.md) (D-0a
-to D-85, 2026-12-11). D-65 to D-77 settle an independent review's open
+to D-103, 2026-12-12). D-65 to D-77 settle an independent review's open
 points. The most consequential:
 
 - **No release from `main` until this line is done; correctness and
@@ -171,6 +171,62 @@ not checked on the device yet (M4b1). Deviations: the board YAML lives in
 needs" table rather than a column, and the bench inventory reads the
 generated `docs/boards/esp32s3_devkit.md` table.
 
+**M4a (identity, errors and system commands).** Core v13 GET_INFO reports
+length-prefixed identity and the board's MCU, core count, capability hash
+and transport. Describe and its hash follow the running registry. USB CDC
+boards reject UART changes and leave the factory UART pins available to
+modules. Vdev can select a board with `--board`. Diagnostic and agent wire
+versions are both 4. The S3 ROM loader answered on COM3 after the new system
+command, and both S3 HIL campaigns restored the saved configuration.
+M4c applies the shared error categories to OTA. See the
+[core](../../docs/protocol/core.md), [diagnostic](../../docs/protocol/diag.md)
+and [agent](../../docs/protocol/agent.md) contracts and the
+[phase checklist](phase-m4a.md).
+
+**M4b1 (explicit units, type needs, device checker, S3 pools).** Peripheral
+types name their units in `unit` params (`ItemFlag::HwUnit` 0x0200, `0xFF`
+none), and the S3 servo names its `ledc_timer`. Each type's `TypeDesc`
+carries its pin needs (`pin_needs`, `frequency_param_id`; D-96), which
+`hwcaps::claimsFor` turns into checker claims. Layout validation runs the
+incremental `hwcaps::LayoutChecker` in a workspace that core allocates at
+setup, with explicit units required, unsafe-at-reset outputs refused and a
+detail for each refusal (64–73, D-91). The S3 pools take only the units they
+are given and refuse a taken or missing one. Every main board's YAML carries
+its `default_layout`, which the boot builds (the WeAct's has its two loops on
+core 0). The host writes unit params like pins (`null` = none) and clears an
+entry whose unit moves. Known limits: the GUI shows unit numbers, not
+peripheral names (M13); the host has no pin needs, so `unit: auto` waits for
+M12. On the S3 the bare-bench suite (27 cases, including the explicit-unit
+pool checks) and the UART campaign (22) passed, six MCPWM units ran at six
+PWM frequencies, and with a 13-module layout saved `main` kept 2072 B and
+`core_cfg` 2460 B of stack free; the aux pair check moves to M4b2. See the [core contract](../../docs/protocol/core.md#pins-and-units),
+the [definitions](../../docs/protocol/definitions.md), the
+[hwcaps README](../../hwcaps/README.md) and the
+[phase checklist](phase-m4b1.md).
+
+**M4b2 (aux link v3 and explicit units).** Both peers exchange the
+generated board ID and CRC-32 in HELLO and require explicit units in
+CONFIGURE. The main and aux validate with `hwcaps`; the main scopes each
+claim to the node that owns it. An unverified identity allows empty
+diagnostic exchanges. Attached channels stay unavailable, with ARM
+blocked. Both S3 aux variants built, and the main passed bare-bench, UART
+and ROM loader checks. The disarmed two-devkit smoke moves to M4 promote
+because COM5 was absent. See the [wire contract](../../docs/protocol/aux-link.md),
+[aux common README](../../aux_controller/common/README.md) and
+[phase checklist](phase-m4b2.md).
+
+**M4c (app descriptor, OTA and structured diagnostics).** The S3 image carries
+the shared app descriptor and the SDK verifies the live board, uploaded ELF
+and capability hash. `GetTaskStats` and `GetCrashRecord` serve the A3 checks
+and crash decoding over the link. The S3 keeps a bounded fault record in
+retained RAM. `UsbLinkLost` is reserved for M7. See the [OTA contract](../../docs/protocol/ota.md),
+[core protocol](../../docs/protocol/core.md#system-family-1), and [phase checklist](phase-m4c.md).
+
+**M4 promotion.** PR #239 combines the v13 line and the M6 H723 work.
+Its full CI gate precedes M5, M7 and M12. The M4b2 devkit-pair smoke remains
+deferred to M8. See the [promotion checklist](phase-m4-promote.md) and
+[hardware checklist](../hardware-checklist.md#m4b2-aux-link-v3-on-the-devkit-pair).
+
 **M6 (Arm toolchain, `vendor/`, H723 skeleton, minimal loader, `fw-h723`).**
 Pins Arm GNU Toolchain `14.3.rel1` (`tools/setup_windows.py arm`, `tools/setup_linux.sh arm`),
 vendors `cmsis-core` `v5.9.0_20250520` (`fix_620`), `cmsis-device-h7` `v1.10.8`,
@@ -253,8 +309,8 @@ Known limits: TinyUSB, littlefs, and HAL `.c` drivers are deferred to M7 (P15–
   - describe walks the whole `defs::kTypeTable` in
     `core/src/command_service.cpp`, and `tools/gen/descriptor_hash.py`
     gives one hash for every build;
-  - pins are checked on `CoreConfig::board` in
-    `core/src/layout_validation.cpp` (`checkPins`, M3b), and the gpio flag
+  - pins and units are checked by the `hwcaps` `LayoutChecker` in
+    `core/src/layout_validation.cpp` (M4b1), and the gpio and unit flag
     rules are in `tools/gen/model.py` (`GPIO_NONE = 0xFF`);
   - the loop `core` enum is in `protocol/defs/loop.yaml` and
     `core/include/core/loop_instance.hpp` (`LoopCore`);
@@ -264,13 +320,8 @@ Known limits: TinyUSB, littlefs, and HAL `.c` drivers are deferred to M7 (P15–
     UART link (the WeAct, `usb_cdc`) any non-reserved pin pair passes, and
     the factory link 43/44 closes `PC11`/`PC12` (codes `0x2B`/`0x2C`) to
     modules through `closed_pins` (M4a, item 9);
-  - the I2C `port` param of `bus.i2c` and `imu.bno055` is 0..1, default 0,
-    which is the S3's numbering. `hwcaps` numbers STM32 I2C units from 1
-    (I2C1 = 1), so on the WeAct the default port 0 is always refused and
-    only I2C1 can be named (`mod_imu_bno055/src/bus.cpp` `portServes`). It
-    becomes the hwcaps unit in M4b1;
-  - some defs descriptions state S3 counts ("MCPWM… at most 6", "PCNT… at
-    most 4");
+  - the I2C `unit` of `bus.i2c` and `imu.bno055` (`port` before M4b1) is
+    the hwcaps unit, so STM32 I2C1 is 1;
   - the diag record's `esp_err i32` is in `docs/protocol/diag.md`, and
     `docs/protocol/imu.md` refers to it;
   - OTA: `protocol/include/drivelink/protocol/ota_image.hpp` parses the ESP
@@ -286,39 +337,20 @@ Known limits: TinyUSB, littlefs, and HAL `.c` drivers are deferred to M7 (P15–
   (`docs/bench.md`), and COM4 is the native USB. Reboot-to-loader enters ROM
   download mode from firmware; check which port the ROM then serves on and
   how the bench reconnects afterwards.
-- **M4b1, M4b2.** S3 pools today assign units dynamically at start
-  (`pcnt_pool` `kMaxUnits = 4`, `ledc_pool` 8 channels and 4 timers,
-  `mcpwm_pool` 6 operators). With explicit units they take the layout's
-  choice and check it (D-68). The aux S3 target links the same pools
-  (`aux_controller/targets/esp32s3/CMakeLists.txt`), and the aux picks
-  units today through `kAnyUnit`
-  (`protocol/include/drivelink/protocol/aux_link/channels.hpp`, the aux
-  devkit board files, `configure_check.cpp`): in M4b1 that planner passes
-  its pick to the pools, and M4b2 removes it.
-- **M4b1.** From M3b: the device checks only `kReserved` and `kLinkOnly`.
-  The checker must start refusing outputs on `kUnsafeAtReset` pins (S3 straps
-  0, 3, 45 and 46; WeAct `PA15`) and check `type_needs.hpp` functions, groups
-  and frequencies; that changes S3 behaviour, so the S3 bench pin tests and
-  `test_core_layout`'s refusal cases need review. `validBusConfig()`
-  (`mod_imu_bno055/src/bus.cpp`) already resolves the I2C unit from the
-  board. The S3 default layout goes into `esp32s3_devkit.yaml` (D-83).
-  From the M3a/M3b review: the checker's `LayoutState` is about 2 KB and
-  `LocalDelta` about 0.25 KB, so running it on the config task needs a
-  stack budget (more than 1 KB must stay free); `CheckOptions::extra_reserved_pins`
-  is a span of codes while core keeps a `PinSet` of closed pins, so one of
-  them changes; and `testConfig()`'s test board accepts link pins 22–37,
-  which the S3 refuses (`bootCore()` boots on the S3 board), so link refusal
-  cases under `testConfig()` should move to a board that refuses them. The
-  board loader does not yet check that an `external_flash` bus and unit
-  exist on the MCU.
+- **M4b2.** Since M4b1 the S3 pools take only the units they are given:
+  the aux S3 target passes the `kAnyUnit` planner's `unit` and `freq_slot`
+  (`aux_controller/targets/esp32s3/main/s3_hal.cpp`), so M4b2 changes where
+  the units come from (`aux_link/channels.hpp`, the aux devkit board files,
+  `configure_check.cpp`), not the pools.
+- **M7.** The board loader does not yet check that an `external_flash` bus
+  and unit exist on the MCU. The WeAct's default layout has its two loops
+  on core 0 and no modules; the boot already builds it (D-89).
 - **M4b2.** The aux devkit boards exist as hwcaps YAML
   (`esp32s3_aux_devkit_{spi,i2c}.yaml`) and `aux-native` checks them against
   the board files (`test_s3_target.cpp`); M4b2 replaces the board files with
   them. The `aux_*` pin types still lack `function` keys.
-- **M4c, M5.** The A3 stack gate reads stack marks from COM4 with
-  `diag.stack_log_s` at 1 s (`docs/bench.md`, `host/test/bench/console.py`),
-  and `test_loop_affinity.py` reads placement from the console. Both move to
-  the link in M4c, before M5 removes the console.
+- **M5.** The A3 stack gate and loop-placement smoke now read the link. Check
+  other COM4 consumers when retiring the S3 console and `diag.stack_log_s`.
 - **M6, M7 (resolved in M6).** Arm GNU Toolchain `14.3.rel1`, `vendor/`, and `STMicroelectronics` LL/CMSIS/FreeRTOS sources are now in place (`tools/setup_windows.py arm`, `tools/bench_fw.py h723` reading `DRIVELINK_STM32_PROGRAMMER_CLI` with separate `bench-h723.lock`), and M6 verified LDO `PWR_CR3` handling (app-only single-write) and `0x1FF09800` ROM DFU entry on hardware. ST's `LL_RCC_GetSystemClocksFreq()` leaves `CPUCLK_Frequency` unset (`0`), so `queryClockRates()` computes CPU clock from `SYSCLK_Frequency` via `D1CorePrescTable`.
 - **M7, M9.** `UID_BASE` (`0x1FF1E800`) is blocked by MPU Region 0 (4 GB background deny); add a Read-Only MPU region before reading device identity. `PWR_CR3.USB33DEN` is a valid second `PWR_CR3` write (only the supply-configuration bits are write-once). Reset the USB OTG core via `AHB1RSTR` before starting TinyUSB, and add a boot counter / crash-loop guard in the reserved handoff words so an early crash shows its LED code before rebooting. M9 adds an RW MPU flash window with cache maintenance when programming flash, a flash image CRC + fault handler for flash ECC errors during app validation, and support for hardware-IWDG boards (`IWDG1_SW = 0`). M11 must zero/initialize SRAM4 BDMA and unused D2/AXI SRAM buffers before DMA/BDMA reads them.
 - **M7, M9, M11.** `PLL1Q` (`48 MHz` for USB) is also the default kernel clock for `SPI1/2/3` and `SDMMC1`, capping the WeAct board's `SPI1` NOR at `24 MHz`; move USB or SPI1 to `PLL3` inside `kClockPlan` (`target_config.hpp`) when higher NOR clock is needed.

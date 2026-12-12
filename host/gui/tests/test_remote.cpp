@@ -642,11 +642,12 @@ Window { width: 800; height: 1200; visible: true
     }
     void browseStatesWithFakeAgents() {
         // The backend's states with the hook: off, searching, idle; stop forgets.
-        qputenv("DRIVELINK_GUI_FAKE_AGENTS",R"([{"instance":"robot-pi","address":"192.168.1.20:47620","version":"0.1.0","proto":3}])");
+        qputenv("DRIVELINK_GUI_FAKE_AGENTS",QByteArray(R"([{"instance":"robot-pi","address":"192.168.1.20:47620","version":"0.1.0","proto":)") +
+                QByteArray::number(agent::kVersion) + "}]");
         QTemporaryDir dir;LocalConnection c;c.setSettingsPath(dir.filePath("gui.ini"));
         qunsetenv("DRIVELINK_GUI_FAKE_AGENTS");
         QCOMPARE(c.agentBrowse()["state"].toString(),QString("off"));
-        QCOMPARE(c.agentBrowse()["protocol"].toInt(),3);
+        QCOMPARE(c.agentBrowse()["protocol"].toInt(),int(agent::kVersion));
         c.startAgentBrowse();
         QCOMPARE(c.agentBrowse()["state"].toString(),QString("searching"));
         QVERIFY(waitFor([&]{return c.agentBrowse()["state"].toString()=="idle";},3000));
@@ -682,7 +683,7 @@ Window { width: 800; height: 1200; visible: true
         },20000));
         QCOMPARE(row["address"].toString(),f.address);
         QVERIFY(row["compatible"].toBool());
-        QCOMPARE(row["proto"].toInt(),3);
+        QCOMPARE(row["proto"].toInt(),int(agent::kVersion));
         a.c.listAgent(row["address"].toString(),f.token);
         QVERIFY(waitFor([&]{return a.c.agentListing()["state"].toString()=="ok";}));
         a.c.stopAgentBrowse();

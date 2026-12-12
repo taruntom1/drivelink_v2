@@ -4,14 +4,18 @@ All provisioning and fault injection targets an isolated vdev. Use the app's
 --endpoint/--out options directly for an existing physical device.
 """
 import argparse
-import hashlib
 import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'test'))
+from bench import Device
+from ota_fixture import ota_fixture
 
 # Layout scenarios: the G7b three-loop sample device on vdev, built with the
 # CLI through the real layout ops, then saved and rebooted. Type ids are the
@@ -152,27 +156,6 @@ def provision(cli, endpoint, staged, extra=()):
             cli_run(cli, endpoint, command)
 
 
-def write_image(path, seed, version, data_bytes):
-    """A structurally valid, non-executable app image for vdev (never flash it)."""
-    end = (32 + data_bytes + 16) & ~15
-    data = bytearray(end + 32)
-    data[0] = 0xe9; data[1] = 1; data[12] = 9; data[23] = 1
-    struct.pack_into('<II', data, 24, 0x3c000020, data_bytes)
-    struct.pack_into('<I', data, 32, 0xabcd5432)
-    data[48:48 + len(version)] = version.encode()
-    data[80:92] = b'drivelink_v2'
-    data[176:208] = bytes((seed + i) & 255 for i in range(32))
-    for i in range(288, 32 + data_bytes):
-        data[i] = (i + seed) & 255
-    checksum = 0xef
-    for value in data[32:32 + data_bytes]:
-        checksum ^= value
-    data[end - 1] = checksum
-    data[end:] = hashlib.sha256(data[:end]).digest()
-    path.write_bytes(data)
-    return path
-
-
 def render(gui, vdev, destination, scenario, cli=None):
     with tempfile.TemporaryDirectory(prefix='drivelink-gui-') as work:
         control = Path(work) / 'control'
@@ -246,7 +229,11 @@ def render(gui, vdev, destination, scenario, cli=None):
                 command += ['--action', ACTIONS[scenario]]
             if scenario.startswith('update'):
                 # Large enough that the writing screen holds mid-transfer.
-                command += ['--image', str(write_image(Path(work) / 'drivelink_fw_2.1.0.bin', 77, '2.1.0', 1 << 20))]
+                info = Device(cli, endpoint)('info')
+                image = Path(work) / 'drivelink_fw_2.1.0.bin'
+                image.write_bytes(ota_fixture(77, '2.1.0', 1 << 20,
+                                              board_id=info['board_id'], hwcaps_hash=info['hwcaps_hash']))
+                command += ['--image', str(image)]
             if scenario in ('safe', 'fault', 'lost'):
                 command += ['--expect-state', scenario]
             app = subprocess.Popen(command, stdout=subprocess.PIPE,

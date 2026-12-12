@@ -21,10 +21,23 @@ def main():
     ap.add_argument('--cli', required=True)
     ap.add_argument('--vdev', required=True)
     args = ap.parse_args()
+    with Vdev(args.vdev, '--board', 'weact_mini_stm32h723') as vdev:
+        cli = Device(args.cli, vdev.endpoint)
+        info = cli('info')
+        assert (info['mcu_kind'], info['board_id'], info['core_count'], info['link_transport']) == (3, 4, 1, 2)
+        assert info['hwcaps_hash'] and len(info['device_id']) == 24
+        advertised = {item['name'] for item in cli('types')}
+        assert {'system', 'loop', 'actuator.mock'} <= advertised and 'bus.i2c' not in advertised
+        assert cli('get', '5:0:3')['typed_values'] == [0]
+        assert cli('set', '5:0:3=1', code=5)['detail'] == 62
+        assert cli('set', '0:0:49=42', code=5)['detail'] == 63
+        assert not cli('info')['flags'] & 1
     with Vdev(args.vdev) as vdev:
         cli = Device(args.cli, vdev.endpoint)
         info = cli('info')
         assert info['max_payload'] == 1024
+        assert (info['mcu_kind'], info['board_id'], info['core_count'], info['link_transport']) == (1, 1, 2, 1)
+        assert len(info['device_id']) == 12
         expected_version = os.environ.get('DRIVELINK_EXPECTED_VDEV_VERSION')
         if expected_version:
             assert info['firmware_version'] == expected_version, (info['firmware_version'], expected_version)

@@ -15,8 +15,8 @@ OVERLOADED, BUS_FAULT = 2, 3
 DIAG_ACTIVE = 2
 ARM_INTERLOCK_FLAGS = 2 | 4
 LAYOUTS = (
-    (SPI, 'spi', True, 500, 0, dict(sclk=12, mosi=11, miso=13, cs0=10, boot0=14, clock_hz=1_000_000)),
-    (I2C, 'i2c', False, 100, 0x08, dict(sda=4, scl=5, boot0=15, port=0, clock_hz=400_000)),
+    (SPI, 'spi', True, 500, 0, dict(sclk=12, mosi=11, miso=13, cs0=10, boot0=14, unit=2, clock_hz=1_000_000)),
+    (I2C, 'i2c', False, 100, 0x08, dict(sda=4, scl=5, boot0=15, unit=0, clock_hz=400_000)),
 )
 
 
@@ -38,7 +38,7 @@ def configure(cli, layout, loop):
     bus, node, servo = (instance for _, instance in instances)
     config = [*assignments(cli, type_id, bus, **params),
               *assignments(cli, LINK, node, bus=wiring(type_id, bus), node_id=node_id),
-              *assignments(cli, SERVO, servo, node=wiring(LINK, node), pwm_pin=servo_pin)]
+              *assignments(cli, SERVO, servo, node=wiring(LINK, node), pwm_pin=servo_pin, unit=0, ledc_timer=0)]
     cli('set', *config)
     # SET batches cannot mix pending module parameters and live loop settings.
     rate_config = f'5:{loop}:1={rate}'

@@ -156,7 +156,7 @@ def guard_workflow(run, root):
             assert any(f'system.{name}' in issue['path'] for issue in issues), issues
         assert setting(run) == 456
 
-    file(config, instances={'bad': {'type': 'actuator.servo_pwm', 'loop': 'sensor', 'params': {'pwm_pin': 20}}})
+    file(config, instances={'bad': {'type': 'actuator.servo_pwm', 'loop': 'sensor', 'params': {'pwm_pin': 20, 'unit': 2, 'ledc_timer': 0}}})
     failure = run('config', 'apply', config, '--patch', code=5)
     assert failure['detail'] and failure['data']['rollback'] == 'restored' and not failure['data']['saved'], failure
     assert all(entry['label'] != 'bad' for entry in run('instances', 'pending')['data'])

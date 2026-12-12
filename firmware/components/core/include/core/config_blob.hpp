@@ -12,7 +12,7 @@ namespace core {
 
 /// CRC-32 (IEEE 802.3, the zlib one: reflected, polynomial 0xEDB88320, init
 /// and final XOR 0xFFFFFFFF). Check value: "123456789" gives 0xCBF43926.
-uint32_t crc32(const uint8_t *data, size_t len);
+uint32_t crc32(const uint8_t *data, size_t len, uint32_t previous = 0);
 
 /// Instance blob format; layouts have their own version from F3d.
 inline constexpr uint8_t kBlobFormat = 1;

@@ -173,7 +173,7 @@ codes:
     kind: record
     clears: false
     arg0: type id << 8 | instance id
-    arg1: the core Detail of the check that failed (UnknownType, LoopMismatch, BadLabel, LabelInUse, GpioNotAllowed, GpioConflict, BadRef, WiringCycle, Capacity, ...; numbered in registry.yaml from F3b)
+    arg1: the core Detail of the check that failed (UnknownType, LoopMismatch, BadLabel, LabelInUse, GpioNotAllowed, GpioConflict, the hardware checker's details 64..73 such as UnitRequired or UnitBusy, BadRef, WiringCycle, Capacity, ...; numbered in registry.yaml from F3b)
     description: A layout entry loaded from NVS failed validation at boot and was left out. layout_invalid is set. Instances wired to it are left out too (core.DependencyMissing).
 
   - source: core
@@ -512,7 +512,7 @@ codes:
     severity: error
     kind: record
     clears: false
-    arg0: stage (1 a pin left unset, 2 driver setup failed - the DIR GPIO or MCPWM; esp_err ESP_ERR_NOT_FOUND when all six MCPWM operators are taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)
+    arg0: stage (1 a pin or the unit left unset, 2 driver setup failed - the DIR GPIO or the PWM unit; the error is busy when the named unit is taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)
     arg1: unused
     description: The module instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1.
 
@@ -522,7 +522,7 @@ codes:
     severity: error
     kind: record
     clears: false
-    arg0: stage (1 a pin left unset, 2 driver setup failed - PCNT or the pull-up GPIO; esp_err ESP_ERR_NOT_FOUND when all four PCNT units are taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)
+    arg0: stage (1 a pin or the unit left unset, 2 driver setup failed - the counter unit or the pull-up GPIO; the error is busy when the named unit is taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)
     arg1: unused
     description: The module instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1.
 
@@ -550,8 +550,8 @@ codes:
   - {source: core, code: 261, name: WatchdogTimeout, severity: warning, kind: latched, disarms: true, description: "No valid post-ARM command arrived within watchdog_ms. Disarms without latching Fault; active clears immediately, so re-arming is possible."}
   - {source: actuator_mock, code: 2, name: FaultInjected, severity: error, kind: latched, disarms: true, description: "A mock diagnostic action raised a disarming fault; clear the condition before ACK_FAULT."}
   - {source: actuator_mock, code: 3, name: ArmBlocked, severity: warning, kind: latched, blocks_arm: true, description: "A mock diagnostic action raised an arm-blocking condition."}
-  - {source: actuator_pwm_dir, code: 2, name: DriverFault, severity: error, kind: latched, disarms: true, description: "An MCPWM or DIR GPIO write, force or release failed; the output is forced low. Active until a later write succeeds; ACK_FAULT is still required."}
-  - {source: feedback_quadrature, code: 2, name: ReadFailed, severity: error, kind: latched, disarms: true, description: "Reading the PCNT count failed; position and velocity are NaN until a read succeeds. Recovery clears active; ACK_FAULT is still required."}
+  - {source: actuator_pwm_dir, code: 2, name: DriverFault, severity: error, kind: latched, disarms: true, description: "A PWM or DIR GPIO write, force or release failed; the output is forced low. Active until a later write succeeds; ACK_FAULT is still required."}
+  - {source: feedback_quadrature, code: 2, name: ReadFailed, severity: error, kind: latched, disarms: true, description: "Reading the encoder count failed; position and velocity are NaN until a read succeeds. Recovery clears active; ACK_FAULT is still required."}
 
   # F6 instance diagnostics
   - source: core
@@ -562,7 +562,9 @@ codes:
     clears: false
     arg0: OtaStage (1 info, 2 begin, 3 write, 4 read, 5 finish, 6 select, 7 abort, 8 confirm)
     arg1: expected upload offset
-    description: OTA backend operation failed; esp_err carries the cause. ARM remains blocked until explicit recovery.
+    description: OTA backend operation failed. The diagnostic carries the portable category and raw backend error. ARM remains blocked until explicit recovery.
+
+  - {source: core, code: 264, name: UsbLinkLost, severity: warning, kind: record, clears: false, arg0: unused, arg1: unused, description: "The USB host link was lost during detach, bus reset or suspend."}
 
   # F6 instance diagnostics
   - source: imu_bno055
@@ -573,7 +575,7 @@ codes:
     clears: false
     arg0: 'stage: 1 pins, 2 bus, 3 identity/config, 4 calibration restore; core stages
       0x100 through 0x103 retain their meaning'
-    arg1: "for a port conflict in stage 2, port << 16 | owner type << 8 | owner instance; otherwise unused"
+    arg1: "for a unit conflict in stage 2, unit << 16 | owner type << 8 | owner instance; otherwise unused"
     description: Instance failed to start; esp_err carries the underlying bus or driver
       error.
   - source: imu_bno055
@@ -601,7 +603,7 @@ codes:
     severity: error
     kind: record
     clears: false
-    arg0: "stage (1 pwm_pin unset, 2 LEDC setup failed - esp_err ESP_ERR_NOT_FOUND when all 8 channels or 4 frequency timers are taken; core 0x100..0x103 retain their meaning)"
+    arg0: "stage (1 pwm_pin or the unit unset, 2 PWM setup failed - the error is busy when the named unit is taken, or the timer runs at another frequency; core 0x100..0x103 retain their meaning)"
     arg1: unused
     description: Instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1.
   - source: actuator_servo_pwm
@@ -610,7 +612,7 @@ codes:
     severity: error
     kind: latched
     disarms: true
-    description: An LEDC write or stop call failed; output is forced low. Clears on the next tick whose write and last stop both succeeded; ACK_FAULT is still required.
+    description: A PWM write or stop call failed; output is forced low. Clears on the next tick whose write and last stop both succeeded; ACK_FAULT is still required.
   - source: actuator_servo_pwm
     code: 3
     name: ConfigInvalid
@@ -683,6 +685,8 @@ codes:
   - {source: link_aux, code: 13, name: ReplySeqError, severity: warning, kind: counter, description: "A cyclic reply did not echo the previous request's SEQ (a lost request)."}
   - {source: link_aux, code: 14, name: BusError, severity: warning, kind: counter, description: "The bus failed an exchange (NACK, timeout or driver error)."}
   - {source: link_aux, code: 15, name: RequestRetried, severity: warning, kind: counter, description: "A mailbox request was sent again after its stall allowance expired."}
+
+  - {source: link_aux, code: 16, name: BoardMismatch, severity: warning, kind: latched, description: "The aux HELLO board or table hash could not be verified. Only the zero-channel image is exchanged. Clears on a matching HELLO."}
 
   # Hardware aux bus diagnostics
   - source: bus_spi

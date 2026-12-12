@@ -55,4 +55,31 @@ inline constexpr std::array<const TypeDesc *, 19> kTypeTable{{
 
 static_assert(typeIdsUnique(kTypeTable), "two module types share a type id");
 
+/// Fingerprint of a normalized type, including annotations kept off the wire.
+constexpr uint32_t descriptorTypeHash(uint8_t type_id)
+{
+    switch (type_id) {
+    case 0x00: return 0xF4E281B6U;
+    case 0x05: return 0xDCD128F0U;
+    case 0x20: return 0xBA693C1FU;
+    case 0x21: return 0x7ADFE651U;
+    case 0x22: return 0x3929BE84U;
+    case 0x23: return 0x18FF4D09U;
+    case 0x24: return 0xEE4E4629U;
+    case 0x25: return 0x1963C274U;
+    case 0x26: return 0x6D02BDE4U;
+    case 0x27: return 0xD0829FBAU;
+    case 0x30: return 0x7642D57BU;
+    case 0x40: return 0x2F0DA891U;
+    case 0x41: return 0xBC5E43D5U;
+    case 0x42: return 0x2F64BFA4U;
+    case 0x48: return 0xFB74E709U;
+    case 0x70: return 0xFB118641U;
+    case 0x71: return 0xB4B5DA86U;
+    case 0x72: return 0xC71DA6CFU;
+    case 0x73: return 0x488E2686U;
+    default: return 0;
+    }
+}
+
 } // namespace drivelink::protocol::defs

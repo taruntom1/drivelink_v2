@@ -201,8 +201,7 @@ TEST_CASE("Aux cyclic command: golden frame")
     c.channels[1].fallback_us = 1500;
     std::array<uint8_t, 19> buf{};
     REQUIRE(al::encodeCommand(layout, 0, 5, c, buf.data(), buf.size()) == 19);
-    const std::array<uint8_t, 19> golden{0x02, 0x01, 0x00, 0x05, 0x02, 0x00, 0x01, 0x00, 0x00, 0x01,
-                                         0x00, 0x00, 0xC0, 0xDC, 0x05, 0xDC, 0x05, 0x02, 0xE2};
+    const std::array<uint8_t, 19> golden{0x03, 0x01, 0x00, 0x05, 0x02, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0xC0, 0xDC, 0x05, 0xDC, 0x05, 0xE0, 0xF2};
     CHECK(buf == golden);
 }
 
@@ -211,13 +210,13 @@ TEST_CASE("Aux cyclic: golden empty images")
     // docs/protocol/aux-link.md, "Golden frames".
     std::array<uint8_t, 13> buf{};
     REQUIRE(al::encodeCommand(al::Layout{}, 0, 0, al::CyclicCommand{}, buf.data(), buf.size()) == 13);
-    CHECK(buf == std::array<uint8_t, 13>{0x02, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF9, 0x1B});
+    CHECK(buf == std::array<uint8_t, 13>{0x03, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xB0, 0xC3});
 
     al::CyclicState reset;
     reset.session_id = 0x0042;
     reset.status = al::status_flag::kUnconfigured;
     REQUIRE(al::encodeState(al::Layout{}, 0, 0, reset, buf.data(), buf.size()) == 13);
-    CHECK(buf == std::array<uint8_t, 13>{0x02, 0x81, 0, 0, 0x42, 0, 0, 0, 0x02, 0, 0, 0xA2, 0x2C});
+    CHECK(buf == std::array<uint8_t, 13>{0x03, 0x81, 0x00, 0x00, 0x42, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0xEB, 0xF4});
 }
 
 TEST_CASE("Aux cyclic state: round trip and exact length")

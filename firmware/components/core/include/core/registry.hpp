@@ -26,6 +26,7 @@ public:
     const ModuleType *find(uint8_t type_id) const;
 
     size_t size() const { return m_types.size(); }
+    std::span<const ModuleType *const> types() const { return m_types; }
 
 private:
     std::span<const ModuleType *const> m_types;

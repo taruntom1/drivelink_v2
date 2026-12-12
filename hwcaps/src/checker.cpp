@@ -6,122 +6,47 @@ namespace drivelink::hwcaps {
 
 namespace {
 
-inline constexpr size_t kMaxFreqClaims = 32;
+using detail::FreqClaim;
+using detail::LayoutState;
+using detail::LocalDelta;
+using detail::LocalFreqOp;
+using detail::LocalUnitOp;
+using detail::UnitClaim;
 
-struct UnitClaim {
-    PeripheralKind peripheral = PeripheralKind::None;
-    uint8_t unit = kNoUnit;
-    bool exclusive = false;
-    uint16_t channel_mask = 0;
-    uint32_t frequency_hz = 0;
-    uint8_t owner = kNoInstance;
-    std::array<uint8_t, 5> channel_owners{kNoInstance, kNoInstance, kNoInstance, kNoInstance, kNoInstance};
-};
-
-struct FreqClaim {
-    PeripheralKind peripheral = PeripheralKind::None;
-    uint8_t sub_unit = kNoUnit;
-    uint32_t frequency_hz = 0;
-    uint8_t owner = kNoInstance;
-};
-
-struct LayoutState {
-    std::array<uint8_t, 32> pin_bits{};
-    std::array<uint8_t, 256> pin_owner{};
-    std::array<UnitClaim, kMaxUnitClaims> units{};
-    size_t unit_count = 0;
-    std::array<FreqClaim, kMaxFreqClaims> freqs{};
-    size_t freq_count = 0;
-
-    LayoutState() noexcept { pin_owner.fill(kNoInstance); }
-
-    bool hasPin(uint8_t pin) const noexcept { return (pin_bits[pin >> 3U] & (1U << (pin & 7U))) != 0U; }
-
-    void setPin(uint8_t pin, uint8_t owner) noexcept
-    {
-        pin_bits[pin >> 3U] |= static_cast<uint8_t>(1U << (pin & 7U));
-        pin_owner[pin] = owner;
-    }
-
-    const UnitClaim *findUnit(PeripheralKind p, uint8_t u) const noexcept
-    {
-        for (size_t i = 0; i < unit_count; ++i) {
-            if (units[i].peripheral == p && units[i].unit == u) {
-                return &units[i];
-            }
-        }
-        return nullptr;
-    }
-
-    UnitClaim *findUnitMut(PeripheralKind p, uint8_t u) noexcept
-    {
-        for (size_t i = 0; i < unit_count; ++i) {
-            if (units[i].peripheral == p && units[i].unit == u) {
-                return &units[i];
-            }
-        }
-        return nullptr;
-    }
-
-    const FreqClaim *findFreq(PeripheralKind p, uint8_t sub) const noexcept
-    {
-        for (size_t i = 0; i < freq_count; ++i) {
-            if (freqs[i].peripheral == p && freqs[i].sub_unit == sub) {
-                return &freqs[i];
-            }
-        }
-        return nullptr;
-    }
-
-    FreqClaim *findFreqMut(PeripheralKind p, uint8_t sub) noexcept
-    {
-        for (size_t i = 0; i < freq_count; ++i) {
-            if (freqs[i].peripheral == p && freqs[i].sub_unit == sub) {
-                return &freqs[i];
-            }
-        }
-        return nullptr;
-    }
-};
-
-struct LocalUnitOp {
-    PeripheralKind peripheral = PeripheralKind::None;
-    uint8_t unit = kNoUnit;
-    uint8_t group = kNoGroup;
-    bool exclusive = false;
-    uint8_t channel = kNoChannel;
-    uint32_t frequency_hz = 0;
-};
-
-struct LocalFreqOp {
-    PeripheralKind peripheral = PeripheralKind::None;
-    uint8_t sub_unit = kNoUnit;
-    uint32_t frequency_hz = 0;
-};
-
-struct LocalDelta {
-    std::array<uint8_t, kMaxPinsPerInstance> pins{};
-    size_t pin_count = 0;
-    std::array<LocalUnitOp, kMaxPinsPerInstance> units{};
-    size_t unit_count = 0;
-    std::array<LocalFreqOp, kMaxPinsPerInstance> freqs{};
-    size_t freq_count = 0;
-
-    bool hasPin(uint8_t pin) const noexcept
-    {
-        for (size_t i = 0; i < pin_count; ++i) {
-            if (pins[i] == pin) {
-                return true;
-            }
-        }
-        return false;
-    }
-};
-
-bool isExtraReserved(const CheckOptions &opts, uint8_t pin) noexcept
+const UnitClaim *findUnit(const LayoutState &state, PeripheralKind p, uint8_t u) noexcept
 {
-    for (uint8_t r : opts.extra_reserved_pins) {
-        if (r == pin) {
+    for (size_t i = 0; i < state.unit_count; ++i) {
+        if (state.units[i].peripheral == p && state.units[i].unit == u) {
+            return &state.units[i];
+        }
+    }
+    return nullptr;
+}
+
+UnitClaim *findUnitMut(LayoutState &state, PeripheralKind p, uint8_t u) noexcept
+{
+    return const_cast<UnitClaim *>(findUnit(state, p, u));
+}
+
+const FreqClaim *findFreq(const LayoutState &state, PeripheralKind p, uint8_t sub) noexcept
+{
+    for (size_t i = 0; i < state.freq_count; ++i) {
+        if (state.freqs[i].peripheral == p && state.freqs[i].sub_unit == sub) {
+            return &state.freqs[i];
+        }
+    }
+    return nullptr;
+}
+
+FreqClaim *findFreqMut(LayoutState &state, PeripheralKind p, uint8_t sub) noexcept
+{
+    return const_cast<FreqClaim *>(findFreq(state, p, sub));
+}
+
+bool deltaHasPin(const LocalDelta &delta, uint8_t pin) noexcept
+{
+    for (size_t i = 0; i < delta.pin_count; ++i) {
+        if (delta.pins[i] == pin) {
             return true;
         }
     }
@@ -154,7 +79,7 @@ CheckResult checkPinBasics(const Board &board, const LayoutState &state, const L
         return fail(ConflictKind::NoSuchPin, idx, claim.pin);
     }
     const uint8_t flags = pinFlags(board, claim.pin);
-    if ((flags & pin_flag::kReserved) != 0U || isExtraReserved(opts, claim.pin) ||
+    if ((flags & pin_flag::kReserved) != 0U || opts.extra_reserved_pins.contains(claim.pin) ||
         (!opts.check_link_pins && (flags & pin_flag::kLinkOnly) != 0U)) {
         return fail(ConflictKind::PinReserved, idx, claim.pin);
     }
@@ -164,10 +89,10 @@ CheckResult checkPinBasics(const Board &board, const LayoutState &state, const L
     if (opts.enforce_unsafe_at_reset && isOutputFunction(claim.fn) && (flags & pin_flag::kUnsafeAtReset) != 0U) {
         return fail(ConflictKind::UnsafeAtReset, idx, claim.pin);
     }
-    if (delta.hasPin(claim.pin)) {
+    if (deltaHasPin(delta, claim.pin)) {
         return fail(ConflictKind::PinConflict, idx, claim.pin, PeripheralKind::None, kNoUnit, caller);
     }
-    if (state.hasPin(claim.pin)) {
+    if (state.pins.contains(claim.pin)) {
         return fail(ConflictKind::PinConflict, idx, claim.pin, PeripheralKind::None, kNoUnit,
                     state.pin_owner[claim.pin]);
     }
@@ -183,7 +108,7 @@ size_t newUnitsInDelta(const LayoutState &state, const LocalDelta &delta, Periph
     already_added = false;
     for (size_t i = 0; i < delta.unit_count; ++i) {
         const LocalUnitOp &op = delta.units[i];
-        if (state.findUnit(op.peripheral, op.unit) != nullptr) {
+        if (findUnit(state, op.peripheral, op.unit) != nullptr) {
             continue;
         }
         bool seen = false;
@@ -206,7 +131,7 @@ CheckResult checkUnitAvailable(const LayoutState &state, const LocalDelta &delta
                                uint32_t freq_hz, bool exclusive) noexcept
 {
     // 1. Check committed layout state.
-    if (const UnitClaim *existing = state.findUnit(pkind, unit)) {
+    if (const UnitClaim *existing = findUnit(state, pkind, unit)) {
         if (exclusive || existing->exclusive) {
             return fail(ConflictKind::UnitBusy, claim_idx, pin, pkind, unit, existing->owner);
         }
@@ -252,15 +177,43 @@ CheckResult checkUnitAvailable(const LayoutState &state, const LocalDelta &delta
     return {};
 }
 
+/// Number of distinct frequency units `delta` adds to `state` when committed,
+/// not counting `(pkind, sub_unit)`.
+size_t newFreqsInDelta(const LayoutState &state, const LocalDelta &delta, PeripheralKind pkind,
+                       uint8_t sub_unit) noexcept
+{
+    size_t added = 0;
+    for (size_t i = 0; i < delta.freq_count; ++i) {
+        const LocalFreqOp &op = delta.freqs[i];
+        if ((op.peripheral == pkind && op.sub_unit == sub_unit) ||
+            findFreq(state, op.peripheral, op.sub_unit) != nullptr) {
+            continue;
+        }
+        bool seen = false;
+        for (size_t j = 0; j < i && !seen; ++j) {
+            seen = delta.freqs[j].peripheral == op.peripheral && delta.freqs[j].sub_unit == op.sub_unit;
+        }
+        if (!seen) {
+            ++added;
+        }
+    }
+    return added;
+}
+
 CheckResult checkAndRecordFreq(const LayoutState &state, LocalDelta &delta, uint8_t caller, size_t claim_idx,
-                               uint8_t pin, const PeripheralPool &pool, uint8_t &sub_unit,
-                               uint32_t frequency_hz) noexcept
+                               uint8_t pin, const PeripheralPool &pool, uint8_t &sub_unit, uint32_t frequency_hz,
+                               bool require_units) noexcept
 {
     if (pool.freq_unit_count == 0U) {
-        return {};
+        // Each unit owns its frequency: there is no sub-unit to name.
+        return sub_unit == kNoUnit ? CheckResult{} : fail(ConflictKind::InvalidUnit, claim_idx, pin, pool.peripheral,
+                                                          sub_unit);
+    }
+    if (sub_unit == kNoUnit && require_units) {
+        return fail(ConflictKind::UnitRequired, claim_idx, pin, pool.peripheral);
     }
     const auto freqMatches = [&](uint8_t candidate, uint8_t &conflict_owner) -> bool {
-        if (const FreqClaim *fc = state.findFreq(pool.peripheral, candidate)) {
+        if (const FreqClaim *fc = findFreq(state, pool.peripheral, candidate)) {
             if (fc->frequency_hz != 0U && frequency_hz != 0U && fc->frequency_hz != frequency_hz) {
                 conflict_owner = fc->owner;
                 return false;
@@ -291,7 +244,7 @@ CheckResult checkAndRecordFreq(const LayoutState &state, LocalDelta &delta, uint
         // Prefer an existing frequency timer already running at `frequency_hz`.
         for (uint8_t u = pool.freq_first_unit; u < static_cast<uint8_t>(pool.freq_first_unit + pool.freq_unit_count);
              ++u) {
-            if (const FreqClaim *fc = state.findFreq(pool.peripheral, u)) {
+            if (const FreqClaim *fc = findFreq(state, pool.peripheral, u)) {
                 if (fc->frequency_hz == frequency_hz) {
                     chosen = u;
                     break;
@@ -324,14 +277,23 @@ CheckResult checkAndRecordFreq(const LayoutState &state, LocalDelta &delta, uint
         sub_unit = chosen;
     }
 
-    if (sub_unit != kNoUnit && delta.freq_count < delta.freqs.size()) {
-        delta.freqs[delta.freq_count++] = LocalFreqOp{pool.peripheral, sub_unit, frequency_hz};
+    if (sub_unit == kNoUnit) {
+        return {};
     }
+    if (findFreq(state, pool.peripheral, sub_unit) == nullptr &&
+        state.freq_count + newFreqsInDelta(state, delta, pool.peripheral, sub_unit) >= kMaxFreqClaims) {
+        return fail(ConflictKind::TooManyClaims, claim_idx, pin, pool.peripheral, sub_unit);
+    }
+    if (delta.freq_count >= delta.freqs.size()) {
+        return fail(ConflictKind::TooManyClaims, claim_idx, pin, pool.peripheral, sub_unit);
+    }
+    delta.freqs[delta.freq_count++] = LocalFreqOp{pool.peripheral, sub_unit, frequency_hz};
     return {};
 }
 
 CheckResult resolvePooledClaim(const Board &board, const LayoutState &state, LocalDelta &delta,
-                               const InstanceRequest &req, size_t idx, ResolvedPin &out) noexcept
+                               const InstanceRequest &req, size_t idx, const CheckOptions &opts,
+                               ResolvedPin &out) noexcept
 {
     const PinClaimRequest &claim = req.claims[idx];
     const PeripheralKind pkind =
@@ -347,6 +309,9 @@ CheckResult resolvePooledClaim(const Board &board, const LayoutState &state, Loc
     if (claim.unit != kNoUnit &&
         (claim.unit < pool->first_unit || claim.unit >= static_cast<uint8_t>(pool->first_unit + pool->unit_count))) {
         return fail(ConflictKind::InvalidUnit, idx, claim.pin, pkind, claim.unit);
+    }
+    if (claim.unit == kNoUnit && opts.require_explicit_units) {
+        return fail(ConflictKind::UnitRequired, idx, claim.pin, pkind);
     }
 
     // Group coherence in `delta`: same group must use same peripheral & unit.
@@ -398,7 +363,8 @@ CheckResult resolvePooledClaim(const Board &board, const LayoutState &state, Loc
 
     uint8_t sub_unit = claim.sub_unit;
     const CheckResult freq_res =
-        checkAndRecordFreq(state, delta, req.caller_index, idx, claim.pin, *pool, sub_unit, claim.frequency_hz);
+        checkAndRecordFreq(state, delta, req.caller_index, idx, claim.pin, *pool, sub_unit, claim.frequency_hz,
+                           opts.require_explicit_units);
     if (!freq_res.ok()) {
         return freq_res;
     }
@@ -413,7 +379,7 @@ CheckResult resolvePooledClaim(const Board &board, const LayoutState &state, Loc
 
 CheckResult resolveFixedAfGroup(const Board &board, const LayoutState &state, LocalDelta &delta,
                                 const InstanceRequest &req, uint8_t group, size_t first_idx,
-                                std::span<ResolvedPin> resolved) noexcept
+                                const CheckOptions &opts, std::span<ResolvedPin> resolved) noexcept
 {
     // Collect member indices belonging to this group (or just `first_idx` if ungrouped).
     std::array<size_t, kMaxPinsPerInstance> members{};
@@ -440,6 +406,10 @@ CheckResult resolveFixedAfGroup(const Board &board, const LayoutState &state, Lo
         if (pkind == PeripheralKind::None || findAltFunc(*pin, c.fn, kNoUnit, pkind) == nullptr) {
             return fail(ConflictKind::PinFunction, idx, c.pin, pkind);
         }
+        if (c.sub_unit != kNoUnit) {
+            // Fixed-AF peripherals have no frequency sub-units (D-70 is the S3's LEDC).
+            return fail(ConflictKind::InvalidUnit, idx, c.pin, pkind, c.sub_unit);
+        }
         if (common_pkind == PeripheralKind::None) {
             common_pkind = pkind;
         } else if (common_pkind != pkind) {
@@ -455,6 +425,10 @@ CheckResult resolveFixedAfGroup(const Board &board, const LayoutState &state, Lo
                 return fail(ConflictKind::GroupMismatch, idx, c.pin, pkind, c.unit);
             }
         }
+    }
+
+    if (explicit_unit == kNoUnit && opts.require_explicit_units) {
+        return fail(ConflictKind::UnitRequired, members[0], req.claims[members[0]].pin, common_pkind);
     }
 
     // 2. Collect candidate units from the first member's AFs (or just `explicit_unit`).
@@ -608,7 +582,7 @@ CheckResult checkInstanceWithState(const Board &board, const LayoutState &state,
         if (board.mcu->gpio_matrix) {
             handled[i] = true;
             ResolvedPin res{};
-            const CheckResult r = resolvePooledClaim(board, state, delta, req, i, res);
+            const CheckResult r = resolvePooledClaim(board, state, delta, req, i, opts, res);
             if (!r.ok()) {
                 return r;
             }
@@ -629,7 +603,7 @@ CheckResult checkInstanceWithState(const Board &board, const LayoutState &state,
                 }
             }
         }
-        const CheckResult r = resolveFixedAfGroup(board, state, delta, req, grp, i, resolved);
+        const CheckResult r = resolveFixedAfGroup(board, state, delta, req, grp, i, opts, resolved);
         if (!r.ok()) {
             return r;
         }
@@ -641,11 +615,12 @@ CheckResult checkInstanceWithState(const Board &board, const LayoutState &state,
 void commitDelta(LayoutState &state, const LocalDelta &delta, uint8_t owner) noexcept
 {
     for (size_t i = 0; i < delta.pin_count; ++i) {
-        state.setPin(delta.pins[i], owner);
+        state.pins.insert(delta.pins[i]);
+        state.pin_owner[delta.pins[i]] = owner;
     }
     for (size_t i = 0; i < delta.unit_count; ++i) {
         const LocalUnitOp &op = delta.units[i];
-        UnitClaim *u = state.findUnitMut(op.peripheral, op.unit);
+        UnitClaim *u = findUnitMut(state, op.peripheral, op.unit);
         if (u == nullptr) {
             state.units[state.unit_count++] = UnitClaim{op.peripheral, op.unit, op.exclusive, 0U, op.frequency_hz,
                                                         owner};
@@ -663,7 +638,7 @@ void commitDelta(LayoutState &state, const LocalDelta &delta, uint8_t owner) noe
     }
     for (size_t i = 0; i < delta.freq_count; ++i) {
         const LocalFreqOp &fop = delta.freqs[i];
-        FreqClaim *fc = state.findFreqMut(fop.peripheral, fop.sub_unit);
+        FreqClaim *fc = findFreqMut(state, fop.peripheral, fop.sub_unit);
         if (fc == nullptr && state.freq_count < state.freqs.size()) {
             state.freqs[state.freq_count++] = FreqClaim{fop.peripheral, fop.sub_unit, fop.frequency_hz, owner};
         } else if (fc != nullptr && fc->frequency_hz == 0U && fop.frequency_hz != 0U) {
@@ -674,10 +649,42 @@ void commitDelta(LayoutState &state, const LocalDelta &delta, uint8_t owner) noe
 
 } // namespace
 
+void LayoutChecker::reset(const Board &board, const CheckOptions &opts) noexcept
+{
+    m_board = &board;
+    m_opts = opts;
+    m_state.clear();
+    m_delta.clear();
+    m_pending = false;
+}
+
+CheckResult LayoutChecker::check(const InstanceRequest &req, std::span<ResolvedPin> resolved) noexcept
+{
+    m_pending = false;
+    m_delta.clear();
+    if (m_board == nullptr) {
+        return fail(ConflictKind::NoSuchPin, 0, kNoPin);
+    }
+    const CheckResult res = checkInstanceWithState(*m_board, m_state, req, m_opts, m_delta, resolved);
+    if (res.ok()) {
+        m_pending = true;
+        m_pending_owner = req.caller_index;
+    }
+    return res;
+}
+
+void LayoutChecker::commit() noexcept
+{
+    if (m_pending) {
+        commitDelta(m_state, m_delta, m_pending_owner);
+        m_pending = false;
+    }
+}
+
 CheckResult checkInstance(const Board &board, const InstanceRequest &req, const CheckOptions &opts,
                           std::span<ResolvedPin> resolved) noexcept
 {
-    LayoutState empty_state;
+    const LayoutState empty_state;
     LocalDelta delta;
     return checkInstanceWithState(board, empty_state, req, opts, delta, resolved);
 }
@@ -685,16 +692,16 @@ CheckResult checkInstance(const Board &board, const InstanceRequest &req, const 
 size_t checkLayout(const Board &board, std::span<const InstanceRequest> instances, std::span<CheckResult> out,
                    const CheckOptions &opts) noexcept
 {
-    LayoutState state;
+    LayoutChecker checker;
+    checker.reset(board, opts);
     size_t failed = 0;
     for (size_t i = 0; i < instances.size(); ++i) {
-        LocalDelta delta;
-        const CheckResult res = checkInstanceWithState(board, state, instances[i], opts, delta, {});
+        const CheckResult res = checker.check(instances[i]);
         if (i < out.size()) {
             out[i] = res;
         }
         if (res.ok()) {
-            commitDelta(state, delta, instances[i].caller_index);
+            checker.commit();
         } else {
             ++failed;
         }

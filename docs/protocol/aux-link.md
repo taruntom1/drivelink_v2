@@ -1,8 +1,8 @@
-# Aux link protocol v2
+# Aux link protocol v3
 
 The aux link connects DriveLink to an auxiliary controller ("aux") on the same
 board. It is **board-internal**: the host never sees it, and it has its own
-version byte, independent of core v12, time v1 and diag v3. Peers with
+version byte, independent of core v13, time v1 and diag v4. Peers with
 different versions refuse each other. The design is in
 [the aux controller design](../../plans/aux_controller/design.md#5-aux-link-protocol);
 the implementation is the pure C++20 library in
@@ -58,7 +58,7 @@ VERSION u8 | KIND u8 | NODE_ID u8 | SEQ u8 | payload | CRC16 u16
 
 | Field | Meaning |
 |---|---|
-| `VERSION` | 2 |
+| `VERSION` | 3 |
 | `KIND` | `0x01` cyclic request, `0x81` cyclic reply, `0x02` mailbox request, `0x82` mailbox reply. Bit 7 marks a reply, so a frame looped back by a miswired bus is refused. |
 | `NODE_ID` | the aux's node id (I2C address or SPI CS slot), in both directions |
 | `SEQ` | a request: DriveLink's counter for that kind, +1 per exchange. A reply: the `SEQ` of the last good request of its kind. |
@@ -295,7 +295,7 @@ The request body is empty. The response:
 
 | Field | Meaning |
 |---|---|
-| `link_version u8` | the aux link version; anything but 2 is malformed |
+| `link_version u8` | the aux link version; anything but 3 is malformed |
 | `fw_major u16, fw_minor u16, fw_patch u16` | the repo `VERSION` it was built from |
 | `build_id u32` | its build identity |
 | `mcu u8` | 1 ESP32-S3, 2 STM32F411 |
@@ -304,23 +304,13 @@ The request body is empty. The response:
 | `program u8` | 0 app, 1 bootloader |
 | `max_channels u8` | the most channels it serves, at most 16 |
 | `max_command_bytes u16, max_state_bytes u16` | the longest cyclic frames it handles (13..157, 13..241); CONFIGURE refuses a layout past them |
-| `pin_count u8` | at most 48, then that many pin entries |
+| `board_id u16, hwcaps_hash u32` | the generated hwcaps board ID and board table CRC-32 |
 
-A pin entry: `code u8, flags u8, capability_count u8`, then up to 4
-capabilities of `functions u8, peripheral u8, unit u8, channel u8`.
-
-- `code`: an STM32 pin as `port << 4 | pin` (PA0 = 0x00, PB12 = 0x1C), an
-  ESP32 pin as its GPIO number.
-- `flags`: bit 0, unsafe at reset (pulled or driven during reset); the aux
-  refuses outputs on it. Other bits reserved, 0.
-- `functions`, a nonzero mask: bit 0 motor PWM, bit 1 motor DIR, bit 2
-  encoder A, bit 3 encoder B, bit 4 servo PWM.
-- `peripheral`: 1 GPIO, 2 timer (STM32), 3 MCPWM, 4 PCNT, 5 LEDC (ESP32).
-  `unit` and `channel` name the instance (TIM2 channel 1 is unit 2, channel
-  1); 0xFF means any, for peripherals routed through a pin matrix.
-
-The largest HELLO is 949 bytes (46 fragments, about 48 mailbox exchanges).
-The aux's transport pins are never listed.
+The body is 26 plus the unique ID length (at most 42 bytes). DriveLink
+looks up the reported board and compares its table hash before validating
+the node's pins and units. An unknown board or a table mismatch reports
+`BoardMismatch` and permits only the empty cyclic image. DriveLink keeps
+requested channels unavailable and sends neither CONFIGURE nor START.
 
 ### CONFIGURE
 
@@ -334,12 +324,19 @@ Each record is `class u8` and its body:
 
 | Class | Body |
 |---|---|
-| Motor (1) | `pwm_pin u8, dir_pin u8, pwm_freq_hz u32` |
-| Encoder (2) | `pin_a u8, pin_b u8, flags u8 (bit 0 pull-ups; others 0), glitch_ns u16` |
-| Servo (3) | `pwm_pin u8, pwm_freq_hz u16` |
+| Motor (1) | `pwm_pin u8, dir_pin u8, pwm_freq_hz u32, unit u8` |
+| Encoder (2) | `pin_a u8, pin_b u8, flags u8 (bit 0 pull-ups; others 0), glitch_ns u16, unit u8` |
+| Servo (3) | `pwm_pin u8, pwm_freq_hz u16, unit u8, ledc_timer u8` |
 | Closed-loop motor (4) | Motor body, then Encoder body, then `control_hz u16, telemetry u8`. Rate must be nonzero. Telemetry 0 selects basic, 1 selects full. |
 
-The aux checks every record before it changes anything and answers
+The STM32 pin code is `port << 4 | pin` (PA0 is 0x00 and PB12 is 0x1C).
+An ESP32 pin code is its GPIO number. The requested unit is required for
+each peripheral. An encoder's two pins share one unit. An S3 servo names
+the LEDC channel and its timer. A board without LEDC uses 0xFF for the
+timer field. The largest CONFIGURE body is 277 bytes.
+
+DriveLink checks a whole node's proposed allocation before sending
+CONFIGURE. The aux checks every record before it changes anything and answers
 `epoch u16, count u8`, then one result per channel:
 
 | Result | Value |
@@ -352,7 +349,7 @@ The aux checks every record before it changes anything and answers
 | PeripheralBusy | 5 |
 | FrequencyConflict (its timer's other channels differ) | 6 |
 | UnsafePin | 7 |
-| OutOfRange | 8 |
+| OutOfRange (including a missing or invalid unit) | 8 |
 | TooManyChannels (past `max_channels`, or a cyclic frame longer than HELLO's `max_command_bytes` or `max_state_bytes`) | 9 |
 
 It holds the new configuration for START only if every channel is Ok; any
@@ -472,7 +469,7 @@ Checked by the [protocol tests](../../protocol/test/).
 
 | Frame | Bytes |
 |---|---|
-| Empty cyclic request, node 0, seq 0 | `02 01 00 00 00 00 00 00 00 00 00 F9 1B` |
-| Empty cyclic reply of a reset aux, session 0x0042 | `02 81 00 00 42 00 00 00 02 00 00 A2 2C` |
-| Cyclic request, node 0, seq 5, arm gen 2, a mailbox exchange with the next cyclic one, epoch 1; motor at duty -0.5, servo output and fallback 1500 µs | `02 01 00 05 02 00 01 00 00 01 00 00 C0 DC 05 DC 05 02 E2` |
-| Idle mailbox request, node 0, seq 1, acking `FSEQ` 7 | `02 02 00 01 00 07`, 24 bytes of `00`, `DD 14` |
+| Empty cyclic request, node 0, seq 0 | `03 01 00 00 00 00 00 00 00 00 00 B0 C3` |
+| Empty cyclic reply of a reset aux, session 0x0042 | `03 81 00 00 42 00 00 00 02 00 00 EB F4` |
+| Cyclic request, node 0, seq 5, arm gen 2, a mailbox exchange with the next cyclic one, epoch 1; motor at duty -0.5, servo output and fallback 1500 µs | `03 01 00 05 02 00 01 00 00 01 00 00 C0 DC 05 DC 05 E0 F2` |
+| Idle mailbox request, node 0, seq 1, acking `FSEQ` 7 | `03 02 00 01 00 07`, 24 bytes of `00`, `C2 1D` |

@@ -14,7 +14,7 @@ HOST_COMMON_INPUTS = (
 )
 FW_PROJECT_INPUTS = (
     config.FW_S3, 'firmware/components', 'firmware/platforms/esp_idf', 'protocol', 'hwcaps',
-    'cmake/DriveLinkVersion.cmake', 'VERSION', *VALIDATE_INPUTS,
+    'cmake/DriveLinkVersion.cmake', 'tools/stamp_app_descriptor.py', 'VERSION', *VALIDATE_INPUTS,
 )
 FW_APP_INPUTS = (*FW_PROJECT_INPUTS, f':(exclude){config.FW_S3}/notices')
 

@@ -1,3 +1,4 @@
+#include "diag_error_category.hpp"
 #include "diag_reporter.hpp"
 
 #include <algorithm>
@@ -254,7 +255,8 @@ void Reporter::Impl::drainEvents()
             rec.source = static_cast<uint8_t>(code.source);
             rec.instance = detail::table().instance(ev.slot);
             rec.code = code.code;
-            rec.esp_err = ev.esp_err;
+            rec.raw_error = ev.esp_err;
+            rec.error_category = errorCategory(ev.esp_err);
             rec.arg0 = ev.arg0;
             rec.arg1 = ev.arg1;
             len = protocol::encodeRecordEvent(seq, ev.flags, rec, buf, cap);

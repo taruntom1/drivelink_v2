@@ -37,6 +37,8 @@ A cascade controller that runs its motor and encoder loop on a link.aux node.
 | 0x0043 | `gear_ratio` | f32 |  | 0.00100000005 .. 10000 | 1 | reboot_required, persist |  |
 | 0x0044 | `velocity_cutoff` | f32 | Hz | 0 .. 5000 | 30 | persist |  |
 | 0x0045 | `encoder_invert` | bool |  |  | false | persist, locked_while_armed |  |
+| 0x000B | `motor_unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit |  |
+| 0x000C | `encoder_unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit |  |
 
 ## Signals
 
@@ -67,6 +69,20 @@ A cascade controller that runs its motor and encoder loop on a link.aux node.
 | 0x0200 | `velocity_sp` | f32 | rad/s | -1000 .. 1000 |  | testgen |  |
 | 0x0201 | `position_sp` | f32 | rad |  |  | testgen |  |
 | 0x0202 | `duty_sp` | f32 |  | -1 .. 1 |  | testgen |  |
+
+## Pin needs
+
+What the aux node checks against the board reported by HELLO.
+Pins of one group share one peripheral unit, which the unit param names.
+
+| Param | Function | Group | Unit param |
+|---|---|---|---|
+| `pwm_pin` | `motor_pwm` |  | `motor_unit` |
+| `dir_pin` | `gpio_out` |  |  |
+| `pin_a` | `encoder_a` | encoder | `encoder_unit` |
+| `pin_b` | `encoder_b` | encoder | `encoder_unit` |
+
+`pwm_freq_hz` sets the PWM frequency; pins on a shared timer must agree on it.
 
 ## Actions
 

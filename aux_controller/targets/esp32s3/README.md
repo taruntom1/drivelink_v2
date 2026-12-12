@@ -26,8 +26,7 @@ and the firmware's `motor_hal`, `rotary_encoder_hal`, `servo_hal` and
 ## Board files
 
 A board file fills an `S3Board`: the common `Board` (transport, node id and
-address straps, transport and driver-enable pins, the pin table HELLO
-reports, the peripheral pools, the limits) plus the transport's own pin
+address straps, transport and driver-enable pins, the generated hwcaps board and electrical limits) plus the transport's own pin
 numbers and, for I2C, the master clock the exchange-start estimate assumes.
 The Kconfig choice `AUX_S3_BOARD` picks one at build time; the aux stores no
 channel configuration. A new board file is a function in `boards/`, a Kconfig
@@ -50,7 +49,8 @@ buses' pins (so one devkit can be wired to both buses and reflashed to
 switch), the straps, the enable and the RGB LED pins 38 and 48. The
 strapping pins 0, 3, 45 and 46 are flagged unsafe at reset: CONFIGURE refuses
 outputs on them. Pools: 6 MCPWM operators (each motor its own timer and
-frequency), 8 LEDC channels on 4 frequencies, 4 PCNT units. Limits: motor PWM
+frequency), 8 LEDC channels on 4 frequencies, 4 PCNT units. Each open takes
+the explicit unit verified by CONFIGURE. A servo also takes the verified LEDC timer (D-68). Limits: motor PWM
 5..100 kHz, servo 50..333 Hz, glitch filter up to 12787 ns and closed-loop
 control 125..1000 Hz per channel.
 

@@ -83,10 +83,14 @@ std::optional<Ref> parseItemKey(const QString &key) {
 
 bool isWiring(const ItemDescriptor &d) { return d.kind==ItemKind::Param && !d.ref.empty(); }
 bool isGpio(const ItemDescriptor &d) { return d.kind==ItemKind::Param && flag(d,defs::ItemFlag::Gpio); }
+// A peripheral unit (D-87). The descriptor does not say which peripheral it
+// names, so it shows as a number.
+bool isUnit(const ItemDescriptor &d) { return d.kind==ItemKind::Param && flag(d,defs::ItemFlag::HwUnit); }
 
 QString formatValue(const ModelItem &item,uint32_t bits) {
     const auto &d=item.descriptor;
     if(isGpio(d) && bits==defs::kNoGpio) {return tr("No pin");}
+    if(isUnit(d) && bits==defs::kNoUnit) {return tr("No unit");}
     switch(d.value_type) {
     case ValueType::Bool:return bits?tr("On"):tr("Off");
     case ValueType::Enum: {
@@ -109,6 +113,9 @@ ParsedValue parseValueText(const ModelItem &item,const QString &input) {
     const auto &d=item.descriptor;
     if(isGpio(d) && (text.isEmpty() || text.compare(tr("No pin"),Qt::CaseInsensitive)==0 || text=="-")) {
         return {defs::kNoGpio,{}};
+    }
+    if(isUnit(d) && (text.isEmpty() || text.compare(tr("No unit"),Qt::CaseInsensitive)==0 || text=="-")) {
+        return {defs::kNoUnit,{}};
     }
     if(text.isEmpty()) {return {std::nullopt,tr("Enter a value")};}
     if(d.value_type==ValueType::Enum) {
@@ -353,13 +360,23 @@ QString gpioOwner(const DeviceSnapshot &s,Ref self,uint32_t pin) {
     }
     return {};
 }
+static QString boardPinName(const DeviceInfo &info,uint32_t pin) {
+    const auto *board=info.matchingBoard();
+    if(!board || pin>=defs::kNoGpio) {return {};}
+    const auto *label=hwcaps::pinLabel(*board,static_cast<uint8_t>(pin));
+    return label ? QString::fromUtf8(label) : QString();
+}
 QString layoutRefusal(const DeviceSnapshot &s,const Error &e,std::optional<Ref> item,
                       std::optional<uint32_t> value,std::optional<InstanceKey> removed) {
     if(e.kind==ErrorKind::Rejected) {
         using D=defs::Detail;
         if(D(e.detail)==D::GpioConflict && item && value) {
             const auto owner=gpioOwner(s,*item,*value);
-            if(!owner.isEmpty()) {return tr("GPIO %1 is already used by %2").arg(*value).arg(owner);}
+            if(!owner.isEmpty()) {
+                const auto pin=boardPinName(s.info,*value);
+                return pin.isEmpty() ? tr("GPIO %1 is already used by %2").arg(*value).arg(owner)
+                                     : tr("%1 is already used by %2").arg(pin,owner);
+            }
         }
         // A limit SET below what the pending layout uses.
         if(D(e.detail)==D::Capacity && item && item->type==defs::kSystemTypeId) {
@@ -462,7 +479,7 @@ QHash<int,QByteArray> ParamTable::roleNames() const {
             {Unsaved,"unsaved"},{Locked,"locked"},{ReadOnly,"readOnly"},{RebootRequired,"rebootRequired"},
             {RangeText,"rangeText"},{Enums,"enums"},{ValueBits,"valueBits"},{EditState,"editState"},
             {EditNote,"editNote"},{EditText,"editText"},{Minimum,"minimum"},{Maximum,"maximum"},
-            {ValueType,"valueType"},{SafeNote,"safeNote"},{GroupStart,"groupStart"}};
+            {ValueType,"valueType"},{SafeNote,"safeNote"},{GroupStart,"groupStart"},{PinName,"pinName"}};
 }
 QVariant ParamTable::data(const QModelIndex &i,int role) const {
     if(!i.isValid() || i.row()<0 || size_t(i.row())>=m_rows.size()) {return {};}
@@ -477,6 +494,7 @@ QVariant ParamTable::data(const QModelIndex &i,int role) const {
     case EditNote:return r.editNote;case EditText:return r.editText;
     case Minimum:return r.minimum;case Maximum:return r.maximum;case ValueType:return r.valueType;
     case SafeNote:return r.safeNote;
+    case PinName:return r.pinName;
     // The first row of a named group: the card prints the heading there.
     case GroupStart:return !r.group.isEmpty() && (i.row()==0 || m_rows[i.row()-1].group!=r.group);
     default:return {};
@@ -528,6 +546,7 @@ void ParamTable::reset(const std::shared_ptr<const DeviceSnapshot> &snapshot,std
                     r.bits=staged.value_or(d.default_bits);r.value=formatValue(item,r.bits);r.pending=true;
                     r.pendingValue=r.value;
                 }
+                if(isGpio(d)) {r.pinName=boardPinName(s.info,r.bits);}
                 r.unsaved=changed.contains(r.key);
                 if(const auto it=edits.find(r.key);it!=edits.end()) {
                     r.editState=it->state;r.editNote=it->note;r.editText=it->text;
@@ -556,6 +575,7 @@ void ParamTable::resetSystem(const std::shared_ptr<const DeviceSnapshot> &snapsh
                 const auto &d=item.descriptor;
                 const auto running=paramBitsOf(s.system_params,id);
                 if(d.kind!=ItemKind::Param || flag(d,defs::ItemFlag::ReadOnly) || !running) {continue;}
+                if(s.info.usbLink() && d.name.starts_with("link.")) {continue;}
                 Row r=describe(item,itemKey(defs::kSystemTypeId,0,id));
                 r.locked=armed && (r.reboot || flag(d,defs::ItemFlag::LockedWhileArmed));
                 // Only a reboot param has a pending value; a live one is the running one.
@@ -569,6 +589,7 @@ void ParamTable::resetSystem(const std::shared_ptr<const DeviceSnapshot> &snapsh
                     if(safeMode && !pendingReboot) {r.value=savedText;}
                     else {r.pending=true;r.pendingValue=savedText;}
                 }
+                if(isGpio(d)) {r.pinName=boardPinName(s.info,r.bits);}
                 r.unsaved=changed.contains(r.key);
                 if(const auto it=edits.find(r.key);it!=edits.end()) {
                     r.editState=it->state;r.editNote=it->note;r.editText=it->text;

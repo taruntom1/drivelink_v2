@@ -138,7 +138,7 @@ bool isModulePinAllowed(const Board &board, uint8_t code) noexcept
 
 bool isLinkPinAllowed(const Board &board, uint8_t code) noexcept
 {
-    if (board.mcu == nullptr || findPin(*board.mcu, code) == nullptr) {
+    if (!usesUartLink(board) || board.mcu == nullptr || findPin(*board.mcu, code) == nullptr) {
         return false;
     }
     return (pinFlags(board, code) & pin_flag::kReserved) == 0U;

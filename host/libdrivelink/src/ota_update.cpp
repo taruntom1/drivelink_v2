@@ -27,12 +27,18 @@ bool sameImage(const OtaCandidate &candidate,const OtaStatus &status) {
 std::string OtaImage::buildId() const { return hex(elf_sha256).substr(0,16); }
 OtaImage describeOtaImage(Bytes bytes) {
     OtaImage image;
-    if (!p::otaImageIdentity(bytes,image.elf_sha256)) {
-        throw Error(ErrorKind::Usage,"expected a complete unsigned ESP32-S3 application .bin");
+    p::AppDescriptor desc;
+    if (!p::otaImageDescriptor(bytes,desc)) {
+        throw Error(ErrorKind::Usage,"expected a complete DriveLink application image with an app descriptor");
     }
+    image.elf_sha256=desc.elf_sha256;
+    image.platform={desc.mcu_kind,0,desc.board_id,desc.hwcaps_hash,0};
     image.sha256=p::sha256(bytes);
-    image.version=descText(bytes,16,32);image.project=descText(bytes,48,32);
-    image.time=descText(bytes,80,16);image.date=descText(bytes,96,16);image.idf_version=descText(bytes,112,32);
+    image.version=desc.version.data();
+    if (desc.mcu_kind==static_cast<uint8_t>(hwcaps::McuKind::Esp32s3)) {
+        image.project=descText(bytes,48,32);
+        image.time=descText(bytes,80,16);image.date=descText(bytes,96,16);image.idf_version=descText(bytes,112,32);
+    }
     image.bytes=std::move(bytes);
     return image;
 }
@@ -42,7 +48,9 @@ OtaBoot classifyOtaBoot(const OtaCandidate &candidate,const DeviceInfo &info,con
     // REBOOT was accepted but the old slot still runs with the image prepared
     // or failed: the commit (boot selection) did not complete.
     if (status.running_slot==candidate.previous_slot && (status.state==2 || status.state==3)) { return OtaBoot::NotCommitted; }
-    if (sameImage(candidate,status) && info.build_id==hex(candidate.elf_sha256).substr(0,16)) {
+    if (sameImage(candidate,status) && info.build_id==hex(candidate.elf_sha256).substr(0,16) &&
+        info.platform.mcu_kind==candidate.platform.mcu_kind && info.platform.board_id==candidate.platform.board_id &&
+        info.platform.hwcaps_hash==candidate.platform.hwcaps_hash) {
         return status.pending_confirm ? OtaBoot::Confirmable : OtaBoot::Confirmed;
     }
     // The bootloader went back to the previous, confirmed slot.
@@ -111,7 +119,7 @@ OtaUpdateResult otaUpdate(const std::string &endpoint,const SessionOptions &opti
     // second reset of an unconfirmed candidate is itself a rollback request.
     (void)requestOtaReboot(*client);
     client.reset();session->close();session.reset();
-    const OtaCandidate candidate{image.elf_sha256,before.running_slot};
+    const OtaCandidate candidate{image.elf_sha256,before.running_slot,image.platform};
     const auto deadline=std::chrono::steady_clock::now()+update.reconnect_window;
     std::string failure="device did not reconnect";
     while (std::chrono::steady_clock::now()<deadline) {

@@ -3,8 +3,10 @@
 // aux_common's Hal on the ESP32-S3, over the firmware's own drivers:
 // motor_hal (MCPWM PWM + GPIO DIR), rotary_encoder_hal (PCNT, 4x quadrature,
 // glitch filter) and servo_hal (LEDC). Their pools are the board's pools
-// (boards/devkit.hpp), so a plan CONFIGURE accepted always fits; an open the
-// hardware refuses anyway gives the channel its fault bit.
+// (boards/devkit.hpp): each open takes the unit the plan resolved for its
+// pin (`Resource::unit`; for a servo, `freq_slot` is its LEDC timer, D-68),
+// so a plan CONFIGURE accepted always fits; an open the hardware refuses
+// anyway gives the channel its fault bit.
 //
 // Called only from the link task. Opens and closes allocate the drivers'
 // handles (START and dropped configurations only); writes and reads don't.

@@ -75,7 +75,7 @@ double bound(const ItemDescriptor &item, uint32_t bits)
 
 void numericSchema(const EmitTree &out, Node node, const ItemDescriptor &item)
 {
-    const bool gpio = flag(item, defs::ItemFlag::Gpio);
+    const bool gpio = flag(item, defs::ItemFlag::Gpio) || flag(item, defs::ItemFlag::HwUnit); // null names none
     const bool floating = item.value_type == ValueType::F32;
     double min = 0;
     double max = 0;

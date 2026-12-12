@@ -33,7 +33,8 @@ size_t encodeRecordEvent(uint16_t seq, uint8_t flags, const RecordEvent &ev, uin
     w.appendU8(ev.source);
     w.appendU8(ev.instance);
     w.appendU16Le(ev.code);
-    w.appendI32Le(ev.esp_err);
+    w.appendU8(static_cast<uint8_t>(ev.error_category));
+    w.appendI32Le(ev.raw_error);
     w.appendU32Le(ev.arg0);
     w.appendU32Le(ev.arg1);
     return finish(w);

@@ -198,7 +198,10 @@ operator, a PCNT unit, an LEDC channel and LEDC timer). Sub-resources
 follow 1:1 and are not units: the STM32 channel and alternate function from
 the pin and the unit, the MCPWM timer and group from the operator. The
 S3's LEDC timer is the exception, an explicit `ledc_timer` param, because
-four timers serve eight channels (D-70). The device never picks a pin or a
+four timers serve eight channels (D-70). A unit param is named `unit`,
+carries the `HwUnit` item flag, and is annotated `unit_of:` with the pin or
+group it serves; `0xFF` means none and is refused where a unit is needed
+(D-86, D-87, D-90). The device never picks a pin or a
 unit. On the S3 this replaces today's dynamic pool claims, so S3 layouts and
 its factory layout gain unit values in v13. A saved v12 layout falls to the
 factory layout at v13, like every earlier bump; there is no migration
@@ -257,8 +260,8 @@ reference and `docs/protocol/` change in the same promote.
 5. **Portable errors** (D-33). The diag record's `esp_err i32` becomes an
    error category (`u8`: ok, fail, no_mem, invalid_arg, invalid_state,
    timeout, busy, not_found, not_supported, io, defined in `protocol/defs/`)
-   plus the raw platform code (`i32`): diag wire v4. `imu.md` follows. The
-   OTA error body changes the same way.
+   plus the raw platform code (`i32`): diag wire v4. `imu.md` follows. M4c
+   applies the same categories to the OTA error body (D-102).
 6. **App descriptor and OTA identity** (D-48). See §8.1. OTA stops assuming
    the ESP image: the running hash is the descriptor's ELF SHA-256, the
    slot capacity is reported per target, and an image whose MCU or board

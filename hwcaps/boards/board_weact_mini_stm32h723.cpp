@@ -75,6 +75,25 @@ constexpr std::array<ExternalFlash, 2> kExternalFlash{ {
     {"W25Q64", PeripheralKind::Spi, 1U, 8192U},
 } };
 
+constexpr std::array<DefaultParam, 4> kDefaultParams0{ {
+    {0x0001U, 1000U}, // rate_hz
+    {0x0002U, 1U}, // realtime
+    {0x0003U, 0U}, // core
+    {0x0004U, 20U}, // priority
+} };
+
+constexpr std::array<DefaultParam, 4> kDefaultParams1{ {
+    {0x0001U, 100U}, // rate_hz
+    {0x0002U, 0U}, // realtime
+    {0x0003U, 0U}, // core
+    {0x0004U, 10U}, // priority
+} };
+
+constexpr std::array<DefaultInstance, 2> kDefaultLayout{ {
+    {0x05U, 0U, kNoLoop, "control", kDefaultParams0}, // loop
+    {0x05U, 1U, kNoLoop, "sensor", kDefaultParams1}, // loop
+} };
+
 } // namespace
 
 const Board kBoardWeactMiniStm32h723{
@@ -85,10 +104,11 @@ const Board kBoardWeactMiniStm32h723{
     kNoPin,
     kNoPin,
     0x43U,
-    0x3776CA70U,
+    kBoardWeactMiniStm32h723Hash,
     kOverlays,
     true,
     kExternalFlash,
+    kDefaultLayout,
 };
 
 } // namespace drivelink::hwcaps

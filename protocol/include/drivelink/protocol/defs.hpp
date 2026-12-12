@@ -42,6 +42,7 @@ enum class ItemFlag : uint16_t {
     RefTicksAfter = 0x40, ///< a wiring param whose target ticks after this instance (YAML `ref_order: after`)
     Source = 0x80, ///< a packed signal/input reference with generated value and age signals
     Tune = 0x0100, ///< a live param the Tune screen shows (gains, and the enum that selects them)
+    HwUnit = 0x0200, ///< a peripheral unit: a u8 `reboot_required` param; `kNoUnit` names no unit
 };
 
 /// Bits of `TypeDesc::loops`: the real-time requirements a type allows.
@@ -106,6 +107,43 @@ struct ItemDesc {
     BlobDir blob;
 };
 
+/// The hardware function a pin param serves (its YAML `function` key). The
+/// values equal `drivelink::hwcaps::PinFunction`, which this header can't
+/// include (D-96); a native test checks every value.
+enum class PinFunction : uint8_t {
+    None = 0,
+    GpioIn = 1,
+    GpioOut = 2,
+    GpioOpenDrain = 3,
+    MotorPwm = 4,
+    ServoPwm = 5,
+    EncoderA = 6,
+    EncoderB = 7,
+    I2cSda = 8,
+    I2cScl = 9,
+    SpiSclk = 10,
+    SpiMosi = 11,
+    SpiMiso = 12,
+    SpiNss = 13,
+    UartTx = 14,
+    UartRx = 15,
+};
+
+/// An item id that names no item.
+inline constexpr uint16_t kNoParam = 0xFFFF;
+
+/// One pin param's hardware need: the function its pin serves, its group
+/// (pins of one group share one peripheral unit; 0 none), the unit param that
+/// names that unit (directly or through the group), and the sub-unit param
+/// (the S3's LEDC timer, D-70), or `kNoParam`.
+struct PinNeed {
+    uint16_t param_id;
+    PinFunction function;
+    uint8_t group;
+    uint16_t unit_param_id;
+    uint16_t sub_unit_param_id;
+};
+
 /// A module type. `type_id` 0x00 is reserved for the system items.
 struct TypeDesc {
     const char *name;
@@ -116,6 +154,13 @@ struct TypeDesc {
     /// `actuator.*` type, and any type whose YAML sets `emergency_stop`.
     /// Firmware-internal: not on the wire, not in the descriptor hash.
     bool emergency_stop = false;
+    /// One entry per gpio param, for the hardware checker (D-96).
+    /// Firmware-internal: not on the wire, but in the descriptor hash.
+    std::span<const PinNeed> pin_needs{};
+    /// The param that sets the type's PWM frequency, or `kNoParam`.
+    /// Firmware-internal like `pin_needs`.
+    uint16_t frequency_param_id = kNoParam;
+    bool remote_pin_needs = false; ///< Checked on the board reported by link.aux.
 };
 
 // -- helpers -------------------------------------------------------------------
@@ -147,6 +192,10 @@ constexpr bool runsIn(const TypeDesc &type, LoopClass loop)
 /// The value of a `gpio` param that names no pin. It is the default and
 /// claims nothing.
 inline constexpr uint8_t kNoGpio = 0xFF;
+
+/// The value of a `hw_unit` param that names no unit. It is the default;
+/// layout validation refuses it where a pin needs its unit (D-87).
+inline constexpr uint8_t kNoUnit = 0xFF;
 
 /// The value of an unwired `ref` param.
 inline constexpr uint32_t kUnwired = 0;

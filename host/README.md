@@ -28,6 +28,10 @@ Preset binaries are under `host/superbuild/build/<preset>/` in component directo
 
 ## Verification
 
+Use `drivelink-vdev --board weact_mini_stm32h723` to try the WeAct identity,
+single-core layout validation and USB link policy. The default is
+`esp32s3_devkit`. Vdev advertises the module backends it can simulate.
+
 The automated host checks exercise discovery, identity, concurrency and transport through vdev. See the [library checks](../docs/development.md#library-checks) for probe commands and serial prerequisites. The read-only `model_probe ENDPOINT` loads and reloads the device snapshot. For integration failures, run `ctest --preset linux -V -R '^host-integration$' --no-tests=error` from the superbuild, substituting the Windows preset as needed.
 
 New smoke scripts use the [bench library](test/bench/README.md) for CLI calls, readiness polling, vdev processes, layout recovery, console capture and evidence. The offline `host-bench-lib` CTest covers the shared helpers.
@@ -116,6 +120,8 @@ python tools/bench_fw.py ota-image
 drivelink-cli --endpoint serial://COM3 ota-upload firmware/targets/esp32s3/build_ota/drivelink_v2.bin
 drivelink-cli --endpoint serial://COM3 ota-status
 ```
+
+The candidate must carry a DriveLink app descriptor for the connected MCU and board. The host uses the device's advertised slot capacity and verifies the candidate's ELF and hardware capability hashes after reboot before confirming.
 
 After upload and reboot, verify the running image identity before confirmation. For a prepared image (`--upload-only`), use `ota-abort` to cancel before boot selection. With `--no-confirm`, reset the unconfirmed candidate to roll back. If reboot acceptance is uncertain, read STATUS and reconcile the running image and slot before acting. Never automatically repeat REBOOT. See the [OTA recovery contract](../docs/protocol/ota.md) and [CLI commands](cli/README.md).
 

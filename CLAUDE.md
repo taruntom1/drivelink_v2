@@ -30,6 +30,9 @@ the repository root through the file's containing directory.
   commit generated headers/docs. Never hand-edit generated outputs.
 - One version for the repo: the root `VERSION` (firmware, host, `package.xml`,
   installer, `.deb`); `tools/version.py --check` enforces it.
+- Poll long-running checks only when they are expected to emit progress logs.
+  Wait at least seven minutes between polls. For checks that only report
+  completion, wait for the result.
 - **CI is the PR gate** ([checks before a PR](docs/development.md#checks-before-a-pr)):
   - On every pull request, CI runs only the jobs whose inputs its changes
     touch (`tools/validate.py --affected`), in their `amd64` cells, with
@@ -55,6 +58,14 @@ the repository root through the file's containing directory.
 - Do not restore retired legacy managers/handlers (`motor_manager`, `imu_bmo_055`,
   `time_sync`) or reuse their diagnostic IDs; history is at `legacy-final`.
 - Ask before changing the wire protocol or a safety rule.
+
+## Long-running jobs
+
+- Prefer a completion notification or one background waiter that returns
+  when the job exits. Resume from that result. If polling is the only option,
+  poll in a single background loop at long intervals. Keep tokens and
+  progress updates for meaningful changes, failures, completion, or a
+  decision the user needs to make.
 
 ## Hardware checks
 

@@ -179,7 +179,7 @@ TEST_CASE("declarative configuration validates typed scalars and file scope")
         REQUIRE_FALSE(mismatch);
         CHECK(issueAt(mismatch.error(), "device.id", "mismatch"));
         CHECK(planConfig(device, config, {.patch = true, .force_device = true}));
-        config.id = "abcdef";
+        config.id = "abcde";
         CHECK(issueAt(validateConfig(device, config, {.patch = true}), "device.id", "hexadecimal"));
     }
     SUBCASE("UTF-8 label and name rules")
@@ -290,6 +290,55 @@ TEST_CASE("declarative configuration clears both GPIO owners before a pin swap")
     CHECK(std::get<ConfigWrite>(result->operations[2]).phase == ConfigWritePhase::StageModules);
     REQUIRE(result->diff.instances.size() == 2);
     CHECK(result->diff.instances.front().params.size() == 1);
+}
+
+TEST_CASE("declarative configuration treats units like pins and clears a moved unit first (D-87)")
+{
+    constexpr uint16_t unit = 8;
+    auto device = snapshot();
+    addItem(device.types.at(motor), unit, "unit", ValueType::U8, ItemKind::Param,
+            defs::flagBits(defs::ItemFlag::HwUnit, defs::ItemFlag::RebootRequired), defs::kNoUnit);
+    add(device, loop, 0, 255, "control");
+    add(device, motor, 0, 0, "left").params[pin] = uint8_t{8};
+    device.configured = device.pending;
+
+    // No unit exports as null, and null imports as no unit.
+    auto config = exportConfig(device);
+    REQUIRE(config);
+    CHECK(config->instances->at("left").params.at("unit").value == ConfigScalar{std::monostate{}});
+    REQUIRE(planConfig(device, *config));
+    CHECK_FALSE(planConfig(device, *config)->hasChanges());
+    config->instances->at("left").params["unit"] = value(uint64_t{255});
+    CHECK(issueAt(validateConfig(device, *config), "instances.left.params.unit"));
+
+    // Setting a unit from none needs no clear.
+    config->instances->at("left").params["unit"] = value(uint64_t{0});
+    auto result = planConfig(device, *config);
+    REQUIRE(result);
+    REQUIRE(result->operations.size() == 1);
+    CHECK(std::get<ConfigWrite>(result->operations.front()).phase == ConfigWritePhase::StageModules);
+
+    // Moving a unit clears the entry's pin and unit, then stages both.
+    device.pending.at({motor, 0}).params[unit] = uint8_t{0};
+    device.configured = device.pending;
+    config->instances->at("left").params["unit"] = value(uint64_t{1});
+    result = planConfig(device, *config);
+    REQUIRE(result);
+    REQUIRE(result->operations.size() == 4);
+    for (size_t i = 0; i < 2; ++i)
+    {
+        const auto &write = std::get<ConfigWrite>(result->operations[i]);
+        CHECK(write.phase == ConfigWritePhase::Clear);
+        CHECK(std::get<uint32_t>(write.value) == defs::kNoUnit);
+    }
+    std::map<uint16_t, uint32_t> staged;
+    for (size_t i = 2; i < 4; ++i)
+    {
+        const auto &write = std::get<ConfigWrite>(result->operations[i]);
+        CHECK(write.phase == ConfigWritePhase::StageModules);
+        staged[write.item] = std::get<uint32_t>(write.value);
+    }
+    CHECK(staged == std::map<uint16_t, uint32_t>{{pin, 8}, {unit, 1}});
 }
 
 TEST_CASE("declarative configuration orders limit changes and symbolic loop creation")

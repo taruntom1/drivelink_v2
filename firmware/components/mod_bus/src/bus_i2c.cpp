@@ -41,7 +41,7 @@ public:
     bool start(core::InstanceContext &ctx) override
     {
         bindContext(ctx);
-        if (!ctx.bindParam(d::kPort, &m_port) || !ctx.bindParam(d::kSda, &m_sda) ||
+        if (!ctx.bindParam(d::kUnit, &m_unit) || !ctx.bindParam(d::kSda, &m_sda) ||
             !ctx.bindParam(d::kScl, &m_scl) || !ctx.bindParam(d::kBoot0, &m_boot0_pin) ||
             !ctx.bindParam(d::kClockHz, &m_clock_hz) || !ctx.bindParam(d::kTimeoutMs, &m_timeout_ms)) {
             return false;
@@ -51,10 +51,10 @@ public:
             return false;
         }
         uint16_t conflict = 0;
-        const bool ready = m_claim.initialize(sharedI2cPorts(), m_port, i2cOwner(ctx.typeId(), ctx.instanceId()),
+        const bool ready = m_claim.initialize(sharedI2cPorts(), m_unit, i2cOwner(ctx.typeId(), ctx.instanceId()),
                                               conflict, [&] { return initializeDriver(ctx); });
         if (!ready && !ctx.failed()) {
-            ctx.fail(kStagePort, bus_master::unavailablePortError(), i2cConflict(m_port, conflict));
+            ctx.fail(kStagePort, bus_master::unavailablePortError(), i2cConflict(m_unit, conflict));
         }
         return ready;
     }
@@ -171,7 +171,7 @@ private:
             m_boot0.reset();
             return false;
         }
-        const core_os::Err err = m_master.open(m_port, m_sda, m_scl);
+        const core_os::Err err = m_master.open(m_unit, m_sda, m_scl);
         if (err != core_os::kOk) {
             ctx.fail(kStageController, err);
             m_boot0.reset();
@@ -227,7 +227,7 @@ private:
 
     core_os::Err reopen()
     {
-        core_os::Err err = m_master.open(m_port, m_sda, m_scl);
+        core_os::Err err = m_master.open(m_unit, m_sda, m_scl);
         for (size_t i = 0; err == core_os::kOk && i < m_peers.size(); ++i) {
             if (m_attached.test(i)) {
                 err = m_master.add(m_peers[i]->device, static_cast<uint8_t>(i), m_clock_hz);
@@ -246,7 +246,7 @@ private:
     uint32_t m_period_us = 0;
     uint32_t m_clock_hz = 400'000;
     uint16_t m_timeout_ms = 10;
-    uint8_t m_port = 0;
+    uint8_t m_unit = 0;
     uint8_t m_sda = core::defs::kNoGpio;
     uint8_t m_scl = core::defs::kNoGpio;
     uint8_t m_boot0_pin = core::defs::kNoGpio;

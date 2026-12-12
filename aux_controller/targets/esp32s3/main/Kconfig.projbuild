@@ -5,7 +5,7 @@ menu "DriveLink aux (ESP32-S3)"
         default AUX_S3_BOARD_DEVKIT_SPI
         help
             The board file (boards/): the transport, its pins, the node id,
-            the address straps and the pin table HELLO reports.
+            the address straps and the hardware table HELLO identifies.
 
         config AUX_S3_BOARD_DEVKIT_SPI
             bool "Devkit, SPI slave on GPIO 10-13, node id 0"

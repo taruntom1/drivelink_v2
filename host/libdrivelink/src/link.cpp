@@ -44,7 +44,9 @@ LinkState linkState(Client &client) {
     // A trial that ends between the reads would mix two boots: read again.
     for (unsigned attempt=0;attempt<3;++attempt) {
         const auto generation=client.session().generation();
-        const bool before=client.info().link_trial_ms!=0;
+        const auto initial = client.info();
+        if (initial.usbLink()) { throw Error(ErrorKind::Usage, "UART settings are unavailable over USB"); }
+        const bool before=initial.link_trial_ms!=0;
         LinkState state;
         state.running=decode(client.get(refs));
         state.next=decode(client.get(refs,true));

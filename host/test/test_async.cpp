@@ -43,7 +43,7 @@ struct Peer {
     std::string endpoint() const {return "tcp://127.0.0.1:"+std::to_string(acceptor.local_endpoint().port());}
 };
 using drivelink_test::ManualDispatcher;
-Bytes boot() {Bytes b(17);p::wire::Writer w(b.data(),b.size());w.appendU8(3);w.appendU16Le(1);w.appendU8(4);w.appendU8(0);w.appendU64Le(1);w.appendU8(0);w.appendU8(0);w.appendU8(0);w.appendU8(0);return b;}
+Bytes boot() {Bytes b(17);p::wire::Writer w(b.data(),b.size());w.appendU8(p::diag_wire::kVersion);w.appendU16Le(1);w.appendU8(4);w.appendU8(0);w.appendU64Le(1);w.appendU8(0);w.appendU8(0);w.appendU8(0);w.appendU8(0);return b;}
 Bytes sample(uint32_t n,size_t width=64,uint8_t epoch=4) {
     Bytes b(12+4*width);p::wire::Writer w(b.data(),b.size());w.appendU8(p::core_wire::kVersion);w.appendU8(epoch);
     w.appendU16Le(static_cast<uint16_t>(n));w.appendU64Le(n);for(size_t i=0;i<width;++i) {w.appendU32Le(n);}return b;

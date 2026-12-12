@@ -70,6 +70,10 @@ inline constexpr uint16_t kGearRatio = 0x0043;
 inline constexpr uint16_t kVelocityCutoff = 0x0044;
 /// param encoder_invert
 inline constexpr uint16_t kEncoderInvert = 0x0045;
+/// param motor_unit
+inline constexpr uint16_t kMotorUnit = 0x000B;
+/// param encoder_unit
+inline constexpr uint16_t kEncoderUnit = 0x000C;
 /// signal position
 inline constexpr uint16_t kPosition = 0x0100;
 /// signal velocity
@@ -128,9 +132,15 @@ inline constexpr std::array<EnumValue, 3> kValues0010{{
 inline constexpr std::array<ActionArg, 1> kResults0301{{
     {"ready", ValueType::Bool, ""},
 }};
+inline constexpr std::array<PinNeed, 4> kPinNeeds{{
+    {0x0002U, PinFunction::MotorPwm, 0U, 0x000BU, kNoParam}, // pwm_pin
+    {0x0003U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // dir_pin
+    {0x0004U, PinFunction::EncoderA, 1U, 0x000CU, kNoParam}, // pin_a
+    {0x0005U, PinFunction::EncoderB, 1U, 0x000CU, kNoParam}, // pin_b
+}};
 } // namespace detail
 
-inline constexpr std::array<ItemDesc, 49> kItems{{
+inline constexpr std::array<ItemDesc, 51> kItems{{
     ItemDesc{
         .id = 0x0001,
         .kind = ItemKind::Param,
@@ -672,6 +682,46 @@ inline constexpr std::array<ItemDesc, 49> kItems{{
         .blob = BlobDir::None,
     },
     ItemDesc{
+        .id = 0x000B,
+        .kind = ItemKind::Param,
+        .type = ValueType::U8,
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "motor_unit",
+        .unit = "",
+        .description = "",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
+    ItemDesc{
+        .id = 0x000C,
+        .kind = ItemKind::Param,
+        .type = ValueType::U8,
+        .flags = flagBits(ItemFlag::RebootRequired, ItemFlag::Persist, ItemFlag::HwUnit),
+        .name = "encoder_unit",
+        .unit = "",
+        .description = "",
+        .min_bits = 0x00000000,
+        .max_bits = 0x00000000,
+        .default_bits = 0x000000FF,
+        .has_min = false,
+        .has_max = false,
+        .enum_values = {},
+        .ref = nullptr,
+        .runs_in = ActionPlacement::None,
+        .args = {},
+        .results = {},
+        .blob = BlobDir::None,
+    },
+    ItemDesc{
         .id = 0x0100,
         .kind = ItemKind::Signal,
         .type = ValueType::F32,
@@ -1119,6 +1169,9 @@ inline constexpr TypeDesc kDesc{
     .loops = loopMask(LoopClass::Realtime, LoopClass::NonRealtime),
     .items = kItems,
     .emergency_stop = true,
+    .pin_needs = detail::kPinNeeds,
+    .frequency_param_id = 0x0006U,
+    .remote_pin_needs = true,
 };
 
 static_assert(itemIdsUnique(kItems), "two items of controller.aux_cascade_pid share an id");

@@ -19,8 +19,20 @@ from __future__ import annotations
 import struct
 import time
 
-CORE_PROTOCOL_VERSION = 12
+CORE_PROTOCOL_VERSION = 13
+DIAG_PROTOCOL_VERSION = 4
 TIME_PROTOCOL_VERSION = 1
+
+
+def decode_crash_record(payload: bytes) -> dict:
+    """Decode SYSTEM GetCrashRecord, including reset-only replies."""
+    if len(payload) == 2 and payload[1] == 0:
+        return {'reset_reason': payload[0], 'kind': 0}
+    if len(payload) != 63 or payload[1] not in (1, 2):
+        raise ValueError('invalid crash record length or kind')
+    reason, kind, cpu, pc, cause, address, elf, task = struct.unpack('<BBBIII32s16s', payload)
+    return {'reset_reason': reason, 'kind': kind, 'cpu': cpu, 'pc': pc, 'cause': cause, 'address': address,
+            'elf_sha256': elf.hex(), 'task': task.split(b'\0', 1)[0].decode('ascii', errors='replace')}
 
 
 def time_ping_payload(ident: int) -> bytes:
@@ -315,7 +327,7 @@ def _self_test() -> None:
             raise AssertionError('accepted malformed time reply')
         except ValueError:
             pass
-    assert command_group_payload(255, 65535, (0x3fc00000, 42)) == bytes.fromhex("0cffffff0000c03f2a000000")
+    assert command_group_payload(255, 65535, (0x3fc00000, 42)) == bytes.fromhex("0dffffff0000c03f2a000000")
     assert len(command_group_payload(0, 0)) == 4
     assert len(command_group_payload(0, 0, (0,) * 64)) == 260
     try:

@@ -52,15 +52,16 @@ uint32_t pulseUsToTicks(float pulse_us, uint16_t pwm_freq_hz, uint32_t resolutio
 /// The local type's hardware: a GPIO pin on the LEDC backend.
 std::unique_ptr<hw::ServoOutput> openLocal(core::InstanceContext &ctx, ServoHw &hw, uint16_t pwm_freq_hz)
 {
-    if (!ctx.bindParam(d::kPwmPin, &hw.pwm_pin)) {
+    if (!ctx.bindParam(d::kPwmPin, &hw.pwm_pin) || !ctx.bindParam(d::kUnit, &hw.unit) ||
+        !ctx.bindParam(d::kLedcTimer, &hw.ledc_timer)) {
         return nullptr;
     }
-    if (hw.pwm_pin == defs::kNoGpio) {
+    if (hw.pwm_pin == defs::kNoGpio || hw.unit == defs::kNoUnit) {
         ctx.fail(kStartStagePin, -1);
         return nullptr;
     }
     core_os::Err err = core_os::kOk;
-    auto out = hw::openServoPwm(hw.pwm_pin, pwm_freq_hz, err);
+    auto out = hw::openServoPwm(hw.unit, hw.ledc_timer, hw.pwm_pin, pwm_freq_hz, err);
     if (!out) {
         ctx.fail(kStartStageDriver, err != core_os::kOk ? err : -1);
     }

@@ -14,7 +14,7 @@ Type id `0x30`. Loops: non_realtime.
 | 0x0004 | `bus_hz` | u32 |  | 100000 .. 400000 | 400000 | reboot_required, persist |  |
 | 0x0005 | `timeout_ms` | u16 |  | 10 .. 20 | 10 | reboot_required, persist |  |
 | 0x0006 | `startup_mode` | u8 |  | 0 .. 12 | 12 | reboot_required, persist |  |
-| 0x0007 | `port` | u8 |  | 0 .. 1 | 0 | reboot_required, persist |  |
+| 0x0007 | `unit` | u8 |  |  | 0xFF (no unit) | reboot_required, persist, hw_unit | The I2C unit serving sda_pin and scl_pin, numbered as the board's MCU table names it. |
 | 0x0040 | `calibration.valid` | bool |  |  |  | persist |  |
 | 0x0041 | `calibration.has_sic` | bool |  |  |  | persist |  |
 | 0x0042 | `calibration.accel_x` | i32 |  | -32768 .. 32767 |  | persist |  |
@@ -93,13 +93,13 @@ Type id `0x30`. Loops: non_realtime.
 
 ## Pin needs
 
-What the hardware checker and the pin planner read (`hwcaps/include/drivelink/hwcaps/gen/type_needs.hpp`).
-Pins of one group share one peripheral unit.
+What layout validation checks on the board (the descriptor's `pin_needs`, off the wire).
+Pins of one group share one peripheral unit, which the unit param names.
 
-| Param | Function | Group |
-|---|---|---|
-| `sda_pin` | `i2c_sda` | bus |
-| `scl_pin` | `i2c_scl` | bus |
+| Param | Function | Group | Unit param |
+|---|---|---|---|
+| `sda_pin` | `i2c_sda` | bus | `unit` |
+| `scl_pin` | `i2c_scl` | bus | `unit` |
 
 ## Actions
 

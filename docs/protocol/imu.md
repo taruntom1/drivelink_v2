@@ -4,13 +4,16 @@
 sensor loop at 100 Hz. `imu.mock` (`0x72`) provides the same calibration and
 signal contract on vdev and the bare board. Discover items through the ordinary
 core describe family; the generated [BNO055](types/imu.bno055.md) and
-[mock](types/imu.mock.md) tables hold their IDs. The IMU adds no core wire change (core v5 then, v6 since F7a capture) and diag stays v3.
+[mock](types/imu.mock.md) tables hold their IDs. IMU diagnostic records use the
+portable category and raw code from [diag v4](diag.md).
 
 ## Configuration and signals
 
-The real type has structural SDA/SCL pins, port 0 or 1, address `0x28` or
-`0x29`, `bus_hz` 100000–400000 and `timeout_ms` 10–20 (defaults 400000 and
-10). Pins start unset (`0xFF`); each instance owns its pins and I2C controller.
+The real type has structural SDA/SCL pins, an I2C `unit` (0 or 1 on the S3;
+`port` before M4b1, same id), address `0x28` or `0x29`, `bus_hz`
+100000–400000 and `timeout_ms` 10–20 (defaults 400000 and 10). Pins and the
+unit start unset (`0xFF`), and set pins need the unit (`UnitRequired`, D-87);
+each instance owns its pins and I2C controller.
 There is no shared-pin bus. A missing sensor fails the instance with
 `imu_bno055.InitFailed`; that failed instance prevents ARM. There is no mock
 fallback. The firmware registers the real type; vdev registers the mock.

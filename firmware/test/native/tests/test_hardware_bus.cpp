@@ -79,7 +79,7 @@ struct BusFixture {
 };
 
 struct I2cFixture : BusFixture {
-    I2cFixture() : BusFixture(mod_bus::kI2cType, false, {{defs::bus_i2c::kSda, 4}, {defs::bus_i2c::kScl, 5}}) {}
+    I2cFixture() : BusFixture(mod_bus::kI2cType, false, {{defs::bus_i2c::kUnit, 0}, {defs::bus_i2c::kSda, 4}, {defs::bus_i2c::kScl, 5}}) {}
 };
 
 struct FakeI2c {
@@ -135,8 +135,10 @@ TEST_CASE("The SPI bus retains a pending exchange across node reattachment")
     using namespace fake_bus_master;
     {
         namespace d = defs::bus_spi;
-        BusFixture fixture(mod_bus::kSpiType, true, {{d::kSclk, 10}, {d::kMosi, 11}, {d::kMiso, 12}, {d::kCs0, 13}});
+        BusFixture fixture(mod_bus::kSpiType, true,
+                           {{d::kUnit, 3}, {d::kSclk, 10}, {d::kMosi, 11}, {d::kMiso, 12}, {d::kCs0, 13}});
         auto &bus = *fixture.bus;
+        CHECK(spi.unit == 3); // the unit the layout names, SPI3
         REQUIRE(bus.attach(0));
         REQUIRE(bus.start(0, kRequest, kRequest.size()));
         CHECK(bus.poll(0).status == ExchangeStatus::Pending);
@@ -416,7 +418,7 @@ TEST_CASE("I2C port claims report the owner and release after setup failure")
 TEST_CASE("The IMU uses the shared I2C port pool")
 {
     constexpr uint16_t owner = mod_bus::i2cOwner(0x41, 7);
-    const mod_imu_bno055::BusConfig config{.port = 1, .sda = 4, .scl = 5};
+    const mod_imu_bno055::BusConfig config{.unit= 1, .sda = 4, .scl = 5};
     uint16_t conflict = 0;
     core_os::Err err = 0;
     {

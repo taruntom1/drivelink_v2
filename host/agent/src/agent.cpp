@@ -152,7 +152,7 @@ struct Device
     uint64_t link = 0;         // bumps on every online/offline transition
     uint64_t generation = 0;   // the Session's boot generation last seen
     uint64_t map_generation = 0; // bumps on every GroupMap reset
-    std::array<uint8_t, 6> device_id{};
+    p::DeviceId device_id{};
     std::string name;
     unsigned last_baud = 0; // last serial rate found, passed as SessionOptions::last_baud hint
     uint16_t max_payload = p::kMaxPayload;
@@ -656,7 +656,10 @@ void Device::connected(std::shared_ptr<Session> s, DeviceInfo info, GroupList li
     log("device " + config.alias + " online: " + formatDeviceId(device_id) + (name.empty() ? "" : " \"" + name + "\"") +
         (session->baud() ? ", " + std::to_string(session->baud()) + " baud" : std::string{}) +
         ", " + std::to_string(groups.subs()) + " subscription and " + std::to_string(groups.cmds()) + " command groups");
-    record(defs::HistoryKind::Online, Bytes(device_id.begin(), device_id.end()));
+    std::array<uint8_t, 1 + p::kMaxDeviceIdBytes> online{};
+    p::wire::Writer identity(online.data(), online.size());
+    if (p::writeDeviceId(identity, device_id))
+        record(defs::HistoryKind::Online, Bytes(online.begin(), online.begin() + identity.size()));
     scheduleMaintenance();
     scheduleClock();
     touchLiveness();
@@ -1006,7 +1009,8 @@ bool Device::forwardCore(const std::shared_ptr<Connection> &c, uint8_t seq, uint
                     {
                         refreshIdentity();
                     }
-                    else if (op == static_cast<uint8_t>(defs::SystemOp::Reboot))
+                    else if (op == static_cast<uint8_t>(defs::SystemOp::Reboot) ||
+                             op == static_cast<uint8_t>(defs::SystemOp::RebootToLoader))
                     {
                         watchReboot();
                     }
@@ -1301,7 +1305,7 @@ void Device::scheduleClock()
 
 void Device::forwardDiag(const std::shared_ptr<Connection> &c, uint8_t seq, uint8_t op, Bytes body)
 {
-    constexpr uint8_t kDiagVersion = 3;
+    constexpr uint8_t kDiagVersion = p::diag_wire::kVersion;
     if (c->inflight >= kClientInflight)
     {
         c->send(msg::kDiagQueryResponse, Bytes{kDiagVersion, seq, op, u8(defs::Result::Busy)});
@@ -1533,8 +1537,8 @@ Device *Agent::Impl::findDevice(const std::string &name)
     {
         if (d->config.alias == name) { return d.get(); }
     }
-    std::array<uint8_t, 6> id{};
-    if (!parseDeviceId(name, id) || id == std::array<uint8_t, 6>{}) { return nullptr; }
+    p::DeviceId id{};
+    if (!parseDeviceId(name, id)) { return nullptr; }
     for (auto &d : devices)
     {
         if (d->device_id == id) { return d.get(); }

@@ -269,6 +269,7 @@ def gen_boards_header(boards: list[dict[str, Any]]) -> str:
     ]
     for b in boards:
         lines.append(f"extern const Board kBoard{b['pascal']};")
+        lines.append(f"inline constexpr uint32_t kBoard{b['pascal']}Hash = 0x{b['hash']:08X}U;")
     lines.append("")
     ptrs = ", ".join(f"&kBoard{b['pascal']}" for b in boards)
     lines.append(f"inline constexpr std::array<const Board *, {len(boards)}> kAllBoards{{{ptrs}}};")
@@ -336,6 +337,25 @@ def gen_board_source(board: dict[str, Any]) -> str:
         flash_span = "kExternalFlash"
     else:
         flash_span = "std::span<const ExternalFlash>{}"
+    layout = board["default_layout"]
+    if layout:
+        for i, e in enumerate(layout):
+            if e["params"]:
+                lines.append(f"constexpr std::array<DefaultParam, {len(e['params'])}> kDefaultParams{i}{{ {{")
+                for prm in e["params"]:
+                    lines.append(f"    {{0x{prm['id']:04X}U, {prm['value']}U}}, // {prm['name']}")
+                lines.append("} };")
+                lines.append("")
+        lines.append(f"constexpr std::array<DefaultInstance, {len(layout)}> kDefaultLayout{{ {{")
+        for i, e in enumerate(layout):
+            loop = "kNoLoop" if e["loop"] == model.NO_LOOP else f"{e['loop']}U"
+            params = f"kDefaultParams{i}" if e["params"] else "std::span<const DefaultParam>{}"
+            lines.append(f"    {{0x{e['type_id']:02X}U, {e['instance']}U, {loop}, \"{e['label']}\", {params}}}, // {e['type']}")
+        lines.append("} };")
+        lines.append("")
+        layout_span = "kDefaultLayout"
+    else:
+        layout_span = "std::span<const DefaultInstance>{}"
     led_high = "true" if board["led_active_high"] else "false"
     lines.extend(
         [
@@ -349,10 +369,11 @@ def gen_board_source(board: dict[str, Any]) -> str:
             f"    {_pin_cpp(board['link_tx'])},",
             f"    {_pin_cpp(board['link_rx'])},",
             f"    {_pin_cpp(board['led_pin'])},",
-            f"    0x{board['hash']:08X}U,",
+            f"    kBoard{board['pascal']}Hash,",
             "    kOverlays,",
             f"    {led_high},",
             f"    {flash_span},",
+            f"    {layout_span},",
             "};",
             "",
             "} // namespace drivelink::hwcaps",

@@ -28,9 +28,9 @@ constexpr std::array<uint32_t, 256> kTable = makeTable();
 
 } // namespace
 
-uint32_t crc32(const uint8_t *data, size_t len)
+uint32_t crc32(const uint8_t *data, size_t len, uint32_t previous)
 {
-    uint32_t c = 0xFFFFFFFFU;
+    uint32_t c = previous ^ 0xFFFFFFFFU;
     for (size_t i = 0; i < len; ++i) {
         c = kTable[(c ^ data[i]) & 0xFFU] ^ (c >> 8U);
     }

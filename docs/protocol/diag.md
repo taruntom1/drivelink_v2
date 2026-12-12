@@ -1,6 +1,7 @@
-# Diagnostic protocol, wire version 3
+# Diagnostic protocol, wire version 4
 
-The redesign called "diag v2" uses version 3 (F1b used version 2 for framing).
+The redesign called "diag v2" used version 3 (F1b used version 2 for framing).
+M4a adds a portable error category to each record.
 Queries remain MSG_TYPE 0x23, responses 0x63, events 0xC0. All multi-byte fields
 are little-endian. Timestamps are monotonic microseconds from boot; events
 and info have reserved flags 0. Host time synchronization does not affect diag.
@@ -9,7 +10,7 @@ Event prefix: `version u8 | sequence u16 | kind u8 | flags u8`.
 
 | Kind | Body |
 |---|---|
-| Record 1 | timestamp u64, severity u8, source u8, instance u8, code u16, esp_err i32, arg0 u32, arg1 u32 (25 bytes) |
+| Record 1 | timestamp u64, severity u8, source u8, instance u8, code u16, error_category u8, raw_error i32, arg0 u32, arg1 u32 (26 bytes) |
 | CounterDelta 2 | timestamp u64, count u8, entries: source u8, instance u8, code u16, delta u32, total u32 |
 | Cleared 3 | timestamp u64, source u8, instance u8, code u16 |
 | Boot 4 | timestamp u64, reset_reason u8, instances_ok u8, instances_failed u8, safe_mode u8 |
@@ -20,6 +21,11 @@ module source IDs match module type IDs. The two args retain their documented
 per-code meanings. Module InitFailed uses arg0 stage, arg1 unused, with the
 instance in its own field. A removed manager's source id stays reserved and its
 codes are retired (motor_manager 0x10 since F5b); never reuse them.
+
+Categories are ok (0), fail (1), no_mem (2), invalid_arg (3),
+invalid_state (4), timeout (5), busy (6), not_found (7), not_supported (8)
+and io (9). The raw code retains the platform value, including unknown
+codes classified as fail. On the S3 the raw code is the ESP-IDF error.
 
 Query: `version u8 | seq u8 | op u8 | body`.
 Response: `version u8 | seq u8 | op u8 | result u8 | body`.
@@ -48,7 +54,7 @@ args. DIAG_RAISE and recovery update atomics and dirty bits; the reporter
 sends ordinary Record/Cleared events with zero args and its observation time.
 Repeated occurrences may coalesce, retaining both raise and clear when they
 happen before a scan. Counts and current state remain queryable. No diag
-packet format changed, so diag remains v3.
+packet format changed in that phase, so it kept diag v3.
 
 Every occurrence of a `disarms` code synchronously notifies the arm interlock,
 independently of event queue or TX availability. It latches Fault except for

@@ -1,4 +1,5 @@
 #include "drivelink/config.hpp"
+#include "drivelink/protocol/core_codec.hpp"
 #include "config_internal.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
@@ -17,6 +18,14 @@ namespace defs = protocol::defs;
 bool hasFlag(const ItemDescriptor &item, defs::ItemFlag flag)
 {
     return (item.flags & static_cast<uint16_t>(flag)) != 0;
+}
+
+// A GPIO or a peripheral unit (D-87): a u8 whose 0xFF names none, written
+// `null` in a config file.
+static_assert(defs::kNoGpio == defs::kNoUnit);
+bool noneable(const ItemDescriptor &item)
+{
+    return hasFlag(item, defs::ItemFlag::Gpio) || hasFlag(item, defs::ItemFlag::HwUnit);
 }
 
 bool writable(const ItemDescriptor &item)
@@ -142,7 +151,7 @@ std::optional<ConfigScalar> readScalar(const DeviceSnapshot &snapshot, const Mod
         }
         return ConfigScalar{label + "." + signal->second.descriptor.name};
     }
-    if (hasFlag(desc, defs::ItemFlag::Gpio) && bits == defs::kNoGpio)
+    if (noneable(desc) && bits == defs::kNoGpio)
     {
         return ConfigScalar{std::monostate{}};
     }
@@ -237,7 +246,7 @@ std::expected<uint32_t, std::string> encodeScalar(const ModelItem &item, const C
         }
         return std::unexpected("expected a discovered enum name");
     }
-    const bool gpio = hasFlag(desc, defs::ItemFlag::Gpio);
+    const bool gpio = noneable(desc);
     if (gpio && std::holds_alternative<std::monostate>(value)) { return defs::kNoGpio; }
     const auto numeric = number(value, desc.value_type == ValueType::F32);
     if (!numeric)
@@ -278,9 +287,11 @@ void checkInputHeader(const DeviceSnapshot &snapshot, const DeviceConfig &config
     }
     if (config.id)
     {
-        if (config.id->size() != 12 || config.id->find_first_not_of("0123456789abcdef") != std::string::npos)
+        if (config.id->empty() || config.id->size() % 2 != 0 ||
+            config.id->size() > 2 * protocol::kMaxDeviceIdBytes ||
+            config.id->find_first_not_of("0123456789abcdef") != std::string::npos)
         {
-            issues.push_back({"device.id", "expected 12 lowercase hexadecimal digits"});
+            issues.push_back({"device.id", "expected 1–16 bytes in lowercase hexadecimal"});
         }
         else if (!options.force_device && *config.id != hex(snapshot.info.device_id))
         {
@@ -628,16 +639,17 @@ void Planner::checkLayout()
     const auto loops = std::ranges::count_if(nodes, [](const auto &entry) { return entry.second.isLoop(); });
     checkCount(defs::system::kLimitsLoops, static_cast<size_t>(loops), "loops");
     checkCount(defs::system::kLimitsInstances, nodes.size() - static_cast<size_t>(loops), "instances");
-    std::map<uint32_t, std::string> pins{{43, "GPIO 43"}, {44, "GPIO 44"}};
-    for (const auto id : {defs::system::kLinkTxPin, defs::system::kLinkRxPin})
-    {
-        for (const auto *params : {&snapshot.system_params, &snapshot.pending_system_params})
-        {
-            const auto pin = rawParam(*params, id);
-            if (pin && *pin != defs::kNoGpio) { pins.emplace(*pin, "the serial link"); }
+    std::map<uint32_t, std::string> pins;
+    if (!snapshot.info.usbLink()) {
+        for (const auto id : {defs::system::kLinkTxPin, defs::system::kLinkRxPin}) {
+            for (const auto *params : {&snapshot.system_params, &snapshot.pending_system_params}) {
+                const auto pin = rawParam(*params, id);
+                if (pin && *pin != defs::kNoGpio) { pins.emplace(*pin, "the serial link"); }
+            }
         }
     }
     Graph refs, ticks;
+    const auto *board = snapshot.info.matchingBoard();
     for (const auto &[label, node] : nodes)
     {
         if (!node.isLoop())
@@ -663,6 +675,10 @@ void Planner::checkLayout()
             const auto &desc = node.type.items.at(id).descriptor;
             if (hasFlag(desc, defs::ItemFlag::Gpio) && param.bits != defs::kNoGpio)
             {
+                if (!board && snapshot.info.protocol_version == protocol::core_wire::kVersion)
+                {
+                    issues.push_back({param.path, "pin planning requires a matching board capability table"});
+                }
                 const auto [claim, inserted] = pins.emplace(param.bits, param.path);
                 if (!inserted)
                 {
@@ -879,19 +895,32 @@ void Planner::makeOperations()
     for (const auto &[label, node] : nodes)
     {
         if (node.isNew()) { continue; }
+        const auto beforeBits = [&](uint16_t id) {
+            return rawParam(node.before->params, id).value_or(node.type.items.at(id).descriptor.default_bits);
+        };
+        // A unit that changes is cleared first, with the entry's pins: the
+        // device refuses a pin without its unit (UnitRequired), and another
+        // entry may take the old unit (D-87). The host does not know which
+        // peripheral a unit names, so every changing unit is cleared.
+        const bool unit_changes = std::ranges::any_of(node.params, [&](const auto &entry) {
+            const auto bits = beforeBits(entry.first);
+            return hasFlag(node.type.items.at(entry.first).descriptor, defs::ItemFlag::HwUnit) &&
+                   bits != defs::kNoUnit && !equalParam(nodes, entry.second, bits);
+        });
         for (const auto &[id, param] : node.params)
         {
             const auto &desc = node.type.items.at(id).descriptor;
-            const auto bits = rawParam(node.before->params, id).value_or(desc.default_bits);
+            const auto bits = beforeBits(id);
             const auto pin = desired_pins.find(bits);
             const bool moved_pin = hasFlag(desc, defs::ItemFlag::Gpio) && pin != desired_pins.end() &&
                                    pin->second != ParamKey{label, id} && bits != defs::kNoGpio;
+            const bool unit_cleared = unit_changes && noneable(desc) && bits != defs::kNoGpio;
             // Removing old edges first makes each later link write a subset
             // of the final wiring graph. This also unblocks removals.
             const bool changed_link = linked(desc) && bits != 0 && !equalParam(nodes, param, bits);
-            if (moved_pin || changed_link)
+            if (moved_pin || unit_cleared || changed_link)
             {
-                const uint32_t clear = moved_pin ? defs::kNoGpio : 0;
+                const uint32_t clear = moved_pin || unit_cleared ? defs::kNoGpio : 0;
                 cleared.emplace(ParamKey{label, id}, clear);
                 plan.operations.emplace_back(ConfigWrite{node.address(label), id, clear, ConfigWriteDomain::Pending,
                                                          ConfigWritePhase::Clear, {}});
@@ -1096,7 +1125,7 @@ std::expected<DeviceConfig, ConfigIssues> exportConfig(const DeviceSnapshot &sna
                 issues.push_back({path, "snapshot is missing the parameter value"});
                 continue;
             }
-            const bool required = linked(desc) || hasFlag(desc, defs::ItemFlag::Gpio) ||
+            const bool required = linked(desc) || noneable(desc) ||
                 (type.descriptor.type == defs::loop::kTypeId && (id == defs::loop::kRateHz || id == defs::loop::kRealtime));
             if (!options.all_params && !required && *bits == desc.default_bits) { continue; }
             auto value = readScalar(snapshot, layout, item, *bits);

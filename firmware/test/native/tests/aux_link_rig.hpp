@@ -45,7 +45,7 @@ inline ac::Board boardFor(link::Transport transport) { return transport == link:
 inline std::vector<link::ChannelConfig> channelsFor(link::Transport transport)
 {
     if (transport == link::Transport::Spi) {
-        return {aux_test::motor(0x08, 0x10), aux_test::encoder(0x06, 0x07), aux_test::servo(0x02)};
+        return {aux_test::motor(0x08, 0x10, 20000, 1), aux_test::encoder(0x06, 0x07, 0, 3), aux_test::servo(0x02, 50, 2, drivelink::hwcaps::kNoUnit)};
     }
     return {aux_test::motor(1, 2), aux_test::encoder(3, 4), aux_test::servo(5)};
 }
@@ -64,6 +64,7 @@ struct Rig {
           engine(adapter, EngineConfig{engine_node == 0xFF ? node : engine_node, kMajor, kMinor, kPatch}),
           period_us(period_us)
     {
+        adapter.board = board.hardware;
         bootAux(identity());
         REQUIRE(adapter.attach(engine_node == 0xFF ? node : engine_node));
         uint16_t owner = 0x2400;

@@ -29,6 +29,7 @@ namespace {
 namespace defs = drivelink::protocol::defs;
 namespace d = defs::bus_sim;
 namespace ac = drivelink::aux_common;
+namespace hw = drivelink::hwcaps;
 namespace link = drivelink::protocol::aux_link;
 
 /// The `transport` param's values.
@@ -45,37 +46,28 @@ constexpr unsigned kMaxControlDeadlinesPerPoll = 64;
 
 // ---- The simulated board -------------------------------------------------------
 
-constexpr link::PinEntry simPin(uint8_t code)
-{
-    link::PinEntry e{};
-    e.code = code;
-    e.flags = code == kUnsafePin ? link::pin_flag::kUnsafeAtReset : uint8_t{0};
-    e.capability_count = 4;
-    e.capabilities[0] = {link::pin_function::kMotorPwm, link::PeripheralKind::Mcpwm, link::kAnyUnit, link::kAnyUnit};
-    e.capabilities[1] = {link::pin_function::kServoPwm, link::PeripheralKind::Ledc, link::kAnyUnit, link::kAnyUnit};
-    e.capabilities[2] = {static_cast<uint8_t>(link::pin_function::kEncoderA | link::pin_function::kEncoderB),
-                         link::PeripheralKind::Pcnt, link::kAnyUnit, link::kAnyUnit};
-    e.capabilities[3] = {link::pin_function::kMotorDir, link::PeripheralKind::Gpio, link::kAnyUnit, link::kAnyUnit};
-    return e;
-}
-
-constexpr std::array<link::PinEntry, kLastPin - kFirstPin + 1U> makePins()
-{
-    std::array<link::PinEntry, kLastPin - kFirstPin + 1U> pins{};
-    for (size_t i = 0; i < pins.size(); ++i) {
-        pins[i] = simPin(static_cast<uint8_t>(kFirstPin + i));
-    }
-    return pins;
-}
-
-constexpr auto kPins = makePins();
 constexpr std::array<uint8_t, 4> kSpiPins{35, 36, 37, 38};
 constexpr std::array<uint8_t, 2> kI2cPins{35, 36};
+constexpr auto kPins = [] {
+    std::array<hw::PinDesc, kLastPin - kFirstPin + 1U + 5U> pins{};
+    for (uint8_t pin = kFirstPin; pin <= kLastPin; ++pin) {
+        pins[pin - kFirstPin] = {pin, "", pin == kUnsafePin ? hw::pin_flag::kUnsafeAtReset : hw::pin_flag::kNone};
+    }
+    for (uint8_t pin = 35; pin <= 39; ++pin) {
+        pins[kLastPin - kFirstPin + 1U + pin - 35U] = {pin, "", hw::pin_flag::kReserved};
+    }
+    return pins;
+}();
 constexpr std::array kPools{
-    ac::PeripheralPool{link::PeripheralKind::Mcpwm, 6, 0},
-    ac::PeripheralPool{link::PeripheralKind::Ledc, 8, 4},
-    ac::PeripheralPool{link::PeripheralKind::Pcnt, 4, 0},
+    hw::PeripheralPool{hw::PeripheralKind::Mcpwm, 0, 6},
+    hw::PeripheralPool{hw::PeripheralKind::Ledc, 0, 8, 0, 4},
+    hw::PeripheralPool{hw::PeripheralKind::Pcnt, 0, 4},
 };
+constexpr hw::Mcu kSimMcu{.kind = hw::McuKind::Esp32s3, .gpio_matrix = true, .pins = kPins, .pools = kPools};
+constexpr hw::Board kSimSpi{.id = static_cast<hw::BoardId>(0xF010), .mcu = &kSimMcu,
+                            .link_transport = hw::LinkTransport::SpiSlave, .hash = 0xF0100001};
+constexpr hw::Board kSimI2c{.id = static_cast<hw::BoardId>(0xF011), .mcu = &kSimMcu,
+                            .link_transport = hw::LinkTransport::I2cSlave, .hash = 0xF0110001};
 
 ac::Board simBoard(link::Transport transport, uint8_t node_id)
 {
@@ -88,8 +80,7 @@ ac::Board simBoard(link::Transport transport, uint8_t node_id)
         b.transport_pins = kI2cPins;
     }
     b.driver_enable_pin = 39;
-    b.pins = kPins;
-    b.pools = kPools;
+    b.hardware = transport == link::Transport::Spi ? &kSimSpi : &kSimI2c;
     b.max_channels = static_cast<uint8_t>(link::kMaxChannels);
     b.limits = {1000, 40000, 40, 400, 1000, 125, 1000};
     return b;
@@ -339,6 +330,11 @@ public:
     void *queryInterface(uint32_t id) override { return id == kBusInterface ? static_cast<Bus *>(this) : nullptr; }
 
     // ---- Bus ----
+
+    const hw::Board *simulatedBoard() const override
+    {
+        return framing() == Framing::Spi ? &kSimSpi : &kSimI2c;
+    }
 
     Framing framing() const override { return m_transport == SimTransport::I2c ? Framing::I2c : Framing::Spi; }
 

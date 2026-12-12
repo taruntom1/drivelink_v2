@@ -29,7 +29,7 @@ settings after each run and log the script's PASS output.
 
 | Deferred check | Equipment and pass criteria |
 |---|---|
-| `loop_affinity_smoke --console COM4` | Working COM3 protocol and native USB console. Every required task, including the two temporary loops, has more than 1 KiB free. |
+| `loop_affinity_smoke --stacks` | Working DriveLink connection. Every required task, including the two temporary loops, has more than 1 KiB free. |
 | `imu_smoke --modules real --missing-sensor --sda 8 --scl 9` | User approval and GPIO 8/9 disconnected. InitFailed appears and ARM is refused. |
 | `aux_bus_bench --confirm-bare-board` and `aux_hil_bench --case bare --confirm-bare-board --out <new-directory>` | User approval and GPIO 4–5 and 10–15 disconnected. Both buses detect and clear overload, LinkDown alone blocks ARM, and COM4 captures the required stacks. Use the [aux bare-board procedure](../docs/bench.md#auxiliary-controller-phase-7). |
 | `ota_smoke --baseline <baseline> --candidate <candidate>` | User approval, matching baseline and distinct candidate images, and the F9 partition table. Confirmation, rollback, NVS preservation and original firmware restoration pass. Use the [OTA procedure](../host/README.md#ota-f9). |
@@ -39,8 +39,8 @@ settings after each run and log the script's PASS output.
 | ID | Criterion | Automated by |
 |---|---|---|
 | HIL-AFFINITY | Unloaded loop placement, persistence and restoration | `test_loop_affinity.py::test_loop_affinity` |
-| HIL-STACK-NORMAL | COM4 stack marks on normal firmware during loop placement | `test_loop_affinity.py::test_loop_affinity_console` |
-| HIL-STACK-BENCH | COM4 stack marks and effective affinity on bench firmware | `test_loop_affinity.py::test_loop_affinity_bench` |
+| HIL-STACK-NORMAL | Link stack marks on normal firmware during loop placement | `test_loop_affinity.py::test_loop_affinity_link` |
+| HIL-STACK-BENCH | Link stack marks and effective affinity on bench firmware | `test_loop_affinity.py::test_loop_affinity_bench` |
 | HIL-MOTOR-FUNCTION | Unloaded PWM and encoder firmware behavior | `test_motor.py::test_motor_real_no_motor` |
 | HIL-MOTOR-POOL | Unloaded actuator and encoder pool exhaustion | `test_motor.py::test_motor_pool` |
 | S5-1-FUNCTION | Unloaded servo firmware behavior | `test_servo.py::test_servo_real_no_servo` |
@@ -423,6 +423,16 @@ ESP-IDF backends and record the firmware revision and evidence in the
 | I2C held line | Aux Phase 12 / HIL Phase E | Hold SDA and SCL separately. Each raises the bus fault and triggers bounded clear attempts. After release, the controller reopens, reattaches its peers and resumes cyclic traffic. Capture the clear waveform and record recovery and reopen counts. |
 | BNO055 samples and shared port claim | Next physical BNO055 session, using the [BNO055 setup](#bno055-and-gui-calibration) | Receive fresh, finite NDOF samples. Configure the aux I2C bus first and the IMU second on the same controller port with distinct GPIO pairs. The IMU refuses to start and reports the port and the aux bus's type and instance. Release the aux bus's claim and verify the IMU starts and samples again. |
 
+### M4b2 aux link v3 on the devkit pair
+
+**Status.** Deferred to M8. COM5 was absent during M4b2 validation on
+2026-12-11 and the promotion port check on 2026-12-12. Use matching v3
+main and aux images, with the driver supply off and the outputs unloaded.
+
+| Check | When | Pass evidence |
+|---|---|---|
+| Two-devkit steady, reset and servo cases, disarmed | M8, when the aux devkit is available, with the [Phase 7 setup](../docs/bench.md#auxiliary-controller-phase-7) | SPI and I2C each report the matching board ID and table CRC-32 and start the requested explicit units. Verify 10,000 clean exchanges (SPI 10 MHz at 1 kHz and matched jumper I2C 100 kHz at 50 Hz), a disarmed reset that recovers cyclic, expected servo pulses on the unloaded pads and more than 1 KiB free on both aux task stacks. |
+
 ### Aux equipment-dependent follow-up
 
 These checks need equipment beyond the digital fixture. Preserve their
@@ -461,6 +471,27 @@ timing evidence.
 | Tune and ROS | Discover the controller by descriptor names, record a Tune run and commanded ROS tracking, then show disarmed teardown. |
 
 ## Board state
+
+On 2026-12-11, M4b2 left the main S3 on COM3 with normal core v13 firmware
+`0.3.2+g89fda5e` (build `3cea0ddee64d97f07`) and the original saved
+1,000/100 Hz loops-only layout, disarmed. COM4 provided the console. COM5
+was absent. The [hardware log](hardware-log.md) records the three main S3 runs.
+
+On 2026-12-11, M4b1 left the main S3 on COM3 with normal core v13 firmware
+`0.3.2+gd84cd7a` (build `c94be4495398ae25`; the uncommitted changes were
+plans and the guide only) and the original saved layout, disarmed, with
+`diag.stack_log_s` at 30 s. The bare-bench suite passed 27 cases and the
+UART campaign 22. The explicit-unit pool and frequency checks passed, and
+with a 13-module layout saved `main` kept 2072 B and `core_cfg` 2460 B free.
+Explicit-image OTA stays in M4c, and the aux pair check moves to M4b2. See
+the [hardware log](hardware-log.md).
+
+On 2026-12-11, M4a left the main S3 on COM3 with normal core v13 firmware
+`0.3.2+g1cec209` (ELF `cb157422dbe06d24`) and the original saved layout,
+disarmed. COM4 remains the console. The bare suite and standalone UART
+campaign each passed 22 cases. The S3 ROM loader answered on COM3 after
+`REBOOT_TO_LOADER`. Explicit-image OTA stays in M4c. See the
+[hardware log](hardware-log.md).
 
 On 2026-12-10, M3b left the main ESP32-S3 on COM3 with normal firmware
 `0.3.2+gfef0a2e` (ELF `3b4cbe33fee49383`) and COM4 available for the console.

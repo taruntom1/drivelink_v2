@@ -1,4 +1,4 @@
-# Core protocol v12 (issue 105)
+# Core protocol v13
 
 F4b adds arming, faults, the independent safety monitor and runtime limits.
 F4c adds source params and their generated value/age signals. F7a (v6) adds
@@ -9,13 +9,15 @@ H1c (v9) adds factory device identity and a live, persisted device name.
 H2e-1 (v10) widens the item descriptor flags to u16 and adds the `Tune` flag.
 Issue 105 (v11) adds pending system settings and reserves LINK_CONFIRM and
 three details; v12 adds the link settings, LINK_CONFIRM and the trial time in
-GET_INFO. Firmware, host library, CLI, agent, GUI, ROS and vdev use v12
-together; older peers are incompatible. Diagnostic framing remains v3 and time remains v1. NVS layout
+GET_INFO. M4a (v13) adds platform identity, Describe for registered types,
+USB link policy and REBOOT_TO_LOADER; M4b1 adds the `HwUnit` flag, explicit
+peripheral units and the layout validation details 64..73. Firmware and host
+tools use v13 together. Diagnostic records use v4, and time remains v1. NVS layout
 format 3 includes the name; LP format 2 loads with an empty name.
 F8 adds the independent [time protocol v1](time.md) on 0x02/0x42; core stays v7.
 
 Commands use registry MSG_TYPE `core_command` (0x01); responses use
-`core_response` (0x41). All integers are little-endian. Version is 12.
+`core_response` (0x41). All integers are little-endian. Version is 13.
 Request: `version u8 | seq u8 | family u8 | op u8 | body`.
 Response: `version u8 | seq u8 | family u8 | op u8 | result u8 | detail u8 | body`.
 A malformed header uses family/op 0xFF; seq is echoed if parsed with a valid
@@ -69,10 +71,15 @@ Requests have empty bodies except SET_NAME and the bench stall below. GET_INFO (
 descriptor_hash u32 | capture_capacity u32 | max_payload u16 |
 running_instances u8 | flags u8 | loop_count u8`, followed by
 `loop_id u8 | name string | rate_hz u32 | loop_flags u8` per running loop,
-then `device_id[6] | name_len u8 | name bytes | link_trial_ms u32`. The id is the read-only factory
-MAC in native byte order, not a little-endian integer. The name is 0..16 UTF-8
-bytes without a terminator, empty by default; display the id when unnamed.
-CLI JSON formats the id as 12 lowercase hex digits. Names need not be unique.
+then `id_len u8 | device_id bytes | name_len u8 | name bytes | link_trial_ms u32 |
+mcu_kind u8 | core_count u8 | board_id u16 | hwcaps_hash u32 | link_transport u8`.
+The ID contains 1–16 opaque bytes. The S3 reports its six factory MAC bytes
+in native order. CLI JSON prints two lowercase hex digits per byte. The name
+is 0–16 UTF-8 bytes without a terminator, empty by default. Display the ID
+when unnamed. Names need not be unique.
+The platform values use the `hwcaps` registry. The hash identifies the board
+table. An unknown board ID or hash still permits normal operations. Pin planning
+requires a matching table on the host.
 Loop flags: bit 0 `realtime`; the other bits are reserved and zero. A loop id
 can have gaps and is not its position in this list. Safe mode has zero running loops.
 `running_instances` includes running loop instances, excluding the system.
@@ -81,6 +88,34 @@ Flags: pending_reboot 1, layout_invalid 2, config_loaded_from_nvs 4,
 safe_mode 8. Capture capacity is the largest capture ring in bytes (see Capture).
 `link_trial_ms` is what is left of a [link trial](#link-settings-and-trial),
 rounded up: 0 only when none runs.
+
+GET_TASK_STATS (13) and GET_CRASH_RECORD (14) are empty, read-only requests.
+GET_TASK_STATS returns `count u8` followed by at most 14 records:
+
+```text
+kind u8 | loop_id u8 | free_stack_bytes u32
+requested i8 | initial i8 | initial_cpu i8 | effective i8 | current_cpu i8
+```
+
+Kinds 0–6 are main, link RX, link TX, diagnostics, timer, configuration, and
+loop. Only loop records carry an instance ID. Other rows use 255. A free-stack
+value of zero is unavailable on the native backend. Placement uses -2 for
+unavailable and -1 for unrestricted affinity. The S3 guarded build also reports
+the initial and first effective pinned placement for the affinity smoke.
+
+GET_CRASH_RECORD returns `reset_reason u8 | kind u8`. Kind 0 is a reset reason
+alone. Panic (1) and watchdog (2) records append:
+
+```text
+cpu u8 | pc u32 | cause u32 | fault_address u32 | crashed_elf_sha256[32] | task_name[16]
+```
+
+The task name is zero-padded when shorter than 16 bytes and all zero when
+unavailable. S3 reset reasons and fault fields come from ESP-IDF and Xtensa.
+The S3 reports zero for the cause and fault address of watchdogs and explicit aborts.
+The bounded record is retained across a panic reboot and served from the boot
+snapshot. A later reset without a captured fault returns a reset reason alone.
+Use the crashed ELF SHA-256 to select the ELF for address decoding.
 
 SAVE (5), REVERT (6), FACTORY_RESET (7), REBOOT (8), EXIT_SAFE_MODE (9)
 wrap the core operations. Reset, reboot and exit safe mode reply, wait for
@@ -100,6 +135,15 @@ clears it. Identity remains readable in safe mode.
 
 LINK_CONFIRM (11) ends a [link trial](#link-settings-and-trial): empty body,
 empty success body. Details 54 to 58 are the agent's.
+On USB CDC, UART setting changes and LINK_CONFIRM return
+`InvalidArgument/UartSettingsUnavailable` (detail 63). Factory UART pins
+are only reserved when the board uses UART for its host link.
+
+REBOOT_TO_LOADER (12) has an empty request and success body. It is refused
+while armed. On the S3 it enters ROM download mode after the reply transmits
+and TX drains. A send or drain failure cancels loader entry. The command does
+not commit an OTA candidate. Targets without a loader action return
+`InvalidArgument/Unsupported`.
 
 ## Layout (family 2)
 
@@ -122,7 +166,37 @@ views reveals additions, removals and label changes. SAVE retains the pending
 view until reboot or discard. A pending view contains the effective values
 that SAVE will write, including live values from original records.
 
+### Pins and units
+
+Layout validation checks each entry's pins and units against the board
+([boards](../boards/README.md)) with the `hwcaps` checker, from the type's pin
+needs ([definitions](definitions.md)). An unset pin claims nothing. Units are
+explicit: the device never picks one (D-87). A refused layout op or pending
+SET is InvalidArgument with the first refusal's detail; an entry of a saved
+layout that fails is Invalid at boot, with `core.LayoutInvalid` naming the
+detail (D-91).
+
+| Detail | Name | When |
+|---|---|---|
+| 23 | `GpioConflict` | a pin is used twice, by entries or by one entry's two pins |
+| 24 | `GpioNotAllowed` | a pin the MCU lacks, a reserved or link-only pin of the board, or a pin the link holds |
+| 30 | `Capacity` | the layout has more pin claims or shared frequencies than the checker holds |
+| 64 | `PinUnsafeAtReset` | an output on a strapping or debug pin (S3 GPIO 0, 3, 45, 46; the WeAct's PA15); inputs are allowed (D-93) |
+| 65 | `PinInputOnly` | an output on an input-only pin |
+| 66 | `PinFunction` | the pin cannot serve the function on this MCU |
+| 67 | `UnitRequired` | a set peripheral pin whose unit (or LEDC timer) is unset |
+| 68 | `InvalidUnit` | a unit or timer the MCU does not have, or a timer named on an MCU without frequency timers |
+| 69 | `UnitPinMismatch` | a fixed-function pin that the named unit does not reach |
+| 70 | `GroupMismatch` | the pins of one group (an encoder's A and B, a bus) not on one unit |
+| 71 | `ChannelConflict` | two pins on one channel of a fixed-function unit |
+| 72 | `UnitBusy` | a unit another entry already uses |
+| 73 | `FrequencyConflict` | a shared frequency timer named at a second frequency |
+
 ## Describe (family 3)
+
+GET_TYPES lists system, loop and the running target's registered module types
+in type-ID order. GET_ITEMS and GET_ENUM resolve types from the same list.
+GET_INFO's descriptor hash covers that set and its pin requirements.
 
 Every response starts with `total u16 | next u16 | count u8`. The cursor is
 an index, 0xFFFF means complete. Cursors past total are rejected. A page
@@ -149,7 +223,9 @@ Kinds/types, loop masks, action placements and item flags use the explicit
 values in `defs.hpp`, including GPIO 0x20, RefTicksAfter 0x40 and, since v10,
 Tune 0x0100: a live numeric or enum param that the host's Tune screen shows
 (gains, and the enum that selects them; see
-[adding-a-module.md](../adding-a-module.md)). Bits 9..15 are zero.
+[adding-a-module.md](../adding-a-module.md)), and, since M4b1, HwUnit 0x0200:
+a `reboot_required` u8 that names a peripheral unit, `0xFF` for none (D-87).
+Hosts treat it like a GPIO: `null` in a config file. Bits 10..15 are zero.
 Retired definitions are absent. Module diag source IDs are resolved from
 module type YAMLs when referenced by the diagnostic definitions; the retired
 manager sources (`motor_manager` 0x10, `time_sync` 0x11) stay reserved.
@@ -570,10 +646,16 @@ param uses the descriptor default, as other missing params do. The descriptor
 type, enum choices, default and hash change; the existing enum/scalar wire
 encoding and core version do not.
 
-A blank store, factory reset or incompatible old layout creates control (id 0,
-1000 Hz, real-time, core 1, priority 20) and sensor (id 1, 100 Hz, non-real-time,
-core 0, priority 10), both with 4096-byte stacks. A core limited to one loop creates only
-control. A valid saved layout can contain zero loops. `limits.loops` bounds loop
+A single-core board rejects `core_1` as
+`InvalidArgument/LoopCoreUnavailable` (detail 62). Its factory control loop
+uses `core_0`.
+
+A blank store, factory reset or incompatible old layout creates the board's
+`default_layout` (D-89; the board pages show it). Every main board has control
+(id 0, 1000 Hz, real-time, priority 20) and sensor (id 1, 100 Hz,
+non-real-time, priority 10), both with 4096-byte stacks: on the S3 control runs
+on core 1 and sensor on core 0, and on the single-core WeAct both run on core 0.
+A core limited to fewer loops creates the first ones and the modules in them. A valid saved layout can contain zero loops. `limits.loops` bounds loop
 instances separately from `limits.instances`, which bounds module instances.
 The layout blob format is 3 (H1c); LP format 2 loads with an empty name.
 Instance blobs retain format 1. Pre-F3d layouts

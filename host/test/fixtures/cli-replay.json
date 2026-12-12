@@ -5,7 +5,7 @@
       "8"
     ],
     "json": false,
-    "stdout": "active_errors: 2\narm_state: 1\ncounter: 65535\ncpu_load:\n  [0]\n    11\n  [1]\n    22\nepoch: 7\nflags: 3\nlast_disarm_reason: 4\nmsg_type: 128\noverruns:\n  [0]\n    loop_id: 3\n    overruns: 5\n  [1]\n    loop_id: 19\n    overruns: 9\ntimestamp_us: 123456\nevent: 1\nirregular: true\nmsg_type: 193\nname: capture_done\nrecorded: 2\ntrigger_index: 1\nevent: 2\nloop: 3\nmsg_type: 193\nname: testgen_done\nreason: stopped\nrun: 99\narg0: 99\narg1: 101\ncode: 42\nerror: -1\nflags: 0\ninstance: 7\nkind: 1\nmsg_type: 192\nsequence: 65535\nseverity: 2\nsource: 112\ntimestamp_us: 123\nentries:\n  [0]\n    code: 42\n    delta: 3\n    instance: 7\n    source: 112\n    total: 9\nflags: 0\nkind: 2\nmsg_type: 192\nsequence: 2\ntimestamp_us: 124\ncode: 42\nflags: 0\ninstance: 7\nkind: 3\nmsg_type: 192\nsequence: 3\nsource: 112\ntimestamp_us: 125\nflags: 0\ninstances_failed: 0\ninstances_ok: 2\nkind: 4\nmsg_type: 192\nreset_reason: 1\nsafe_mode: 1\nsequence: 4\ntimestamp_us: 126\nmsg_type: 224\npayload_hex: 01ab\n",
+    "stdout": "active_errors: 2\narm_state: 1\ncounter: 65535\ncpu_load:\n  [0]\n    11\n  [1]\n    22\nepoch: 7\nflags: 3\nlast_disarm_reason: 4\nmsg_type: 128\noverruns:\n  [0]\n    loop_id: 3\n    overruns: 5\n  [1]\n    loop_id: 19\n    overruns: 9\ntimestamp_us: 123456\nevent: 1\nirregular: true\nmsg_type: 193\nname: capture_done\nrecorded: 2\ntrigger_index: 1\nevent: 2\nloop: 3\nmsg_type: 193\nname: testgen_done\nreason: stopped\nrun: 99\narg0: 99\narg1: 101\ncode: 42\nerror: -1\nerror_category: 1\nflags: 0\ninstance: 7\nkind: 1\nmsg_type: 192\nsequence: 65535\nseverity: 2\nsource: 112\ntimestamp_us: 123\nentries:\n  [0]\n    code: 42\n    delta: 3\n    instance: 7\n    source: 112\n    total: 9\nflags: 0\nkind: 2\nmsg_type: 192\nsequence: 2\ntimestamp_us: 124\ncode: 42\nflags: 0\ninstance: 7\nkind: 3\nmsg_type: 192\nsequence: 3\nsource: 112\ntimestamp_us: 125\nflags: 0\ninstances_failed: 0\ninstances_ok: 2\nkind: 4\nmsg_type: 192\nreset_reason: 1\nsafe_mode: 1\nsequence: 4\ntimestamp_us: 126\nmsg_type: 224\npayload_hex: 01ab\n",
     "stderr": "",
     "code": 0
   },
@@ -112,6 +112,7 @@
           "arg1": 101,
           "code": 42,
           "error": -1,
+          "error_category": 1,
           "flags": 0,
           "instance": 7,
           "kind": 1,

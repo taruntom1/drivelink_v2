@@ -438,6 +438,14 @@ def test_loop_selection_and_value_codec() -> None:
     )))
     assert chosen > -1.5707964
 
+    # A unit param stages the named unit, never default±1 (D-87).
+    unit = _item(11, 'unit', conf.TYPE_U8, flags=conf.FLAG_REBOOT | conf.FLAG_PERSIST | conf.FLAG_HW_UNIT,
+                 default_bits=255, min_bits=0, max_bits=254, has_min=True, has_max=True)
+    assert conf.staged_unit('bus.spi', unit) == 2
+    assert conf.staged_unit('actuator.pwm_dir', unit) == 0
+    assert conf.choose_persisted_bits(unit, enums=[], pin_iter=iter(()), aux_pin_iter=None, companion_ref=None,
+                                      unit=conf.staged_unit('bus.spi', unit)) == 2
+
 
 TEST_POLICY = {
     ('actuator.mock', 'ping'): conf.Run(),
@@ -504,20 +512,20 @@ def test_bench_pinless_and_gpio_modes_respect_exclusions_and_pin_budget() -> Non
     conf.check_accounting(gpio_ok, {'bench': frozenset()})
 
 
-def test_unregistered_ktype_table_entry_is_recorded_and_skipped() -> None:
-    dev = FakeDevice(*_catalog_subset((0x70, 0x42)), is_vdev=False)
-    dev.unregistered_types.add(0x42)  # bus.sim not registered on physical firmware
+def test_type_absent_from_describe_is_recorded_and_skipped() -> None:
+    dev = FakeDevice(*_catalog_subset((0x70,)), is_vdev=False)
 
-    summary = conf.run_conformance_suite(dev, target='bench', mode='pinless', action_policy=TEST_POLICY)
+    summary = conf.run_conformance_suite(dev, target='bench', mode='pinless', action_policy=TEST_POLICY,
+                                         catalog={'actuator.mock', 'bus.sim'})
     assert [row['name'] for row in summary['tested']] == ['actuator.mock']
     assert 'bus.sim' in summary['unregistered']
     conf.check_accounting(summary, {'bench': frozenset({'bus.sim'})})
 
 
 def test_accounting_rejects_unexpected_and_stale_unregistered_types() -> None:
-    dev = FakeDevice(*_catalog_subset((0x70, 0x42)), is_vdev=False)
-    dev.unregistered_types.add(0x70)  # a module silently dropped from the firmware
-    summary = conf.run_conformance_suite(dev, target='bench', mode='pinless', action_policy=TEST_POLICY)
+    dev = FakeDevice(*_catalog_subset((0x42,)), is_vdev=False)
+    summary = conf.run_conformance_suite(dev, target='bench', mode='pinless', action_policy=TEST_POLICY,
+                                         catalog={'actuator.mock', 'bus.sim'})
     with pytest.raises(AssertionError, match='unexpectedly unregistered.*actuator.mock'):
         conf.check_accounting(summary, {'bench': frozenset()})
     # bus.sim registered here, so listing it as expected-unregistered is stale.
@@ -582,8 +590,8 @@ def test_unknown_type_after_companions_removes_them() -> None:
     dev = FakeDevice(*_catalog_subset((0x70, 0x71, 0x20)), is_vdev=True)
     dev.unregistered_types.add(0x20)
 
-    summary = conf.run_conformance_suite(dev, target='vdev', mode='all', action_policy=TEST_POLICY)
-    assert 'controller.cascade_pid' in summary['unregistered']
+    with pytest.raises(conf.UnregisteredTypeError):
+        conf.run_conformance_suite(dev, target='vdev', mode='all', action_policy=TEST_POLICY)
     removed = [cmd for cmd in dev.calls if cmd[0] == 'remove']
     assert len(removed) >= 2
     assert dev._pending_instances is None and dev._saved_instances == LOOPS_ONLY
@@ -661,6 +669,7 @@ def test_gpio_test_defers_when_any_type_lacks_pins(monkeypatch) -> None:
 
     dev = FakeDevice(*_catalog_subset((0x70, 0x21, 0x30)), is_vdev=False)
     monkeypatch.setattr(test_conformance, 'Device', lambda *_args: dev)
+    monkeypatch.setattr(test_conformance, 'MODULE_CATALOG', {'actuator.pwm_dir', 'imu.bno055', 'bus.sim'})
     monkeypatch.setattr(conf, 'ACTION_POLICY', TEST_POLICY)
     written = {}
     monkeypatch.setattr(test_conformance, 'write_json', lambda path, data: written.setdefault(path, data))

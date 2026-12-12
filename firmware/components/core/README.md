@@ -9,7 +9,7 @@ Core owns the device layout, module lifecycle, configuration transactions and lo
 | Lifecycle and module binding | [Core facade](include/core/core.hpp), [instance context](include/core/instance.hpp), [boot stages](include/core/boot.hpp), [boot](src/core.cpp), [wiring order](src/wiring_order.cpp) |
 | Capacity limits and the RAM check | [System settings](../../../protocol/defs/system.yaml), [CoreConfig](include/core/core_config.hpp), [estimate](src/ram_estimate.cpp) |
 | Platform configuration | [Kconfig](Kconfig) (the config task), [IDF translation and board](../../platforms/esp_idf/core/src/core_config_idf.cpp) |
-| Pins | `CoreConfig::board`, a [hwcaps board](../../../hwcaps/README.md) ([pin tables](../../../docs/boards/README.md)): a `gpio` param must name one of its module pins, the link its link pins; `closed_pins` ([pin set](include/core/pin_set.hpp)) adds the link's pins |
+| Pins and units | `CoreConfig::board`, a [hwcaps board](../../../hwcaps/README.md) ([pin tables](../../../docs/boards/README.md)): each entry's pins and units (its type's `pin_needs`, D-96) go through the hwcaps `LayoutChecker`, which Core allocates once and boot and the config task share (D-88). Units are explicit (`UnitRequired`, D-87), outputs on `unsafe_at_reset` and `input_only` pins are refused (D-93), and each conflict has its detail (D-91). The link must use the board's link pins; `closed_pins` ([pin set](../../../hwcaps/include/drivelink/hwcaps/pin_set.hpp)) closes the link's pins to modules |
 | Serial link settings and trial | [Records and boot decision](include/core/link_settings.hpp), [trial](include/core/link_service.hpp) |
 | Pending layout and parameters | [Layout validation](src/layout_validation.cpp), [pending copy](src/pending_layout.cpp), [parameter service](src/param_service.cpp) |
 | Persistent state | [Blob codec](src/config_blob.cpp), [generation selection and commit](src/persistence.cpp) |
@@ -28,7 +28,7 @@ Core owns the device layout, module lifecycle, configuration transactions and lo
 
 The steps of `boot()` and after:
 
-1. Initialize the registry, then boot with the plan. Use the generation it loaded or the factory layout. A valid saved empty layout stays empty. The system instance has its own storage outside the layout.
+1. Initialize the registry, then boot with the plan. Use the generation it loaded or the factory layout, which is the board's `default_layout` (D-89; a build with fewer loops keeps the first ones and their modules). A valid saved empty layout stays empty. The system instance has its own storage outside the layout.
 2. Validate entries and build records with configuration-owned shadows. Invalid entries can retain records for inspection. Unknown types and duplicate identities have no record and disappear on the next save. An entry beyond capacity keeps an invalid record: the table is sized for the saved layout as well as for the limits. In crash-loop safe mode the default limits run, the layout is judged by the saved ones, and configured records stay offline and editable without creating modules or loop tasks. Exiting safe mode clears the crash counter and leaves reboot to the caller.
 3. Start loop tasks with ticks gated. Create modules in stable dependency order, breaking ties by layout index. A failed loop or module leaves dependent instances unavailable while independent loops can start. During instance startup, bind all descriptor parameters, signals and inputs. Binding a parameter initializes its storage from the boot value. Resolve optional C++ interfaces at startup through `queryInterface`.
 4. Establish tick order separately from creation order. A reference normally places its target first. A reference marked `RefTicksAfter` can put the actuator after its controller. Resolve sources and allocate cross-loop storage before enabling ticks.
@@ -73,6 +73,12 @@ REVERT reapplies saved live values through the parameter service in single-domai
 
 ## Serial link
 
+The board declares the active transport. UART boards reserve the running and
+saved link pins. USB boards leave those pins available and reject UART
+setting edits before staging. GET_INFO identifies the board and transport.
+Describe enumerates the running registry plus system and loop, and the
+descriptor hash uses that same type set.
+
 The [link settings](../../../docs/protocol/core.md#link-settings-and-trial) are system settings whose values live in their own NVS namespace, `link`, not in the generations: `conf_a`/`conf_b` hold the confirmed link by its own generation, and `trial` one record with its state (none, armed, used). A configuration erase leaves the namespace alone. Every write is a single blob and the order makes each power loss safe: SAVE arms the trial after the layout commit, `bootLink()` marks it used before it returns, and LINK_CONFIRM writes the other confirmed slot, reads it back and only then closes the trial record.
 
 - `loadBoot()` yields `BootPlan::link`. The caller opens its transport on `link.running` and calls `fallBackLink()` after a failure until one opens. The pin checks of the pending layout and of the running config close the running, staged, confirmed and saved link pins to modules (`CoreConfig::closed_pins`). A saved link whose pins are not link pins of the board reads as missing.
@@ -110,6 +116,10 @@ While generation owns a target, groups suppress that input and its receipt but c
 Readers take bounded sequence snapshots of atomic words and check the arm generation before reporting an active run. The loop marks its terminal snapshot pending before publishing Done. START waits for the config caller to consume the event by refusing while it is pending. STATUS remains authoritative if delivery fails. The first emitted sample requests capture's same-loop start trigger, consumed on the next due recording sample. Repetitions restart waveform phase without retriggering capture, which continues after generation ends.
 
 ## OTA ownership
+
+FINISH checks the staged app descriptor against the live board before the
+adapter validates the image. The prefix scratch lives on the heap with Core.
+The boot selection and ARM gate continue to belong to the config caller.
 
 The config caller owns the transaction and its heap-resident scratch. The platform adapter validates and prepares the inactive image. Only an explicit system reboot commits boot selection, after its reply drains and immediately before restart. Other reset paths skip commit.
 
