@@ -35,7 +35,7 @@ Status OtaService::begin(uint32_t size,const p::Sha256Digest &digest) {
     if (capture==p::defs::CaptureState::Armed || capture==p::defs::CaptureState::Triggered || m_core.testgen().running()) {
         return Status::fail(Result::Busy,Detail::WrongState);
     }
-    m_gate.store(true,std::memory_order_release);m_size=size;m_offset=0;m_digest=digest;m_hash={};m_prepared=false;
+    m_gate.store(true,std::memory_order_release);m_size=size;m_offset=0;m_digest=digest;m_hash={};m_descriptor.reset();m_prepared=false;
     const auto err=m_ota.begin(size);if (err!=core_os::kOk) { return fail(err,Stage::Begin); }
     m_state=State::Receiving;m_error=0;m_stage=Stage::None;return {};
 }
@@ -52,18 +52,16 @@ Status OtaService::write(uint32_t offset,std::span<const uint8_t> bytes) {
         return {};
     }
     const auto err=m_ota.write(bytes);if (err!=core_os::kOk) { return fail(err,Stage::Write); }
-    m_hash.update(bytes);m_offset+=static_cast<uint32_t>(bytes.size());return {};
+    m_hash.update(bytes);m_descriptor.update(bytes);m_offset+=static_cast<uint32_t>(bytes.size());return {};
 }
 Status OtaService::finish() {
     if (auto st=disarmed();!st.ok()) { return st; }
     if (m_state==State::Ready) { return {}; }
     if (m_state!=State::Receiving || m_offset!=m_size) { return Status::fail(Result::InvalidArgument,Detail::WrongState); }
     if (m_hash.final()!=m_digest) { return Status::fail(Result::InvalidArgument,Detail::OtaHash); }
-    const auto prefix=std::span(m_scratch).first(std::min<size_t>(m_size,m_scratch.size()));
-    if (const auto error=m_ota.read(0,prefix);error!=core_os::kOk) { return fail(error,Stage::Read); }
     p::AppDescriptor desc;
     const auto &board=m_core.board();
-    if (!p::findAppDescriptor(prefix,desc) || desc.mcu_kind!=static_cast<uint8_t>(board.mcu->kind) ||
+    if (!m_descriptor.finish(desc) || desc.mcu_kind!=static_cast<uint8_t>(board.mcu->kind) ||
         desc.board_id!=static_cast<uint16_t>(board.id)) {
         return Status::fail(Result::InvalidArgument,Detail::OtaImage);
     }
@@ -90,7 +88,7 @@ Status OtaService::abort() {
     if (info.pending) { return Status::fail(Result::Busy,Detail::OtaPendingConfirm); }
     if (info.selected!=info.running) { return Status::fail(Result::Busy,Detail::OtaCommitted); }
     err=m_ota.abort();if (err!=core_os::kOk) { return fail(err,Stage::Abort); }
-    m_state=State::Idle;m_prepared=false;m_size=0;m_offset=0;m_digest={};m_error=0;m_stage=Stage::None;return refresh();
+    m_state=State::Idle;m_prepared=false;m_size=0;m_offset=0;m_digest={};m_descriptor.reset();m_error=0;m_stage=Stage::None;return refresh();
 }
 Status OtaService::confirm() {
     if (auto st=disarmed();!st.ok()) { return st; }

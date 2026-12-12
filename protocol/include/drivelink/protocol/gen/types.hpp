@@ -70,7 +70,7 @@ constexpr uint32_t descriptorTypeHash(uint8_t type_id)
     case 0x26: return 0x6D02BDE4U;
     case 0x27: return 0xD0829FBAU;
     case 0x30: return 0x7642D57BU;
-    case 0x40: return 0x2F0DA891U;
+    case 0x40: return 0x28BF6A33U;
     case 0x41: return 0xBC5E43D5U;
     case 0x42: return 0x2F64BFA4U;
     case 0x48: return 0xFB74E709U;

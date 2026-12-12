@@ -5,7 +5,7 @@
 // Structurally valid unsigned app for native simulation; contains no executable
 // firmware and must never be flashed. Real hardware uses an IDF-built .bin.
 inline std::vector<uint8_t> otaFixture(size_t data_bytes=4096,uint8_t seed=1,
-                                       uint16_t board_id=1,uint32_t hwcaps_hash=0x12708C46) {
+                                       uint16_t board_id=1,uint32_t hwcaps_hash=0xBAD5DBE9) {
     namespace p=drivelink::protocol;
     data_bytes=std::max<size_t>(256+p::kAppDescriptorBytes,(data_bytes+3)&~size_t(3));
     const size_t end=(32+data_bytes+16)&~size_t(15);

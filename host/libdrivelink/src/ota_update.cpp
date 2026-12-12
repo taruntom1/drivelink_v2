@@ -51,7 +51,9 @@ OtaBoot classifyOtaBoot(const OtaCandidate &candidate,const DeviceInfo &info,con
     if (sameImage(candidate,status) && info.build_id==hex(candidate.elf_sha256).substr(0,16) &&
         info.platform.mcu_kind==candidate.platform.mcu_kind && info.platform.board_id==candidate.platform.board_id &&
         info.platform.hwcaps_hash==candidate.platform.hwcaps_hash) {
-        return status.pending_confirm ? OtaBoot::Confirmable : OtaBoot::Confirmed;
+        if (!status.pending_confirm) { return OtaBoot::Confirmed; }
+        if (info.layoutInvalid() && !candidate.previous_layout_invalid) { return OtaBoot::LayoutInvalid; }
+        return OtaBoot::Confirmable;
     }
     // The bootloader went back to the previous, confirmed slot.
     if (status.running_slot==candidate.previous_slot && status.running_slot==status.boot_slot && status.state==0 &&
@@ -62,6 +64,8 @@ OtaBoot classifyOtaBoot(const OtaCandidate &candidate,const DeviceInfo &info,con
 }
 std::string otaBootProblem(OtaBoot verdict) {
     switch (verdict) {
+    case OtaBoot::LayoutInvalid:
+        return "new image invalidated the saved layout; not automatically confirmed; inspect diagnostics and run ota-confirm to keep it or reboot to roll back";
     case OtaBoot::NotCommitted:
         return "OTA reboot was accepted but commit did not complete; inspect ota-status, abort if boot_slot equals running_slot, otherwise reset for rollback";
     case OtaBoot::RolledBack:
@@ -81,11 +85,12 @@ OtaReboot requestOtaReboot(Client &client) {
     }
 }
 OtaConfirmation confirmOtaCandidate(Client &client,const OtaCandidate &candidate,bool confirm,
-                                    const std::function<bool()> &cancelled) {
+                                    const std::function<bool()> &cancelled,bool allow_layout_invalid) {
     OtaConfirmation out;
     out.info=client.info();out.status=client.otaStatus();
     out.verdict=classifyOtaBoot(candidate,out.info,out.status);
-    if (out.verdict!=OtaBoot::Confirmable && out.verdict!=OtaBoot::Confirmed) { return out; }
+    const bool confirmable=out.verdict==OtaBoot::Confirmable || (out.verdict==OtaBoot::LayoutInvalid && allow_layout_invalid);
+    if (!confirmable && out.verdict!=OtaBoot::Confirmed) { return out; }
     if (confirm && out.status.pending_confirm) {
         if (cancelled && cancelled()) { throw Error(ErrorKind::Usage,"candidate left unconfirmed"); }
         try { (void)client.otaConfirm(); }
@@ -109,7 +114,8 @@ OtaUpdateResult otaUpdate(const std::string &endpoint,const SessionOptions &opti
                           const std::function<bool()> &cancelled) {
     auto stop=[&] { return cancelled && cancelled(); };
     auto session=std::make_unique<Session>(endpoint,options);
-    auto client=std::make_unique<Client>(*session);client->info();
+    auto client=std::make_unique<Client>(*session);
+    const auto before_info=client->info();
     const auto before=client->otaStatus();
     if (stop()) { throw Error(ErrorKind::Usage,"OTA cancelled before upload; nothing changed"); }
     auto state=client->otaUpload(image.bytes,update.window,progress);
@@ -119,7 +125,7 @@ OtaUpdateResult otaUpdate(const std::string &endpoint,const SessionOptions &opti
     // second reset of an unconfirmed candidate is itself a rollback request.
     (void)requestOtaReboot(*client);
     client.reset();session->close();session.reset();
-    const OtaCandidate candidate{image.elf_sha256,before.running_slot,image.platform};
+    const OtaCandidate candidate{image.elf_sha256,before.running_slot,image.platform,before_info.layoutInvalid()};
     const auto deadline=std::chrono::steady_clock::now()+update.reconnect_window;
     std::string failure="device did not reconnect";
     while (std::chrono::steady_clock::now()<deadline) {
@@ -130,8 +136,9 @@ OtaUpdateResult otaUpdate(const std::string &endpoint,const SessionOptions &opti
             reconnect_options.timeout=std::min(options.timeout,std::chrono::milliseconds(1500));
             session=std::make_unique<Session>(endpoint,reconnect_options);client=std::make_unique<Client>(*session);
             const auto result=confirmOtaCandidate(*client,candidate,update.confirm,cancelled);
+            if (result.verdict==OtaBoot::LayoutInvalid && !update.confirm) { return {result.status,true,false,true}; }
             if (const auto problem=otaBootProblem(result.verdict);!problem.empty()) { throw Error(ErrorKind::Protocol,problem); }
-            return {result.status,true,result.confirmed};
+            return {result.status,true,result.confirmed,false};
         } catch (const Error &e) {
             if (e.kind!=ErrorKind::Connection && e.kind!=ErrorKind::Timeout && !e.boot_changed) { throw; }
             failure=e.what();client.reset();if (session) { session->close();session.reset(); }

@@ -38,6 +38,7 @@ static_assert(sameFunction(defs::PinFunction::SpiSclk, hw::PinFunction::SpiSclk)
 static_assert(sameFunction(defs::PinFunction::SpiMosi, hw::PinFunction::SpiMosi));
 static_assert(sameFunction(defs::PinFunction::SpiMiso, hw::PinFunction::SpiMiso));
 static_assert(sameFunction(defs::PinFunction::SpiNss, hw::PinFunction::SpiNss));
+static_assert(sameFunction(defs::PinFunction::SpiCs, hw::PinFunction::SpiCs));
 static_assert(sameFunction(defs::PinFunction::UartTx, hw::PinFunction::UartTx));
 static_assert(sameFunction(defs::PinFunction::UartRx, hw::PinFunction::UartRx));
 static_assert(defs::kNoUnit == hw::kNoUnit);
@@ -89,8 +90,16 @@ TEST_CASE("pin needs: generated into the type descriptors")
 
     namespace spi = defs::bus_spi;
     CHECK(spi::kDesc.pin_needs.size() == 8U);
-    CHECK(findPin(spi::kDesc, spi::kSclk)->unit_param_id == spi::kUnit);
-    CHECK(findPin(spi::kDesc, spi::kCs0)->function == defs::PinFunction::GpioOut);
+    const defs::PinNeed *sclk = findPin(spi::kDesc, spi::kSclk);
+    REQUIRE(sclk != nullptr);
+    CHECK(sclk->unit_param_id == spi::kUnit);
+    for (uint16_t cs : {spi::kCs0, spi::kCs1, spi::kCs2, spi::kCs3}) {
+        const defs::PinNeed *cs_need = findPin(spi::kDesc, cs);
+        REQUIRE(cs_need != nullptr);
+        CHECK(cs_need->function == defs::PinFunction::SpiCs);
+        CHECK(cs_need->group == sclk->group);
+        CHECK(cs_need->unit_param_id == spi::kUnit);
+    }
 
     CHECK(findPin(defs::link_aux::kDesc, defs::link_aux::kNrst)->function == defs::PinFunction::GpioOpenDrain);
 }

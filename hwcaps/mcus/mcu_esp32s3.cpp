@@ -65,12 +65,13 @@ constexpr bool pinsStrictlySorted() noexcept
 }
 static_assert(pinsStrictlySorted(), "MCU pin codes must be unique and sorted ascending");
 
+constexpr std::array<uint8_t, 2> kPoolCs_spi{6U, 3U};
 constexpr std::array<PeripheralPool, 6> kPools{ {
     {PeripheralKind::Mcpwm, 0U, 6U, 0U, 0U, true},
     {PeripheralKind::Pcnt, 0U, 4U, 0U, 0U, true},
     {PeripheralKind::Ledc, 0U, 8U, 0U, 4U, true},
     {PeripheralKind::I2c, 0U, 2U, 0U, 0U, true},
-    {PeripheralKind::Spi, 2U, 2U, 0U, 0U, true},
+    {PeripheralKind::Spi, 2U, 2U, 0U, 0U, true, kPoolCs_spi},
     {PeripheralKind::Uart, 0U, 3U, 0U, 0U, true},
 } };
 
@@ -83,7 +84,7 @@ const Mcu kMcuEsp32s3{
     16384U,
     512U,
     true,
-    0x78B4A78BU,
+    0xED86112DU,
     kPins,
     kPools,
 };

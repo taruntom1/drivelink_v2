@@ -1131,6 +1131,9 @@ private slots:
         job.phase=OtaJob::Phase::Unconfirmed;view=otaView(job,{});steps=view["steps"].toList();
         QVERIFY(view["canConfirm"].toBool() && view["canRollBack"].toBool() && view["canClose"].toBool());
         QCOMPARE(steps[4].toMap()["state"].toString(),QString("pass"));QCOMPARE(steps[5].toMap()["state"].toString(),QString("pending"));
+        job.layoutInvalid=true;job.confirm=true;view=otaView(job,{});steps=view["steps"].toList();
+        QVERIFY(steps[5].toMap()["detail"].toString().contains("saved layout invalid"));
+        job.layoutInvalid=false;
         job.phase=OtaJob::Phase::RolledBack;job.resetReason="Task watchdog";view=otaView(job,{});steps=view["steps"].toList();
         QCOMPARE(steps[3].toMap()["state"].toString(),QString("pass"));
         QCOMPARE(steps[4].toMap()["state"].toString(),QString("fail"));QCOMPARE(steps[5].toMap()["state"].toString(),QString("fail"));
@@ -1150,6 +1153,8 @@ private slots:
         QVERIFY(card["canConfirm"].toBool());QVERIFY(!card["canAbort"].toBool());
         QVERIFY(card["note"].toString().contains("did not install"));QVERIFY(card["running"].toString().contains("not confirmed"));
         facts.knownCandidate=true;QVERIFY(!firmwareView(facts)["note"].toString().contains("did not install"));
+        facts.layoutInvalid=true;QVERIFY(firmwareView(facts)["note"].toString().contains("invalidated the saved layout"));
+        facts.layoutInvalid=false;
         status.pending_confirm=false;status.state=2;status.size=4096;facts.status=status;card=firmwareView(facts);
         QVERIFY(card["canAbort"].toBool());QVERIFY(card["state"].toString().contains("prepared"));
         status.boot_slot=0;facts.status=status;QVERIFY(!firmwareView(facts)["canAbort"].toBool()); // already committed

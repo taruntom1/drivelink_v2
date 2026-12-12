@@ -140,6 +140,7 @@ struct DeviceInfo
     uint32_t link_trial_ms = 0;
     protocol::PlatformIdentity platform;
     bool usbLink() const { return platform.link_transport == static_cast<uint8_t>(hwcaps::LinkTransport::UsbCdc); }
+    bool layoutInvalid() const { return (flags & 0x02U) != 0U; }
     const hwcaps::Board *matchingBoard() const
     {
         const auto *board = hwcaps::findBoard(static_cast<hwcaps::BoardId>(platform.board_id));

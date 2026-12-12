@@ -180,7 +180,7 @@ detail (D-91).
 |---|---|---|
 | 23 | `GpioConflict` | a pin is used twice, by entries or by one entry's two pins |
 | 24 | `GpioNotAllowed` | a pin the MCU lacks, a reserved or link-only pin of the board, or a pin the link holds |
-| 30 | `Capacity` | the layout has more pin claims or shared frequencies than the checker holds |
+| 30 | `Capacity` | the layout has more pin claims, shared frequencies, or SPI chip selects than the checker or SPI unit holds |
 | 64 | `PinUnsafeAtReset` | an output on a strapping or debug pin (S3 GPIO 0, 3, 45, 46; the WeAct's PA15); inputs are allowed (D-93) |
 | 65 | `PinInputOnly` | an output on an input-only pin |
 | 66 | `PinFunction` | the pin cannot serve the function on this MCU |

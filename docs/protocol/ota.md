@@ -65,7 +65,9 @@ EXIT_SAFE_MODE, do not commit a prepared image; a physical reset before commit
 keeps the confirmed baseline. The new app boots pending confirmation.
 The host reconnects, checks GET_INFO/core v13, the running slot, and the MCU,
 board ID, `hwcaps` hash and full ELF hash against its uploaded app descriptor,
-then sends CONFIRM. Firmware
+then sends CONFIRM. If GET_INFO shows `layout_invalid` (flag bit 1) set after
+the reboot when it was clear before the upload, automatic confirmation holds
+back and requires an explicit user CONFIRM (or a reset to roll back). Firmware
 never confirms itself at startup. The next reset without confirmation rolls
 back; there is no confirmation timeout. CONFIRM is idempotent on an already
 confirmed image. Do not repeat REBOOT merely because its reply was lost: a

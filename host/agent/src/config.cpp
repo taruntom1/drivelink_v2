@@ -129,9 +129,9 @@ void checkAlias(std::string_view alias, std::string_view what)
     for (char c : alias)
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
             bad("alias may contain only a-z, 0-9, '_' and '-'");
-    if (alias.size() == 12 &&
+    if (alias.size() >= 2 && alias.size() <= 32 && (alias.size() % 2) == 0 &&
         std::all_of(alias.begin(), alias.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }))
-        bad("alias must not look like a device id (12 hex digits)");
+        bad("alias must not look like a device id (2..32 even lowercase hex digits)");
 }
 
 constexpr std::string_view kSerial = "serial://", kTcp = "tcp://";
@@ -534,7 +534,7 @@ config file keys (unknown keys are errors):
   token_file are mutually exclusive), hello_timeout_ms, retry_ms,
   request_timeout_ms, history_size, advertise (true/false), name (1..63 bytes,
   no '.'), devices: [{alias, endpoint, baud}]
-  alias: 1..32 of a-z 0-9 _ -, starting with a letter, not 12 hex digits.
+  alias: 1..32 of a-z 0-9 _ -, starting with a letter, not 2..32 even hex digits.
   0..8 devices with unique aliases and endpoints (with none, the agent only
   answers device lists until the config names some).
 

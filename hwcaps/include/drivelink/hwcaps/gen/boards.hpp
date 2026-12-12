@@ -8,11 +8,11 @@
 namespace drivelink::hwcaps {
 
 extern const Board kBoardEsp32s3Devkit;
-inline constexpr uint32_t kBoardEsp32s3DevkitHash = 0x12708C46U;
+inline constexpr uint32_t kBoardEsp32s3DevkitHash = 0xBAD5DBE9U;
 extern const Board kBoardEsp32s3AuxDevkitSpi;
-inline constexpr uint32_t kBoardEsp32s3AuxDevkitSpiHash = 0x0EFAA950U;
+inline constexpr uint32_t kBoardEsp32s3AuxDevkitSpiHash = 0xA65FFEFFU;
 extern const Board kBoardEsp32s3AuxDevkitI2c;
-inline constexpr uint32_t kBoardEsp32s3AuxDevkitI2cHash = 0xA4CC6594U;
+inline constexpr uint32_t kBoardEsp32s3AuxDevkitI2cHash = 0x0C69323BU;
 extern const Board kBoardWeactMiniStm32h723;
 inline constexpr uint32_t kBoardWeactMiniStm32h723Hash = 0x8F4773F5U;
 

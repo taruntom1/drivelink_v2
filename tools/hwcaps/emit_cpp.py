@@ -27,6 +27,7 @@ FN_CPP = {
     "spi_mosi": "PinFunction::SpiMosi",
     "spi_miso": "PinFunction::SpiMiso",
     "spi_nss": "PinFunction::SpiNss",
+    "spi_cs": "PinFunction::SpiCs",
     "uart_tx": "PinFunction::UartTx",
     "uart_rx": "PinFunction::UartRx",
 }
@@ -199,12 +200,20 @@ def gen_mcu_source(mcu: dict[str, Any]) -> str:
     # Emit pools if present.
     pools = mcu["pools"]
     if pools:
+        for pl in pools:
+            cs_limits = pl.get("unit_cs_limits")
+            if cs_limits:
+                vals = ", ".join(f"{v}U" for v in cs_limits)
+                lines.append(
+                    f"constexpr std::array<uint8_t, {len(cs_limits)}> kPoolCs_{pl['peripheral']}{{{vals}}};"
+                )
         lines.append(f"constexpr std::array<PeripheralPool, {len(pools)}> kPools{{ {{")
         for pl in pools:
             excl = "true" if pl["exclusive"] else "false"
+            cs_span = f", kPoolCs_{pl['peripheral']}" if pl.get("unit_cs_limits") else ""
             lines.append(
                 f"    {{{PERIPH_CPP[pl['peripheral']]}, {pl['first_unit']}U, {pl['unit_count']}U, "
-                f"{pl['freq_first_unit']}U, {pl['freq_unit_count']}U, {excl}}},"
+                f"{pl['freq_first_unit']}U, {pl['freq_unit_count']}U, {excl}{cs_span}}},"
             )
         lines.append("} };")
         lines.append("")

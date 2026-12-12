@@ -24,20 +24,24 @@ OtaImage describeOtaImage(Bytes bytes);
 OtaImage loadOtaImage(const std::string &utf8_path);
 
 // What the device runs after the candidate's reboot, compared with the
-// candidate. Only Confirmable and Confirmed match the uploaded build.
+// candidate. Only Confirmable and Confirmed match the uploaded build cleanly;
+// LayoutInvalid matches the build, but newly invalidated the saved layout and
+// requires explicit user confirmation.
 enum class OtaBoot
 {
-    Confirmable,  // the candidate runs, pending confirmation
-    Confirmed,    // the candidate runs and is already confirmed
-    NotCommitted, // the old slot still runs with the image in Ready/Error
-    RolledBack,   // the old slot runs again, idle: the candidate never stayed
-    Mismatch      // anything else; never confirm
+    Confirmable,   // the candidate runs, pending confirmation
+    Confirmed,     // the candidate runs and is already confirmed
+    LayoutInvalid, // the candidate runs pending confirmation, but newly invalidated the saved layout
+    NotCommitted,  // the old slot still runs with the image in Ready/Error
+    RolledBack,    // the old slot runs again, idle: the candidate never stayed
+    Mismatch       // anything else; never confirm
 };
 struct OtaCandidate
 {
     protocol::Sha256Digest elf_sha256{};
     uint8_t previous_slot = 0; // running slot before the upload
     protocol::PlatformIdentity platform;
+    bool previous_layout_invalid = false; // GET_INFO layout_invalid flag before the upload
 };
 OtaBoot classifyOtaBoot(const OtaCandidate &candidate, const DeviceInfo &info, const OtaStatus &status);
 // The CLI's message for a verdict that must not be confirmed (empty otherwise).
@@ -50,7 +54,8 @@ enum class OtaReboot { Accepted, Uncertain };
 OtaReboot requestOtaReboot(Client &client);
 
 // Reads GET_INFO (core version check) and STATUS, classifies them and, only
-// for Confirmable with `confirm`, sends CONFIRM once and rechecks the identity.
+// for Confirmable (or LayoutInvalid when `allow_layout_invalid` is true) with
+// `confirm`, sends CONFIRM once and rechecks the identity.
 // A timed-out CONFIRM is reconciled through STATUS: still pending throws
 // Timeout ("confirmation uncertain", with outcome_unknown and family/op of
 // CONFIRM); a changed identity throws Protocol.
@@ -63,7 +68,8 @@ struct OtaConfirmation
     bool confirmed = false; // the running candidate is confirmed now
 };
 OtaConfirmation confirmOtaCandidate(Client &client, const OtaCandidate &candidate, bool confirm,
-                                    const std::function<bool()> &cancelled = {});
+                                    const std::function<bool()> &cancelled = {},
+                                    bool allow_layout_invalid = false);
 
 // The whole synchronous workflow on its own sessions (the CLI's ota-upload):
 // upload and FINISH, REBOOT once, reconnect for `reconnect_window`, identity
@@ -82,6 +88,7 @@ struct OtaUpdateResult
     OtaStatus status;
     bool rebooted = false;
     bool confirmed = false;
+    bool layout_invalid = false;
 };
 OtaUpdateResult otaUpdate(const std::string &endpoint, const SessionOptions &options, const OtaImage &image,
                           const OtaUpdateOptions &update, const std::function<bool(const OtaProgress &)> &progress = {},

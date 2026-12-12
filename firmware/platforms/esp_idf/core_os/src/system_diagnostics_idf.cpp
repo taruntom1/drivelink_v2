@@ -11,6 +11,7 @@
 #include "freertos/task.h"
 #include "xtensa_context.h"
 #include <algorithm>
+#include <atomic>
 
 namespace {
 namespace p = drivelink::protocol;
@@ -26,6 +27,8 @@ RTC_NOINIT_ATTR RetainedFault retained;
 RTC_NOINIT_ATTR volatile uint32_t retained_checksum;
 DRAM_ATTR uint8_t running_elf[32];
 p::CrashRecord last;
+std::array<std::atomic<TaskHandle_t>, p::kFixedTaskCount> cached_handles{};
+std::atomic<bool> handles_cached{false};
 
 uint32_t IRAM_ATTR faultChecksum(const RetainedFault &fault)
 {
@@ -82,11 +85,22 @@ void initializeCrashCapture()
 
 p::CrashRecord lastCrashRecord() { return last; }
 
+void cacheFixedTaskHandles()
+{
+    for (size_t i=0;i<p::kFixedTaskNames.size();++i) {
+        cached_handles[i].store(xTaskGetHandle(p::kFixedTaskNames[i]), std::memory_order_relaxed);
+    }
+    handles_cached.store(true, std::memory_order_release);
+}
+
 size_t fixedTaskStats(std::span<p::TaskStats> rows)
 {
+    const bool cached = handles_cached.load(std::memory_order_acquire);
     size_t count = 0;
     for (size_t i=0;i<p::kFixedTaskNames.size() && count<rows.size();++i) {
-        if (const auto task = xTaskGetHandle(p::kFixedTaskNames[i]); task) {
+        const auto task = cached ? cached_handles[i].load(std::memory_order_relaxed)
+                                 : xTaskGetHandle(p::kFixedTaskNames[i]);
+        if (task) {
             auto &row = rows[count++];
             row = {};
             row.kind = static_cast<p::TaskKind>(i);

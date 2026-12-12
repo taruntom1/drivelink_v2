@@ -47,6 +47,7 @@ enum class PinFunction : uint8_t {
     SpiNss = 13,
     UartTx = 14,
     UartRx = 15,
+    SpiCs = 16,
 };
 
 constexpr bool isOutputFunction(PinFunction fn) noexcept
@@ -61,6 +62,7 @@ constexpr bool isOutputFunction(PinFunction fn) noexcept
         case PinFunction::SpiSclk:
         case PinFunction::SpiMosi:
         case PinFunction::SpiNss:
+        case PinFunction::SpiCs:
         case PinFunction::UartTx:
             return true;
         case PinFunction::None:
@@ -92,6 +94,7 @@ constexpr bool isPeripheralFunction(PinFunction fn) noexcept
         case PinFunction::SpiMosi:
         case PinFunction::SpiMiso:
         case PinFunction::SpiNss:
+        case PinFunction::SpiCs:
         case PinFunction::UartTx:
         case PinFunction::UartRx:
             return true;
@@ -141,6 +144,8 @@ struct PeripheralPool {
     uint8_t freq_first_unit = 0;
     uint8_t freq_unit_count = 0; ///< 0: each unit owns its frequency; >0: shared frequency units (LEDC timers)
     bool exclusive = true;
+    /// Optional per-unit chip-select limits, indexed by `unit - first_unit` (0 = unlimited).
+    std::span<const uint8_t> unit_cs_limits{};
 };
 
 } // namespace drivelink::hwcaps
