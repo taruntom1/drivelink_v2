@@ -36,7 +36,7 @@ phase. The phase's planning stage re-rates it.
 | M5 | Retire the S3 console | 4 | 5 | merged | [#243](https://github.com/drivelinkorg/drivelink_v2/pull/243) |
 | M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | merged | [#235](https://github.com/drivelinkorg/drivelink_v2/pull/235) |
 | M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | in progress | |
-| M7a | STM32 runtime, loader recovery, CDC and shared Link | 9 | 10 | in review | |
+| M7a | STM32 runtime, loader recovery, CDC and shared Link | 9 | 10 | in review | [#244](https://github.com/drivelinkorg/drivelink_v2/pull/244) |
 | M7b | NOR, KV, timer adapters and watchdog supervision | 8 | 10 | planned | |
 | M7c | Core, mock layout, USB-loss DISARM, host tools and qualification | 9 | 10 | planned | |
 | M8 | Bench and HIL with two main boards | 5 | 7 | planned | |
