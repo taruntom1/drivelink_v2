@@ -1,7 +1,7 @@
 # M4 promotion
 
-Next: Wait for a maintainer to merge the [sync PR #238](https://github.com/drivelinkorg/drivelink_v2/pull/238) with a
-merge commit, then verify ancestry and open the promotion PR.
+Next: The phase work is complete. [Promotion PR #239](https://github.com/drivelinkorg/drivelink_v2/pull/239)
+requires green ci:full and maintainer review before merge.
 
 - [x] Prepare a merge of main into multi_controller-v13 with both branch
   histories. Keep the M4 and M6 handoffs and hardware log entries. Keep
@@ -14,7 +14,7 @@ merge commit, then verify ancestry and open the promotion PR.
   and fw-h723 locally. Record the results and outstanding bench cases.
 - [x] Open the sync PR into multi_controller-v13. A maintainer merges it
   with a merge commit to preserve main ancestry.
-- [ ] Verify that the current main is an ancestor of multi_controller-v13.
+- [x] Verify that the current main is an ancestor of multi_controller-v13.
   Open the promotion PR into main with ci:full. Every selected CI job
   must pass before merging.
 
@@ -37,3 +37,10 @@ Estimated new edits: 100–200 lines of plan and conflict resolution.
   explicit OTA and guarded crash evidence. The
   [M4b2 two-devkit smoke](../hardware-checklist.md#m4b2-aux-link-v3-on-the-devkit-pair)
   remains deferred to M8. COM5 was absent on 2026-12-12.
+
+## Promotion handoff
+
+- Sync PR #238 merged as 42ed694. Verified that main at 39f31a8
+  is an ancestor and the merge carries the checked sync tree.
+- Windows quick passed after serializing Windows host tests. The sync CI
+  run passed all selected jobs. The promotion runs the full CI matrix.

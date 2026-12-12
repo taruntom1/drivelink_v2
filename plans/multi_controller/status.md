@@ -32,7 +32,7 @@ phase. The phase's planning stage re-rates it.
 | M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | merged | [#233](https://github.com/drivelinkorg/drivelink_v2/pull/233) |
 | M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 8 | 9 | merged | [#234](https://github.com/drivelinkorg/drivelink_v2/pull/234) |
 | M4c | v13: app descriptor, OTA identity, structured diagnostics | 8 | 9 | merged | [#236](https://github.com/drivelinkorg/drivelink_v2/pull/236) |
-| M4 promote | `multi_controller-v13` → `main` | 3 | 8 | in progress | [Sync #238](https://github.com/drivelinkorg/drivelink_v2/pull/238) |
+| M4 promote | `multi_controller-v13` → `main` | 3 | 8 | in review | [Sync #238](https://github.com/drivelinkorg/drivelink_v2/pull/238), [Promotion #239](https://github.com/drivelinkorg/drivelink_v2/pull/239) |
 | M5 | Retire the S3 console | 4 | 4 | planned | |
 | M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | merged | [#235](https://github.com/drivelinkorg/drivelink_v2/pull/235) |
 | M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | planned | |
@@ -221,6 +221,11 @@ and capability hash. `GetTaskStats` and `GetCrashRecord` serve the A3 checks
 and crash decoding over the link. The S3 keeps a bounded fault record in
 retained RAM. `UsbLinkLost` is reserved for M7. See the [OTA contract](../../docs/protocol/ota.md),
 [core protocol](../../docs/protocol/core.md#system-family-1), and [phase checklist](phase-m4c.md).
+
+**M4 promotion.** PR #239 combines the v13 line and the M6 H723 work.
+Its full CI gate precedes M5, M7 and M12. The M4b2 devkit-pair smoke remains
+deferred to M8. See the [promotion checklist](phase-m4-promote.md) and
+[hardware checklist](../hardware-checklist.md#m4b2-aux-link-v3-on-the-devkit-pair).
 
 **M6 (Arm toolchain, `vendor/`, H723 skeleton, minimal loader, `fw-h723`).**
 Pins Arm GNU Toolchain `14.3.rel1` (`tools/setup_windows.py arm`, `tools/setup_linux.sh arm`),
