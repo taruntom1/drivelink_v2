@@ -60,6 +60,7 @@ enum class ConflictKind : uint8_t {
     FrequencyConflict = 13,///< shared timer or LEDC timer already locked at another frequency
     TooManyClaims = 14,    ///< instance exceeds kMaxPinsPerInstance, or the layout kMaxUnitClaims / kMaxFreqClaims
     UnitRequired = 15,     ///< `require_explicit_units`: a peripheral claim without its unit or sub-unit
+    CsLimit = 16,          ///< SPI unit exceeded its hardware chip-select capacity
 };
 
 struct CheckResult {
@@ -91,6 +92,7 @@ struct UnitClaim {
     uint16_t channel_mask = 0;
     uint32_t frequency_hz = 0;
     uint8_t owner = kNoInstance;
+    uint8_t cs_count = 0;
     std::array<uint8_t, 5> channel_owners{kNoInstance, kNoInstance, kNoInstance, kNoInstance, kNoInstance};
 };
 
@@ -129,6 +131,7 @@ struct LocalUnitOp {
     bool exclusive = false;
     uint8_t channel = kNoChannel;
     uint32_t frequency_hz = 0;
+    bool is_cs = false;
 };
 
 struct LocalFreqOp {

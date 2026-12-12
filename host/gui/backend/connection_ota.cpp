@@ -36,6 +36,7 @@ QVariantMap LocalConnection::firmware() const {
     facts.status=m_otaStatus;facts.lastUpdate=m_recent.lastUpdate(deviceId());
     facts.updateBlocked=updateBlocked();facts.actionBlocked=firmwareActionBlocked();
     facts.knownCandidate=m_candidates.contains(deviceId());
+    facts.layoutInvalid=m_snapshot && m_snapshot->info.layoutInvalid();
     return firmwareView(facts);
 }
 QString LocalConnection::firmwareActionBlocked() const {
@@ -127,14 +128,16 @@ void LocalConnection::startUpdate(bool confirm) {
     const auto run=++m_otaRun;const auto cancel=m_otaCancel;const auto pause=m_otaPause;
     const auto queue=m_dispatch;const QPointer<LocalConnection> self(this);const auto image=m_chosenImage;
     emit changed();
-    struct Upload { OtaStatus before,after; };
+    struct Upload { DeviceInfo before_info; OtaStatus before,after; };
     try {
         session->async<Upload>([session,c,image,cancel,pause,queue,self,run] {
             Client client(*session);Upload upload;
+            upload.before_info=client.info();
             upload.before=client.otaStatus();
-            post(queue,[self,c,run,slot=upload.before.running_slot] {
+            post(queue,[self,c,run,slot=upload.before.running_slot,prevInvalid=upload.before_info.layoutInvalid()] {
                 if(!self || !self->current(c) || self->m_otaRun!=run || !self->m_ota) {return;}
-                self->m_ota->candidate={self->m_ota->image->elf_sha256,slot,self->m_ota->image->platform};self->m_ota->started=true;emit self->changed();
+                self->m_ota->candidate={self->m_ota->image->elf_sha256,slot,self->m_ota->image->platform,prevInvalid};
+                self->m_ota->started=true;emit self->changed();
             });
             int lastPercent=-1;uint32_t lastRetries=0;
             upload.after=client.otaUpload(image->bytes,protocol::kOtaWindow,[&](const OtaProgress &p) {
@@ -264,7 +267,7 @@ void LocalConnection::otaConfirm(bool explicitRequest) {
     const QPointer<LocalConnection> self(this);const auto run=m_otaRun;
     try {
         Client(*session).async([candidate,known,job,sendConfirm,explicitRequest](Client &client) {
-            if(known || job) {return confirmOtaCandidate(client,candidate,sendConfirm);}
+            if(known || job) {return confirmOtaCandidate(client,candidate,sendConfirm,{},explicitRequest);}
             // Without a known candidate only the user may confirm.
             if(!explicitRequest) {throw Error(ErrorKind::Usage,"No uploaded candidate to check; nothing was confirmed");}
             // A pending build this GUI did not install: the user's explicit
@@ -303,11 +306,19 @@ void LocalConnection::otaConfirm(bool explicitRequest) {
             const auto version=j.image?QString::fromStdString(j.image->version):QString();
             switch(verdict) {
             case OtaBoot::Confirmed:
+                j.layoutInvalid=false;
                 self->m_recent.recordUpdate(id,tr("%1 · %2 → %3").arg(when(QDateTime::currentDateTimeUtc()),j.previousVersion,version));
                 self->otaStop(Phase::Confirmed,{});break;
             case OtaBoot::Confirmable:
+                j.layoutInvalid=false;
                 self->otaStop(Phase::Unconfirmed,{});break;
+            case OtaBoot::LayoutInvalid:
+                j.layoutInvalid=true;
+                self->otaStop(Phase::Unconfirmed,
+                    tr("The new build invalidated the saved layout, so it was not confirmed automatically. Inspect diagnostics, then confirm it yourself to keep it or roll back."));
+                break;
             case OtaBoot::RolledBack:
+                j.layoutInvalid=false;
                 self->m_recent.recordUpdate(id,tr("%1 · %2 rolled back to %3").arg(when(QDateTime::currentDateTimeUtc()),version,j.previousVersion));
                 self->otaStop(Phase::RolledBack,{});break;
             case OtaBoot::NotCommitted:

@@ -54,6 +54,7 @@ PeripheralKind defaultPeripheralFor(const Mcu &mcu, PinFunction fn) noexcept
         case PinFunction::SpiMosi:
         case PinFunction::SpiMiso:
         case PinFunction::SpiNss:
+        case PinFunction::SpiCs:
             return PeripheralKind::Spi;
         case PinFunction::UartTx:
         case PinFunction::UartRx:
@@ -89,6 +90,9 @@ bool pinSupportsFunction(const Mcu &mcu, const PinDesc &pin, PinFunction fn) noe
     }
     if (mcu.gpio_matrix) {
         return findPool(mcu, defaultPeripheralFor(mcu, fn)) != nullptr;
+    }
+    if (fn == PinFunction::SpiCs) {
+        return true;
     }
     return findAltFunc(pin, fn) != nullptr;
 }

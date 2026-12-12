@@ -32,8 +32,8 @@ Pins of one group share one peripheral unit, which the unit param names.
 | `sclk` | `spi_sclk` | bus | `unit` |
 | `mosi` | `spi_mosi` | bus | `unit` |
 | `miso` | `spi_miso` | bus | `unit` |
-| `cs0` | `gpio_out` |  |  |
-| `cs1` | `gpio_out` |  |  |
-| `cs2` | `gpio_out` |  |  |
-| `cs3` | `gpio_out` |  |  |
+| `cs0` | `spi_cs` | bus | `unit` |
+| `cs1` | `spi_cs` | bus | `unit` |
+| `cs2` | `spi_cs` | bus | `unit` |
+| `cs3` | `spi_cs` | bus | `unit` |
 | `boot0` | `gpio_out` |  |  |

@@ -904,7 +904,12 @@ Json upload(const std::vector<std::string> &args,const std::string &endpoint,Ses
         if (percent/5!=last_percent/5) { std::cerr<<"OTA "<<percent<<"%\n";last_percent=percent; }
         return !interrupted;
     },[] { return interrupted!=0; });
-    auto output=toJson(result.status);output["rebooted"]=result.rebooted;output["confirmed"]=result.confirmed;return output;
+    if (result.layout_invalid) {
+        std::cerr<<"Warning: new image invalidated the saved layout; inspect diagnostics before ota-confirm or reboot to roll back\n";
+    }
+    auto output=toJson(result.status);output["rebooted"]=result.rebooted;output["confirmed"]=result.confirmed;
+    if (result.layout_invalid) { output["layout_invalid"]=true; }
+    return output;
 }
 } // namespace
 int main(int argc, char **argv)

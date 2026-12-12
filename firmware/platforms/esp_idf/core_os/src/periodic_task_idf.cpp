@@ -71,6 +71,7 @@ Err PeriodicTask::start(const char *name, uint32_t stack_bytes, uint8_t priority
     m_state.ctx = ctx;
     m_state.period_us.store(period_us, std::memory_order_relaxed);
     m_state.watchdog_ready.store(0);
+    m_state.handle.store(nullptr, std::memory_order_relaxed);
     m_state.bench_name = name;
     m_state.bench_requested = core;
 #if CONFIG_CORE_BENCH_CRASH
@@ -87,6 +88,7 @@ Err PeriodicTask::start(const char *name, uint32_t stack_bytes, uint8_t priority
     err = m_state.task.start(
         name, stack_bytes, priority,
         [state, realtime]() {
+            state->handle.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
 #if CONFIG_CORE_BENCH_CRASH
             state->bench_initial = affinityOfSelf();
             state->bench_initial_cpu = xPortGetCoreID();
@@ -137,12 +139,13 @@ Err PeriodicTask::start(const char *name, uint32_t stack_bytes, uint8_t priority
     const auto deadline = esp_timer_get_time() + 1000000;
     while (m_state.watchdog_ready.load(std::memory_order_acquire) == 0 && esp_timer_get_time() < deadline) { vTaskDelay(1); }
     const auto ready = m_state.watchdog_ready.load(std::memory_order_acquire);
-    if (ready != 1) { m_state.timer.destroy(); m_state.task.stop(); return ready == 0 ? ESP_ERR_TIMEOUT : ready; }
+    if (ready != 1) { m_state.timer.destroy(); m_state.task.stop(); m_state.handle.store(nullptr, std::memory_order_release); return ready == 0 ? ESP_ERR_TIMEOUT : ready; }
 
     err = m_state.timer.start(period_us);
     if (err != ESP_OK) {
         m_state.timer.destroy();
         m_state.task.stop();
+        m_state.handle.store(nullptr, std::memory_order_release);
         return err;
     }
 #if CONFIG_CORE_BENCH_CRASH
@@ -174,6 +177,7 @@ void PeriodicTask::stop()
     // the task once it is gone.
     m_state.timer.destroy();
     m_state.task.stop();
+    m_state.handle.store(nullptr, std::memory_order_release);
 #if CONFIG_CORE_BENCH_CRASH
     for (auto &entry : s_bench_tasks) {
         if (entry == &m_state) { entry = nullptr; }
@@ -211,7 +215,7 @@ drivelink::protocol::TaskPlacement PeriodicTask::placement() const
         return out;
     }
 #endif
-    if (const auto handle = xTaskGetHandle(m_state.bench_name); handle) {
+    if (const auto handle = m_state.handle.load(std::memory_order_acquire); handle) {
         const auto affinity = xTaskGetCoreID(handle);
         out.effective = affinity == tskNO_AFFINITY ? kNoAffinity : static_cast<int8_t>(affinity);
     }

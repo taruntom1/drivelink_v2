@@ -675,7 +675,9 @@ void Planner::checkLayout()
             const auto &desc = node.type.items.at(id).descriptor;
             if (hasFlag(desc, defs::ItemFlag::Gpio) && param.bits != defs::kNoGpio)
             {
-                if (!board && snapshot.info.protocol_version == protocol::core_wire::kVersion)
+                const bool pin_unchanged = !node.isNew() &&
+                    rawParam(node.before->params, id).value_or(desc.default_bits) == param.bits;
+                if (!board && !pin_unchanged && snapshot.info.protocol_version == protocol::core_wire::kVersion)
                 {
                     issues.push_back({param.path, "pin planning requires a matching board capability table"});
                 }
@@ -898,11 +900,16 @@ void Planner::makeOperations()
         const auto beforeBits = [&](uint16_t id) {
             return rawParam(node.before->params, id).value_or(node.type.items.at(id).descriptor.default_bits);
         };
-        // A unit that changes is cleared first, with the entry's pins: the
-        // device refuses a pin without its unit (UnitRequired), and another
-        // entry may take the old unit (D-87). The host does not know which
-        // peripheral a unit names, so every changing unit is cleared.
-        const bool unit_changes = std::ranges::any_of(node.params, [&](const auto &entry) {
+        // A unit that changes on a main-board peripheral entry (one with Gpio
+        // params) is cleared first with the entry's pins: the device refuses a
+        // pin without its unit (UnitRequired), and another entry may take the
+        // old unit (D-87). Aux channel types carry no Gpio-flagged params (their
+        // pins are checked per node against the aux board), so their unit
+        // changes stage directly without clearing.
+        const bool has_gpio = std::ranges::any_of(node.params, [&](const auto &entry) {
+            return hasFlag(node.type.items.at(entry.first).descriptor, defs::ItemFlag::Gpio);
+        });
+        const bool unit_changes = has_gpio && std::ranges::any_of(node.params, [&](const auto &entry) {
             const auto bits = beforeBits(entry.first);
             return hasFlag(node.type.items.at(entry.first).descriptor, defs::ItemFlag::HwUnit) &&
                    bits != defs::kNoUnit && !equalParam(nodes, entry.second, bits);

@@ -149,7 +149,8 @@ def _load_pools(where: str, raw_pools: Any) -> list[dict[str, Any]]:
         fail(where, "'pools' must be a list")
     out: list[dict[str, Any]] = []
     seen_periph: set[str] = set()
-    allowed = {"peripheral", "first_unit", "unit_count", "freq_first_unit", "freq_unit_count", "exclusive"}
+    allowed = {"peripheral", "first_unit", "unit_count", "freq_first_unit", "freq_unit_count", "exclusive",
+               "unit_cs_limits"}
     for idx, p in enumerate(raw_pools):
         pw = f"{where}.pools[{idx}]"
         if not isinstance(p, dict):
@@ -185,16 +186,24 @@ def _load_pools(where: str, raw_pools: Any) -> list[dict[str, Any]]:
             fail(pw, "freq unit range invalid")
         if not isinstance(exclusive, bool):
             fail(pw, "'exclusive' must be true/false")
-        out.append(
-            {
-                "peripheral": periph,
-                "first_unit": first_unit,
-                "unit_count": unit_count,
-                "freq_first_unit": freq_first,
-                "freq_unit_count": freq_count,
-                "exclusive": exclusive,
-            }
-        )
+        cs_limits = p.get("unit_cs_limits")
+        if cs_limits is not None:
+            if not isinstance(cs_limits, list) or len(cs_limits) != unit_count:
+                fail(pw, f"'unit_cs_limits' must be a list of length {unit_count}")
+            for v in cs_limits:
+                if not is_int(v) or not 0 <= v <= 254:
+                    fail(pw, "'unit_cs_limits' entries must be 0..254")
+        entry: dict[str, Any] = {
+            "peripheral": periph,
+            "first_unit": first_unit,
+            "unit_count": unit_count,
+            "freq_first_unit": freq_first,
+            "freq_unit_count": freq_count,
+            "exclusive": exclusive,
+        }
+        if cs_limits is not None:
+            entry["unit_cs_limits"] = list(cs_limits)
+        out.append(entry)
     return out
 
 

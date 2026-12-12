@@ -354,7 +354,7 @@ UNIT_NONE = 0xFF  # the value of a unit param that names no unit (its default, D
 # descriptor as firmware-internal pin needs (D-18, D-96).
 PIN_FUNCTIONS = (
     "gpio_in", "gpio_out", "gpio_open_drain", "motor_pwm", "servo_pwm", "encoder_a", "encoder_b",
-    "i2c_sda", "i2c_scl", "spi_sclk", "spi_mosi", "spi_miso", "spi_nss", "uart_tx", "uart_rx",
+    "i2c_sda", "i2c_scl", "spi_sclk", "spi_mosi", "spi_miso", "spi_nss", "spi_cs", "uart_tx", "uart_rx",
 )
 PWM_FUNCTIONS = ("motor_pwm", "servo_pwm")
 GROUP_FUNCTIONS = tuple(f for f in PIN_FUNCTIONS if not f.startswith("gpio_"))
@@ -676,7 +676,8 @@ def check_pin_needs(where: str, items: list[dict]) -> None:
         if len(members) < 2:
             fail(where, f"group '{g}' has one pin; a group pairs two or more")
         fns = [m["function"] for m in members]
-        if len(set(fns)) != len(fns):
+        non_cs_fns = [fn for fn in fns if fn != "spi_cs"]
+        if len(set(non_cs_fns)) != len(non_cs_fns):
             fail(where, f"group '{g}' names a function twice")
         peripherals = sorted({GROUP_PERIPHERAL[fn] for fn in fns})
         if len(peripherals) > 1:

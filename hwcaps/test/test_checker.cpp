@@ -265,6 +265,70 @@ TEST_CASE("hwcaps checker: STM32 fixed-AF shared timers, encoders, buses, and co
         CHECK(resolved[0].alt_func == 5U);
         CHECK(resolved[3].peripheral == PeripheralKind::Gpio);
     }
+
+    // STM32 SPI master with software-driven SpiCs pins in the SPI group: arbitrary output GPIOs work.
+    {
+        CheckOptions strict;
+        strict.require_explicit_units = true;
+        const std::array spi1_cs{PinClaimRequest{stm32Pin('B', 3), PinFunction::SpiSclk, 1U, PeripheralKind::None, 1U},
+                                 PinClaimRequest{stm32Pin('B', 4), PinFunction::SpiMiso, 1U, PeripheralKind::None, 1U},
+                                 PinClaimRequest{stm32Pin('D', 7), PinFunction::SpiMosi, 1U, PeripheralKind::None, 1U},
+                                 PinClaimRequest{stm32Pin('D', 6), PinFunction::SpiCs, 1U, PeripheralKind::None, 1U},
+                                 PinClaimRequest{stm32Pin('D', 5), PinFunction::SpiCs, 1U, PeripheralKind::None, 1U},
+                                 PinClaimRequest{stm32Pin('D', 4), PinFunction::SpiCs, 1U, PeripheralKind::None, 1U},
+                                 PinClaimRequest{stm32Pin('D', 3), PinFunction::SpiCs, 1U, PeripheralKind::None, 1U}};
+        std::array<ResolvedPin, 7> resolved{};
+        const CheckResult r = checkInstance(kTestH7Board, {0U, spi1_cs}, strict, resolved);
+        REQUIRE(r.ok());
+        CHECK(resolved[3].peripheral == PeripheralKind::Spi);
+        CHECK(resolved[3].unit == 1U);
+        CHECK(resolved[3].alt_func == kNoAltFunc);
+
+        const std::array unsafe_cs{PinClaimRequest{stm32Pin('B', 3), PinFunction::SpiSclk, 1U, PeripheralKind::None, 1U},
+                                   PinClaimRequest{stm32Pin('A', 15), PinFunction::SpiCs, 1U, PeripheralKind::None, 1U}};
+        CHECK(checkInstance(kTestH7Board, {0U, unsafe_cs}, strict).conflict == ConflictKind::UnsafeAtReset);
+    }
+}
+
+TEST_CASE("hwcaps checker: ESP32-S3 SPI per-unit chip-select capacity (SPI2=6, SPI3=3)")
+{
+    CheckOptions strict;
+    strict.require_explicit_units = true;
+
+    const auto makeSpi = [](uint8_t unit, size_t cs_count) {
+        std::array<PinClaimRequest, kMaxPinsPerInstance> claims{};
+        claims[0] = {1U, PinFunction::SpiSclk, 1U, PeripheralKind::None, unit};
+        claims[1] = {2U, PinFunction::SpiMosi, 1U, PeripheralKind::None, unit};
+        claims[2] = {4U, PinFunction::SpiMiso, 1U, PeripheralKind::None, unit};
+        for (size_t i = 0; i < cs_count; ++i) {
+            claims[3U + i] = {static_cast<uint8_t>(5U + i), PinFunction::SpiCs, 1U, PeripheralKind::None, unit};
+        }
+        return std::pair{claims, 3U + cs_count};
+    };
+
+    // SPI2 supports up to 6 CS lines; 7th fails CsLimit.
+    {
+        const auto [ok_claims, ok_n] = makeSpi(2U, 6U);
+        CHECK(checkInstance(kTestS3Board, {0U, std::span(ok_claims.data(), ok_n)}, strict).ok());
+        const auto [bad_claims, bad_n] = makeSpi(2U, 7U);
+        const CheckResult r = checkInstance(kTestS3Board, {0U, std::span(bad_claims.data(), bad_n)}, strict);
+        CHECK(r.conflict == ConflictKind::CsLimit);
+        CHECK(r.claim_index == 9U);
+        CHECK(r.peripheral == PeripheralKind::Spi);
+        CHECK(r.unit == 2U);
+    }
+
+    // SPI3 supports 3 CS lines; 4th fails CsLimit.
+    {
+        const auto [ok_claims, ok_n] = makeSpi(3U, 3U);
+        CHECK(checkInstance(kTestS3Board, {0U, std::span(ok_claims.data(), ok_n)}, strict).ok());
+        const auto [bad_claims, bad_n] = makeSpi(3U, 4U);
+        const CheckResult r = checkInstance(kTestS3Board, {0U, std::span(bad_claims.data(), bad_n)}, strict);
+        CHECK(r.conflict == ConflictKind::CsLimit);
+        CHECK(r.claim_index == 6U);
+        CHECK(r.peripheral == PeripheralKind::Spi);
+        CHECK(r.unit == 3U);
+    }
 }
 
 namespace {

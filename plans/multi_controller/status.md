@@ -224,8 +224,14 @@ retained RAM. `UsbLinkLost` is reserved for M7. See the [OTA contract](../../doc
 
 **M4 promotion.** PR #239 combines the v13 line and the M6 H723 work.
 Its full CI gate precedes M5, M7 and M12. The M4b2 devkit-pair smoke remains
-deferred to M8. See the [promotion checklist](phase-m4-promote.md) and
-[hardware checklist](../hardware-checklist.md#m4b2-aux-link-v3-on-the-devkit-pair).
+deferred to M8. A follow-up PR into `multi_controller-v13` (`fix_m4_review_findings`)
+fixes PR #239's independent-review findings: aux unit staging, unchanged-pin
+re-apply after table updates, holding back OTA auto-confirm when
+`layout_invalid` becomes set, caching task handles for `GetTaskStats`, streaming
+OTA app-descriptor checks with a 512 B scratch buffer, variable-length hex alias
+refusal, per-unit SPI CS limits (`SpiCs`), and the `validateLayout` comment. See the [promotion checklist](phase-m4-promote.md),
+[M4b2 hardware checklist](../hardware-checklist.md#m4b2-aux-link-v3-on-the-devkit-pair), and
+[M4 review fixes bare-board checks](../hardware-checklist.md#m4-review-fixes-bare-board-checks).
 
 **M6 (Arm toolchain, `vendor/`, H723 skeleton, minimal loader, `fw-h723`).**
 Pins Arm GNU Toolchain `14.3.rel1` (`tools/setup_windows.py arm`, `tools/setup_linux.sh arm`),

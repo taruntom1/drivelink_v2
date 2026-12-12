@@ -15,6 +15,7 @@
 #include "drivelink/protocol/gen/type_actuator_aux_pwm_dir.hpp"
 #include "drivelink/protocol/gen/type_actuator_pwm_dir.hpp"
 #include "drivelink/protocol/gen/type_actuator_servo_pwm.hpp"
+#include "drivelink/protocol/gen/type_bus_spi.hpp"
 #include "drivelink/protocol/gen/type_feedback_quadrature.hpp"
 #include "drivelink/protocol/gen/type_link_aux.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
@@ -526,4 +527,24 @@ TEST_CASE("Layout validation: the checker refuses fixed-AF pins and units on the
     CHECK(detailsOn(weact, {servo(pa8, 1, 0, 50)}) == V{Detail::InvalidUnit});        // no LEDC timers
     CHECK(detailsOn(weact, {servo(pa8, 1, pd::kNoUnit, 50)}) == V{Detail::None});
     CHECK(detailsOn(weact, {motor(hw::stm32Pin('A', 15), pb0, 2)}) == V{Detail::PinUnsafeAtReset});
+}
+
+TEST_CASE("Layout validation: bus.spi enforces S3 SPI3 3-CS limit at validation time")
+{
+    namespace spi = pd::bus_spi;
+    const hw::Board &s3 = hw::kBoardEsp32s3Devkit;
+    using V = std::vector<Detail>;
+    auto makeSpi = [](uint32_t unit, bool fourth_cs) {
+        std::vector<core::ParamPair> pairs{
+            {spi::kUnit, unit}, {spi::kSclk, 4}, {spi::kMosi, 5}, {spi::kMiso, 6},
+            {spi::kCs0, 7},     {spi::kCs1, 8},  {spi::kCs2, 9},
+        };
+        if (fourth_cs) {
+            pairs.push_back({spi::kCs3, 10});
+        }
+        return HwSpec{&spi::kDesc, spi::kTypeId, std::move(pairs)};
+    };
+    CHECK(detailsOn(s3, {makeSpi(2, true)}) == V{Detail::None});
+    CHECK(detailsOn(s3, {makeSpi(3, false)}) == V{Detail::None});
+    CHECK(detailsOn(s3, {makeSpi(3, true)}) == V{Detail::Capacity});
 }

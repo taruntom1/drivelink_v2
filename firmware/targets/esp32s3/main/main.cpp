@@ -268,6 +268,7 @@ extern "C" void app_main(void)
     if (!reporter.isValid()) {
         ESP_LOGE(TAG, "diag reporter failed to start; errors are on the console only");
     }
+    core_os::cacheFixedTaskHandles();
 
     idleForever(core_obj.get(), trial);
 }

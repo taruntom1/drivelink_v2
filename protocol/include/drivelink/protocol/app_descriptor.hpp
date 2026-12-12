@@ -53,4 +53,60 @@ inline bool findAppDescriptor(std::span<const uint8_t> image, AppDescriptor &out
     return prefix.size() - offset >= kAppDescriptorBytes && readAppDescriptor(prefix.subspan(offset, kAppDescriptorBytes), out);
 }
 
+/// Streaming equivalent of `findAppDescriptor()` over sequential WRITE chunks
+/// in the first `kAppDescriptorScanBytes` bytes, avoiding a 4 KiB scratch buffer.
+class AppDescriptorScanner {
+public:
+    void reset() noexcept
+    {
+        m_pos = 0;
+        m_match = 0;
+        m_magic_count = 0;
+        m_desc_len = 0;
+        m_desc_buf.fill(0);
+    }
+
+    void update(std::span<const uint8_t> bytes) noexcept
+    {
+        static_assert([]() constexpr {
+            for (size_t i = 1; i < kAppMagic.size(); ++i) {
+                if (kAppMagic[i] == kAppMagic[0]) { return false; }
+            }
+            return true;
+        }());
+        if (m_pos >= kAppDescriptorScanBytes || bytes.empty()) { return; }
+        const size_t n = std::min(bytes.size(), kAppDescriptorScanBytes - m_pos);
+        for (const uint8_t b : bytes.first(n)) {
+            ++m_pos;
+            if (m_magic_count == 1U && m_desc_len < kAppDescriptorBytes) {
+                m_desc_buf[m_desc_len++] = b;
+            }
+            if (b == kAppMagic[m_match]) {
+                if (++m_match == kAppMagic.size()) {
+                    m_match = 0;
+                    if (m_magic_count < 2U) { ++m_magic_count; }
+                    if (m_magic_count == 1U) {
+                        std::ranges::copy(kAppMagic, m_desc_buf.begin());
+                        m_desc_len = static_cast<uint8_t>(kAppMagic.size());
+                    }
+                }
+            } else {
+                m_match = (b == kAppMagic[0]) ? 1U : 0U;
+            }
+        }
+    }
+
+    bool finish(AppDescriptor &out) const noexcept
+    {
+        return m_magic_count == 1U && m_desc_len == kAppDescriptorBytes && readAppDescriptor(m_desc_buf, out);
+    }
+
+private:
+    uint16_t m_pos = 0;
+    uint8_t m_match = 0;
+    uint8_t m_magic_count = 0;
+    uint8_t m_desc_len = 0;
+    std::array<uint8_t, kAppDescriptorBytes> m_desc_buf{};
+};
+
 } // namespace drivelink::protocol

@@ -36,6 +36,9 @@ class RealDefsAndXmlTest(unittest.TestCase):
         self.assertEqual(pools["ledc"]["unit_count"], 8)
         self.assertEqual(pools["ledc"]["freq_unit_count"], 4)
         self.assertEqual(pools["spi"]["first_unit"], 2)
+        self.assertEqual(pools["spi"]["unit_cs_limits"], [6, 3])
+        mcu_src = (ROOT / "hwcaps" / "mcus" / "mcu_esp32s3.cpp").read_text(encoding="utf-8")
+        self.assertIn("kPoolCs_spi{6U, 3U}", mcu_src)
 
         h7 = by_name["stm32h723vgtx"]
         self.assertFalse(h7["gpio_matrix"])
@@ -326,6 +329,21 @@ class BoardsTest(unittest.TestCase):
             weact.replace("PB2: {flags: [reserved]", "PB2: {flags: [board_used]"),
             "flash pin PB2 must be 'reserved'",
         )
+
+    def test_validation_rejects_bad_unit_cs_limits(self):
+        s3 = (gen.DEFAULT_DEFS / "mcus" / "esp32s3.yaml").read_text(encoding="utf-8")
+        for old, bad, fragment in (
+            ("unit_cs_limits: [6, 3]", "unit_cs_limits: [6]", "must be a list of length 2"),
+            ("unit_cs_limits: [6, 3]", "unit_cs_limits: [6, 255]", "must be 0..254"),
+            ("unit_cs_limits: [6, 3]", "unit_cs_limits: [6, true]", "must be 0..254"),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                defs = Path(tmp) / "defs"
+                shutil.copytree(gen.DEFAULT_DEFS, defs)
+                (defs / "mcus" / "esp32s3.yaml").write_text(s3.replace(old, bad), encoding="utf-8")
+                with self.assertRaises(model.SpecError) as ctx:
+                    model.load_hwcaps_defs(defs, gen.DEFAULT_VENDOR)
+                self.assertIn(fragment, str(ctx.exception))
 
 
 if __name__ == "__main__":

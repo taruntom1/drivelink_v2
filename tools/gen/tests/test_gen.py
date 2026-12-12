@@ -710,6 +710,14 @@ class PinNeeds(TempCase):
         self.mutate(w, "function: gpio_in, name: pin_b", "function: spi_sclk, group: bus, name: pin_b")
         self.assertSpecError(w, "group 'bus' mixes peripherals (i2c, spi)")
 
+    def test_group_allows_multiple_spi_cs(self) -> None:
+        w = self.WIRED
+        self.mutate(w, "function: gpio_in, name: pin_a", "function: spi_cs, group: bus, name: pin_a")
+        self.mutate(w, "function: gpio_in, name: pin_b", "function: spi_cs, group: bus, name: pin_b")
+        self.unit("bus")
+        code, _, err = self.run_gen()
+        self.assertEqual(code, 0, err)
+
     def test_unit_rejected(self) -> None:
         w = self.WIRED
         base = "id: 0x0012, kind: param, name: unit, type: u8, flags: [reboot_required]"

@@ -6,6 +6,8 @@
 #include "drivelink/protocol/core_codec.hpp"
 #include "core/core.hpp"
 #include "core/command_service.hpp"
+#include "core/persistence.hpp"
+#include "core_os/native_ota.hpp"
 #include "mod_mock/modules.hpp"
 #include "../../protocol/test/ota_fixture.hpp"
 #include <asio.hpp>
@@ -212,7 +214,13 @@ TEST_CASE("OTA boot classification confirms only the uploaded build in the new s
     DeviceInfo info;info.build_id=image.buildId();info.platform=image.platform;
     OtaStatus s;s.running_slot=1;s.boot_slot=1;s.pending_confirm=true;s.elf_sha256=image.elf_sha256;
     CHECK(classifyOtaBoot(candidate,info,s)==OtaBoot::Confirmable);
+    auto invalidLayout=info;invalidLayout.flags=0x02;
+    CHECK(classifyOtaBoot(candidate,invalidLayout,s)==OtaBoot::LayoutInvalid);
+    CHECK(otaBootProblem(OtaBoot::LayoutInvalid).find("invalidated the saved layout")!=std::string::npos);
+    auto alreadyInvalid=candidate;alreadyInvalid.previous_layout_invalid=true;
+    CHECK(classifyOtaBoot(alreadyInvalid,invalidLayout,s)==OtaBoot::Confirmable);
     s.pending_confirm=false;CHECK(classifyOtaBoot(candidate,info,s)==OtaBoot::Confirmed);
+    CHECK(classifyOtaBoot(candidate,invalidLayout,s)==OtaBoot::Confirmed);
     CHECK(otaBootProblem(OtaBoot::Confirmed).empty());
     auto wrongBuild=info;wrongBuild.build_id="0000000000000000";
     CHECK(classifyOtaBoot(candidate,wrongBuild,s)==OtaBoot::Mismatch);
@@ -269,5 +277,52 @@ TEST_CASE("OTA confirmation sends nothing for an idle device that never ran the 
     const auto image=describeOtaImage(otaFixture(4096,3));
     const auto result=confirmOtaCandidate(client,{image.elf_sha256,running.running_slot,image.platform},true);
     CHECK(result.verdict==OtaBoot::RolledBack);CHECK_FALSE(result.confirmed);CHECK(confirms==0);
+    session.close();
+}
+
+TEST_CASE("OTA confirmation holds back automatic confirm when layout_invalid becomes set") {
+    const auto image=describeOtaImage(otaFixture(4096,7));
+    std::atomic<int> confirms{0};
+    Device device([&confirms,&image](Socket &s) {
+        core_os::KvStore store;
+        std::array<core::persist::StoredInstance,2> layout{};
+        layout[0].type_id=p::defs::kLoopTypeId;layout[0].instance=0;layout[0].loop=255;
+        std::strcpy(layout[0].label,"control");layout[0].pairs={{1,1000},{2,1}};
+        layout[1].type_id=0xFE;layout[1].instance=0;layout[1].loop=0;std::strcpy(layout[1].label,"missing");
+        REQUIRE(core::persist::saveConfig(store,1,layout,{}).ok());
+
+        core::Core core({});REQUIRE(core.init(mod_mock::kTypes).ok());
+        REQUIRE(core.boot(core::prepareBoot(store,drivelink::hwcaps::kBoardEsp32s3Devkit)).ok());
+        REQUIRE(core.layoutInvalid());
+        auto &ota=core.ota().platform();
+        REQUIRE(ota.begin(static_cast<uint32_t>(image.bytes.size()))==0);
+        REQUIRE(ota.write(image.bytes)==0);
+        REQUIRE(ota.finish()==0);
+        REQUIRE(ota.select()==0);
+        core_os::native::rebootOta(ota);
+        REQUIRE(core.ota().refresh().ok());
+
+        const std::string build_id=image.buildId();
+        core::DeviceInfo dev_info;dev_info.build_id=build_id.c_str();
+        core::CommandService commands(core,dev_info);
+        std::array<uint8_t,1024> response{};
+        for (;;) {
+            const auto req=readFrame(s);
+            if (req[2]==9 && req[3]==5) { ++confirms; }
+            const auto n=commands.handle(req,response);
+            send(s,Bytes(response.begin(),response.begin()+n));
+        }
+    });
+    Session session(device.endpoint(),testOptions());Client client(session);
+    const OtaCandidate candidate{image.elf_sha256,0,image.platform,false};
+    const auto auto_res=confirmOtaCandidate(client,candidate,true);
+    CHECK(auto_res.verdict==OtaBoot::LayoutInvalid);
+    CHECK_FALSE(auto_res.confirmed);
+    CHECK(confirms==0);
+
+    const auto explicit_res=confirmOtaCandidate(client,candidate,true,{},true);
+    CHECK(explicit_res.verdict==OtaBoot::Confirmed);
+    CHECK(explicit_res.confirmed);
+    CHECK(confirms==1);
     session.close();
 }

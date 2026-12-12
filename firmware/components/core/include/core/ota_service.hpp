@@ -46,6 +46,7 @@ private:
     Stage m_stage=Stage::None;
     drivelink::protocol::Sha256Digest m_digest{};
     drivelink::protocol::Sha256 m_hash;
-    std::array<uint8_t,drivelink::protocol::kAppDescriptorScanBytes> m_scratch{};
+    drivelink::protocol::AppDescriptorScanner m_descriptor;
+    std::array<uint8_t,drivelink::protocol::kOtaChunkBytes> m_scratch{};
 };
 }

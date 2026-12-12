@@ -114,6 +114,34 @@ TEST_CASE("OTA rejects another board but accepts changes to this board's capabil
     REQUIRE(ota.finish().ok());
     CHECK(ota.state()==p::defs::OtaState::Ready);
 }
+
+TEST_CASE("OTA streaming descriptor check handles split magic and duplicate retries") {
+    Fixture f;
+    auto &ota=f.core.ota();
+    f.begin();
+    // Split right in the middle of kAppMagic (offset 288 + 4 = 292) and retry chunk 0 before continuing.
+    const size_t split=292;
+    REQUIRE(ota.write(0,std::span(f.image).first(split)).ok());
+    REQUIRE(ota.write(0,std::span(f.image).first(split)).ok());
+    for (uint32_t i=split;i<f.image.size();) {
+        const auto n=std::min<size_t>(111,f.image.size()-i);
+        REQUIRE(ota.write(i,std::span(f.image).subspan(i,n)).ok());
+        i+=static_cast<uint32_t>(n);
+    }
+    REQUIRE(ota.finish().ok());
+    REQUIRE(ota.abort().ok());
+
+    // Duplicate magic split across chunks fails at finish with OtaImage.
+    auto bad=f.image;
+    std::ranges::copy(p::kAppMagic,bad.begin()+1020);
+    REQUIRE(ota.begin(static_cast<uint32_t>(bad.size()),p::sha256(bad)).ok());
+    for (uint32_t i=0;i<bad.size();) {
+        const auto n=std::min<size_t>(512,bad.size()-i);
+        REQUIRE(ota.write(i,std::span(bad).subspan(i,n)).ok());
+        i+=static_cast<uint32_t>(n);
+    }
+    CHECK(ota.finish().detail==core::Detail::OtaImage);
+}
 TEST_CASE("Native OTA persists selection and fails closed on torn metadata") {
     Manual manual;const auto directory=std::filesystem::temp_directory_path()/"drivelink-native-ota-test";
     std::filesystem::remove_all(directory);std::filesystem::create_directories(directory);core_os::native::setOtaDirectory(directory);

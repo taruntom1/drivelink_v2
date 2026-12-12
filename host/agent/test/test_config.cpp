@@ -291,7 +291,7 @@ TEST_CASE("config: device alias rules")
     };
     CHECK_NOTHROW(parseConfig(dev("a")));
     CHECK_NOTHROW(parseConfig(dev("robot-1_left")));
-    CHECK_NOTHROW(parseConfig(dev(std::string(32, 'a'))));
+    CHECK_NOTHROW(parseConfig(dev(std::string(32, 'g'))));
     CHECK(refusesJson(dev(""), "alias"));
     CHECK(refusesJson(dev(std::string(33, 'a')), "alias"));
     CHECK(refusesJson(dev("1abc"), "alias"));
@@ -300,13 +300,19 @@ TEST_CASE("config: device alias rules")
     CHECK(refusesJson(dev("Abc"), "alias"));
     CHECK(refusesJson(dev("a b"), "alias"));
     CHECK(refusesJson(dev("a.b"), "alias"));
-    // Exactly 12 hex digits could be mistaken for a device id.
+    // Even-length lowercase hex strings of 2..32 digits could be mistaken for a device id.
+    CHECK(refusesJson(dev("ab"), "device id"));
+    CHECK(refusesJson(dev("beef"), "device id"));
     CHECK(refusesJson(dev("abcdef012345"), "device id"));
     CHECK(refusesJson(dev("aaaaaaaaaaaa"), "device id"));
-    // Near misses are fine.
+    CHECK(refusesJson(dev("abcdef0123456789abcdef01"), "device id"));
+    CHECK(refusesJson(dev(std::string(32, 'a')), "device id"));
+    // Odd lengths, hyphens, or non-hex letters are fine.
+    CHECK_NOTHROW(parseConfig(dev("abc")));
     CHECK_NOTHROW(parseConfig(dev("abcdef01234")));
     CHECK_NOTHROW(parseConfig(dev("abcdef0123456")));
     CHECK_NOTHROW(parseConfig(dev("abcdef01234g")));
+    CHECK_NOTHROW(parseConfig(dev("ab-cd")));
 }
 
 TEST_CASE("config: device endpoint rules")
@@ -563,7 +569,9 @@ TEST_CASE("command line: --device refusals")
     CHECK(refusesFlags({"--device", "noequals"}, "--device"));
     CHECK(refusesFlags({"--device", "=serial:///x"}, "alias"));
     CHECK(refusesFlags({"--device", "Bad=serial:///x"}, "alias"));
+    CHECK(refusesFlags({"--device", "beef=serial:///x"}, "device id"));
     CHECK(refusesFlags({"--device", "abcdef012345=serial:///x"}, "device id"));
+    CHECK(refusesFlags({"--device", "abcdef0123456789abcdef01=serial:///x"}, "device id"));
     CHECK(refusesFlags({"--device", "a="}, "endpoint"));
     CHECK(refusesFlags({"--device", "a=serial://"}, "endpoint"));
     CHECK(refusesFlags({"--device", "a=ftp://x"}, "endpoint"));
@@ -647,9 +655,9 @@ TEST_CASE("validate: token, device count, uniqueness")
     AgentConfig eight = validConfig();
     eight.devices.clear();
     for (int i = 0; i < 8; ++i)
-        eight.devices.push_back({"d" + std::to_string(i), "serial:///dev/ttyACM" + std::to_string(i), 921600});
+        eight.devices.push_back({"dev" + std::to_string(i), "serial:///dev/ttyACM" + std::to_string(i), 921600});
     CHECK_NOTHROW(validate(eight));
-    eight.devices.push_back({"d8", "serial:///dev/ttyACM8", 921600});
+    eight.devices.push_back({"dev8", "serial:///dev/ttyACM8", 921600});
     CHECK(refuses([&] { validate(eight); }, "8"));
 
     AgentConfig dupAlias = validConfig();

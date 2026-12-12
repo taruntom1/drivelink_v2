@@ -58,7 +58,8 @@ Status conflictStatus(drivelink::hwcaps::ConflictKind kind)
         case K::UnitBusy:
         case K::PoolExhausted: return invalid(Detail::UnitBusy); // explicit units: not expected
         case K::FrequencyConflict: return invalid(Detail::FrequencyConflict);
-        case K::TooManyClaims: return Status::fail(Result::NoMemory, Detail::Capacity);
+        case K::TooManyClaims:
+        case K::CsLimit: return Status::fail(Result::NoMemory, Detail::Capacity);
         case K::UnitRequired: return invalid(Detail::UnitRequired);
     }
     return invalid(Detail::BadValue);

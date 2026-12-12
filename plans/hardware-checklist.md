@@ -433,6 +433,16 @@ main and aux images, with the driver supply off and the outputs unloaded.
 |---|---|---|
 | Two-devkit steady, reset and servo cases, disarmed | M8, when the aux devkit is available, with the [Phase 7 setup](../docs/bench.md#auxiliary-controller-phase-7) | SPI and I2C each report the matching board ID and table CRC-32 and start the requested explicit units. Verify 10,000 clean exchanges (SPI 10 MHz at 1 kHz and matched jumper I2C 100 kHz at 50 Hz), a disarmed reset that recovers cyclic, expected servo pulses on the unloaded pads and more than 1 KiB free on both aux task stacks. |
 
+### M4 review fixes bare-board checks
+
+**Status.** Deferred by user approval for the M4 review-fix follow-up PR (`fix_m4_review_findings` into `multi_controller-v13`). Run on an unloaded bare ESP32-S3 with matching v13 firmware and host CLI, verify restoration of the saved layout and disarmed state, and record evidence in [hardware-log.md](hardware-log.md).
+
+| Check | Command / equipment | Pass evidence |
+|---|---|---|
+| `HIL-STACK-NORMAL`, `HIL-STACK-BENCH` (`test_loop_affinity.py::test_loop_affinity_link`, `test_loop_affinity.py::test_loop_affinity_bench`) | `python tools/hil.py run --suite bare --only test_loop_affinity` on unloaded ESP32-S3 | Cached fixed task handles and loop `TaskHandle_t` (`GetTaskStats`) report accurate stack marks (`> 1 KiB` free) and placement on normal and bench firmware (Finding 4). |
+| `HIL-CORE-SMOKE`, `HIL-CONFORMANCE-GPIO` (`test_core.py::test_hardware_smoke`, `test_conformance.py::test_conformance_gpio`) | `python tools/hil.py run --suite bare --only test_core test_conformance` on unloaded ESP32-S3 with unconnected GPIOs | Discovery reports updated S3 `hwcaps_hash` (`0xBAD5DBE9`) and `bus.spi` local-GPIO / SPI3 3-CS limit validation passes (Finding 7). |
+| `HIL-OTA` (`test_ota.py::test_ota_bench`) | Explicit production OTA bench run with matching baseline and candidate images | Streaming `AppDescriptorScanner` with 512 B `OtaService::m_scratch` passes upload and descriptor verification (Finding 5); confirmation, rollback, and `layout_invalid` auto-confirm hold-back behave as specified (Finding 3). |
+
 ### Aux equipment-dependent follow-up
 
 These checks need equipment beyond the digital fixture. Preserve their

@@ -67,7 +67,8 @@ inline link::ConfigResult checkChannel(hwcaps::LayoutChecker &checker, uint8_t i
     case K::ChannelConflict:
     case K::PoolExhausted: return R::PeripheralBusy;
     case K::FrequencyConflict: return R::FrequencyConflict;
-    case K::TooManyClaims: return R::TooManyChannels;
+    case K::TooManyClaims:
+    case K::CsLimit: return R::TooManyChannels;
     case K::InvalidUnit:
     case K::UnitRequired: return R::OutOfRange;
     }

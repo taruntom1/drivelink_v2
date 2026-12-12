@@ -44,10 +44,10 @@ inline constexpr std::array<PinNeed, 8> kPinNeeds{{
     {0x0001U, PinFunction::SpiSclk, 1U, 0x000BU, kNoParam}, // sclk
     {0x0002U, PinFunction::SpiMosi, 1U, 0x000BU, kNoParam}, // mosi
     {0x0003U, PinFunction::SpiMiso, 1U, 0x000BU, kNoParam}, // miso
-    {0x0004U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // cs0
-    {0x0005U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // cs1
-    {0x0006U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // cs2
-    {0x0007U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // cs3
+    {0x0004U, PinFunction::SpiCs, 1U, 0x000BU, kNoParam}, // cs0
+    {0x0005U, PinFunction::SpiCs, 1U, 0x000BU, kNoParam}, // cs1
+    {0x0006U, PinFunction::SpiCs, 1U, 0x000BU, kNoParam}, // cs2
+    {0x0007U, PinFunction::SpiCs, 1U, 0x000BU, kNoParam}, // cs3
     {0x0008U, PinFunction::GpioOut, 0U, kNoParam, kNoParam}, // boot0
 }};
 } // namespace detail

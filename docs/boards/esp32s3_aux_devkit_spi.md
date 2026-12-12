@@ -12,7 +12,7 @@ Source: [`hwcaps/defs/boards/esp32s3_aux_devkit_spi.yaml`](../../hwcaps/defs/boa
 | LED | none |
 | External flash | none |
 | Module pins | 18 of 45 |
-| Table hash | `0x0EFAA950` |
+| Table hash | `0xA65FFEFF` |
 
 ## Pins
 

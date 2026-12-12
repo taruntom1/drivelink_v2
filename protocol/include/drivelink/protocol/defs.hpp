@@ -127,6 +127,7 @@ enum class PinFunction : uint8_t {
     SpiNss = 13,
     UartTx = 14,
     UartRx = 15,
+    SpiCs = 16,
 };
 
 /// An item id that names no item.

@@ -1,6 +1,7 @@
 #include <doctest.h>
 
 #include "drivelink/config.hpp"
+#include "drivelink/protocol/core_codec.hpp"
 #include "drivelink/protocol/gen/type_loop.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
 #include <algorithm>
@@ -339,6 +340,88 @@ TEST_CASE("declarative configuration treats units like pins and clears a moved u
         staged[write.item] = std::get<uint32_t>(write.value);
     }
     CHECK(staged == std::map<uint16_t, uint32_t>{{pin, 8}, {unit, 1}});
+}
+
+TEST_CASE("declarative configuration stages aux unit changes without clearing non-Gpio pins")
+{
+    constexpr uint8_t aux_servo = 0xA2;
+    constexpr uint16_t pwm_pin = 1, unit = 2, ledc_timer = 3;
+    auto device = snapshot();
+    ModelType servo{{aux_servo, 3, "actuator.aux_servo_test"}, {}};
+    // Aux pins omit ItemFlag::Gpio; units carry HwUnit.
+    addItem(servo, pwm_pin, "pwm_pin", ValueType::U8, ItemKind::Param,
+            defs::flagBits(defs::ItemFlag::RebootRequired), defs::kNoGpio);
+    addItem(servo, unit, "unit", ValueType::U8, ItemKind::Param,
+            defs::flagBits(defs::ItemFlag::HwUnit, defs::ItemFlag::RebootRequired), defs::kNoUnit);
+    addItem(servo, ledc_timer, "ledc_timer", ValueType::U8, ItemKind::Param,
+            defs::flagBits(defs::ItemFlag::HwUnit, defs::ItemFlag::RebootRequired), defs::kNoUnit);
+    device.types.emplace(aux_servo, std::move(servo));
+
+    add(device, loop, 0, 255, "control");
+    auto &inst = add(device, aux_servo, 0, 0, "aux_s0");
+    inst.params[pwm_pin] = uint8_t{5};
+    inst.params[unit] = uint8_t{0};
+    inst.params[ledc_timer] = uint8_t{0};
+    device.configured = device.pending;
+
+    auto config = exportConfig(device);
+    REQUIRE(config);
+    config->instances->at("aux_s0").params["unit"] = value(uint64_t{1});
+    auto result = planConfig(device, *config);
+    REQUIRE(result);
+    REQUIRE(result->operations.size() == 1);
+    const auto &write = std::get<ConfigWrite>(result->operations.front());
+    CHECK(write.phase == ConfigWritePhase::StageModules);
+    CHECK(write.item == unit);
+    CHECK(std::get<uint32_t>(write.value) == 1U);
+    for (const auto &op : result->operations)
+    {
+        if (const auto *w = std::get_if<ConfigWrite>(&op))
+        {
+            CHECK(w->phase != ConfigWritePhase::Clear);
+        }
+    }
+}
+
+TEST_CASE("declarative configuration allows unchanged pins after a capability-table update")
+{
+    auto device = snapshot();
+    device.info.protocol_version = protocol::core_wire::kVersion;
+    device.info.platform = {static_cast<uint8_t>(hwcaps::McuKind::Esp32s3), 2,
+                            static_cast<uint16_t>(hwcaps::BoardId::Esp32s3Devkit),
+                            hwcaps::kBoardEsp32s3DevkitHash ^ 1U,
+                            static_cast<uint8_t>(hwcaps::LinkTransport::Uart)};
+    REQUIRE(device.info.matchingBoard() == nullptr);
+
+    add(device, loop, 0, 255, "control");
+    add(device, motor, 0, 0, "left").params[pin] = uint8_t{8};
+    device.configured = device.pending;
+
+    // Re-applying the device's own export (unchanged pin) succeeds without a matching table.
+    auto config = exportConfig(device);
+    REQUIRE(config);
+    CHECK(validateConfig(device, *config).empty());
+    auto unchanged = planConfig(device, *config);
+    REQUIRE(unchanged);
+    CHECK_FALSE(unchanged->hasChanges());
+
+    // Changing a non-GPIO param while pins stay untouched also succeeds.
+    config->instances->at("left").params["tune.gain"] = value(2.5);
+    CHECK(validateConfig(device, *config).empty());
+
+    // Clearing an existing pin to null succeeds.
+    auto clear_cfg = *config;
+    clear_cfg.instances->at("left").params["pin"] = value(std::monostate{});
+    CHECK(validateConfig(device, clear_cfg).empty());
+
+    // Changing a GPIO pin or adding a new instance with a GPIO pin still requires a matching table.
+    auto move_cfg = *config;
+    move_cfg.instances->at("left").params["pin"] = value(uint64_t{9});
+    CHECK(issueAt(validateConfig(device, move_cfg), "instances.left.params.pin", "capability table"));
+
+    auto add_cfg = *config;
+    (*add_cfg.instances)["right"] = {"actuator.test", "control", {{"pin", value(uint64_t{10})}}};
+    CHECK(issueAt(validateConfig(device, add_cfg), "instances.right.params.pin", "capability table"));
 }
 
 TEST_CASE("declarative configuration orders limit changes and symbolic loop creation")

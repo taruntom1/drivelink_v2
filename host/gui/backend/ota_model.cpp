@@ -93,7 +93,10 @@ QVariantMap otaView(const OtaJob &job,const QString &runningVersion) {
     switch (job.phase) {
     case Phase::Confirming: confirmDetail=tr("sending CONFIRM");break;
     case Phase::Confirmed: confirmDetail=tr("confirmed");break;
-    case Phase::Unconfirmed: confirmDetail=job.confirm?tr("uncertain: check and confirm"):tr("not sent: installed without confirming");break;
+    case Phase::Unconfirmed:
+        confirmDetail=job.layoutInvalid?tr("held back: saved layout invalid")
+                                       :job.confirm?tr("uncertain: check and confirm"):tr("not sent: installed without confirming");
+        break;
     case Phase::RolledBack: confirmDetail=tr("not sent · rolled back");break;
     default: confirmDetail=job.confirm?tr("automatic once %1 answers").arg(version):tr("skipped: install without confirming");break;
     }
@@ -191,6 +194,9 @@ QVariantMap firmwareView(const FirmwareFacts &f) {
         canAbort=s.state>=1 && s.state<=3 && s.boot_slot==s.running_slot && !pending;
         if (pending) {
             note=tr("ARM is refused until the running build is confirmed or rolled back.");
+            if (f.layoutInvalid) {
+                note+=QStringLiteral(" ")+tr("The running build invalidated the saved layout; inspect diagnostics before confirming, or roll back.");
+            }
             if (!f.knownCandidate) {
                 note+=QStringLiteral(" ")+tr("This window did not install it, so its identity cannot be checked: confirm only the build you meant to install.");
             }

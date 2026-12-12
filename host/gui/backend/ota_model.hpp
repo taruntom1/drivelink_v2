@@ -33,6 +33,7 @@ struct OtaJob
     bool rollback = false;                  // the reboot was an explicit roll back
     bool rebootUncertain = false;
     bool confirmSent = false;               // identity check/CONFIRM was started (never repeated)
+    bool layoutInvalid = false;             // candidate newly invalidated the saved layout; explicit confirm needed
     uint32_t offset = 0, retries = 0;
     QDateTime rebootAt;
     QString resetReason;                    // of the boot after the reboot
@@ -62,6 +63,7 @@ struct FirmwareFacts
     QString updateBlocked;    // empty when an update can start
     QString actionBlocked;    // common reason for the explicit actions
     bool knownCandidate = false; // this GUI uploaded the pending/Ready image
+    bool layoutInvalid = false;  // GET_INFO reports layout_invalid
 };
 QVariantMap firmwareView(const FirmwareFacts &);
 } // namespace drivelink::gui

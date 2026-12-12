@@ -14,5 +14,5 @@ pools:
   - {peripheral: pcnt, first_unit: 0, unit_count: 4, exclusive: true}
   - {peripheral: ledc, first_unit: 0, unit_count: 8, freq_first_unit: 0, freq_unit_count: 4, exclusive: true}
   - {peripheral: i2c, first_unit: 0, unit_count: 2, exclusive: true}
-  - {peripheral: spi, first_unit: 2, unit_count: 2, exclusive: true}
+  - {peripheral: spi, first_unit: 2, unit_count: 2, unit_cs_limits: [6, 3], exclusive: true}
   - {peripheral: uart, first_unit: 0, unit_count: 3, exclusive: true}

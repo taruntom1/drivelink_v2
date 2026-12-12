@@ -49,3 +49,56 @@ TEST_CASE("app descriptor is unique and wholly contained in the first 4 KiB") {
     std::copy_n(image.begin()+288,p::kAppDescriptorBytes,beyond.begin()+4009);
     CHECK_FALSE(p::findAppDescriptor(beyond,desc));
 }
+
+TEST_CASE("AppDescriptorScanner matches findAppDescriptor across arbitrary chunk splits") {
+    const auto image=otaFixture();
+    p::AppDescriptorScanner scanner;
+    p::AppDescriptor desc;
+
+    // Various fixed chunk sizes (including 1-byte and primes splitting magic and body).
+    for (const size_t step : {size_t(1),size_t(3),size_t(7),size_t(13),size_t(512)}) {
+        scanner.reset();
+        for (size_t off=0;off<image.size();off+=step) {
+            scanner.update(std::span(image).subspan(off,std::min(step,image.size()-off)));
+        }
+        REQUIRE(scanner.finish(desc));
+        CHECK(desc.mcu_kind==1);
+        CHECK(desc.board_id==1);
+    }
+
+    // Split kAppMagic at every byte boundary 1..7, and also test partial false prefix "DLAP" before magic.
+    for (size_t split=1;split<p::kAppMagic.size();++split) {
+        auto shifted=image;
+        std::copy_n("DLAP",4,shifted.begin()+284);
+        scanner.reset();
+        scanner.update(std::span(shifted).first(288+split));
+        scanner.update(std::span(shifted).subspan(288+split));
+        REQUIRE(scanner.finish(desc));
+    }
+
+    // Duplicate magic inside first 4 KiB (including at 4088..4095) fails; magic straddling 4096 is ignored.
+    {
+        auto dup=image;
+        std::ranges::copy(p::kAppMagic,dup.begin()+4088);
+        scanner.reset();
+        scanner.update(std::span(dup).first(4092));
+        scanner.update(std::span(dup).subspan(4092));
+        CHECK_FALSE(scanner.finish(desc));
+    }
+    {
+        auto straddle=image;
+        std::ranges::copy(p::kAppMagic,straddle.begin()+4092);
+        scanner.reset();
+        scanner.update(std::span(straddle).first(4094));
+        scanner.update(std::span(straddle).subspan(4094));
+        CHECK(scanner.finish(desc));
+    }
+    {
+        std::array<uint8_t,4100> beyond{};
+        std::copy_n(image.begin()+288,p::kAppDescriptorBytes,beyond.begin()+4009);
+        scanner.reset();
+        scanner.update(std::span(beyond).first(4013));
+        scanner.update(std::span(beyond).subspan(4013));
+        CHECK_FALSE(scanner.finish(desc));
+    }
+}
