@@ -35,8 +35,8 @@ phase. The phase's planning stage re-rates it.
 | M4 promote | `multi_controller-v13` → `main` | 3 | 8 | merged | [Sync #238](https://github.com/drivelinkorg/drivelink_v2/pull/238), [Promotion #239](https://github.com/drivelinkorg/drivelink_v2/pull/239) |
 | M5 | Retire the S3 console | 4 | 5 | merged | [#243](https://github.com/drivelinkorg/drivelink_v2/pull/243) |
 | M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | merged | [#235](https://github.com/drivelinkorg/drivelink_v2/pull/235) |
-| M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | planned | |
-| M7a | STM32 runtime, loader recovery, CDC and shared Link | 9 | 10 | in progress | |
+| M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | in progress | |
+| M7a | STM32 runtime, loader recovery, CDC and shared Link | 9 | 10 | in review | |
 | M7b | NOR, KV, timer adapters and watchdog supervision | 8 | 10 | planned | |
 | M7c | Core, mock layout, USB-loss DISARM, host tools and qualification | 9 | 10 | planned | |
 | M8 | Bench and HIL with two main boards | 5 | 7 | planned | |
@@ -269,6 +269,19 @@ WeAct MiniSTM32H723 checks passed (`88f6e0d`). See the
 Known limits: TinyUSB, littlefs, and HAL `.c` drivers are deferred to M7 (P15–16);
 `UID_BASE` (`0x1FF1E800`) is blocked by MPU Region 0 until M7 adds an RO region;
 `PLL1Q` (`48 MHz`) caps `SPI1` NOR at `24 MHz` until M7/M9/M11 move USB or SPI1 to `PLL3`.
+
+**M7a (H723 runtime and CDC).** The loader starts IWDG before app launch and
+holds after three early failures with the retained record. The app boots
+without USB enumeration, uses TIM6 for monotonic time, and answers the
+production time ping over full-speed TinyUSB CDC. The UID serial and
+development VID/PID are in the [H723 README](../../firmware/targets/stm32h723/README.md).
+The [shared Link](../../firmware/components/link/README.md) carries USB
+connection tokens through its queues. M7b adds storage, the remaining
+timer adapters and watchdog supervision. M7c must consume the USB loss
+signal for D-36, run structured diagnostics and qualify timing with the
+full core. The [hardware checklist](../hardware-checklist.md#m7a-h723-usb-cdc-and-recovery)
+tracks bench cases deferred for unavailable ports. See the
+[M7a checklist](phase-m7a.md).
 
 ## Notes for later phases
 
