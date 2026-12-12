@@ -13,9 +13,11 @@ set(EXTRA_COMPONENT_DIRS "${firmware_dir}/../protocol" "${firmware_dir}/../hwcap
                          "${firmware_dir}/platforms/esp_idf/motor_hal"
                          "${firmware_dir}/platforms/esp_idf/rotary_encoder_hal"
                          "${firmware_dir}/platforms/esp_idf/servo_hal")
-# Build only main and what it REQUIRES, not every IDF component. A component
-# must list each IDF component it uses in its REQUIRES or PRIV_REQUIRES.
-set(COMPONENTS main)
+# Build only main, its REQUIRES chain, and esp_driver_usb_serial_jtag. Including
+# esp_driver_usb_serial_jtag keeps CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=y defined so
+# esp_system/clk.c leaves built-in USB-JTAG powered on boot while esp_vfs_console
+# stays excluded and vfs is omitted when the console is disabled.
+set(COMPONENTS main esp_driver_usb_serial_jtag)
 
 # The app version (esp_app_desc_t.version, GET_INFO's firmware_version) comes
 # from the root VERSION file; bench_fw.py's -D PROJECT_VER override wins.

@@ -43,7 +43,8 @@ class BenchTest(unittest.TestCase):
             header.parent.mkdir(parents=True, exist_ok=True)
             content = '#define CONFIG_CORE_BENCH_CRASH 1\n' if self.enabled else '/* #undef CONFIG_CORE_BENCH_CRASH */\n'
             content += ''.join(f'#define CONFIG_{x} 1\n' for x in (
-                'PARTITION_TABLE_CUSTOM', 'BOOTLOADER_APP_ROLLBACK_ENABLE', 'ESPTOOLPY_FLASHSIZE_16MB'))
+                'PARTITION_TABLE_CUSTOM', 'BOOTLOADER_APP_ROLLBACK_ENABLE', 'ESPTOOLPY_FLASHSIZE_16MB',
+                'USJ_ENABLE_USB_SERIAL_JTAG'))
             content += '#define CONFIG_PARTITION_TABLE_CUSTOM_FILENAME "partitions.csv"\n'
             content += ('#define CONFIG_HEAP_POISONING_COMPREHENSIVE 1\n' if self.debug
                         else '#define CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK 1\n')

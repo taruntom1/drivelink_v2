@@ -49,7 +49,8 @@ def check_config(mode):
         raise config.Failed(f'{header}: CONFIG_CORE_BENCH_CRASH must be '
                             + ('enabled for bench' if mode == 'bench' else 'off for normal'))
     content = header.read_text(encoding='utf-8')
-    for option in ('PARTITION_TABLE_CUSTOM', 'BOOTLOADER_APP_ROLLBACK_ENABLE', 'ESPTOOLPY_FLASHSIZE_16MB'):
+    for option in ('PARTITION_TABLE_CUSTOM', 'BOOTLOADER_APP_ROLLBACK_ENABLE', 'ESPTOOLPY_FLASHSIZE_16MB',
+                   'USJ_ENABLE_USB_SERIAL_JTAG'):
         if not re.search(r'^\s*#\s*define\s+CONFIG_' + option + r'\s+1\b', content, re.MULTILINE):
             raise config.Failed(f'{header}: CONFIG_{option} must be enabled')
     if not re.search(r'^\s*#\s*define\s+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME\s+"partitions.csv"\s*$', content, re.MULTILINE):
