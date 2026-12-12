@@ -32,8 +32,8 @@ phase. The phase's planning stage re-rates it.
 | M4b1 | v13: explicit units, type needs, device checker, S3 pools | 8 | 9 | merged | [#233](https://github.com/drivelinkorg/drivelink_v2/pull/233) |
 | M4b2 | v13: aux HELLO and CONFIGURE units, aux link bump | 8 | 9 | merged | [#234](https://github.com/drivelinkorg/drivelink_v2/pull/234) |
 | M4c | v13: app descriptor, OTA identity, structured diagnostics | 8 | 9 | merged | [#236](https://github.com/drivelinkorg/drivelink_v2/pull/236) |
-| M4 promote | `multi_controller-v13` → `main` | 3 | 8 | in review | [Sync #238](https://github.com/drivelinkorg/drivelink_v2/pull/238), [Promotion #239](https://github.com/drivelinkorg/drivelink_v2/pull/239) |
-| M5 | Retire the S3 console | 4 | 4 | planned | |
+| M4 promote | `multi_controller-v13` → `main` | 3 | 8 | merged | [Sync #238](https://github.com/drivelinkorg/drivelink_v2/pull/238), [Promotion #239](https://github.com/drivelinkorg/drivelink_v2/pull/239) |
+| M5 | Retire the S3 console | 4 | 5 | in progress | |
 | M6 | Arm toolchain, `vendor/`, H723 skeleton, `fw-h723` | 8 | 9 | merged | [#235](https://github.com/drivelinkorg/drivelink_v2/pull/235) |
 | M7 | H723 core bring-up (USB CDC, KV, watchdog, crash record) | 9 | 10 | planned | |
 | M8 | Bench and HIL with two main boards | 5 | 7 | planned | |

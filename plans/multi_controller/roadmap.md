@@ -314,6 +314,8 @@ and `docs/protocol/` change together in each one. Each protocol bumps once
 
 ## M5 — Retire the S3 console
 
+[Implementation checklist](phase-m5.md).
+
 - **Scope:** no console text on the S3 (D-38): drop the console output and
   `ESP_LOGx`/`DIAG_*` text, retire `fw-nolog`, and update the firmware
   rules (`firmware/CLAUDE.md`, `components/CLAUDE.md`), `docs/bench.md`
