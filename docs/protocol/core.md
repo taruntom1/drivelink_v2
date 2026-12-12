@@ -350,11 +350,10 @@ and comes up at 921600 baud on 43/44.
 
 ### Diagnostic timing
 
-`diag.counter_period_ms`, `diag.poll_ms` and `diag.stack_log_s` (0x0020 to
-0x0022) are live, persisted u16 settings: how often changed counters are sent,
-how long a record waits at most, and the period of the console's task stack log
-(0 turns it off; a build without console text has none). Counters are looked at
-once per poll, so a period shorter than the poll takes the poll.
+`diag.counter_period_ms` and `diag.poll_ms` (0x0020 and 0x0021; 0x0022 is
+retired) are live, persisted u16 settings: how often changed counters are sent
+and how long a record waits at most. Counters are looked at once per poll, so a
+period shorter than the poll takes the poll.
 
 ## Group (family 5)
 

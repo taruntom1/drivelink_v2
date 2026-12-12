@@ -26,10 +26,11 @@ items:
   - {id: 0x0015, kind: param, name: limits.link_values, type: u16, min: 1, max: 64, default: 32, flags: [reboot_required], description: "Distinct source values per ordered loop pair"}
   - {id: 0x0016, kind: param, name: limits.capture_refs, type: u16, min: 1, max: 64, default: 16, flags: [reboot_required], description: "Values per capture; the frame size can cap it"}
   - {id: 0x0017, kind: param, name: limits.capture_kb, type: u16, unit: KB, min: 32, max: 16384, default: 4096, flags: [reboot_required], description: "Largest capture ring; the free PSRAM can cap it"}
-  # Diagnostic timing: applied live by the firmware's reporter and stack log.
+  # Diagnostic timing: applied live by the firmware's reporter.
   - {id: 0x0020, kind: param, name: diag.counter_period_ms, type: u16, unit: ms, min: 100, max: 60000, default: 1000, description: "How often changed counters are sent"}
   - {id: 0x0021, kind: param, name: diag.poll_ms, type: u16, unit: ms, min: 10, max: 1000, default: 20, description: "How long a record waits for the reporter, at most"}
-  - {id: 0x0022, kind: param, name: diag.stack_log_s, type: u16, unit: s, min: 0, max: 3600, default: 30, description: "Console stack log period, 0 = off; needs a build with console text"}
+  # Retired in M5: the text console was removed (D-38); stacks are read via GetTaskStats.
+  - {id: 0x0022, name: diag.stack_log_s, retired: true}
   # The serial link: stored apart from the configuration and changed through a
   # trial (docs/protocol/core.md). The link.baud values index kLinkBaudRates
   # (drivelink/protocol/link.hpp).

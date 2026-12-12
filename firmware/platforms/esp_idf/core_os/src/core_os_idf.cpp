@@ -88,7 +88,6 @@ void setDiagTiming(DiagTiming which, uint32_t value)
     switch (which) {
         case DiagTiming::CounterPeriodMs: diag::setCounterPeriodMs(value); break;
         case DiagTiming::PollMs: diag::setPollMs(value); break;
-        case DiagTiming::StackLogS: diag::setStackLogPeriodS(value); break;
     }
 }
 bool diagBlocksArm() { return diag::blocksArm(); }

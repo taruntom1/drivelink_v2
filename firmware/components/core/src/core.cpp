@@ -39,7 +39,6 @@ public:
         ctx.bindParam(sys::kWatchdogMs, &m_watchdog_ms);
         ctx.bindParam(sys::kDiagCounterPeriodMs, &m_diag_counter_period_ms);
         ctx.bindParam(sys::kDiagPollMs, &m_diag_poll_ms);
-        ctx.bindParam(sys::kDiagStackLogS, &m_diag_stack_log_s);
         return true;
     }
 
@@ -50,7 +49,6 @@ private:
     uint16_t m_watchdog_ms = 200;
     uint16_t m_diag_counter_period_ms = 0;
     uint16_t m_diag_poll_ms = 0;
-    uint16_t m_diag_stack_log_s = 0;
 };
 
 void reportStartFailed(uint8_t type,uint8_t instance,core_os::Err err,uint32_t stage,uint32_t detail = 0) {
@@ -893,7 +891,6 @@ bool Core::applySystemParam(void *ctx, const Ref &ref, uint32_t bits)
         switch (ref.id) {
             case sys::kDiagCounterPeriodMs: core_os::setDiagTiming(core_os::DiagTiming::CounterPeriodMs, bits); break;
             case sys::kDiagPollMs: core_os::setDiagTiming(core_os::DiagTiming::PollMs, bits); break;
-            case sys::kDiagStackLogS: core_os::setDiagTiming(core_os::DiagTiming::StackLogS, bits); break;
             default: break;
         }
         return true;
