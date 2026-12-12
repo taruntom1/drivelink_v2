@@ -139,7 +139,7 @@ Compiler errors go to the Problems panel. Open the repository root as the folder
 
 | Area | Tasks |
 |---|---|
-| Firmware | `Firmware build`, `Firmware flash`, `Firmware flash debug`, `Firmware monitor`, `Firmware menuconfig`, `Firmware size`, `Firmware fullclean` |
+| Firmware | `Firmware build`, `Firmware flash`, `Firmware flash debug`, `Firmware menuconfig`, `Firmware size`, `Firmware fullclean` |
 | [JTAG](#jtag-debugging-toolsjtagpy) | `JTAG server`, `JTAG stop`, `JTAG info`, `JTAG backtraces`, `JTAG tasks`, `JTAG decode panic` |
 | Host | `Host configure`, `Host build`, `Host tests`, `Host tests (filter)`, `GUI on vdev`, `GUI on board`, `GUI`, `vdev`, `vdev reset state`, `CLI info on board`, `CLI status on board` |
 | Checks | `Native tests`, `Validate quick`, `Validate full`, `Validate one check` |
@@ -148,8 +148,7 @@ Compiler errors go to the Problems panel. Open the repository root as the folder
 | Packages | `Package firmware`, `Package Windows installer` (Windows only), `Package deb` |
 | Release | `Release version` |
 
-- **Ports are asked**, with this bench's as the default (COM3 protocol and flash,
-  COM4 console). For the flash tasks the prompt is also the confirmation: Escape
+- **Ports are asked**, with this bench's as the default (COM3 protocol and flash). For the flash tasks the prompt is also the confirmation: Escape
   cancels. They run `tools/bench_fw.py`; `Firmware flash debug` needs `Firmware
   flash` afterwards ([guarded bench builds](#guarded-bench-builds)).
 - **`tools/dev.py`** runs what has no tool of its own, from any shell:
@@ -158,8 +157,6 @@ Compiler errors go to the Problems panel. Open the repository root as the folder
 - **`GUI on vdev`** builds both programs, starts a vdev on port 8765 and stops it
   when the GUI closes. The vdev's state and that GUI's settings are kept in
   `build/dev/`. Only one vdev may run at a time, as two would share the state.
-- **`Firmware monitor`** does not reset the board when it opens (`--no-reset`). It
-  holds the console port; close it as [bench.md](bench.md#serial-traps) describes.
 - A new task also goes into the table above; `gen` checks it
   (`tools/tests/test_dev.py`).
 

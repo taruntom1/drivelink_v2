@@ -26,7 +26,7 @@ class SelectTest(unittest.TestCase):
     def test_only_and_skip_keep_the_run_order_and_report_the_rest(self):
         chosen, left_out = checks.select('quick', ['fw-s3', 'gen'], None, windows=True)
         self.assertEqual(chosen, ['gen', 'fw-s3'])
-        self.assertIn('fw-nolog', left_out)
+        self.assertIn('fw-s3-hil-app', left_out)
         chosen, left_out = checks.select('full', None, ['host-linux'], windows=True)
         self.assertNotIn('host-linux', chosen)
         self.assertEqual(left_out, ['host-linux'])

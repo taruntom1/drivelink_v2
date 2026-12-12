@@ -85,12 +85,12 @@ class AffectedTest(unittest.TestCase):
 
     def test_firmware_app_selects_the_firmware_builds(self):
         selected_checks, jobs, _ = self.change('firmware/targets/esp32s3/main/app.cpp')
-        self.assertEqual(selected_checks, ['gen', 'fw-s3', 'fw-nolog', 'fw-s3-package'])
-        self.assertEqual(self.running(jobs), {'native-tests', 'firmware', 'firmware-package'})
+        self.assertEqual(selected_checks, ['gen', 'fw-s3', 'fw-s3-package'])
+        self.assertEqual(self.running(jobs), {'native-tests', 'firmware-package'})
 
     def test_s3_partition_table_also_selects_hil_unit(self):
         selected_checks, _, _ = self.change('firmware/targets/esp32s3/partitions.csv')
-        self.assertEqual(selected_checks, ['gen', 'hil-unit', 'fw-s3', 'fw-nolog', 'fw-s3-package'])
+        self.assertEqual(selected_checks, ['gen', 'hil-unit', 'fw-s3', 'fw-s3-package'])
 
     def test_s3_notices_select_the_package_but_not_the_app(self):
         selected_checks, _, _ = self.change('firmware/targets/esp32s3/notices/notices.json')
@@ -102,7 +102,7 @@ class AffectedTest(unittest.TestCase):
 
     def test_firmware_components_reach_native_host_and_firmware(self):
         selected_checks, _, _ = self.change('firmware/components/core/core.cpp')
-        for name in ('native', 'host-win', 'host-linux', 'agent', 'fw-s3', 'fw-nolog', 'fw-s3-hil-app', 'fw-s3-package'):
+        for name in ('native', 'host-win', 'host-linux', 'agent', 'fw-s3', 'fw-s3-hil-app', 'fw-s3-package'):
             self.assertIn(name, selected_checks)
         self.assertNotIn('guide', selected_checks)
         self.assertNotIn('ros-deb', selected_checks)
@@ -117,7 +117,7 @@ class AffectedTest(unittest.TestCase):
         # ROS packages ship it; the aux native tests build it strictly.
         selected_checks, _, _ = self.change('hwcaps/src/checker.cpp')
         for name in ('native', 'aux-native', 'host-win', 'host-linux', 'agent', 'deb', 'ros', 'ros-deb',
-                     'ros-deb-install', 'fw-s3', 'fw-nolog', 'fw-h723'):
+                     'ros-deb-install', 'fw-s3', 'fw-h723'):
             self.assertIn(name, selected_checks)
         self.assertNotIn('guide', selected_checks)
         self.assertNotIn('fw-s3-hil-app', selected_checks)
@@ -327,8 +327,8 @@ class AffectedTest(unittest.TestCase):
     def test_the_cli_prints_one_json_line_and_filters_pr_matrices_to_amd64(self):
         self.change('firmware/targets/esp32s3/main/app.cpp')
         result, err = self.run_cli('base')
-        self.assertEqual(result['checks'], ['gen', 'fw-s3', 'fw-nolog', 'fw-s3-package'])
-        self.assertTrue(result['jobs']['firmware'])
+        self.assertEqual(result['checks'], ['gen', 'fw-s3', 'fw-s3-package'])
+        self.assertFalse(result['jobs']['firmware'])
         self.assertTrue(result['jobs']['firmware-package'])
         self.assertFalse(result['jobs']['agent'])
         self.assertEqual(result['arches'], ['amd64'])
@@ -516,7 +516,7 @@ class CiJobsTest(unittest.TestCase):
 
     def test_firmware_matrix_drops_fw_and_release_keeps_firmware(self):
         include = self.jobs['firmware']['strategy']['matrix']['include']
-        self.assertEqual([entry['check'] for entry in include], ['fw-nolog', 'fw-s3-hil-app'])
+        self.assertEqual([entry['check'] for entry in include], ['fw-s3-hil-app'])
         release_needs = self.needs(self.jobs['release'])
         self.assertIn('firmware', release_needs)
         self.assertIn('firmware-package', release_needs)

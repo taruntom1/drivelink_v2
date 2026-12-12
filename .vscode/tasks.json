@@ -37,16 +37,6 @@
       "problemMatcher": []
     },
     {
-      "label": "Firmware monitor",
-      "detail": "The console, without a reset; Ctrl+] ends it",
-      "type": "process",
-      "command": "python",
-      "linux": { "command": "python3" },
-      "args": ["${workspaceFolder}/tools/dev.py", "fw", "monitor", "--port", "${input:consolePort}"],
-      "presentation": { "panel": "dedicated" },
-      "problemMatcher": []
-    },
-    {
       "label": "Firmware menuconfig",
       "type": "process",
       "command": "python",
@@ -429,12 +419,6 @@
       "default": "COM3"
     },
     {
-      "id": "consolePort",
-      "type": "promptString",
-      "description": "Console port (native USB)",
-      "default": "COM4"
-    },
-    {
       "id": "boardPort",
       "type": "promptString",
       "description": "Protocol port",
@@ -452,7 +436,7 @@
       "description": "Check (docs/development.md, \"Validation\")",
       "options": ["gen", "hil-unit", "guide", "native", "aux-native", "host-win", "installer", "host-linux", "agent", "deb", "apt-repo",
         "ros", "ros-jazzy", "ros-deb", "ros-deb-install",
-        "fw-s3", "fw-nolog", "fw-s3-hil-app", "aux-s3", "fw-s3-package", "fw-h723"]
+        "fw-s3", "fw-s3-hil-app", "aux-s3", "fw-s3-package", "fw-h723"]
     },
     {
       "id": "releaseVersion",

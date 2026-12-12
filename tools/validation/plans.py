@@ -8,9 +8,6 @@ import sys
 
 from . import config, toolchains
 
-NOLOG = ['-B', 'build_variant', '-D', 'SDKCONFIG=build_variant/sdkconfig',
-         '-D', 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.ci.nolog']
-
 # The S3 aux target's two board files, each in its own build directory under
 # aux_controller/targets/esp32s3/build/.
 AUX_S3_SPI = ['-B', 'build/spi', '-D', 'SDKCONFIG=build/spi/sdkconfig', '-D', 'SDKCONFIG_DEFAULTS=sdkconfig.defaults']

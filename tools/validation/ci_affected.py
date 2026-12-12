@@ -21,7 +21,7 @@ CI_JOBS = {
     'ros-deb': config.CiJob(('ros-deb',)),
     'apt-repo': config.CiJob(('apt-repo',), needs=('linux-package', 'ros-deb')),
     'apt-install': config.CiJob(('ros-deb-install',), needs=('apt-repo',)),
-    'firmware': config.CiJob(('fw-nolog', 'fw-s3-hil-app')),
+    'firmware': config.CiJob(('fw-s3-hil-app',)),
     'aux-s3': config.CiJob(('aux-s3',)),
     'firmware-package': config.CiJob(('fw-s3-package',)),
     'fw-h723': config.CiJob(('fw-h723',)),

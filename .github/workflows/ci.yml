@@ -891,8 +891,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: firmware, console logs off
-            check: fw-nolog
           - name: firmware/test/uart_comm
             check: fw-s3-hil-app
     steps:
