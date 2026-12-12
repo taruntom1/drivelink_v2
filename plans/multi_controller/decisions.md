@@ -150,3 +150,6 @@ An independent reviewer (a fresh agent that hadn't seen the discussion) checked 
 |---|---|---|---|
 | D-102 | Wire | **M4a defines portable errors and uses them in diagnostics.** M4c adopts the same categories in the OTA error response alongside the OTA identity changes. | yes |
 | D-103 | Promotion bench evidence | **Reuse recorded M4 S3 passes if the application and aux firmware inputs and the affected test paths are equivalent after the sync.** Repeat affected cases when equivalence cannot be shown. Record any outstanding hardware cases with their existing pass criteria. | no |
+| D-104 | H723 startup | **M7a starts the software IWDG in the loader before app launch.** After three consecutive early faults or watchdog resets the loader preserves the record and holds in LED recovery. NRST retries normal startup and K1 enters ROM DFU. Core safe mode and M9 update rollback retain their separate roles. | yes |
+| D-105 | USB development identity | **Use 1209:0010 for private development builds**, with the full UID as the serial. Document the shared PID and block release packaging until a permanent PID is assigned. | yes |
+| D-106 | USB reconnection | **M7a isolates traffic across USB connections in the shared Link.** Reset, suspend and detach invalidate the connection and stale traffic. M7c connects the lifecycle signal to D-36 before supporting ARM. | yes |
