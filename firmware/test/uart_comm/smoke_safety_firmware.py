@@ -52,7 +52,7 @@ def main():
     ap.add_argument('--bench', action='store_true')
     ap.add_argument('--wdt', action='store_true')
     ap.add_argument('--any-core', action='store_true', help='run the real-time control loop with automatic initial placement')
-    ap.add_argument('--stack-wait', type=float, default=0, help='disarmed seconds before cleanup for console stack marks')
+    ap.add_argument('--stack-wait', type=float, default=0, help='disarmed seconds before cleanup for stack observation')
     args = ap.parse_args()
     assert not args.wdt or args.bench, '--wdt requires --bench'
     c = Client(args.port)

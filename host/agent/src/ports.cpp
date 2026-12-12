@@ -66,7 +66,7 @@ std::string usbKind(std::string_view vendor, std::string_view product)
     if (vendor == "1a86" && product == "55d3")
         return "CH343 USB serial adapter";
     if (vendor == "303a" && product == "1001")
-        return "ESP32-S3 native USB (the DriveLink firmware's console, not its protocol port)";
+        return "ESP32-S3 native USB (JTAG/flash port, not the DriveLink protocol port)";
     return "USB serial (" + std::string(vendor) + ":" + std::string(product) + ")";
 }
 

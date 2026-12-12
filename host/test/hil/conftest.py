@@ -49,7 +49,6 @@ class BenchContext:
     probe_link: str | None
     inventory: Inventory | None
     protocol_port: str | None
-    console_port: str | None
     aux_console_port: str | None
     image: str
     evidence_root: Path
@@ -374,7 +373,6 @@ def bench(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFacto
             probe_link=config.getoption('--probe-link'),
             inventory=None,
             protocol_port=None,
-            console_port=None,
             aux_console_port=None,
             image=config.getoption('--image'),
             evidence_root=evidence_root,
@@ -406,7 +404,6 @@ def bench(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFacto
             except RuntimeError:
                 return None
 
-        console_port = optional_port(inventory.main.console) if inventory.has_tag('console') else None
         aux_console_port = optional_port(inventory.aux.console) if inventory.aux and inventory.has_tag('aux-pair') else None
         yield BenchContext(
             target='bench',
@@ -416,7 +413,6 @@ def bench(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFacto
             probe_link=config.getoption('--probe-link'),
             inventory=inventory,
             protocol_port=protocol_port,
-            console_port=console_port,
             aux_console_port=aux_console_port,
             image=config.getoption('--image'),
             evidence_root=evidence_root,
@@ -517,14 +513,6 @@ def evidence(request: pytest.FixtureRequest, bench: BenchContext):
         yield recorder
     finally:
         recorder.flush()
-
-
-@pytest.fixture
-def console(bench: BenchContext, evidence: EvidenceRecorder) -> ConsoleHelper:
-    if bench.console_port is None:
-        evidence.defer('missing main console port in inventory')
-    assert bench.console_port is not None
-    return ConsoleHelper(bench.console_port, evidence, 'console.log')
 
 
 @pytest.fixture

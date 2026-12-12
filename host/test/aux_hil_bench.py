@@ -1,7 +1,6 @@
 """Phase 7 two-devkit aux bench. See docs/bench.md before connecting outputs."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
@@ -39,7 +38,6 @@ FAULTS = {
     'scl-held': 'hold SCL low through an entire clear attempt, then release',
     'i2c-abort': 'abort a transfer, leaving both lines released at the end of the abort',
 }
-STACK_LOG_PERIOD = '0:0:34'
 CYCLE_COUNT = 10_000
 DUTY_LIMIT = 0.2
 PWM_HZ = 25_000
@@ -97,23 +95,19 @@ def event_stream(cli, path):
 
 
 @contextmanager
-def closed_loop_consoles(args):
+def aux_console_capture(args):
     stop = Event()
-    logs = {'main': args.out / 'main-console.log', 'aux': args.out / 'aux-console.log'}
-    with ThreadPoolExecutor(max_workers=2) as threads:
-        captures = [threads.submit(capture, port, path=logs[name], stop=stop)
-                    for name, port in (('main', args.main_console), ('aux', args.aux_console))]
+    log = args.out / 'aux-console.log'
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        pending = threads.submit(capture, args.aux_console, path=log, stop=stop)
         try:
-            wait_until(lambda: all(path.exists() for path in logs.values()) or any(f.done() for f in captures),
-                 'stack and timing consoles to open')
-            for capture in captures:
-                if capture.done():
-                    capture.result()
-            yield logs
+            wait_until(lambda: log.exists() or pending.done(), 'aux timing console to open')
+            if pending.done():
+                pending.result()
+            yield log
         finally:
             stop.set()
-        for capture in captures:
-            capture.result()
+        pending.result()
 
 
 def console_sample(port, path):
@@ -156,11 +150,9 @@ def motor_settings(path):
     return data
 
 
-def parse_main_stacks(raw, loops):
-    free = stacks.parse(raw)
+def link_main_stacks(cli, loops):
+    free = {row['name']: row['free_bytes'] for row in cli('task-stats')}
     expected = {'main', *loops}
-    if missing := expected - free.keys():
-        raise Pending(f'COM4 capture lacks stack marks for {sorted(missing)}')
     try:
         stacks.require_free(free, expected)
     except AssertionError as error:
@@ -276,10 +268,9 @@ class Bench:
         cli('set', *live_config)
         config += live_config
         if args.case == 'closed-loop':
-            stack_settings = [f'5:{self.loop}:5={args.stack_bytes}', f'{STACK_LOG_PERIOD}=1']
-            for setting in stack_settings:
-                cli('set', setting)
-            config += stack_settings
+            stack_setting = f'5:{self.loop}:5={args.stack_bytes}'
+            cli('set', stack_setting)
+            config.append(stack_setting)
         refs = [item.split('=', 1)[0] for item in config]
         stored = cli('get-pending', *refs)['typed_values']
         after = cli.reboot()
@@ -373,7 +364,7 @@ class Bench:
                 f'unexpected steady-state loss: {before} -> {after}')
         require(start_loop[1] == end_loop[1], 'overrun in the clean exchange window')
 
-    def closed_loop(self, logs):
+    def closed_loop(self, aux_log):
         cli = self.cli
         ready = self.ref('hil_closed', self.closed_items['params_ready'])
         require(cli('status')['arm_state'] == 0, 'the closed-loop smoke requires disarm')
@@ -390,9 +381,9 @@ class Bench:
                 f'unexpected disarmed closed-loop state: {sample}')
         self.report['after_reconfigure'] = dict(link=self.link(), diagnostics=self.diagnostics())
         self.report['before_steady_diagnostics'] = self.diagnostics()
-        start = logs['aux'].stat().st_size
+        start = aux_log.stat().st_size
         self.steady(min_seconds=12)  # The aux console emits timing about every five seconds.
-        data = logs['aux'].read_bytes()[start:]
+        data = aux_log.read_bytes()[start:]
         # Exclude a partial line at either capture boundary.
         complete = data[data.find(b'\n') + 1:data.rfind(b'\n') + 1]
         timing = parse_console(complete.decode(errors='replace'))['control']
@@ -747,15 +738,11 @@ def run(args, report):
         require(info['device_id'] == args.device_id, 'wrong main devkit')
         report['firmware'] = info
         report['initial_status'] = cli('status')
-        from serial.tools.list_ports import comports
-        if args.main_console.casefold() not in {port.device.casefold() for port in comports()}:
-            raise Pending(f'connect the main stack console at {args.main_console} before running the bare-board check')
         if not args.confirm_bare_board:
             checkpoint('Confirm COM3 GPIO4–5 and GPIO10–15 are disconnected and motor power is off')
 
-        def stack_evidence(transport, loops):
-            raw = capture(args.main_console, seconds=35, path=args.out / f'{transport}-main.log')
-            return parse_main_stacks(raw, loops)
+        def stack_evidence(_transport, loops):
+            return link_main_stacks(cli, loops)
 
         bare_board(cli, args.out / 'bare.json', args.recovery_file, observe_stacks=stack_evidence)
         report['bare'] = read_json(args.out / 'bare.json')
@@ -772,7 +759,7 @@ def run(args, report):
         require(loops, 'required loop missing')
         stack_loop = loops[0]
         pending_refs = (f'5:{stack_loop}:5',)
-        extra_refs = (*pending_refs, STACK_LOG_PERIOD)
+        extra_refs = pending_refs
     else:
         extra_refs = ()
         pending_refs = ()
@@ -792,19 +779,17 @@ def run(args, report):
             'peer': bench.peer, 'agent': bench.remote, 'ros': bench.remote,
         }[args.case]
         if closed:
-            with closed_loop_consoles(args) as logs:
-                bench.closed_loop(logs)
+            with aux_console_capture(args) as aux_log:
+                bench.closed_loop(aux_log)
             report['main_stack'] = dict(loop=bench.loop, configured_bytes=args.stack_bytes,
-                                        minimum_free_bytes=parse_main_stacks(
-                                            logs['main'].read_text(encoding='utf-8', errors='replace'),
-                                            [f'core_loop_{bench.loop}']))
+                                        minimum_free_bytes=link_main_stacks(cli, [f'core_loop_{bench.loop}']))
         else:
             action()
         report['final_diagnostics'] = bench.diagnostics()
         report['aux_final'] = bench.link()
         if args.case == 'hello':
             report['aux'] = report['aux_final']
-        report['aux_stats'] = (parse_console(logs['aux'].read_text(encoding='utf-8', errors='replace')) if closed else
+        report['aux_stats'] = (parse_console(aux_log.read_text(encoding='utf-8', errors='replace')) if closed else
                                console_sample(args.aux_console, args.out / 'aux-console.log'))
         report['device_checks_complete'] = True
     measure_waveform(args, report)
@@ -816,7 +801,6 @@ def parse_args(argv=None):
     parser.add_argument('--endpoint', default='serial://COM3')
     parser.add_argument('--device-id', default='1cdbd446ff38')
     parser.add_argument('--aux-console', default='COM5')
-    parser.add_argument('--main-console', default='COM4')
     parser.add_argument('--stack-bytes', choices=(3072, 4096), type=int,
                         help='stack of the link.aux loop during the closed-loop case (default 4096)')
     parser.add_argument('--transport', choices=TRANSPORTS)

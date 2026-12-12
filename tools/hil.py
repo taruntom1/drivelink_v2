@@ -248,7 +248,7 @@ def selected(case, suite):
     if suite in ('aux-pair', 'fixture'):
         return suite in needs
     return (case['image'] in SUITES[suite]
-            and (suite == 'nightly' or needs <= {'bare', 'console'}))
+            and (suite == 'nightly' or needs <= {'bare'}))
 
 
 def case_deferrals(case, inventory, ports, args):
@@ -261,8 +261,6 @@ def case_deferrals(case, inventory, ports, args):
         reasons.append('missing equipment: ' + ', '.join(missing))
     if not ports['main']:
         reasons.append('main protocol port unavailable')
-    if 'console' in needs and not ports['console']:
-        reasons.append('main console port unavailable')
     if drives or pool:
         reasons.extend(inventory.unattended_pin_reasons(drives))
     if pool and len(inventory.pool_pins(pool[1])) < pool[0]:
@@ -286,7 +284,7 @@ def available_ports(inventory):
             return None
         return port if port.casefold() in present else None
 
-    return {'main': resolve(inventory.main.protocol), 'console': resolve(inventory.main.console),
+    return {'main': resolve(inventory.main.protocol),
             'aux_console': resolve(inventory.aux.console) if inventory.aux else None}
 
 
@@ -440,8 +438,7 @@ class Run:
                 raise RuntimeError(f'host-win validation failed (exit {result}); see host-validation.log')
         cases = [case for case in collect(self.directory, args.only) if selected(case, args.suite)]
         ports = available_ports(inventory)
-        self.report['boards']['main'] = dict(device_id=inventory.main.device_id, port=ports['main'],
-                                            console=ports['console'], images=[])
+        self.report['boards']['main'] = dict(device_id=inventory.main.device_id, port=ports['main'], images=[])
         rows = self.report['tests']
         for case in cases:
             missing = case_deferrals(case, inventory, ports, args)

@@ -12,9 +12,8 @@ It checks, each with the protocol version the firmware must speak:
   - diag      GetEntries(0) -> response on 0x63 (the diag task's largest stack use)
   - time ping host request 0x02 -> stamped response 0x42, independent v1
 
-Exit code 0 when every check passes. Watch the USB-Serial-JTAG console
-(idf.py -C firmware/targets/esp32s3 monitor) for the "Stack high-water" lines, logged every
-diag.stack_log_s (30 s by default).
+Exit code 0 when every check passes. Read task stack high-water marks over
+the link (`drivelink-cli task-stats`).
 """
 
 from __future__ import annotations

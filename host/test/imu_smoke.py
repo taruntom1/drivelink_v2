@@ -137,7 +137,7 @@ if __name__ == '__main__':
     parser.add_argument('--sda', type=int, default=8)
     parser.add_argument('--scl', type=int, default=9)
     parser.add_argument('--address', type=lambda s:int(s,0), default=0x28)
-    parser.add_argument('--stack-wait', type=float, default=0, help='hold the test layout for console stack observation')
+    parser.add_argument('--stack-wait', type=float, default=0, help='hold the test layout for stack observation')
     parser.add_argument('--skip-calibration', action='store_true', help='real sensor: skip the 3/3/3/3 gate; the profile, reboot and mode checks still run')
     parser.add_argument('--calibration-wait', type=float, default=0, help='seconds allowed for physical calibration to reach 3/3/3/3 (real sensor only)')
     args = parser.parse_args()
