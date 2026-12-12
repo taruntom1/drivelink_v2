@@ -126,7 +126,7 @@ if __name__ == '__main__':
     parser.add_argument('--endpoint', required=True)
     parser.add_argument('--loop-rate', type=int, default=1000)
     parser.add_argument('--expect-psram', action='store_true', help='require a PSRAM ring (more than 32 KB)')
-    parser.add_argument('--stack-wait', type=float, default=0, help='hold an armed capture for console stack observation')
+    parser.add_argument('--stack-wait', type=float, default=0, help='hold an armed capture for stack observation')
     args = parser.parse_args()
     if not 100 <= args.loop_rate <= 2000 or not math.isfinite(args.stack_wait) or not 0 <= args.stack_wait <= 3600:
         parser.error('--loop-rate must be 100..2000 and --stack-wait 0..3600 s')

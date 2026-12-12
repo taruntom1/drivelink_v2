@@ -1,8 +1,6 @@
 #include "core_os/periodic_timer.hpp"
-#include "esp_log.h"
 #include "tick_util.hpp"
 
-static const char *const TAG = "core_os_timer";
 namespace core_os {
 PeriodicTimer::~PeriodicTimer() { stop(); }
 Err PeriodicTimer::start(const char *name, uint32_t period_us, OneShotFn fn, void *ctx) {
@@ -26,24 +24,19 @@ void PeriodicTimer::stop() {
     if (m_state.handle) {
         esp_err_t stopped;
         while ((stopped = esp_timer_stop(m_state.handle)) != ESP_OK && stopped != ESP_ERR_INVALID_STATE) {
-            ESP_LOGE(TAG, "stop: %s", esp_err_to_name(stopped)); vTaskDelay(1);
+            vTaskDelay(1);
         }
         // Both timers dispatch on the same task. The fence is allocated at
         // setup, and proves no callback still uses the owner's context.
-        esp_err_t err;
-        while ((err = esp_timer_start_once(m_state.fence, 1)) != ESP_OK) {
-            ESP_LOGE(TAG, "fence start: %s", esp_err_to_name(err)); vTaskDelay(1);
+        while (esp_timer_start_once(m_state.fence, 1) != ESP_OK) {
+            vTaskDelay(1);
         }
-        while (xSemaphoreTake(m_state.fence_done, rtos_util::msToTicksCeil(1000)) != pdTRUE) {
-            ESP_LOGW(TAG, "waiting for timer callback fence");
-        }
-        const auto deleted = esp_timer_delete(m_state.handle);
-        if (deleted != ESP_OK) { ESP_LOGE(TAG, "delete: %s", esp_err_to_name(deleted)); }
+        while (xSemaphoreTake(m_state.fence_done, rtos_util::msToTicksCeil(1000)) != pdTRUE) {}
+        (void)esp_timer_delete(m_state.handle);
         m_state.handle = nullptr;
     }
     if (m_state.fence) {
-        const auto deleted = esp_timer_delete(m_state.fence);
-        if (deleted != ESP_OK) { ESP_LOGE(TAG, "fence delete: %s", esp_err_to_name(deleted)); }
+        (void)esp_timer_delete(m_state.fence);
         m_state.fence = nullptr;
     }
     if (m_state.fence_done) { vSemaphoreDelete(m_state.fence_done); m_state.fence_done = nullptr; }

@@ -59,7 +59,7 @@ static_assert(typeIdsUnique(kTypeTable), "two module types share a type id");
 constexpr uint32_t descriptorTypeHash(uint8_t type_id)
 {
     switch (type_id) {
-    case 0x00: return 0xF4E281B6U;
+    case 0x00: return 0xFE3E7572U;
     case 0x05: return 0xDCD128F0U;
     case 0x20: return 0xBA693C1FU;
     case 0x21: return 0x7ADFE651U;

@@ -7,7 +7,6 @@
 // can still connect and ask what went wrong. app_main never returns.
 
 #include <array>
-#include <cstdio>
 #include <memory>
 #include <optional>
 #include <span>
@@ -28,8 +27,7 @@
 #include "core_os/clock.hpp"
 #include "core_os/crash_capture.hpp"
 #include "core_os/kv_store.hpp"
-#include "core_os/bench_affinity.hpp"
-#include "diag_log.hpp"
+#include "diag.hpp"
 #include "diag_reporter.hpp"
 #include "drivelink/protocol/gen/registry.hpp"
 #include "drivelink/protocol/gen/type_system.hpp"
@@ -39,49 +37,7 @@
 #include "mod_imu_bno055/modules.hpp"
 #include "uart_transport.hpp"
 
-static const char *const TAG = "main";
-
 namespace {
-
-#if CONFIG_DIAG_CONSOLE_LOG
-#define DRIVELINK_LOG_STACKS 1
-
-// The firmware's tasks, by the names they are created with. A name with no
-// task (one that did not start) is skipped.
-// esp_timer runs the timer callbacks (the loop timers, the safety monitor and
-// the IMU sampling timer).
-constexpr std::array kLoggedTasks = {
-    "main", "uart_rx", "uart_tx", "diag", "esp_timer", "core_cfg",
-};
-
-/// Log each task's stack high-water mark: the least free stack, in bytes,
-/// since the task started. Used to size the task stacks.
-/// uxTaskGetStackHighWaterMark() scans the stack without the kernel lock, and
-/// xTaskGetHandle() holds it only to walk the task lists, so this doesn't
-/// stall the control loop on the other core. (uxTaskGetSystemState() would
-/// scan every stack inside the kernel's critical section.)
-void logStackHighWater(const core::Core *core = nullptr)
-{
-#if CONFIG_CORE_BENCH_CRASH
-    core_os::logBenchTaskAffinities();
-#endif
-    for (const char *name : kLoggedTasks) {
-        TaskHandle_t handle = xTaskGetHandle(name);
-        if (handle != nullptr) {
-            ESP_LOGI(TAG, "Stack high-water: %-15s %5u bytes free", name,
-                     static_cast<unsigned>(uxTaskGetStackHighWaterMark(handle)));
-        }
-    }
-    if (core) {
-        for (size_t i = 0; i < core->loopCapacity(); ++i) {
-            const auto *loop = core->loopAt(i); if (!loop) { continue; }
-            char name[16]; std::snprintf(name, sizeof(name), "core_loop_%u", loop->id());
-            ESP_LOGI(TAG, "Stack high-water: %-15s %5u bytes free", name,
-                     static_cast<unsigned>(core->loopStackHighWater(loop->id())));
-        }
-    }
-}
-#endif
 
 /// The module types the core can instantiate. F3b adds the first ones. Each
 /// desc must be its generated kTypeTable entry (checked in startCore()).
@@ -111,13 +67,10 @@ void initNvs()
 {
     const core_os::NvsInitResult r = core_os::nvsInit();
     if (r.erased) {
-        DIAG_ERROR(diag::codes::core::kNvsInitFailed, r.first_err, kNvsInitErased, 0,
-                   "NVS was erased and re-initialised (%s); the stored configuration is lost",
-                   esp_err_to_name(r.first_err));
+        DIAG_ERROR(diag::codes::core::kNvsInitFailed, r.first_err, kNvsInitErased, 0);
     }
     if (r.err != ESP_OK) {
-        DIAG_ERROR(diag::codes::core::kNvsInitFailed, r.err, kNvsInitFailed, 0,
-                   "NVS init failed: %s; nothing will be loaded or saved", esp_err_to_name(r.err));
+        DIAG_ERROR(diag::codes::core::kNvsInitFailed, r.err, kNvsInitFailed, 0);
     }
 }
 
@@ -135,8 +88,6 @@ std::unique_ptr<drivelink::link::Link> openLink(core::LinkBoot &link)
         if (uart) {
             return uart;
         }
-        ESP_LOGE(TAG, "UartComm failed to start (port=%d tx=%d rx=%d baud=%d)", cfg.port_num, cfg.tx_pin, cfg.rx_pin,
-                 cfg.baud_rate);
     } while (core::fallBackLink(link, ESP_FAIL));
     return nullptr;
 }
@@ -150,9 +101,7 @@ std::unique_ptr<core::Core> startCore(core::BootPlan plan)
     const std::span<const core::ModuleType *const> types(kModuleTypes);
     for (size_t i = 0; i < types.size(); ++i) {
         if (!core::descIsInTable(*types[i], drivelink::protocol::defs::kTypeTable)) {
-            DIAG_ERROR(diag::codes::core::kInitFailed, ESP_ERR_INVALID_ARG, core::kInitStageRegistry, i,
-                       "Core: module type %u (list index %u) is not its generated table entry",
-                       static_cast<unsigned>(types[i]->desc.type_id), static_cast<unsigned>(i));
+            DIAG_ERROR(diag::codes::core::kInitFailed, ESP_ERR_INVALID_ARG, core::kInitStageRegistry, i);
             return nullptr;
         }
     }
@@ -160,33 +109,18 @@ std::unique_ptr<core::Core> startCore(core::BootPlan plan)
     core::BringUp up = core::bringUp(std::move(plan), core::coreConfigFromKconfig(), types);
     core::Status st = up.status;
     if (!st.ok() && up.stage == core::kInitStageRegistry) {
-        DIAG_ERROR(diag::codes::core::kInitFailed, ESP_ERR_INVALID_ARG, core::kInitStageRegistry, st.index,
-                   "Core: module registry rejected list index %u (detail %u)", static_cast<unsigned>(st.index),
-                   static_cast<unsigned>(st.detail));
+        DIAG_ERROR(diag::codes::core::kInitFailed, ESP_ERR_INVALID_ARG, core::kInitStageRegistry, st.index);
         return nullptr;
     }
     if (!st.ok()) {
-        DIAG_ERROR(diag::codes::core::kInitFailed, ESP_ERR_INVALID_STATE, core::kInitStageBoot, 0,
-                   "Core: boot refused (result %u, detail %u)", static_cast<unsigned>(st.result),
-                   static_cast<unsigned>(st.detail));
+        DIAG_ERROR(diag::codes::core::kInitFailed, ESP_ERR_INVALID_STATE, core::kInitStageBoot, 0);
         return nullptr;
     }
     std::unique_ptr<core::Core> c = std::move(up.core);
     st = c->start();
     if (!st.ok()) {
-        DIAG_ERROR(diag::codes::core::kInitFailed, ESP_ERR_INVALID_STATE, core::kInitStageBoot, 0,
-                   "Core: start refused (result %u, detail %u)", static_cast<unsigned>(st.result),
-                   static_cast<unsigned>(st.detail));
+        DIAG_ERROR(diag::codes::core::kInitFailed, ESP_ERR_INVALID_STATE, core::kInitStageBoot, 0);
         return nullptr;
-    }
-    ESP_LOGI(TAG, "Core started: %u instances (%u failed, %u configured); safe mode %s; config %s; %u loops",
-             static_cast<unsigned>(c->instanceCount()), static_cast<unsigned>(c->instancesFailed()),
-             static_cast<unsigned>(c->configuredCount()), c->safeMode() ? "ON" : "off",
-             c->configLoadedFromNvs() ? "loaded from NVS" : "factory", static_cast<unsigned>(c->loopCount()));
-    for (size_t i = 0; i < c->loopCapacity(); ++i) {
-        const auto *loop = c->loopAt(i); if (!loop) { continue; }
-        ESP_LOGI(TAG, "Loop %u (%s): %u us, realtime %u", loop->id(), loop->name(),
-                 static_cast<unsigned>(loop->periodUs()), loop->realtime());
     }
     return c;
 }
@@ -200,32 +134,16 @@ void guardLinkTrial(const core::Core *core, bool trial)
     static const int64_t deadline_us =
         core_os::nowUs() + (static_cast<int64_t>(core::LinkTrialTimes{}.pins_ms) * 1000) + kMarginUs;
     if (trial && (core == nullptr || core->linkTrialActive()) && core_os::nowUs() >= deadline_us) {
-        ESP_LOGE(TAG, "Link trial not ended by the core; rebooting to the confirmed link");
         core_os::reboot();
     }
 }
 
 [[noreturn]] void idleForever(const core::Core *core = nullptr, bool trial = false)
 {
-#if DRIVELINK_LOG_STACKS
-    // diag.stack_log_s is live (0 = off): look at it once a second.
-    uint32_t waited_s = 0;
-    while (true) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        guardLinkTrial(core, trial);
-        const uint32_t period_s = diag::stackLogPeriodS();
-        waited_s = (period_s == 0U) ? 0U : waited_s + 1U;
-        if (period_s != 0U && waited_s >= period_s) {
-            waited_s = 0;
-            logStackHighWater(core);
-        }
-    }
-#else
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(1000));
         guardLinkTrial(core, trial);
     }
-#endif
 }
 
 } // namespace
@@ -243,8 +161,7 @@ extern "C" void app_main(void)
 
     std::unique_ptr<drivelink::link::Link> uart_obj = openLink(plan.link);
     if (!uart_obj) {
-        // There is no link to report on. Stay alive so the console stays usable.
-        ESP_LOGE(TAG, "No serial link; nothing can be reported to the host");
+        // There is no link to report on. Stay alive; the board remains reachable over JTAG or reset.
         idleForever();
     }
     drivelink::link::Link &uart = *uart_obj;
@@ -253,9 +170,8 @@ extern "C" void app_main(void)
     // Core owns every protocol-facing service.
     std::unique_ptr<core::Core> core_obj = startCore(std::move(plan));
     std::unique_ptr<core::CoreLink> core_link;
-    if(core_obj) {
-        core_link=std::make_unique<core::CoreLink>(*core_obj,uart);
-        if(!core_link->isValid()) { ESP_LOGE(TAG,"core link failed to start"); }
+    if (core_obj) {
+        core_link = std::make_unique<core::CoreLink>(*core_obj, uart);
     }
 
     // Last, so Boot carries the final instance counts. Records from above are
@@ -265,9 +181,6 @@ extern "C" void app_main(void)
     diag_cfg.instances_failed=core_obj?static_cast<uint8_t>(core_obj->instancesFailed()):0;
     diag_cfg.safe_mode=core_obj && core_obj->safeMode();
     diag::Reporter reporter(uart, diag_cfg);
-    if (!reporter.isValid()) {
-        ESP_LOGE(TAG, "diag reporter failed to start; errors are on the console only");
-    }
     core_os::cacheFixedTaskHandles();
 
     idleForever(core_obj.get(), trial);

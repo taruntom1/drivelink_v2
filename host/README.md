@@ -34,7 +34,7 @@ single-core layout validation and USB link policy. The default is
 
 The automated host checks exercise discovery, identity, concurrency and transport through vdev. See the [library checks](../docs/development.md#library-checks) for probe commands and serial prerequisites. The read-only `model_probe ENDPOINT` loads and reloads the device snapshot. For integration failures, run `ctest --preset linux -V -R '^host-integration$' --no-tests=error` from the superbuild, substituting the Windows preset as needed.
 
-New smoke scripts use the [bench library](test/bench/README.md) for CLI calls, readiness polling, vdev processes, layout recovery, console capture and evidence. The offline `host-bench-lib` CTest covers the shared helpers.
+New smoke scripts use the [bench library](test/bench/README.md) for CLI calls, readiness polling, vdev processes, layout recovery, task-stats queries and evidence. The offline `host-bench-lib` CTest covers the shared helpers.
 
 ### HIL pytest harness (`host/test/hil/`)
 
@@ -54,7 +54,7 @@ Flash normal main firmware, then run from the repository root:
 python host/test/hardware_smoke.py --cli host/superbuild/build/windows-mingw/cli/drivelink-cli.exe --port COM3
 ```
 
-This requires a bare ESP32-S3 with UART0 on COM3 and console on COM4. It refuses pending edits, dirty configuration, invalid layout or safe mode, creates temporary mock instances, checks persistence/actions/status/diag and restores the original layout, loop rates and system status rate. It creates no real motor or IMU instance. Do not use this smoke script with motors or sensors attached.
+This requires a bare ESP32-S3 with UART0 on COM3. It refuses pending edits, dirty configuration, invalid layout or safe mode, creates temporary mock instances, checks persistence/actions/status/diag and restores the original layout, loop rates and system status rate. It creates no real motor or IMU instance. Do not use this smoke script with motors or sensors attached.
 
 ## Motor controller smoke (F5a-1)
 
@@ -64,7 +64,7 @@ For a clean loops-only device with idle groups, run:
 python host/test/motor_smoke.py --cli host/superbuild/build/windows-mingw/cli/drivelink-cli.exe --endpoint serial://COM3 --loop-rate 1000
 ```
 
-Replace the endpoint with the vdev TCP URL to exercise the identical controller. The script checks SAVE/reload, velocity and position tracking, mode freshness, watchdog stop and re-arm, then restores layout and settings. `--report` writes sample traces and `--stack-wait 35` holds the mock layout for console stack sampling.
+Replace the endpoint with the vdev TCP URL to exercise the identical controller. The script checks SAVE/reload, velocity and position tracking, mode freshness, watchdog stop and re-arm, then restores layout and settings. `--report` writes sample traces and `--stack-wait 35` pauses before teardown while holding the mock layout (`GetTaskStats` / external inspection).
 
 `--modules real` uses `actuator.pwm_dir` and `feedback.quadrature` over serial only (the vdev has no pins), with `--pwm-pin`, `--dir-pin`, `--enc-a`, `--enc-b`, scaling (`--cpr`, `--gear`), polarity (`--invert-motor`, `--invert-encoder`, `--no-pullup`), `--duty-cap` (default 0.2), `--pwm-freq`, `--glitch-ns` and tuning, target and tolerance options. On the bare bench board:
 
@@ -131,4 +131,4 @@ Bare-board regression (normal firmware; no motors/IMU):
 python host/test/ota_smoke.py --cli <cli> --endpoint serial://COM3 --baseline firmware/targets/esp32s3/build/drivelink_v2.bin --candidate firmware/targets/esp32s3/build_ota/drivelink_v2.bin --stack-wait 45
 ```
 
-It checks retried/conflicting/gapped chunks, incomplete/hash-invalid FINISH, partial reset, prepared cancellation, confirmed boot, unconfirmed rollback, NVS settings and baseline restoration. `--stack-wait` lets the normal console logger capture the OTA config stack before reset. Host integration runs the same campaign on vdev with non-executable fixtures; those fixtures are never for hardware. TCP proxies cover lost replies, identity mismatch, an accepted but uncommitted reboot, and pipelined commands crossing the commit fence.
+It checks retried/conflicting/gapped chunks, incomplete/hash-invalid FINISH, partial reset, prepared cancellation, confirmed boot, unconfirmed rollback, NVS settings and baseline restoration. `--stack-wait` pauses before reset while the candidate layout is active. Host integration runs the same campaign on vdev with non-executable fixtures; those fixtures are never for hardware. TCP proxies cover lost replies, identity mismatch, an accepted but uncommitted reboot, and pipelined commands crossing the commit fence.

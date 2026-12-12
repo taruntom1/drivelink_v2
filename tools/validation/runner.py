@@ -15,10 +15,10 @@ _STEP_RUN_CONTEXT = threading.local()
 CCACHE_CHECKS = frozenset({
     'native', 'aux-native', 'host-win', 'installer', 'host-linux', 'agent', 'deb',
     'ros', 'ros-jazzy', 'ros-deb', 'ros-deb-install',
-    'fw-s3', 'fw-nolog', 'fw-s3-hil-app', 'aux-s3', 'fw-s3-package',
+    'fw-s3', 'fw-s3-hil-app', 'aux-s3', 'fw-s3-package',
 })
 DOCKER_CCACHE_CHECKS = frozenset({'ros-jazzy', 'ros-deb', 'ros-deb-install'})
-IDF_CCACHE_CHECKS = frozenset({'fw-s3', 'fw-nolog', 'fw-s3-hil-app', 'aux-s3', 'fw-s3-package'})
+IDF_CCACHE_CHECKS = frozenset({'fw-s3', 'fw-s3-hil-app', 'aux-s3', 'fw-s3-package'})
 
 
 def warning_lines(output):

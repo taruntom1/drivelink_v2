@@ -16,7 +16,7 @@ You need a Pi running Ubuntu, a [wired board](/drivelink_v2/pi/wire/), and the [
    systemctl is-active drivelink-agent
    ```
 
-2. List the ports. For the reference Pi wiring, look for `/dev/ttyAMA0`. A USB-to-UART bridge can appear as `/dev/drivelink/` followed by its serial number. The ESP board’s native USB port is for the firmware console.
+2. List the ports. For the reference Pi wiring, look for `/dev/ttyAMA0`. A USB-to-UART bridge can appear as `/dev/drivelink/` followed by its serial number. Do not select the ESP board’s native USB port (JTAG/flash port, not the DriveLink protocol port).
 
    ```sh
    drivelink-agent --list-ports

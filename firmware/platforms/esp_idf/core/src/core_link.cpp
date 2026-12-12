@@ -10,14 +10,12 @@
 #include "core_os/periodic_task.hpp"
 #include "drivelink/link.hpp"
 #include "rtos_sync.hpp"
-#include "esp_log.h"
 #include "esp_system.h"
 #include "diag.hpp"
 #include "sdkconfig.h"
 #include "soc/rtc_cntl_reg.h"
 #include "soc/soc.h"
 
-static const char *const TAG="core_link";
 namespace core {
 namespace msg=drivelink::protocol::defs::msg;
 namespace {
@@ -72,10 +70,10 @@ struct CoreLink::Impl {
             if(err!=LinkResult::Ok) { DIAG_COUNT(diag::codes::core::kResponseDropped); }
             const auto after=service.takeAfterReply();
             if(after!=AfterReply::None && err==LinkResult::Ok) {
-                if(uart.waitTxIdle(1000)!=LinkResult::Ok) { ESP_LOGE(TAG,"TX drain timed out; reboot cancelled");return; }
+                if(uart.waitTxIdle(1000)!=LinkResult::Ok) { return; }
                 if(after==AfterReply::Crash) { esp_system_abort("bench crash command"); }
                 if(after==AfterReply::CommitAndReboot && !core.ota().commit().ok()) {
-                    ESP_LOGE(TAG,"OTA selection failed; reboot cancelled, query OTA STATUS");return;
+                    return;
                 }
                 if (after == AfterReply::RebootToLoader) {
                     REG_SET_BIT(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
@@ -105,7 +103,6 @@ struct CoreLink::Impl {
         const auto now=core_os::nowUs();
         if(core.serviceLink(now)) {
             // Unconfirmed link trial: the report has left or never will.
-            ESP_LOGE(TAG,"link trial not confirmed; rebooting to the confirmed link");
             (void)uart.waitTxIdle(1000);core_os::reboot();
         }
         if(now<next_status) { return; }
@@ -131,8 +128,7 @@ struct CoreLink::Impl {
             w.appendU8(loop->id());w.appendU32Le(loop->stats().overruns);
         }
         w.appendU8(static_cast<uint8_t>(core.lastDisarmReason()));
-        const auto err=uart.sendData(msg::kStatusStream,status.data(),w.size());
-        if(err!=LinkResult::Ok && err!=LinkResult::Timeout) { ESP_LOGW(TAG,"status send failed: %d",static_cast<int>(err)); }
+        (void)uart.sendData(msg::kStatusStream,status.data(),w.size());
     }
 };
 CoreLink::CoreLink(Core &core, Link &uart)
@@ -140,16 +136,14 @@ CoreLink::CoreLink(Core &core, Link &uart)
 {
     const auto& identity = core_os::deviceIdentity();
     if (identity.error != core_os::kOk || identity.id_size == 0 || identity.id_size > identity.id.size()) {
-        ESP_LOGE(TAG, "factory MAC read: %s", esp_err_to_name(identity.error));
         return;
     }
     if (uart.maxPayload() != CONFIG_UART_COMM_MAX_PAYLOAD) {
-        ESP_LOGE(TAG, "Unexpected core link payload capacity");
         return;
     }
     auto &d = *m_impl;
     auto err=uart.openStream(msg::kStatusStream,d.status.size());
-    if(err!=LinkResult::Ok) { ESP_LOGE(TAG,"status setup: %d",static_cast<int>(err));return; }
+    if(err!=LinkResult::Ok) { return; }
     auto *impl=&d;
     err=uart.registerCallback(msg::kTimeRequest, [impl](const RxFrame &f) {
         const auto rx=static_cast<uint64_t>(core_os::nowUs());
@@ -163,23 +157,23 @@ CoreLink::CoreLink(Core &core, Link &uart)
             DIAG_COUNT(diag::codes::core::kResponseDropped);
         }
     }, d.time_registration);
-    if(err!=LinkResult::Ok) { ESP_LOGE(TAG,"time callback: %d",static_cast<int>(err));return; }
+    if(err!=LinkResult::Ok) { return; }
     err=uart.registerCallback(msg::kDisarm, [impl](const RxFrame &f) {
         std::array<uint8_t, 6> reply{};
         const auto n = fastDisarm(impl->core, {f.payload, f.len}, reply);
         if (impl->uart.sendCommand(msg::kCoreResponse, reply.data(), n) != LinkResult::Ok) { DIAG_COUNT(diag::codes::core::kResponseDropped); }
     }, d.disarm_registration);
-    if(err!=LinkResult::Ok) { ESP_LOGE(TAG,"disarm callback: %d",static_cast<int>(err));return; }
+    if(err!=LinkResult::Ok) { return; }
     for (size_t i=0;i<core.groups().capacity(GroupKind::Subscription);++i) {
         err=uart.openStream(static_cast<uint8_t>(defs::kSubGroupChannelFirst+i),12+4*core.groups().entryCapacity());
-        if(err!=LinkResult::Ok) { ESP_LOGE(TAG,"group stream setup: %d",static_cast<int>(err));return; }
+        if(err!=LinkResult::Ok) { return; }
     }
     for (size_t i=0;i<core.groups().capacity(GroupKind::Command);++i) {
         err=uart.registerCallback(static_cast<uint8_t>(defs::kCmdGroupChannelFirst+i),
             [impl,i](const RxFrame &f) {
                 impl->core.groups().receiveCommand(static_cast<uint8_t>(i),{f.payload,f.len},core_os::nowUs());
             },d.command_registrations[i]);
-        if(err!=LinkResult::Ok) { ESP_LOGE(TAG,"group callback setup: %d",static_cast<int>(err));return; }
+        if(err!=LinkResult::Ok) { return; }
     }
     err=uart.registerCallback(msg::kCoreCommand,[impl](const RxFrame &f) {
         if (f.len >= 4 && f.payload[2] == static_cast<uint8_t>(defs::Family::System) &&
@@ -198,10 +192,10 @@ CoreLink::CoreLink(Core &core, Link &uart)
         drivelink::protocol::core_wire::response(w,h,Result::Busy,Detail::StagingBusy);
         if(impl->uart.sendCommand(msg::kCoreResponse,out,w.size())!=LinkResult::Ok) { DIAG_COUNT(diag::codes::core::kResponseDropped); }
     },d.registration);
-    if(err!=LinkResult::Ok) { ESP_LOGE(TAG,"core callback: %d",static_cast<int>(err));return; }
+    if(err!=LinkResult::Ok) { return; }
     const auto task_error=d.task.start("core_cfg",CONFIG_CORE_COMMAND_TASK_STACK,CONFIG_CORE_COMMAND_TASK_PRIO,0,1000,
         [](void *ctx,uint32_t) { static_cast<Impl *>(ctx)->run(); },impl);
-    if (task_error != core_os::kOk) { ESP_LOGE(TAG, "core task: %s", esp_err_to_name(task_error)); return; }
+    if (task_error != core_os::kOk) { return; }
     d.valid=true;
 }
 CoreLink::~CoreLink() { m_impl->time_registration.reset(); m_impl->disarm_registration.reset();for(auto &r:m_impl->command_registrations) { r.reset(); } m_impl->registration.reset();m_impl->task.stop();}

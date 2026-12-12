@@ -590,7 +590,7 @@ def main():
                     help='also verify 8-channel and 4-frequency-timer LEDC pool exhaustion')
     ap.add_argument('--report', help='write JSON sample trace report to PATH')
     ap.add_argument('--stack-wait', type=float, default=0,
-                    help='hold configured layout for N seconds for console stack observation')
+                    help='hold configured layout for N seconds for stack observation')
     args = ap.parse_args()
 
     if bool(args.endpoint) == bool(args.vdev):

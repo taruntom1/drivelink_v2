@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Debug the firmware on a board over the ESP32-S3's built-in USB-JTAG.
 
-It uses the native USB port (the console port) and never touches the protocol
+It uses the native USB port (USB-Serial-JTAG) and never touches the protocol
 UART. It never writes flash; flash with tools/bench_fw.py. validate.py never
 runs it, only its tests (tools/tests/test_jtag.py).
 
@@ -486,7 +486,7 @@ def arguments(argv):
         command.add_argument('--timeout', type=positive_float, default=30, help='seconds (default 30)')
         command.add_argument('--dump', action='append', default=[], metavar='EXPR', type=one_line,
                              help='also print this at each stop')
-    add('decode').add_argument('file', nargs='?', help='a console log; stdin by default')
+    add('decode').add_argument('file', nargs='?', help='crash-record JSON or panic log; stdin by default')
     return parser.parse_args(argv)
 
 

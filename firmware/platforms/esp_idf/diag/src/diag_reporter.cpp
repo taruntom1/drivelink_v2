@@ -9,7 +9,6 @@
 #include "diag_internal.hpp"
 #include "diag_protocol.hpp"
 #include "esp_app_desc.h"
-#include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
@@ -17,8 +16,6 @@
 #include "tick_util.hpp"
 #include "drivelink/link.hpp"
 #include "rtos_sync.hpp"
-
-static const char *const TAG = "diag";
 
 namespace diag {
 namespace link = drivelink::link;
@@ -105,14 +102,10 @@ Reporter::Reporter(link::Link &uart, const ReporterConfig &config)
     Impl &d = *m_impl;
 
     if (!uart.isValid() || uart.maxPayload() != kMaxPayload) {
-        ESP_LOGE(TAG, "Invalid link or payload capacity; diag reporter not started");
         return;
     }
     if (!inRange(config.event_msg_type, 0xC0, 0xFE) || !inRange(config.query_msg_type, 0x01, 0x3F) ||
         !inRange(config.query_response_msg_type, 0x40, 0x7F)) {
-        ESP_LOGE(TAG, "Invalid MSG_TYPEs: event=0x%02X (0xC0-0xFE) query=0x%02X (0x01-0x3F) "
-                      "response=0x%02X (0x40-0x7F)",
-                 config.event_msg_type, config.query_msg_type, config.query_response_msg_type);
         return;
     }
 
@@ -121,14 +114,11 @@ Reporter::Reporter(link::Link &uart, const ReporterConfig &config)
         config.query_msg_type, [impl](const link::RxFrame &frame) { impl->onQueryFrame(frame); },
         d.query_registration);
     if (registered != link::Result::Ok) {
-        ESP_LOGE(TAG, "Failed to register query callback (msg=0x%02X): %d", config.query_msg_type,
-                 static_cast<int>(registered));
         return;
     }
 
     const auto ret = d.task.start("diag", config.task_stack_size, config.task_priority, [impl]() { impl->taskLoop(); });
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to start reporter task: %s", esp_err_to_name(ret));
         d.query_registration.reset();
         return;
     }

@@ -305,7 +305,7 @@ def run_real(cli_path, endpoint, a):
         set_rates(cli, info, a.loop_rate)
         cli.reboot()
         states = {(x['type'], x['instance']): x['state'] for x in cli('instances')}
-        assert all(states[c] == 0 for c in created), ('real modules failed to start; see COM4', states)
+        assert all(states[c] == 0 for c in created), ('real modules failed to start; check diag-entries', states)
         assert cli('get', f'{PWM_DIR}:{motor}:1', f'{QUAD}:{encoder}:2')['typed_values'] == [a.pwm_pin, a.enc_b]
         # Samples: pos, vel, duty, velocity target, waiting, applied duty, forced,
         # count, then the control loop's max_run_us and overruns.
@@ -338,7 +338,7 @@ def run_real(cli_path, endpoint, a):
               + (' (no motor)' if a.no_motor else ', polarity, velocity and position tracking'))
         print(f'control loop at {a.loop_rate} Hz: longest tick {s[8]} us, {s[9]} overruns')
         if a.stack_wait:
-            time.sleep(a.stack_wait)  # hold the real layout for console stack sampling
+            time.sleep(a.stack_wait)  # hold the real layout for stack sampling
     if a.pool_check:
         pool_check(cli, a)
     if a.freq_check:
@@ -460,7 +460,7 @@ def freq_check(cli, a, trace):
         set_rates(cli, info, a.loop_rate)
         cli.reboot()
         states = {(x['type'], x['instance']): x['state'] for x in cli('instances')}
-        assert all(states[c] == 0 for c in created), ('modules failed to start; see COM4', states)
+        assert all(states[c] == 0 for c in created), ('modules failed to start; check diag-entries', states)
         assert cli('get', *freq_refs)['typed_values'] == PWM_FREQS
         io = Groups(cli, [f'{PID}:{p}:514' for p in pids],
                     [f'{PWM_DIR}:{m}:{signal}' for m in motors for signal in (256, 257)], a.loop_rate, trace)

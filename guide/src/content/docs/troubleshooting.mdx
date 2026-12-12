@@ -10,7 +10,7 @@ Start with what you see in the app, agent, or ROS terminal. Keep motor power off
 
 ## No serial port or a protocol mismatch
 
-- **No serial port.** Try a known data cable in the board’s USB-to-UART connector. The native USB connector carries the firmware console. Close anything already using the port. In Ubuntu, check your serial permissions in [Connect and tour](/drivelink_v2/pc/connect/). On the Pi, see the [UART checks](#the-pi-uart-does-not-work).
+- **No serial port.** Try a known data cable in the board’s USB-to-UART connector. The native USB connector is for JTAG and flashing, not the DriveLink protocol port. Close anything already using the port. In Ubuntu, check your serial permissions in [Connect and tour](/drivelink_v2/pc/connect/). On the Pi, see the [UART checks](#the-pi-uart-does-not-work).
 - **Protocol mismatch.** Compare the app, firmware, and agent releases. Use a matched set from [Downloads](/drivelink_v2/downloads/). When the GUI can still connect for an update, follow [Update firmware](/drivelink_v2/pc/update/). For a first flash or incompatible firmware, follow [Flash in the browser](/drivelink_v2/flash/) and read the erase warning.
 - **Unreachable after a serial link change.** Press **Reset** or power-cycle the board once so any unconfirmed baud or pin trial reverts to the previous link, then connect with **Baud** set to **Auto**. If a confirmed link is unreachable, erase the NVS partition over USB with `esptool` to return to **921600** on **GPIO 43/44** (warning: erasing NVS clears all saved settings, layout, and device name). Firmware older than core v12 ignores stored link settings and always starts at **921600** on **GPIO 43/44**.
 

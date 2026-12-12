@@ -29,9 +29,9 @@ class CommandTest(unittest.TestCase):
         self.run_mock = patch.start()
         self.addCleanup(patch.stop)
 
-    def test_monitor_never_asks_for_a_reset(self):
-        args = dev.arguments(['fw', 'monitor', '--port', 'COM9'])
-        self.assertEqual(dev.idf_command(args), ['-p', 'COM9', 'monitor', '--no-reset'])
+    def test_monitor_action_is_retired(self):
+        with self.assertRaises(SystemExit):
+            quiet(dev.arguments, ['fw', 'monitor'])
 
     def test_no_firmware_command_flashes(self):
         for action in dev.IDF_ACTIONS:

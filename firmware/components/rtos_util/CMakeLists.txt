@@ -19,5 +19,4 @@ idf_component_register(
     INCLUDE_DIRS "include" "${idf_backend}/include" "${freertos_backend}/include"
     PRIV_INCLUDE_DIRS "../core_os/include"
     REQUIRES freertos esp_common esp_timer
-    PRIV_REQUIRES log
 )

@@ -33,17 +33,4 @@ menu "Diagnostics (diag)"
             FreeRTOS priority of the diag reporter task. Keep it below the
             control and sampling tasks.
 
-    config DIAG_CONSOLE_LOG
-        bool "Also log diag reports as console text"
-        default y
-        help
-            When enabled, DIAG_ERROR / DIAG_WARN also print a console line
-            (ESP_LOGE / ESP_LOGW). When disabled, the text part compiles to
-            nothing (no format strings in the binary, arguments not
-            evaluated), and the first-party components (components/ and
-            main/) are built with LOG_LOCAL_LEVEL=ESP_LOG_NONE, so their
-            remaining ESP_LOGx calls are removed too. ESP-IDF's own logs
-            follow CONFIG_LOG_DEFAULT_LEVEL as usual. Codes are still sent
-            over the UART either way.
-
 endmenu

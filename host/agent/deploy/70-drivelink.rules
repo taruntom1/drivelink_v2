@@ -2,7 +2,7 @@
 #   /dev/drivelink/<USB serial number>  for a CH343 adapter (1a86:55d3) or an
 #   ESP32-S3's native USB Serial/JTAG (303a:1001). On the DriveLink firmware
 #   the protocol runs on UART0, which a dev board brings out through its CH343;
-#   the native USB port is the console.
+#   the native USB port is for JTAG and flashing.
 # `drivelink-agent --list-ports` prints the config line for each name.
 # ModemManager is told to leave these ports alone: its probing writes AT
 # commands to a newly plugged serial port.

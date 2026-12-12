@@ -60,7 +60,7 @@ class HilTest(unittest.TestCase):
 
     def test_empty_unsupported_suite_is_reported_without_board_io(self):
         with patch.object(hil, 'collect', return_value=[]), patch.object(hil, 'Device') as connect, \
-                patch.object(hil, 'available_ports', return_value={'main': 'COM99', 'console': None}):
+                patch.object(hil, 'available_ports', return_value={'main': 'COM99'}):
             self.args.suite = 'aux-pair'
             report = {'bench': {}, 'boards': {}, 'tests': [], 'run': {}, 'errors': []}
             with BenchLock(self.args.lock_path) as lock:

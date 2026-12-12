@@ -31,7 +31,7 @@ settings after each run and log the script's PASS output.
 |---|---|
 | `loop_affinity_smoke --stacks` | Working DriveLink connection. Every required task, including the two temporary loops, has more than 1 KiB free. |
 | `imu_smoke --modules real --missing-sensor --sda 8 --scl 9` | User approval and GPIO 8/9 disconnected. InitFailed appears and ARM is refused. |
-| `aux_bus_bench --confirm-bare-board` and `aux_hil_bench --case bare --confirm-bare-board --out <new-directory>` | User approval and GPIO 4–5 and 10–15 disconnected. Both buses detect and clear overload, LinkDown alone blocks ARM, and COM4 captures the required stacks. Use the [aux bare-board procedure](../docs/bench.md#auxiliary-controller-phase-7). |
+| `aux_bus_bench --confirm-bare-board` and `aux_hil_bench --case bare --confirm-bare-board --out <new-directory>` | User approval and GPIO 4–5 and 10–15 disconnected. Both buses detect and clear overload, LinkDown alone blocks ARM, and `cli task-stats` confirms required stack headroom. Use the [aux bare-board procedure](../docs/bench.md#auxiliary-controller-phase-7). |
 | `ota_smoke --baseline <baseline> --candidate <candidate>` | User approval, matching baseline and distinct candidate images, and the F9 partition table. Confirmation, rollback, NVS preservation and original firmware restoration pass. Use the [OTA procedure](../host/README.md#ota-f9). |
 
 ## Phase A3 automated criteria
@@ -469,8 +469,8 @@ in the steady window. Restore firmware, the saved layout and logging.
 
 Complete this gate before promotion. Use the motor, encoder, driver,
 current-limited supply and hardware cutoff. Start with a DriveLink loop
-stack of at least 4,096 bytes. Capture DriveLink stack high-water marks
-on COM4 and aux control timing on COM5 during every powered run. Repeat
+stack of at least 4,096 bytes. Read DriveLink stack high-water marks
+via `cli task-stats` (`GetTaskStats`) and aux control timing on COM5 during every powered run. Repeat
 the powered procedure with the F411 target using its corresponding
 timing evidence.
 
@@ -481,6 +481,17 @@ timing evidence.
 | Tune and ROS | Discover the controller by descriptor names, record a Tune run and commanded ROS tracking, then show disarmed teardown. |
 
 ## Board state
+
+On 2026-12-12, M5 left the main S3 (`1cdbd446ff38`) on COM3 with normal core v13
+firmware `0.3.2+g24f42cb` (ELF `25a0302788389f516531b39262bdb1ac6d7a7b239613227e3a6561aed4f7ac00`,
+`CONFIG_ESP_CONSOLE_NONE=y`, `CONFIG_ESP_CONSOLE_SECONDARY_NONE=y`,
+`CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=y`) and the original saved `1000/100 Hz`
+loops-only layout, disarmed. COM4 no longer carries a firmware console (native
+USB stays active for `jtag.py` and flashing); `C:\hil\bench.local.toml` was
+updated to drop `boards.main.console` and the `"console"` tag. COM5 was absent.
+The [hardware log](hardware-log.md) records the M5 `bare-bench` (`26` pass, `1`
+pass-after-rerun `test_motor_mock_stall`, `1` deferred `test_ota_bench`) and
+`jtag.py info` runs.
 
 On 2026-12-11, M4b2 left the main S3 on COM3 with normal core v13 firmware
 `0.3.2+g89fda5e` (build `3cea0ddee64d97f07`) and the original saved

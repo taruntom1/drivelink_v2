@@ -58,7 +58,7 @@ class SchedulerDepsTest(SchedulerHarnessMixin, unittest.TestCase):
         fake_checks = [
             config.Check('fw-s3', '', lambda _j: [self.py_step('idf', "import time; time.sleep(0.05)", kind='build')],
                          locks=('firmware/targets/esp32s3/build',)),
-            config.Check('fw-nolog', '', lambda _j: [self.py_step('idf', kind='build')]),
+            config.Check('fw-s3-hil-app', '', lambda _j: [self.py_step('idf', kind='build')]),
             config.Check('fw-s3-package', '', lambda _j: [self.py_step('idf', kind='build')],
                          locks=('firmware/targets/esp32s3/build',)),
         ]
@@ -76,7 +76,7 @@ class SchedulerDepsTest(SchedulerHarnessMixin, unittest.TestCase):
                 if is_locked:
                     active_locked += 1
                     peak_locked = max(peak_locked, active_locked)
-                if name in ('fw-s3', 'fw-nolog') and not paired['done']:
+                if name in ('fw-s3', 'fw-s3-hil-app') and not paired['done']:
                     wait = True
             try:
                 if wait:

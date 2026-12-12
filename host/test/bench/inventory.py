@@ -10,7 +10,7 @@ import tomllib
 
 from .endpoints import find_port
 
-KNOWN_TAGS = frozenset({'bare', 'console', 'aux-pair', 'fixture', 'imu', 'motor', 'servo'})
+KNOWN_TAGS = frozenset({'bare', 'aux-pair', 'fixture', 'imu', 'motor', 'servo'})
 DEFAULT_INVENTORY_PATH = Path('bench.local.toml')
 _DEVICE_ID_RE = re.compile(r'^[0-9a-fA-F]{12}$')
 _MAX_GPIO = 48
@@ -43,7 +43,6 @@ class PortSpec:
 class MainBoard:
     device_id: str
     protocol: PortSpec
-    console: PortSpec | None = None
 
 
 @dataclass(frozen=True)
@@ -179,12 +178,7 @@ def load_inventory(path: Path | str = DEFAULT_INVENTORY_PATH) -> Inventory:
         raise ValueError('boards.main.device_id: expected 12 hex characters')
     device_id = device_id.lower()
     protocol = _parse_port_spec(main_tbl.get('protocol'), 'main', 'boards.main.protocol')
-    console = (
-        _parse_port_spec(main_tbl['console'], 'main-console', 'boards.main.console')
-        if 'console' in main_tbl
-        else None
-    )
-    main_board = MainBoard(device_id=device_id, protocol=protocol, console=console)
+    main_board = MainBoard(device_id=device_id, protocol=protocol)
 
     aux_board = None
     if 'aux' in boards_tbl:

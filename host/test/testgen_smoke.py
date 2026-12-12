@@ -142,7 +142,7 @@ def run(cli_path, endpoint, loop_rate=1000, real=None, stack_wait=0, report=None
             results.append(result)
             print('PASS disarmed SAVE measurement: ' + json.dumps(result), flush=True)
         if stack_wait:
-            # A long run with keepalives allows simultaneous COM4 stack observation.
+            # A long run with keepalives allows simultaneous task-stats stack observation.
             cli('capture-abort')
             cli('capture-config', 0, 1, int(loop_rate * (stack_wait + 2)), 0, 'testgen_start', *columns)
             cli('capture-arm')

@@ -4,12 +4,9 @@
 
 #include "driver/gpio.h"
 #include "esp_err.h"
-#include "esp_log.h"
 
 namespace mod_aux_link::hw {
 namespace {
-
-constexpr const char *kTag = "aux_link";
 
 class IdfResetLine final : public ResetLine {
 public:
@@ -46,7 +43,6 @@ std::unique_ptr<ResetLine> openResetLine(uint8_t pin, core_os::Err &err)
         ret = gpio_config(&config);
     }
     if (ret != ESP_OK) {
-        ESP_LOGE(kTag, "NRST GPIO %u setup failed: %s", static_cast<unsigned>(pin), esp_err_to_name(ret));
         (void)gpio_reset_pin(gpio);
         err = ret;
         return nullptr;

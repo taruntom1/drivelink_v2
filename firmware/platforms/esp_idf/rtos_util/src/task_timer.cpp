@@ -1,12 +1,7 @@
 #include "task_timer.hpp"
 
-#include <cinttypes>
-
-#include "esp_log.h"
 #include "freertos/semphr.h"
 #include "tick_util.hpp"
-
-static const char* const TAG = "task_timer";
 
 namespace rtos_util {
 
@@ -41,7 +36,6 @@ esp_err_t TaskTimer::create(StoppableTask& task, const char* name)
     const esp_err_t err = esp_timer_create(&args, &m_timer);
     if (err != ESP_OK) {
         m_timer = nullptr;
-        ESP_LOGE(TAG, "%s: esp_timer_create failed: %s", m_name, esp_err_to_name(err));
     }
     return err;
 }
@@ -65,7 +59,6 @@ esp_err_t TaskTimer::start(uint32_t period_us)
     const esp_err_t err = isRunning() ? esp_timer_restart(m_timer, period_us)
                                      : esp_timer_start_periodic(m_timer, period_us);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "%s: start at %" PRIu32 " us failed: %s", m_name, period_us, esp_err_to_name(err));
         return err;
     }
     m_period_us.store(period_us, std::memory_order_relaxed);
@@ -108,7 +101,6 @@ esp_err_t TaskTimer::stop()
     const esp_err_t err = esp_timer_stop(m_timer);
     // ESP_ERR_INVALID_STATE just means it was not running.
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        ESP_LOGW(TAG, "%s: esp_timer_stop failed: %s", m_name, esp_err_to_name(err));
         return err;
     }
     return ESP_OK;
@@ -138,22 +130,16 @@ void TaskTimer::destroy()
     if (err == ESP_OK) {
         err = esp_timer_start_once(fence, 1);
         if (err == ESP_OK) {
-            while (xSemaphoreTake(fence_done, kFenceWarnTicks) != pdTRUE) {
-                ESP_LOGW(TAG, "%s: still waiting for the esp_timer task to drain the timer", m_name);
-            }
+            while (xSemaphoreTake(fence_done, kFenceWarnTicks) != pdTRUE) {}
         }
         esp_timer_delete(fence);
     }
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "%s: timer fence failed (%s); delaying instead", m_name, esp_err_to_name(err));
         vTaskDelay(msToTicksCeil(kFenceFallbackDelayMs) + 1U);
     }
     vSemaphoreDelete(fence_done);
 
-    const esp_err_t del_err = esp_timer_delete(m_timer);
-    if (del_err != ESP_OK) {
-        ESP_LOGW(TAG, "%s: esp_timer_delete failed: %s", m_name, esp_err_to_name(del_err));
-    }
+    (void)esp_timer_delete(m_timer);
     m_timer = nullptr;
     m_task = nullptr;
 }

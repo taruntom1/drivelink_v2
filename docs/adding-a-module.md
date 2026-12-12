@@ -89,7 +89,7 @@ never renumber or reuse it.
 
 ## 3. Checks
 
-- [ ] `python tools/validate.py --only gen native fw-s3 fw-nolog` and the [other checks
+- [ ] `python tools/validate.py --only gen native fw-s3` and the [other checks
       for what you touched](development.md#checks-before-a-pr) pass.
 - [ ] Verify descriptor-driven conformance (`host/test/hil/test_conformance.py`)
       covers the new module on `vdev` (`host-hil-vdev` in `host-win`/`host-linux`)

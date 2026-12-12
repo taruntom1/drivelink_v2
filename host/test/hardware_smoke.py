@@ -65,7 +65,7 @@ def main():
     ap.add_argument('--cli', required=True)
     ap.add_argument('--port', default='COM3')
     ap.add_argument('--report')
-    ap.add_argument('--stack-wait', type=float, default=0, help='Hold temporary loop layout for console stack sampling')
+    ap.add_argument('--stack-wait', type=float, default=0, help='Hold temporary loop layout for stack observation')
     args = ap.parse_args()
     run(args.cli, as_endpoint(args.port), stack_wait=args.stack_wait, report=args.report)
 

@@ -80,7 +80,7 @@ TEST_CASE("ports: the device line parses as a config entry")
 TEST_CASE("ports: adapter kinds")
 {
     CHECK(usbKind("1a86", "55d3").starts_with("CH343"));
-    CHECK(usbKind("303a", "1001").find("console") != std::string::npos);
+    CHECK(usbKind("303a", "1001").find("JTAG") != std::string::npos);
     CHECK(usbKind("0403", "6001") == "USB serial (0403:6001)");
 }
 
@@ -108,7 +108,7 @@ TEST_CASE("ports: udev names, serial0 and the other UARTs, in order")
     CHECK(ports[0].path == "/dev/drivelink/5A7B012345");
     CHECK(ports[0].kind.starts_with("CH343"));
     CHECK(ports[1].path == "/dev/drivelink/F4122EB0");
-    CHECK(ports[1].kind.find("console") != std::string::npos);
+    CHECK(ports[1].kind.find("JTAG") != std::string::npos);
     CHECK(ports[2].path == "/dev/serial0");
     CHECK(ports[2].kind == "GPIO UART (ttyAMA0)");
     CHECK(ports[3].path == "/dev/ttyAMA10"); // ttyAMA0 is serial0 already

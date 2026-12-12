@@ -6,7 +6,7 @@ menu "UART Comm Configuration"
         range 0 2
         help
             Which UART peripheral to use (0, 1, or 2).
-            UART 0 is typically used for console logging.
+            The ESP32-S3 target selects UART 0 for the DriveLink protocol link.
 
     config UART_COMM_MAX_PAYLOAD
         int "Maximum payload size in bytes"

@@ -1,21 +1,19 @@
 #pragma once
 
 /// diag: report errors and warnings to the host as codes over the control
-/// UART, and (optionally) as text on the console.
+/// link.
 ///
 /// Codes are defined in diag_codes.yaml and generated into diag_codes.hpp
 /// (`diag::codes::<source>::k<Name>`). Use them only through the macros:
 ///
-///   DIAG_ERROR(code, esp_err, arg0, arg1, "fmt", ...)   task context only
-///   DIAG_WARN (code, esp_err, arg0, arg1, "fmt", ...)   task context only
-///   DIAG_COUNT(code) / DIAG_COUNT_N(code, n)            any context, real-time safe
-///   DIAG_RAISE(code)                                    latched, real-time safe
-///   DIAG_CLEAR(code)                                    latched: real-time safe; records: task only
+///   DIAG_ERROR(code, err, arg0, arg1)             task context only
+///   DIAG_WARN (code, err, arg0, arg1)             task context only
+///   DIAG_COUNT(code) / DIAG_COUNT_N(code, n)      any context, real-time safe
+///   DIAG_RAISE(code)                              latched, real-time safe
+///   DIAG_CLEAR(code)                              latched: real-time safe; records: task only
 ///
 /// The macros check the code's kind and severity at compile time, so the
-/// code must be a constant. The platform supplies DIAG_ERROR / DIAG_WARN.
-/// With CONFIG_DIAG_CONSOLE_LOG off, the text part compiles to nothing: no
-/// format string in the binary, and the log arguments are not evaluated.
+/// code must be a constant.
 ///
 /// Sending happens on the diag::Reporter task (diag_reporter.hpp). Until it
 /// runs, records wait in the record queue.
@@ -51,16 +49,30 @@ void clear(Code code, uint8_t instance = 255);
 uint8_t activeErrorCount();
 
 /// The live timing settings (`diag.*` system params). The core sets them
-/// through core_os; the reporter and main's stack log read them. Any task:
-/// word-sized atomics. Until the core boots they are the params' defaults.
+/// through core_os; the reporter reads them. Any task: word-sized atomics.
+/// Until the core boots they are the params' defaults.
 void setCounterPeriodMs(uint32_t ms);
 void setPollMs(uint32_t ms);
-void setStackLogPeriodS(uint32_t s); ///< 0: off
 uint32_t counterPeriodMs();
 uint32_t pollMs();
-uint32_t stackLogPeriodS();
 
 } // namespace diag
+
+#define DIAG_ERROR(code, err, arg0, arg1)                                                            \
+    do {                                                                                             \
+        static_assert((code).kind == ::diag::CodeKind::Record &&                                    \
+                          (code).severity == ::diag::Severity::Error,                               \
+                      "DIAG_ERROR needs an error-severity record code");                             \
+        ::diag::report((code), (err), static_cast<uint32_t>(arg0), static_cast<uint32_t>(arg1));    \
+    } while (0)
+
+#define DIAG_WARN(code, err, arg0, arg1)                                                             \
+    do {                                                                                             \
+        static_assert((code).kind == ::diag::CodeKind::Record &&                                    \
+                          (code).severity == ::diag::Severity::Warning,                             \
+                      "DIAG_WARN needs a warning-severity record code");                             \
+        ::diag::report((code), (err), static_cast<uint32_t>(arg0), static_cast<uint32_t>(arg1));    \
+    } while (0)
 
 #define DIAG_RAISE(code) do { static_assert((code).kind == ::diag::CodeKind::Latched); ::diag::raise(code); } while (false)
 #define DIAG_RAISE_INSTANCE(code, instance) do { static_assert((code).kind == ::diag::CodeKind::Latched); ::diag::raise(code, instance); } while (false)

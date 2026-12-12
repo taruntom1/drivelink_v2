@@ -827,13 +827,13 @@ TEST_CASE("Diagnostic timing: live, saved and handed to the platform, at the def
         auto c = limitsBoot(store);
         CHECK(diagTiming(DiagTiming::CounterPeriodMs) == 1000);
         CHECK(diagTiming(DiagTiming::PollMs) == 20);
-        CHECK(diagTiming(DiagTiming::StackLogS) == 30);
         CHECK(setLimit(*c, sys::kDiagCounterPeriodMs, 250).result == Result::Ok);
         CHECK(setLimit(*c, sys::kDiagPollMs, 1).result == Result::Ok); // clamped
-        CHECK(setLimit(*c, sys::kDiagStackLogS, 0).result == Result::Ok);
+        const auto retired = setLimit(*c, 0x0022U, 0);                 // retired diag.stack_log_s
+        CHECK(retired.result == Result::InvalidArgument);
+        CHECK(retired.detail == Detail::UnknownRef);
         CHECK(diagTiming(DiagTiming::CounterPeriodMs) == 250);
         CHECK(diagTiming(DiagTiming::PollMs) == 10);
-        CHECK(diagTiming(DiagTiming::StackLogS) == 0);
         CHECK_FALSE(c->pendingReboot());
         REQUIRE(c->save().ok());
         CHECK(setLimit(*c, sys::kDiagPollMs, 500).result == Result::Ok);

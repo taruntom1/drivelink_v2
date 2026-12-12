@@ -30,7 +30,6 @@ constexpr uint32_t defaultOf(uint16_t id)
 
 std::atomic<uint32_t> s_counter_period_ms{defaultOf(sys::kDiagCounterPeriodMs)};
 std::atomic<uint32_t> s_poll_ms{defaultOf(sys::kDiagPollMs)};
-std::atomic<uint32_t> s_stack_log_s{defaultOf(sys::kDiagStackLogS)};
 
 
 void enqueue(const detail::QueuedEvent &ev)
@@ -54,10 +53,8 @@ void init()
 
 void setCounterPeriodMs(uint32_t ms) { s_counter_period_ms.store(ms, std::memory_order_relaxed); }
 void setPollMs(uint32_t ms) { s_poll_ms.store(ms, std::memory_order_relaxed); }
-void setStackLogPeriodS(uint32_t s) { s_stack_log_s.store(s, std::memory_order_relaxed); }
 uint32_t counterPeriodMs() { return s_counter_period_ms.load(std::memory_order_relaxed); }
 uint32_t pollMs() { return s_poll_ms.load(std::memory_order_relaxed); }
-uint32_t stackLogPeriodS() { return s_stack_log_s.load(std::memory_order_relaxed); }
 
 void report(Code code, int32_t err, uint32_t arg0, uint32_t arg1, uint8_t instance)
 {

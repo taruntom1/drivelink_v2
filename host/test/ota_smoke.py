@@ -88,8 +88,7 @@ def run(cli_path, endpoint, baseline, candidate, stack_wait=0):
         ready = cli('ota-upload', candidate, '--upload-only', timeout=OTA_WRITE_TIMEOUT)
         assert ready['state'] == 2 and ready['boot_slot'] == start['running_slot'], ready
         if stack_wait:
-            # Let the normal console logger observe the config task's deepest
-            # OTA stack before a reboot discards its high-water mark.
+            # Hold Ready before a reboot discards task high-water marks.
             time.sleep(stack_wait)
         assert cli('arm', code=5)['detail'] == 47
         cli('ota-abort')
@@ -161,6 +160,6 @@ if __name__ == '__main__':
     ap.add_argument('--endpoint', required=True)
     ap.add_argument('--baseline', required=True)
     ap.add_argument('--candidate', required=True)
-    ap.add_argument('--stack-wait', type=float, default=0, help='hold Ready for console stack observation before reboot')
+    ap.add_argument('--stack-wait', type=float, default=0, help='hold Ready for stack observation before reboot')
     args = ap.parse_args()
     run(args.cli, args.endpoint, args.baseline, args.candidate, args.stack_wait)

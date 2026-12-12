@@ -29,5 +29,5 @@ idf_component_register(
     REQUIRES freertos rtos_util protocol esp_timer
     # esp_psram: the capture ring (F7a). Required here so the minimal firmware
     # build (COMPONENTS main ...) builds it and loads its SPIRAM Kconfig.
-    PRIV_REQUIRES diag log nvs_flash esp_system esp_psram app_update esp_app_format esp_hw_support bootloader_support xtensa
+    PRIV_REQUIRES diag nvs_flash esp_system esp_psram app_update esp_app_format esp_hw_support bootloader_support xtensa
 )

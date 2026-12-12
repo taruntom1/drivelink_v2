@@ -12,7 +12,6 @@
 #include "drivelink/protocol/gen/registry.hpp"
 #include "drivelink/protocol/scanner.hpp"
 #include "drivelink/protocol/time_codec.hpp"
-#include "link_log.hpp"
 #include "rtos_sync.hpp"
 #include "stoppable_task.hpp"
 
@@ -122,18 +121,6 @@ struct Link::Impl {
 void Link::Impl::publishCounters()
 {
     const auto& current = scanner.counters();
-    if (current.crc_errors != counters.crc_errors.load(std::memory_order_relaxed)) {
-        LINK_LOGW("uart_parser", "CRC mismatch (%lu so far), resyncing",
-                  static_cast<unsigned long>(current.crc_errors));
-    }
-    if (current.header_crc_errors != counters.header_crc_errors.load(std::memory_order_relaxed)) {
-        LINK_LOGW("uart_parser", "Header CRC mismatch (%lu so far), resyncing",
-                  static_cast<unsigned long>(current.header_crc_errors));
-    }
-    if (current.length_errors != counters.length_errors.load(std::memory_order_relaxed)) {
-        LINK_LOGW("uart_parser", "Payload length above max %u (%lu so far), resyncing",
-                  static_cast<unsigned>(max_payload), static_cast<unsigned long>(current.length_errors));
-    }
     counters.crc_errors.store(current.crc_errors, std::memory_order_relaxed);
     counters.header_crc_errors.store(current.header_crc_errors, std::memory_order_relaxed);
     counters.length_errors.store(current.length_errors, std::memory_order_relaxed);
@@ -176,10 +163,6 @@ void Link::Impl::runRx()
                     continue;
                 }
                 if (scanner.buffered() != 0 && rtos_util::ticksNow() - last_byte >= stale_timeout) {
-                    if (scanner.buffered() >= protocol::kStartLen) {
-                        LINK_LOGW("uart_parser", "Incomplete frame (have %u bytes), dropping",
-                                  static_cast<unsigned>(scanner.buffered()));
-                    }
                     (void)scanner.dropStale();
                     continue;
                 }
@@ -204,9 +187,7 @@ void Link::Impl::runRx()
                     continue;
                 }
             }
-            if (!receive_queue.send(rx_frame.get())) {
-                LINK_LOGW("uart_comm", "RX queue full, dropping frame msg_type=0x%02X", header.msg_type);
-            }
+            (void)receive_queue.send(rx_frame.get());
         }
     }
 }
@@ -222,9 +203,7 @@ void Link::Impl::runTx()
             auto* bytes = command_bytes.get() + static_cast<size_t>(index) * max_frame;
             if (!command.stamp_time || protocol::time_wire::stampFrame(
                     bytes, command.size, static_cast<uint64_t>(core_os::nowUs()))) {
-                if (!transport->write({bytes, command.size})) {
-                    LINK_LOGE("uart_comm", "command write failed");
-                }
+                (void)transport->write({bytes, command.size});
             }
             command.stamp_time = false;
             (void)free_commands.send(&index);
@@ -267,12 +246,10 @@ Link::Link(std::unique_ptr<ByteTransport> transport, const Config& config)
     auto* state = impl.get();
     if (state->rx_task.start(config.rx.name, config.rx.stack_bytes, config.rx.priority,
                             [state] { state->runRx(); }) != 0) {
-        LINK_LOGE("uart_comm", "Failed to create RX task");
         return;
     }
     if (state->tx_task.start(config.tx.name, config.tx.stack_bytes, config.tx.priority,
                             [state] { state->runTx(); }) != 0) {
-        LINK_LOGE("uart_comm", "Failed to create TX task");
         return;
     }
     state->valid = true;
@@ -287,7 +264,6 @@ Link::~Link()
     m_impl->valid = false;
     std::lock_guard lock(m_impl->callback_mutex);
     if (m_impl->active_registrations != 0) {
-        LINK_LOGE("uart_comm", "Destroyed with active callback registrations");
         std::abort();
     }
 }
@@ -314,7 +290,6 @@ Result Link::sendCommand(uint8_t msg_type, const uint8_t* payload, size_t len, b
 
     uint8_t index = 0;
     if (!m_impl->free_commands.receive(&index)) {
-        LINK_LOGW("uart_comm", "TX command queue full, msg_type=0x%02X", msg_type);
         return Result::NoMemory;
     }
     auto* bytes = m_impl->command_bytes.get() + static_cast<size_t>(index) * m_impl->max_frame;

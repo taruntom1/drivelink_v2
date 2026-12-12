@@ -1,6 +1,6 @@
 # Firmware diagnostics
 
-The [code registry](../../../protocol/defs/diag_codes.yaml) defines each diagnostic’s kind, severity and safety flags. Use the [reporting macros](include/diag.hpp) for counters and latched conditions and the [ESP-IDF logging macros](../../platforms/esp_idf/diag/include/diag_log.hpp) for records with console text. The [core_os diagnostic sink](../core_os/include/core_os/diag_sink.hpp) passes instance identity through to the same diagnostic table.
+The [code registry](../../../protocol/defs/diag_codes.yaml) defines each diagnostic’s kind, severity and safety flags. Use the [reporting macros](include/diag.hpp) (`DIAG_ERROR`, `DIAG_WARN`, `DIAG_COUNT`, `DIAG_RAISE`, `DIAG_CLEAR`) for records, counters and latched conditions. The [core_os diagnostic sink](../core_os/include/core_os/diag_sink.hpp) passes instance identity through to the same diagnostic table.
 
 ## Reporting context
 
@@ -17,4 +17,4 @@ The [ESP-IDF reporter](../../platforms/esp_idf/diag/src/diag_reporter.cpp) sends
 - **Queued records and record clears:** the reporter peeks at the head and removes it only after UART TX accepts it. A full TX queue leaves that event pending for the next pass. The diagnostic queue itself is bounded, so a new record can still be dropped at admission.
 - **Latched transitions:** each slot tracks pending raise and clear bits. Repeated transitions coalesce. If both bits are pending, the reporter emits the current state last. If TX fills partway through, it restores only the unsent bits.
 
-[Kconfig](Kconfig) controls queue depths, the reporter task and console logging. The poll and counter periods and main's stack log period are live system settings (`diag.*`): the core hands them over through core_os, and the reporter reads them on every pass. With `DIAG_CONSOLE_LOG=n`, format arguments are type-checked but never evaluated. Perform required side effects before the macro call. The numeric record still reaches the reporting path.
+[Kconfig](Kconfig) controls queue depths and the reporter task. The poll and counter periods are live system settings (`diag.*`): the core hands them over through core_os, and the reporter reads them on every pass.

@@ -166,7 +166,7 @@
     }
   },
   "protocol": {
-    "descriptorHash": "0x72008A95",
+    "descriptorHash": "0x21D1863C",
     "systemTypeId": "0x00",
     "loopTypeId": "0x05",
     "msgTypes": [
@@ -589,6 +589,54 @@
       {
         "code": 61,
         "name": "NotEnoughMemory"
+      },
+      {
+        "code": 62,
+        "name": "LoopCoreUnavailable"
+      },
+      {
+        "code": 63,
+        "name": "UartSettingsUnavailable"
+      },
+      {
+        "code": 64,
+        "name": "PinUnsafeAtReset"
+      },
+      {
+        "code": 65,
+        "name": "PinInputOnly"
+      },
+      {
+        "code": 66,
+        "name": "PinFunction"
+      },
+      {
+        "code": 67,
+        "name": "UnitRequired"
+      },
+      {
+        "code": 68,
+        "name": "InvalidUnit"
+      },
+      {
+        "code": 69,
+        "name": "UnitPinMismatch"
+      },
+      {
+        "code": 70,
+        "name": "GroupMismatch"
+      },
+      {
+        "code": 71,
+        "name": "ChannelConflict"
+      },
+      {
+        "code": 72,
+        "name": "UnitBusy"
+      },
+      {
+        "code": 73,
+        "name": "FrequencyConflict"
       }
     ],
     "diagnostics": [
@@ -878,7 +926,7 @@
         "disarms": false,
         "retired": false,
         "arg0": "type id << 8 | instance id",
-        "arg1": "the core Detail of the check that failed (UnknownType, LoopMismatch, BadLabel, LabelInUse, GpioNotAllowed, GpioConflict, BadRef, WiringCycle, Capacity, ...; numbered in registry.yaml from F3b)",
+        "arg1": "the core Detail of the check that failed (UnknownType, LoopMismatch, BadLabel, LabelInUse, GpioNotAllowed, GpioConflict, the hardware checker's details 64..73 such as UnitRequired or UnitBusy, BadRef, WiringCycle, Capacity, ...; numbered in registry.yaml from F3b)",
         "description": "A layout entry loaded from NVS failed validation at boot and was left out. layout_invalid is set. Instances wired to it are left out too (core.DependencyMissing)."
       },
       {
@@ -1472,7 +1520,7 @@
         "blocksArm": false,
         "disarms": false,
         "retired": false,
-        "arg0": "stage (1 a pin left unset, 2 driver setup failed - the DIR GPIO or MCPWM; esp_err ESP_ERR_NOT_FOUND when all six MCPWM operators are taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)",
+        "arg0": "stage (1 a pin or the unit left unset, 2 driver setup failed - the DIR GPIO or the PWM unit; the error is busy when the named unit is taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)",
         "arg1": "unused",
         "description": "The module instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1."
       },
@@ -1489,7 +1537,7 @@
         "blocksArm": false,
         "disarms": false,
         "retired": false,
-        "arg0": "stage (1 a pin left unset, 2 driver setup failed - PCNT or the pull-up GPIO; esp_err ESP_ERR_NOT_FOUND when all four PCNT units are taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)",
+        "arg0": "stage (1 a pin or the unit left unset, 2 driver setup failed - the counter unit or the pull-up GPIO; the error is busy when the named unit is taken; core 0x100 create, 0x101 start, 0x102 bind, 0x103 unbound)",
         "arg1": "unused",
         "description": "The module instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1."
       },
@@ -1678,7 +1726,7 @@
         "retired": false,
         "arg0": "-",
         "arg1": "-",
-        "description": "An MCPWM or DIR GPIO write, force or release failed; the output is forced low. Active until a later write succeeds; ACK_FAULT is still required."
+        "description": "A PWM or DIR GPIO write, force or release failed; the output is forced low. Active until a later write succeeds; ACK_FAULT is still required."
       },
       {
         "source": "feedback_quadrature",
@@ -1695,7 +1743,7 @@
         "retired": false,
         "arg0": "-",
         "arg1": "-",
-        "description": "Reading the PCNT count failed; position and velocity are NaN until a read succeeds. Recovery clears active; ACK_FAULT is still required."
+        "description": "Reading the encoder count failed; position and velocity are NaN until a read succeeds. Recovery clears active; ACK_FAULT is still required."
       },
       {
         "source": "core",
@@ -1712,7 +1760,24 @@
         "retired": false,
         "arg0": "OtaStage (1 info, 2 begin, 3 write, 4 read, 5 finish, 6 select, 7 abort, 8 confirm)",
         "arg1": "expected upload offset",
-        "description": "OTA backend operation failed; esp_err carries the cause. ARM remains blocked until explicit recovery."
+        "description": "OTA backend operation failed. The diagnostic carries the portable category and raw backend error. ARM remains blocked until explicit recovery."
+      },
+      {
+        "source": "core",
+        "sourceId": 4,
+        "sourceIdHex": "0x04",
+        "code": 264,
+        "codeHex": "0x0108",
+        "name": "UsbLinkLost",
+        "severity": "warning",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "unused",
+        "arg1": "unused",
+        "description": "The USB host link was lost during detach, bus reset or suspend."
       },
       {
         "source": "imu_bno055",
@@ -1728,7 +1793,7 @@
         "disarms": false,
         "retired": false,
         "arg0": "stage: 1 pins, 2 bus, 3 identity/config, 4 calibration restore; core stages 0x100 through 0x103 retain their meaning",
-        "arg1": "unused",
+        "arg1": "for a unit conflict in stage 2, unit << 16 | owner type << 8 | owner instance; otherwise unused",
         "description": "Instance failed to start; esp_err carries the underlying bus or driver error."
       },
       {
@@ -1778,7 +1843,7 @@
         "blocksArm": false,
         "disarms": false,
         "retired": false,
-        "arg0": "stage (1 pwm_pin unset, 2 LEDC setup failed - esp_err ESP_ERR_NOT_FOUND when all 8 channels or 4 frequency timers are taken; core 0x100..0x103 retain their meaning)",
+        "arg0": "stage (1 pwm_pin or the unit unset, 2 PWM setup failed - the error is busy when the named unit is taken, or the timer runs at another frequency; core 0x100..0x103 retain their meaning)",
         "arg1": "unused",
         "description": "Instance failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1."
       },
@@ -1797,7 +1862,7 @@
         "retired": false,
         "arg0": "-",
         "arg1": "-",
-        "description": "An LEDC write or stop call failed; output is forced low. Clears on the next tick whose write and last stop both succeeded; ACK_FAULT is still required."
+        "description": "A PWM write or stop call failed; output is forced low. Clears on the next tick whose write and last stop both succeeded; ACK_FAULT is still required."
       },
       {
         "source": "actuator_servo_pwm",
@@ -1815,6 +1880,737 @@
         "arg0": "-",
         "arg1": "-",
         "description": "Cross-parameter calibration/limit check failed; output is forced low (even in hold_park) and ARM is blocked until parameters are corrected. Clears automatically when valid."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (1 bus unwired or not a bus, 2 node_id refused by the bus - taken or out of its range, 3 NRST pin setup failed; core 0x100..0x103 retain their meaning)",
+        "arg1": "unused",
+        "description": "The node failed to start. Reported in place of core.InstanceStartFailed; esp_err is the driver error, or -1. A missing or silent aux never fails start (LinkDown instead)."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "LinkDown",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The link is not cyclic: no aux, HELLO, CONFIGURE or START not done, a refused request (last_refusal and a ConfigRejectReason record give the reason), no good reply for the effective timeout, or the aux's node id does not match. Clears once the link is cyclic."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "LinkLost",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": true,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Raised only while armed: no good cyclic reply for the effective timeout, an aux reset, or a reply flag (watchdog tripped, unconfigured, another epoch). Clears once DriveLink has disarmed, so ACK_FAULT can clear the Fault; LinkDown keeps ARM blocked while the link is not cyclic."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 4,
+        "codeHex": "0x0004",
+        "name": "VersionMismatch",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The aux speaks another link version or runs another firmware VERSION (the link_version and fw_version signals). Clears when a HELLO matches."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 5,
+        "codeHex": "0x0005",
+        "name": "TimeoutTooShort",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "An explicit timeout_ms is below the floor (3 loop periods + 5 ms + the bus's exchange time for this node), or the floor is above the 1000 ms cap. Clears when the effective timeout fits."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 6,
+        "codeHex": "0x0006",
+        "name": "AuxReset",
+        "severity": "warning",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "old session id",
+        "arg1": "new session id",
+        "description": "The aux's session id changed: it rebooted. The node restarts its session; while armed LinkLost disarms. At most one per second; more are counted in RecordsDropped."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 7,
+        "codeHex": "0x0007",
+        "name": "ConfigRejectReason",
+        "severity": "warning",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "the refused channel's owner as type << 8 | instance, or 0xFFFF for the whole request",
+        "arg1": "kind << 8 | reason, as the last_refusal signal: 1 REJECTED (1 malformed, 2 wrong state), 2 a CONFIGURE channel result (2 NoSuchPin .. 9 TooManyChannels), 3 a START result (1 not configured, 2 epoch mismatch), 4 UNSUPPORTED",
+        "description": "The aux refused a request or a channel. LinkDown stays raised. At most one per second; more are counted in RecordsDropped."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 8,
+        "codeHex": "0x0008",
+        "name": "RecordsDropped",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "AuxReset or ConfigRejectReason records not sent: over the one-per-second cap of their code."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 9,
+        "codeHex": "0x0009",
+        "name": "ReplyLate",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A cyclic exchange had not finished at the next tick's poll (a lost cycle)."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 10,
+        "codeHex": "0x000A",
+        "name": "ReplyCrcError",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A cyclic or mailbox reply failed its CRC (a lost cycle, or a lost mailbox frame)."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 11,
+        "codeHex": "0x000B",
+        "name": "ReplyHeaderError",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A cyclic or mailbox reply was short, or had another version, kind or a malformed payload."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 12,
+        "codeHex": "0x000C",
+        "name": "ReplyNodeIdError",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A reply carried another node id."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 13,
+        "codeHex": "0x000D",
+        "name": "ReplySeqError",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A cyclic reply did not echo the previous request's SEQ (a lost request)."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 14,
+        "codeHex": "0x000E",
+        "name": "BusError",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The bus failed an exchange (NACK, timeout or driver error)."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 15,
+        "codeHex": "0x000F",
+        "name": "RequestRetried",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A mailbox request was sent again after its stall allowance expired."
+      },
+      {
+        "source": "link_aux",
+        "sourceId": 72,
+        "sourceIdHex": "0x48",
+        "code": 16,
+        "codeHex": "0x0010",
+        "name": "BoardMismatch",
+        "severity": "warning",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The aux HELLO board or table hash could not be verified. Only the zero-channel image is exchanged. Clears on a matching HELLO."
+      },
+      {
+        "source": "bus_spi",
+        "sourceId": 64,
+        "sourceIdHex": "0x40",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (1 pins, 2 SPI controller, 3 CS slot, 4 BOOT0; core 0x100..0x103 retain their meaning)",
+        "arg1": "CS slot for stage 3, otherwise unused",
+        "description": "The SPI master failed to start. esp_err gives the driver error."
+      },
+      {
+        "source": "bus_spi",
+        "sourceId": 64,
+        "sourceIdHex": "0x40",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "BusOverloaded",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Estimated exchanges exceed half the loop time remaining after module ticks."
+      },
+      {
+        "source": "bus_spi",
+        "sourceId": 64,
+        "sourceIdHex": "0x40",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "BusFault",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The SPI driver returned an unexpected error. Clears after a completed transfer."
+      },
+      {
+        "source": "bus_spi",
+        "sourceId": 64,
+        "sourceIdHex": "0x40",
+        "code": 4,
+        "codeHex": "0x0004",
+        "name": "DriverErrors",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "An SPI queue or fetch returned an unexpected error."
+      },
+      {
+        "source": "bus_i2c",
+        "sourceId": 65,
+        "sourceIdHex": "0x41",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (1 pins, 2 port claimed, 3 I2C controller, 4 BOOT0; core 0x100..0x103 retain their meaning)",
+        "arg1": "port << 16 | owner type << 8 | owner instance for stage 2, otherwise unused",
+        "description": "The I2C master failed to start. esp_err gives the driver error."
+      },
+      {
+        "source": "bus_i2c",
+        "sourceId": 65,
+        "sourceIdHex": "0x41",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "BusOverloaded",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Estimated exchanges exceed half the loop time remaining after module ticks."
+      },
+      {
+        "source": "bus_i2c",
+        "sourceId": 65,
+        "sourceIdHex": "0x41",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "BusFault",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The I2C lines remain stuck or the controller could not be recovered."
+      },
+      {
+        "source": "bus_i2c",
+        "sourceId": 65,
+        "sourceIdHex": "0x41",
+        "code": 4,
+        "codeHex": "0x0004",
+        "name": "BusRecovered",
+        "severity": "warning",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "low lines before bus clear (bit 0 SDA, bit 1 SCL)",
+        "arg1": "low lines after bus clear, same mask",
+        "description": "A bus-clear attempt ran. esp_err gives the result."
+      },
+      {
+        "source": "bus_i2c",
+        "sourceId": 65,
+        "sourceIdHex": "0x41",
+        "code": 5,
+        "codeHex": "0x0005",
+        "name": "TransferAborted",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "A non-DONE transfer. The synchronous IDF driver groups NACK, timeout and arbitration loss in this status."
+      },
+      {
+        "source": "bus_i2c",
+        "sourceId": 65,
+        "sourceIdHex": "0x41",
+        "code": 6,
+        "codeHex": "0x0006",
+        "name": "Timeouts",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "IDF returned an explicit timeout."
+      },
+      {
+        "source": "bus_i2c",
+        "sourceId": 65,
+        "sourceIdHex": "0x41",
+        "code": 7,
+        "codeHex": "0x0007",
+        "name": "Recoveries",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "I2C bus-clear attempts."
+      },
+      {
+        "source": "bus_i2c",
+        "sourceId": 65,
+        "sourceIdHex": "0x41",
+        "code": 8,
+        "codeHex": "0x0008",
+        "name": "BusRecreated",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The I2C controller and its attached device handles were recreated successfully."
+      },
+      {
+        "source": "bus_i2c",
+        "sourceId": 65,
+        "sourceIdHex": "0x41",
+        "code": 9,
+        "codeHex": "0x0009",
+        "name": "DriverErrors",
+        "severity": "warning",
+        "kind": "counter",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Unexpected I2C driver errors."
+      },
+      {
+        "source": "bus_sim",
+        "sourceId": 66,
+        "sourceIdHex": "0x42",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (core 0x100..0x103 only: the bus itself has no failing stage)",
+        "arg1": "unused",
+        "description": "The simulated bus failed to start. Reported in place of core.InstanceStartFailed."
+      },
+      {
+        "source": "actuator_aux_pwm_dir",
+        "sourceId": 36,
+        "sourceIdHex": "0x24",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (1 a pin left unset, 2 node unwired or not a link.aux node, 3 the node refused the channel - 16 already; core 0x100..0x103 retain their meaning)",
+        "arg1": "unused",
+        "description": "The instance failed to start. Reported in place of core.InstanceStartFailed. A missing or refusing aux never fails start (ConfigRejected, and the node's LinkDown)."
+      },
+      {
+        "source": "actuator_aux_pwm_dir",
+        "sourceId": 36,
+        "sourceIdHex": "0x24",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "DriverFault",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": true,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The aux reports a fault on the motor channel; the output is forced low. Active until a tick without the fault bit; ACK_FAULT is still required."
+      },
+      {
+        "source": "actuator_aux_pwm_dir",
+        "sourceId": 36,
+        "sourceIdHex": "0x24",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "ConfigRejected",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The aux refused the channel at CONFIGURE (a pin it lacks, one without the needed peripheral, a pin conflict, a frequency its timer can't share). The node's ConfigRejectReason record and last_refusal signal give the reason. Clears when a CONFIGURE accepts it."
+      },
+      {
+        "source": "feedback_aux_quadrature",
+        "sourceId": 37,
+        "sourceIdHex": "0x25",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (1 a pin left unset, 2 node unwired or not a link.aux node, 3 the node refused the channel - 16 already; core 0x100..0x103 retain their meaning)",
+        "arg1": "unused",
+        "description": "The instance failed to start. Reported in place of core.InstanceStartFailed. A missing or refusing aux never fails start (ConfigRejected, and the node's LinkDown)."
+      },
+      {
+        "source": "feedback_aux_quadrature",
+        "sourceId": 37,
+        "sourceIdHex": "0x25",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "ReadFailed",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": true,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The aux reports a fault on the encoder channel; position and velocity are NaN until a reply without it. Recovery clears active; ACK_FAULT is still required."
+      },
+      {
+        "source": "feedback_aux_quadrature",
+        "sourceId": 37,
+        "sourceIdHex": "0x25",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "ConfigRejected",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The aux refused the channel at CONFIGURE (a pin it lacks, one without a counter, a pin conflict). The node's ConfigRejectReason record and last_refusal signal give the reason. Clears when a CONFIGURE accepts it."
+      },
+      {
+        "source": "actuator_aux_servo_pwm",
+        "sourceId": 38,
+        "sourceIdHex": "0x26",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (1 pwm_pin unset, 2 node unwired or not a link.aux node, 3 the node refused the channel - 16 already; core 0x100..0x103 retain their meaning)",
+        "arg1": "unused",
+        "description": "The instance failed to start. Reported in place of core.InstanceStartFailed. A missing or refusing aux never fails start (ConfigRejected, and the node's LinkDown)."
+      },
+      {
+        "source": "actuator_aux_servo_pwm",
+        "sourceId": 38,
+        "sourceIdHex": "0x26",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "DriverFault",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": true,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The aux reports a fault on the servo channel; output is stopped. Clears on the next tick without the fault bit whose stop succeeded; ACK_FAULT is still required."
+      },
+      {
+        "source": "actuator_aux_servo_pwm",
+        "sourceId": 38,
+        "sourceIdHex": "0x26",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "ConfigInvalid",
+        "severity": "warning",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "Cross-parameter calibration/limit check failed; output is stopped (even in hold_park) and ARM is blocked until parameters are corrected. Clears automatically when valid."
+      },
+      {
+        "source": "actuator_aux_servo_pwm",
+        "sourceId": 38,
+        "sourceIdHex": "0x26",
+        "code": 4,
+        "codeHex": "0x0004",
+        "name": "ConfigRejected",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The aux refused the channel at CONFIGURE (a pin it lacks, one without a pulse output, a pin conflict, a frequency its timers can't share). The node's ConfigRejectReason record and last_refusal signal give the reason. Clears when a CONFIGURE accepts it."
+      },
+      {
+        "source": "controller_aux_cascade_pid",
+        "sourceId": 39,
+        "sourceIdHex": "0x27",
+        "code": 1,
+        "codeHex": "0x0001",
+        "name": "InitFailed",
+        "severity": "error",
+        "kind": "record",
+        "clears": false,
+        "blocksArm": false,
+        "disarms": false,
+        "retired": false,
+        "arg0": "stage (1 a pin left unset, 2 node unwired or not a link.aux node, 3 the node refused the channel; core 0x100..0x103 retain their meaning)",
+        "arg1": "unused",
+        "description": "The closed-loop aux controller failed to start."
+      },
+      {
+        "source": "controller_aux_cascade_pid",
+        "sourceId": 39,
+        "sourceIdHex": "0x27",
+        "code": 2,
+        "codeHex": "0x0002",
+        "name": "DriverFault",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": false,
+        "disarms": true,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The aux reports a hardware fault on the closed-loop channel. Clears on recovery; ACK_FAULT is still required."
+      },
+      {
+        "source": "controller_aux_cascade_pid",
+        "sourceId": 39,
+        "sourceIdHex": "0x27",
+        "code": 3,
+        "codeHex": "0x0003",
+        "name": "ConfigRejected",
+        "severity": "error",
+        "kind": "latched",
+        "clears": true,
+        "blocksArm": true,
+        "disarms": false,
+        "retired": false,
+        "arg0": "-",
+        "arg1": "-",
+        "description": "The aux refused the closed-loop channel at CONFIGURE. The node reports the reason. Clears when a CONFIGURE accepts it."
       }
     ],
     "types": [
@@ -2028,22 +2824,6 @@
             "description": "How long a record waits for the reporter, at most"
           },
           {
-            "id": 34,
-            "idHex": "0x0022",
-            "name": "diag.stack_log_s",
-            "type": "u16",
-            "typeDisplay": "u16",
-            "unit": "s",
-            "range": "0 .. 3600",
-            "default": "30",
-            "flags": [
-              "persist"
-            ],
-            "ref": null,
-            "values": [],
-            "description": "Console stack log period, 0 = off; needs a build with console text"
-          },
-          {
             "id": 48,
             "idHex": "0x0030",
             "name": "link.baud",
@@ -2141,6 +2921,11 @@
             "id": 2,
             "idHex": "0x0002",
             "name": "sensor.rate_hz"
+          },
+          {
+            "id": 34,
+            "idHex": "0x0022",
+            "name": "diag.stack_log_s"
           }
         ]
       },
@@ -2863,7 +3648,7 @@
             ],
             "ref": null,
             "values": [],
-            "description": "PWM output pin (speed). One MCPWM operator and timer per instance; at most 6."
+            "description": "PWM output pin (speed)."
           },
           {
             "id": 2,
@@ -2932,6 +3717,24 @@
             "ref": null,
             "values": [],
             "description": "PWM frequency, rounded to a whole number of timer ticks. A higher one leaves fewer duty steps: 400 at 25 kHz, 100 at 100 kHz."
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "unit",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The PWM unit serving pwm_pin, numbered as the board's MCU table names it (an MCPWM operator, or a timer)."
           }
         ],
         "signals": [
@@ -2994,7 +3797,7 @@
             ],
             "ref": null,
             "values": [],
-            "description": "Encoder channel A. One PCNT unit per instance; at most 4."
+            "description": "Encoder channel A."
           },
           {
             "id": 2,
@@ -3114,6 +3917,24 @@
             "ref": null,
             "values": [],
             "description": "Glitch filter on A and B: shorter pulses are ignored. 0 turns it off."
+          },
+          {
+            "id": 9,
+            "idHex": "0x0009",
+            "name": "unit",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The counter unit serving pin_a and pin_b, numbered as the board's MCU table names it (a PCNT unit, or an encoder timer)."
           }
         ],
         "signals": [
@@ -3173,7 +3994,7 @@
           "realtime",
           "non_realtime"
         ],
-        "description": "Standard positional RC PWM servo driven via ESP32-S3 LEDC (14-bit, 50-333 Hz).",
+        "description": "Standard positional RC PWM servo (50-333 Hz).",
         "params": [
           {
             "id": 1,
@@ -3191,7 +4012,7 @@
             ],
             "ref": null,
             "values": [],
-            "description": "Servo PWM output pin. Uses one of 8 LEDC channels sharing up to 4 frequency timers."
+            "description": "Servo PWM output pin."
           },
           {
             "id": 2,
@@ -3208,7 +4029,7 @@
             ],
             "ref": null,
             "values": [],
-            "description": "LEDC PWM refresh frequency."
+            "description": "PWM refresh frequency. Servos sharing a frequency timer share this frequency."
           },
           {
             "id": 3,
@@ -3403,6 +4224,42 @@
             "ref": null,
             "values": [],
             "description": "Optional slew-rate limit (0 = unlimited)."
+          },
+          {
+            "id": 14,
+            "idHex": "0x000E",
+            "name": "unit",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The PWM unit serving pwm_pin, numbered as the board's MCU table names it (an LEDC channel, or a timer)."
+          },
+          {
+            "id": 15,
+            "idHex": "0x000F",
+            "name": "ledc_timer",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The LEDC frequency timer on a board with LEDC; channels on one timer share its frequency. None elsewhere."
           }
         ],
         "signals": [
@@ -3446,7 +4303,7 @@
             "flags": [],
             "ref": null,
             "values": [],
-            "description": "Pulse width written to the LEDC driver (0.0 when stopped)."
+            "description": "Pulse width written to the PWM output (0.0 when stopped)."
           },
           {
             "id": 259,
@@ -3519,6 +4376,1663 @@
             "resultsDisplay": "none",
             "blob": "none",
             "description": "While armed, move to park_position and clear waiting_for_command (refused while disarmed)."
+          }
+        ],
+        "retired": []
+      },
+      {
+        "type": "actuator.aux_pwm_dir",
+        "ns": "actuator_aux_pwm_dir",
+        "typeId": 36,
+        "typeIdHex": "0x24",
+        "loops": [
+          "realtime"
+        ],
+        "description": "A PWM+DIR motor output on an aux controller: the logic of actuator.pwm_dir, with the output on a channel of the link.aux node it names. Its loop must be real-time, so its node's bus must be one (bus.spi).",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "pwm_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "255",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The aux's PWM output pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO."
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "dir_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "255",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The aux's direction pin; high for negative duty (before invert). 255 is unset."
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "invert",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "false",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Reverse the motor's direction."
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "duty_limit",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Hard cap on the duty magnitude, applied after the controller."
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "pwm_freq_hz",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "Hz",
+            "range": "5000 .. 100000",
+            "default": "25000",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "PWM frequency on the aux. Its timer may round it."
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "node",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "ref:link"
+            ],
+            "ref": "link",
+            "values": [],
+            "description": "The link.aux node of the aux that drives the output. Required."
+          },
+          {
+            "id": 7,
+            "idHex": "0x0007",
+            "name": "unit",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "applied_duty",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Duty sent to the aux after the force gate and the cap, before invert."
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "forced",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "The output is forced low (disarmed, monitor stop or driver fault): the frame's force bit."
+          }
+        ],
+        "inputs": [],
+        "actions": [],
+        "retired": []
+      },
+      {
+        "type": "feedback.aux_quadrature",
+        "ns": "feedback_aux_quadrature",
+        "typeId": 37,
+        "typeIdHex": "0x25",
+        "loops": [
+          "realtime"
+        ],
+        "description": "A quadrature encoder counted on an aux controller: the logic of feedback.quadrature, with the count from a channel of the link.aux node it names, sampled by the aux at each exchange. Its loop must be real-time, so its node's bus must be one (bus.spi).",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "pin_a",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "255",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The aux's encoder channel A pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO."
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "pin_b",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "255",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The aux's encoder channel B pin. 255 is unset."
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "pullup",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "true",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Pull-ups on A and B on the aux."
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "counts_per_rev",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "1 .. 1000000",
+            "default": "1440",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Counts per motor revolution after 4x decoding."
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "gear_ratio",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.00100000005 .. 10000",
+            "default": "1",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Motor revolutions per output revolution."
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "velocity_cutoff",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "Hz",
+            "range": "0 .. 5000",
+            "default": "30",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 7,
+            "idHex": "0x0007",
+            "name": "invert",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "false",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Reverse the count direction. A change flips the count's sign."
+          },
+          {
+            "id": 8,
+            "idHex": "0x0008",
+            "name": "glitch_ns",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "ns",
+            "range": "0 .. 10000",
+            "default": "1000",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Glitch filter on A and B on the aux: shorter pulses are ignored. 0 turns it off."
+          },
+          {
+            "id": 9,
+            "idHex": "0x0009",
+            "name": "node",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "ref:link"
+            ],
+            "ref": "link",
+            "values": [],
+            "description": "The link.aux node of the aux that counts the encoder. Required."
+          },
+          {
+            "id": 10,
+            "idHex": "0x000A",
+            "name": "unit",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "signals": [
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "count",
+            "type": "i32",
+            "typeDisplay": "i32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "The count, continued across an aux reset (motion during the reset is lost)."
+          },
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "velocity",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "inputs": [],
+        "actions": [],
+        "retired": []
+      },
+      {
+        "type": "actuator.aux_servo_pwm",
+        "ns": "actuator_aux_servo_pwm",
+        "typeId": 38,
+        "typeIdHex": "0x26",
+        "loops": [
+          "realtime",
+          "non_realtime"
+        ],
+        "description": "A positional RC PWM servo on an aux controller: the logic of actuator.servo_pwm, with the pulse on a channel of the link.aux node it names. Each frame carries the output pulse and the hold_park fallback the aux applies if its watchdog trips.",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "pwm_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "255",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The aux's servo output pin, as the aux numbers it. 255 is unset. Checked against the aux board reported in HELLO."
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "pwm_freq_hz",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "Hz",
+            "range": "50 .. 333",
+            "default": "50",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Pulse refresh frequency on the aux."
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "min_pulse_us",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "us",
+            "range": "300 .. 2700",
+            "default": "1000",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Calibrated minimum pulse width."
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "max_pulse_us",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "us",
+            "range": "300 .. 2700",
+            "default": "2000",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Calibrated maximum pulse width."
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "min_angle",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "-1.57079637",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Angle corresponding to min_pulse_us (before invert)."
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "max_angle",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "1.57079637",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Angle corresponding to max_pulse_us (before invert)."
+          },
+          {
+            "id": 7,
+            "idHex": "0x0007",
+            "name": "limit_min",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "-1.57079637",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Lower soft travel limit applied to commanded positions."
+          },
+          {
+            "id": 8,
+            "idHex": "0x0008",
+            "name": "limit_max",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "1.57079637",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Upper soft travel limit applied to commanded positions."
+          },
+          {
+            "id": 9,
+            "idHex": "0x0009",
+            "name": "invert",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "false",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Reverse servo direction across the calibrated range."
+          },
+          {
+            "id": 10,
+            "idHex": "0x000A",
+            "name": "disarm_mode",
+            "type": "enum",
+            "typeDisplay": "enum (stop_pwm=0, hold_park=1)",
+            "unit": "",
+            "range": "",
+            "default": "stop_pwm",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [
+              {
+                "name": "stop_pwm",
+                "value": 0
+              },
+              {
+                "name": "hold_park",
+                "value": 1
+              }
+            ],
+            "description": "Output behavior while disarmed and on emergencyStop."
+          },
+          {
+            "id": 11,
+            "idHex": "0x000B",
+            "name": "park_position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "0",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Safe/park angle used by hold_park and the park action."
+          },
+          {
+            "id": 12,
+            "idHex": "0x000C",
+            "name": "trim",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-0.5 .. 0.5",
+            "default": "0",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Mechanical horn offset applied before mapping; pulse stays within [min_pulse_us, max_pulse_us]."
+          },
+          {
+            "id": 13,
+            "idHex": "0x000D",
+            "name": "max_speed",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "0 .. 100",
+            "default": "0",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Optional slew-rate limit (0 = unlimited)."
+          },
+          {
+            "id": 14,
+            "idHex": "0x000E",
+            "name": "node",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "ref:link"
+            ],
+            "ref": "link",
+            "values": [],
+            "description": "The link.aux node of the aux that drives the servo. Required."
+          },
+          {
+            "id": 15,
+            "idHex": "0x000F",
+            "name": "unit",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 16,
+            "idHex": "0x0010",
+            "name": "ledc_timer",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "target_position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Clamped target position after soft limits (0.0 when inactive/waiting)."
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "applied_position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Position currently being output after slew limiting (0.0 when stopped)."
+          },
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "applied_pulse_us",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "us",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Pulse width sent to the aux (0.0 when stopped)."
+          },
+          {
+            "id": 259,
+            "idHex": "0x0103",
+            "name": "output_active",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "True when PWM pulses are actively driven; false when forced low."
+          },
+          {
+            "id": 260,
+            "idHex": "0x0104",
+            "name": "waiting_for_command",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "True while armed and waiting for a fresh position_sp command or park action."
+          }
+        ],
+        "inputs": [
+          {
+            "id": 512,
+            "idHex": "0x0200",
+            "name": "position_sp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "-6.28318548 .. 6.28318548",
+            "default": "",
+            "flags": [
+              "testgen"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Target servo angle."
+          }
+        ],
+        "actions": [
+          {
+            "id": 768,
+            "idHex": "0x0300",
+            "name": "release",
+            "runsIn": "loop",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": "While armed, stop PWM pulses and wait for a fresh command (refused while disarmed)."
+          },
+          {
+            "id": 769,
+            "idHex": "0x0301",
+            "name": "park",
+            "runsIn": "loop",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": "While armed, move to park_position and clear waiting_for_command (refused while disarmed)."
+          }
+        ],
+        "retired": []
+      },
+      {
+        "type": "controller.aux_cascade_pid",
+        "ns": "controller_aux_cascade_pid",
+        "typeId": 39,
+        "typeIdHex": "0x27",
+        "loops": [
+          "realtime",
+          "non_realtime"
+        ],
+        "description": "A cascade controller that runs its motor and encoder loop on a link.aux node.",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "node",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "ref:link"
+            ],
+            "ref": "link",
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "pwm_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "255",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "dir_pin",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "255",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "pin_a",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "255",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "pin_b",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "255",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "pwm_freq_hz",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "Hz",
+            "range": "5000 .. 100000",
+            "default": "25000",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 7,
+            "idHex": "0x0007",
+            "name": "pullup",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "true",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 8,
+            "idHex": "0x0008",
+            "name": "glitch_ns",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "ns",
+            "range": "0 .. 10000",
+            "default": "1000",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 9,
+            "idHex": "0x0009",
+            "name": "control_hz",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "Hz",
+            "range": "1 .. 1000",
+            "default": "1000",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Control rate on the aux. The board validates the requested rate at CONFIGURE."
+          },
+          {
+            "id": 10,
+            "idHex": "0x000A",
+            "name": "telemetry",
+            "type": "enum",
+            "typeDisplay": "enum (basic=0, full=1)",
+            "unit": "",
+            "range": "",
+            "default": "basic",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [
+              {
+                "name": "basic",
+                "value": 0
+              },
+              {
+                "name": "full",
+                "value": 1
+              }
+            ],
+            "description": "Full telemetry includes both PID term sets. Basic telemetry omits these terms from the cyclic exchange."
+          },
+          {
+            "id": 16,
+            "idHex": "0x0010",
+            "name": "mode",
+            "type": "enum",
+            "typeDisplay": "enum (open_loop=0, velocity=1, position=2)",
+            "unit": "",
+            "range": "",
+            "default": "open_loop",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [
+              {
+                "name": "open_loop",
+                "value": 0
+              },
+              {
+                "name": "velocity",
+                "value": 1
+              },
+              {
+                "name": "position",
+                "value": 2
+              }
+            ],
+            "description": ""
+          },
+          {
+            "id": 17,
+            "idHex": "0x0011",
+            "name": "duty_limit",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 18,
+            "idHex": "0x0012",
+            "name": "velocity_limit",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "0.00100000005 .. 1000",
+            "default": "100",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 32,
+            "idHex": "0x0020",
+            "name": "vel.kp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 33,
+            "idHex": "0x0021",
+            "name": "vel.ki",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 34,
+            "idHex": "0x0022",
+            "name": "vel.kd",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 35,
+            "idHex": "0x0023",
+            "name": "vel.d_cutoff",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 5000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 48,
+            "idHex": "0x0030",
+            "name": "pos.kp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 49,
+            "idHex": "0x0031",
+            "name": "pos.ki",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 50,
+            "idHex": "0x0032",
+            "name": "pos.kd",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 51,
+            "idHex": "0x0033",
+            "name": "pos.d_cutoff",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 5000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "tune"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 64,
+            "idHex": "0x0040",
+            "name": "motor_invert",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "false",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 65,
+            "idHex": "0x0041",
+            "name": "motor_duty_cap",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0 .. 1",
+            "default": "1",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 66,
+            "idHex": "0x0042",
+            "name": "counts_per_rev",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "1 .. 1000000",
+            "default": "1440",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 67,
+            "idHex": "0x0043",
+            "name": "gear_ratio",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "0.00100000005 .. 10000",
+            "default": "1",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 68,
+            "idHex": "0x0044",
+            "name": "velocity_cutoff",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "Hz",
+            "range": "0 .. 5000",
+            "default": "30",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 69,
+            "idHex": "0x0045",
+            "name": "encoder_invert",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "false",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 11,
+            "idHex": "0x000B",
+            "name": "motor_unit",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 12,
+            "idHex": "0x000C",
+            "name": "encoder_unit",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "position",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "velocity",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "duty",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 259,
+            "idHex": "0x0103",
+            "name": "velocity_target",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 260,
+            "idHex": "0x0104",
+            "name": "waiting_for_command",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 261,
+            "idHex": "0x0105",
+            "name": "params_pending",
+            "type": "bool",
+            "typeDisplay": "bool",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "True until the node is cyclic and the aux has acknowledged the latest parameters."
+          },
+          {
+            "id": 262,
+            "idHex": "0x0106",
+            "name": "state_age_us",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "us",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Age of the last state in this epoch. The maximum value denotes no current state."
+          },
+          {
+            "id": 272,
+            "idHex": "0x0110",
+            "name": "vel.error",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 273,
+            "idHex": "0x0111",
+            "name": "vel.p_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 274,
+            "idHex": "0x0112",
+            "name": "vel.i_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 275,
+            "idHex": "0x0113",
+            "name": "vel.d_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 276,
+            "idHex": "0x0114",
+            "name": "vel.integrator",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 288,
+            "idHex": "0x0120",
+            "name": "pos.error",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 289,
+            "idHex": "0x0121",
+            "name": "pos.p_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 290,
+            "idHex": "0x0122",
+            "name": "pos.i_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 291,
+            "idHex": "0x0123",
+            "name": "pos.d_term",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 292,
+            "idHex": "0x0124",
+            "name": "pos.integrator",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "inputs": [
+          {
+            "id": 512,
+            "idHex": "0x0200",
+            "name": "velocity_sp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad/s",
+            "range": "-1000 .. 1000",
+            "default": "",
+            "flags": [
+              "testgen"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 513,
+            "idHex": "0x0201",
+            "name": "position_sp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "rad",
+            "range": "",
+            "default": "",
+            "flags": [
+              "testgen"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 514,
+            "idHex": "0x0202",
+            "name": "duty_sp",
+            "type": "f32",
+            "typeDisplay": "f32",
+            "unit": "",
+            "range": "-1 .. 1",
+            "default": "",
+            "flags": [
+              "testgen"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          }
+        ],
+        "actions": [
+          {
+            "id": 768,
+            "idHex": "0x0300",
+            "name": "reset_integrators",
+            "runsIn": "loop",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [],
+            "resultsDisplay": "none",
+            "blob": "none",
+            "description": ""
+          },
+          {
+            "id": 769,
+            "idHex": "0x0301",
+            "name": "params_ready",
+            "runsIn": "loop",
+            "args": [],
+            "argsDisplay": "none",
+            "results": [
+              {
+                "name": "ready",
+                "type": "bool",
+                "unit": ""
+              }
+            ],
+            "resultsDisplay": "ready: bool",
+            "blob": "none",
+            "description": "Read readiness without changing the controller. True when the node is cyclic and the aux has acknowledged the latest parameters."
           }
         ],
         "retired": []
@@ -3640,19 +6154,20 @@
           {
             "id": 7,
             "idHex": "0x0007",
-            "name": "port",
+            "name": "unit",
             "type": "u8",
             "typeDisplay": "u8",
             "unit": "",
-            "range": "0 .. 1",
-            "default": "0",
+            "range": "",
+            "default": "0xFF (no unit)",
             "flags": [
               "reboot_required",
-              "persist"
+              "persist",
+              "hw_unit"
             ],
             "ref": null,
             "values": [],
-            "description": ""
+            "description": "The I2C unit serving sda_pin and scl_pin, numbered as the board's MCU table names it."
           },
           {
             "id": 64,
@@ -4770,6 +7285,805 @@
             "description": ""
           }
         ],
+        "retired": []
+      },
+      {
+        "type": "bus.spi",
+        "ns": "bus_spi",
+        "typeId": 64,
+        "typeIdHex": "0x40",
+        "loops": [
+          "realtime"
+        ],
+        "description": "SPI master for aux links. Each node claims one configured CS slot.",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "sclk",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "mosi",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "miso",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "cs0",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "cs1",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "cs2",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 7,
+            "idHex": "0x0007",
+            "name": "cs3",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 8,
+            "idHex": "0x0008",
+            "name": "boot0",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Optional shared BOOT0 output, held low."
+          },
+          {
+            "id": 9,
+            "idHex": "0x0009",
+            "name": "spi_mode",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "0 .. 3",
+            "default": "0",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 10,
+            "idHex": "0x000A",
+            "name": "clock_hz",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "Hz",
+            "range": "1000000 .. 60000000",
+            "default": "10000000",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 11,
+            "idHex": "0x000B",
+            "name": "unit",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The SPI unit serving sclk, mosi and miso, numbered as the board's MCU table names it."
+          }
+        ],
+        "signals": [],
+        "inputs": [],
+        "actions": [],
+        "retired": []
+      },
+      {
+        "type": "bus.i2c",
+        "ns": "bus_i2c",
+        "typeId": 65,
+        "typeIdHex": "0x41",
+        "loops": [
+          "non_realtime"
+        ],
+        "description": "I2C master for aux links. Each node claims one 7-bit address.",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "unit",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no unit)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "hw_unit"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The I2C unit serving sda and scl, numbered as the board's MCU table names it."
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "sda",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "scl",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "boot0",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Optional shared BOOT0 output, held low."
+          },
+          {
+            "id": 5,
+            "idHex": "0x0005",
+            "name": "clock_hz",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "Hz",
+            "range": "100000 .. 400000",
+            "default": "400000",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": ""
+          },
+          {
+            "id": 6,
+            "idHex": "0x0006",
+            "name": "timeout_ms",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "ms",
+            "range": "10 .. 20",
+            "default": "10",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Requested driver wait, rounded up to RTOS ticks with one added tick."
+          }
+        ],
+        "signals": [],
+        "inputs": [],
+        "actions": [],
+        "retired": []
+      },
+      {
+        "type": "bus.sim",
+        "ns": "bus_sim",
+        "typeId": 66,
+        "typeIdHex": "0x42",
+        "loops": [
+          "realtime",
+          "non_realtime"
+        ],
+        "description": "A simulated aux bus for native builds and vdev: it hosts a simulated aux (the aux common code on a built-in ESP32-S3-like board) for each link.aux that attaches. Only native builds register it; on a device adding one fails with NoFactory.",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "transport",
+            "type": "enum",
+            "typeDisplay": "enum (spi=1, i2c=2)",
+            "unit": "",
+            "range": "",
+            "default": "spi",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [
+              {
+                "name": "spi",
+                "value": 1
+              },
+              {
+                "name": "i2c",
+                "value": 2
+              }
+            ],
+            "description": "The framing the bus and its simulated aux use: SPI padding or I2C concatenation."
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "present_mask",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "0 .. 65535",
+            "default": "65535",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Bit n: the aux at the bus's n-th node id is present (SPI framing: node id n; I2C: address 0x08 + n). Clearing a bit makes that aux vanish; setting it brings back a freshly booted one."
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "loss_permille",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "permille",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "Drops this share of exchanges (deterministic, the same pattern every run)."
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "exchanges",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Bus transfers started."
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "dropped",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Transfers dropped by loss_permille."
+          }
+        ],
+        "inputs": [],
+        "actions": [],
+        "retired": []
+      },
+      {
+        "type": "link.aux",
+        "ns": "link_aux",
+        "typeId": 72,
+        "typeIdHex": "0x48",
+        "loops": [
+          "realtime",
+          "non_realtime"
+        ],
+        "description": "One auxiliary controller (aux) on a bus: runs the aux link session and its cyclic and mailbox exchanges (docs/protocol/aux-link.md). It runs in its bus's loop, and every aux instance wired to it runs there too.",
+        "params": [
+          {
+            "id": 1,
+            "idHex": "0x0001",
+            "name": "bus",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "ref:bus"
+            ],
+            "ref": "bus",
+            "values": [],
+            "description": "The bus the aux is on. Required."
+          },
+          {
+            "id": 2,
+            "idHex": "0x0002",
+            "name": "node_id",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "0 .. 127",
+            "default": "0",
+            "flags": [
+              "reboot_required",
+              "persist"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The aux's node id, unique on its bus: the CS slot on SPI, the 7-bit address on I2C (0x08..0x77), on bus.sim 0..15 with SPI framing or 0x08..0x17 with I2C. The bus refuses others."
+          },
+          {
+            "id": 3,
+            "idHex": "0x0003",
+            "name": "nrst",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "0xFF (no pin)",
+            "flags": [
+              "reboot_required",
+              "persist",
+              "gpio"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The aux's reset line, driven open-drain and held released. Optional."
+          },
+          {
+            "id": 4,
+            "idHex": "0x0004",
+            "name": "timeout_ms",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "ms",
+            "range": "0 .. 1000",
+            "default": "0",
+            "flags": [
+              "persist",
+              "locked_while_armed"
+            ],
+            "ref": null,
+            "values": [],
+            "description": "The aux watchdog timeout. 0 is automatic (from the loop period); an explicit value below the floor raises TimeoutTooShort. A change reaches the aux by a new CONFIGURE while disarmed."
+          }
+        ],
+        "signals": [
+          {
+            "id": 256,
+            "idHex": "0x0100",
+            "name": "state",
+            "type": "enum",
+            "typeDisplay": "enum (down=0, hello=1, configuring=2, cyclic=3, held_in_reset=4, updating=5)",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [
+              {
+                "name": "down",
+                "value": 0
+              },
+              {
+                "name": "hello",
+                "value": 1
+              },
+              {
+                "name": "configuring",
+                "value": 2
+              },
+              {
+                "name": "cyclic",
+                "value": 3
+              },
+              {
+                "name": "held_in_reset",
+                "value": 4
+              },
+              {
+                "name": "updating",
+                "value": 5
+              }
+            ],
+            "description": "The link state: down (no session), hello, configuring (CONFIGURE and START), cyclic (running), held in reset, updating."
+          },
+          {
+            "id": 257,
+            "idHex": "0x0101",
+            "name": "good_cycles",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Good cyclic replies since boot."
+          },
+          {
+            "id": 258,
+            "idHex": "0x0102",
+            "name": "lost_cycles",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Lost cyclic replies since boot: not finished, failed checks, or for another node."
+          },
+          {
+            "id": 259,
+            "idHex": "0x0103",
+            "name": "reply_age_us",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "us",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Time since the last good cyclic reply (saturates)."
+          },
+          {
+            "id": 260,
+            "idHex": "0x0104",
+            "name": "effective_timeout_ms",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "ms",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "The watchdog timeout the node sends at CONFIGURE: timeout_ms, or the automatic value."
+          },
+          {
+            "id": 261,
+            "idHex": "0x0105",
+            "name": "link_version",
+            "type": "u8",
+            "typeDisplay": "u8",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "The aux's link version from HELLO, 0 before HELLO."
+          },
+          {
+            "id": 262,
+            "idHex": "0x0106",
+            "name": "fw_version",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "The aux's firmware VERSION from HELLO as major << 16 | minor << 8 | patch (each field clamped to 255), 0 before HELLO."
+          },
+          {
+            "id": 263,
+            "idHex": "0x0107",
+            "name": "build_id",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "The aux's build id from HELLO."
+          },
+          {
+            "id": 264,
+            "idHex": "0x0108",
+            "name": "mcu",
+            "type": "enum",
+            "typeDisplay": "enum (unknown=0, esp32s3=1, stm32f411=2)",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [
+              {
+                "name": "unknown",
+                "value": 0
+              },
+              {
+                "name": "esp32s3",
+                "value": 1
+              },
+              {
+                "name": "stm32f411",
+                "value": 2
+              }
+            ],
+            "description": "The aux's MCU from HELLO."
+          },
+          {
+            "id": 265,
+            "idHex": "0x0109",
+            "name": "transport",
+            "type": "enum",
+            "typeDisplay": "enum (unknown=0, spi=1, i2c=2)",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [
+              {
+                "name": "unknown",
+                "value": 0
+              },
+              {
+                "name": "spi",
+                "value": 1
+              },
+              {
+                "name": "i2c",
+                "value": 2
+              }
+            ],
+            "description": "The transport the aux reports in HELLO."
+          },
+          {
+            "id": 266,
+            "idHex": "0x010A",
+            "name": "program",
+            "type": "enum",
+            "typeDisplay": "enum (app=0, bootloader=1, unknown=255)",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [
+              {
+                "name": "app",
+                "value": 0
+              },
+              {
+                "name": "bootloader",
+                "value": 1
+              },
+              {
+                "name": "unknown",
+                "value": 255
+              }
+            ],
+            "description": "What the aux runs, from HELLO."
+          },
+          {
+            "id": 267,
+            "idHex": "0x010B",
+            "name": "reset_count",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "Aux resets DriveLink saw: changes of the aux's session id."
+          },
+          {
+            "id": 268,
+            "idHex": "0x010C",
+            "name": "last_refusal",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "The last refusal from the aux: kind << 8 | reason. Kind 1 REJECTED (reason 1 malformed, 2 wrong state), 2 a CONFIGURE channel result (the first channel not Ok), 3 a START result, 4 UNSUPPORTED; 0 none."
+          },
+          {
+            "id": 269,
+            "idHex": "0x010D",
+            "name": "board_id",
+            "type": "u16",
+            "typeDisplay": "u16",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "The board ID from the last valid HELLO."
+          },
+          {
+            "id": 270,
+            "idHex": "0x010E",
+            "name": "hwcaps_hash",
+            "type": "u32",
+            "typeDisplay": "u32",
+            "unit": "",
+            "range": "",
+            "default": "",
+            "flags": [],
+            "ref": null,
+            "values": [],
+            "description": "The board table CRC-32 from the last valid HELLO."
+          }
+        ],
+        "inputs": [],
+        "actions": [],
         "retired": []
       },
       {

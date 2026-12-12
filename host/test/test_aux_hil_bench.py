@@ -41,9 +41,9 @@ class ConsoleTest(unittest.TestCase):
     def test_missing_or_small_stack_samples(self):
         with self.assertRaises(bench.Pending):
             bench.parse_console('aux link: cyc_good=50 max_service_us=66\n')
+        cli = Mock(return_value=[{'name': 'main', 'free_bytes': 1024}, {'name': 'core_loop_0', 'free_bytes': 1400}])
         with self.assertRaisesRegex(RuntimeError, 'below gate'):
-            bench.parse_main_stacks('Stack high-water: main 1024 bytes free\n'
-                                    'Stack high-water: core_loop_0 1400 bytes free', ['core_loop_0'])
+            bench.link_main_stacks(cli, ['core_loop_0'])
 
 
 class EvidenceTest(unittest.TestCase):
@@ -171,12 +171,11 @@ class RecoveryTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             cli = SeparateDomains()
-            original = {'5:0:5': 4096, bench.STACK_LOG_PERIOD: 30}
+            original = {'5:0:5': 4096}
             cli.values.update(original)
             path = Path(directory) / 'recovery.json'
             with bench.saved_layout(cli, path, {}, [], 'test-board', tuple(original), ('5:0:5',)):
                 cli('set', '5:0:5=3072')
-                cli('set', f'{bench.STACK_LOG_PERIOD}=1')
             self.assertEqual({ref: cli.values[ref] for ref in original}, original)
             self.assertFalse(path.exists())
 

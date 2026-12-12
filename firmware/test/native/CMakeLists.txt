@@ -9,8 +9,8 @@ cmake_minimum_required(VERSION 3.20)
 #   - time v1, diag and its slot table, the PID and the velocity estimator
 #   - the aux link node (mod_aux_link) and bus.sim (mod_bus), against the aux
 #     firmware's common code (aux_controller/common) and its test support
-# Non-core sources may include two IDF headers; shim/ provides them
-# (sdkconfig.h, esp_log.h). The core includes neither.
+# Non-core sources may include the sdkconfig shim (shim/sdkconfig.h). The core
+# includes neither IDF headers nor shims.
 #
 #   cmake -S firmware/test/native -B firmware/test/native/build -G Ninja
 #   cmake --build firmware/test/native/build

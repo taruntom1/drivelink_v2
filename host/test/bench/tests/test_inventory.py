@@ -24,11 +24,11 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(inv.name, 'desk-1')
         self.assertEqual(inv.main.device_id, '02444c010203')
         self.assertEqual(inv.main.protocol.usb_serial, '5A7B000001')
-        self.assertEqual(inv.main.console.role, 'main-console')
+        self.assertEqual(inv.aux.console.role, 'aux-console')
         self.assertEqual(inv.aux.images, ('aux-spi', 'aux-i2c'))
         self.assertEqual(inv.harness.revision, 'v1')
         self.assertEqual(inv.pin_for('pwm'), 39)
-        self.assertEqual(inv.missing_tags(('bare', 'console', 'fixture')), ['fixture'])
+        self.assertEqual(inv.missing_tags(('bare', 'aux-pair', 'fixture')), ['fixture'])
         self.assertEqual(inv.missing_drive_roles(('pwm', 'dir', 'enc_a')), ['enc_a'])
         self.assertFalse(inv.is_powered())
         self.assertEqual(len(inv.sha256), 64)
@@ -51,7 +51,7 @@ class InventoryTest(unittest.TestCase):
         cases = (
             ('bad device_id', base.replace('device_id = "02444c010203"', 'device_id = "bad"')),
             ('non-bool driver_supply', base.replace('driver_supply = false', 'driver_supply = "false"')),
-            ('unknown tag', base.replace('tags = ["bare", "console", "aux-pair"]', 'tags = ["bare", "laser"]')),
+            ('unknown tag', base.replace('tags = ["bare", "aux-pair"]', 'tags = ["bare", "laser"]')),
             ('duplicate role pin', base.replace('servo = 41', 'servo = 39')),
             ('missing protocol source', base.replace('{ usb_serial = "5A7B000001", role = "main" }', '{ role = "main" }')),
             ('invalid gpio', base.replace('pwm = 39', 'pwm = 99')),

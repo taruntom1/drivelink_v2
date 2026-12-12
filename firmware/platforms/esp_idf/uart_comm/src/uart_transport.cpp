@@ -3,7 +3,6 @@
 #include <algorithm>
 
 #include "driver/uart.h"
-#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 
@@ -11,7 +10,6 @@ namespace uart_comm {
 namespace {
 
 namespace link = drivelink::link;
-const char* const TAG = "uart_comm";
 
 class UartTransport final : public link::ByteTransport {
 public:
@@ -26,8 +24,6 @@ public:
     bool open(const UartCommConfig& config)
     {
         if (config.tx_pin < 0 || config.rx_pin < 0 || config.baud_rate <= 0) {
-            ESP_LOGE(TAG, "No pins or rate for UART port %d (tx=%d rx=%d baud=%d)",
-                     m_port, config.tx_pin, config.rx_pin, config.baud_rate);
             return false;
         }
         uart_config_t settings{};
@@ -40,25 +36,18 @@ public:
 
         auto result = uart_param_config(m_port, &settings);
         if (result != ESP_OK) {
-            ESP_LOGE(TAG, "Failed to configure UART port %d: %s", m_port, esp_err_to_name(result));
             return false;
         }
         result = uart_set_pin(m_port, config.tx_pin, config.rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
         if (result != ESP_OK) {
-            ESP_LOGE(TAG, "Failed to set UART pins tx=%d rx=%d: %s", config.tx_pin, config.rx_pin,
-                     esp_err_to_name(result));
             return false;
         }
         result = uart_driver_install(m_port, CONFIG_UART_COMM_RX_BUF_SIZE, CONFIG_UART_COMM_TX_BUF_SIZE,
                                      CONFIG_UART_COMM_EVENT_QUEUE_SIZE, &m_events, 0);
         if (result != ESP_OK) {
-            ESP_LOGE(TAG, "Failed to install UART driver on port %d: %s", m_port, esp_err_to_name(result));
             return false;
         }
-        result = uart_set_rx_timeout(m_port, CONFIG_UART_COMM_RX_TIMEOUT_SYMBOLS);
-        if (result != ESP_OK) {
-            ESP_LOGW(TAG, "Failed to set RX timeout on port %d: %s", m_port, esp_err_to_name(result));
-        }
+        (void)uart_set_rx_timeout(m_port, CONFIG_UART_COMM_RX_TIMEOUT_SYMBOLS);
         return true;
     }
 
@@ -71,16 +60,10 @@ public:
         // Even after driver errors, buffered bytes may contain a valid frame.
         switch (event.type) {
         case UART_FIFO_OVF:
-            ESP_LOGW("uart_parser", "UART FIFO overflow on port %d", m_port);
-            return link::ReceiveEvent::Overflow;
         case UART_BUFFER_FULL:
-            ESP_LOGW("uart_parser", "UART ring buffer full on port %d", m_port);
             return link::ReceiveEvent::Overflow;
         case UART_FRAME_ERR:
-            ESP_LOGW("uart_parser", "UART frame error on port %d", m_port);
-            return link::ReceiveEvent::LineError;
         case UART_PARITY_ERR:
-            ESP_LOGW("uart_parser", "UART parity error on port %d", m_port);
             return link::ReceiveEvent::LineError;
         default:
             return link::ReceiveEvent::Wake;
@@ -133,8 +116,6 @@ std::unique_ptr<drivelink::link::Link> openLink(const UartCommConfig& config)
     if (!result->isValid()) {
         return nullptr;
     }
-    ESP_LOGI(TAG, "Initialized on UART%d tx=%d rx=%d baud=%d",
-             config.port_num, config.tx_pin, config.rx_pin, config.baud_rate);
     return result;
 }
 

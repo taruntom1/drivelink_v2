@@ -2,7 +2,6 @@
 """Everyday development commands, with each toolchain set up as validate.py does.
 
   fw build|menuconfig|size|fullclean   idf.py on firmware/targets/esp32s3/ (normal build)
-  fw monitor [--port COM4]             the console; Ctrl+] ends it
   host configure|build [TARGET...]     this OS's debug preset of host/superbuild
   host test [REGEX]                    build, then every test or those matching
   vdev [--reset]                       the virtual device on tcp://127.0.0.1:8765
@@ -76,9 +75,6 @@ def run_all(steps):
 # --- Firmware ---------------------------------------------------------------
 
 def idf_command(args):
-    if args.action == 'monitor':
-        # --no-reset: opening the console does not reset the board on purpose.
-        return ['-p', args.port, 'monitor', '--no-reset']
     return IDF_ACTIONS[args.action]
 
 
@@ -229,8 +225,7 @@ def arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
     command = sub.add_parser('fw')
-    command.add_argument('action', choices=[*IDF_ACTIONS, 'monitor'])
-    command.add_argument('--port', default='COM4' if WINDOWS else '/dev/ttyACM0', help='the console port')
+    command.add_argument('action', choices=[*IDF_ACTIONS])
     command.set_defaults(handler=firmware)
     command = sub.add_parser('host')
     command.add_argument('action', choices=['configure', 'build', 'test'])

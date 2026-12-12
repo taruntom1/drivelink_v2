@@ -41,7 +41,7 @@ native::PeriodicStartObserver s_periodic_start_observer = nullptr;
 std::atomic<size_t> s_capture_capacity{4U * 1024U * 1024U};
 std::atomic<bool> s_capture_fail_next{false};
 std::atomic<size_t> s_free_internal{SIZE_MAX};
-std::array<std::atomic<uint32_t>, 3> s_diag_timing{};
+std::array<std::atomic<uint32_t>, 2> s_diag_timing{};
 
 } // namespace
 
