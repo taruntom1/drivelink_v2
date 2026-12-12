@@ -1,6 +1,6 @@
 # M4c — App descriptor, OTA identity and structured diagnostics
 
-Next: M4c is complete. [Draft PR #236](https://github.com/drivelinkorg/drivelink_v2/pull/236) is open for review into `multi_controller-v13`.
+Next: M4c is complete. [PR #236](https://github.com/drivelinkorg/drivelink_v2/pull/236) merged into `multi_controller-v13`.
 
 - [x] Define the little-endian app descriptor, stamp the ELF hash into S3 images, and verify the normal flash and package paths. Test malformed and duplicate descriptors.
 - [x] Use the descriptor for SDK preflight and firmware staging validation. Accept capability table updates for the same MCU and board, and verify the uploaded descriptor's identity before confirming. Add the portable OTA error category and preserve offset reconciliation, rollback and explicit confirmation.

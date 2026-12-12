@@ -1,0 +1,50 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "stm32_boot/app_vector.hpp"
+#include "stm32_boot/handoff.hpp"
+
+namespace target_stm32h723::mem {
+
+// Generated from firmware/targets/stm32h723/memory_map.json; do not edit by hand.
+inline constexpr uint32_t kLoaderFlashOrigin = @MM_FLASH_LOADER_ORIGIN@u;
+inline constexpr uint32_t kLoaderFlashSize   = @MM_FLASH_LOADER_SIZE@u;
+inline constexpr uint32_t kAppFlashOrigin    = @MM_FLASH_APP_ORIGIN@u;
+inline constexpr uint32_t kAppFlashSize      = @MM_FLASH_APP_SIZE@u;
+inline constexpr uint32_t kAppFlashEnd       = kAppFlashOrigin + kAppFlashSize;
+
+inline constexpr uint32_t kItcmOrigin        = @MM_RAM_ITCM_ORIGIN@u;
+inline constexpr uint32_t kItcmSize          = @MM_RAM_ITCM_SIZE@u;
+inline constexpr uint32_t kDtcmOrigin        = @MM_RAM_DTCM_ORIGIN@u;
+inline constexpr uint32_t kDtcmSize          = @MM_RAM_DTCM_SIZE@u;
+inline constexpr uint32_t kAxisramOrigin     = @MM_RAM_AXISRAM_ORIGIN@u;
+inline constexpr uint32_t kAxisramSize       = @MM_RAM_AXISRAM_SIZE@u;
+inline constexpr uint32_t kD2DmaOrigin       = @MM_RAM_D2_DMA_ORIGIN@u;
+inline constexpr uint32_t kD2DmaSize         = @MM_RAM_D2_DMA_SIZE@u;
+inline constexpr uint32_t kSram4RetOrigin    = @MM_RAM_SRAM4_RET_ORIGIN@u;
+inline constexpr uint32_t kSram4RetSize      = @MM_RAM_SRAM4_RET_SIZE@u;
+inline constexpr uint32_t kSram4BdmaOrigin   = @MM_RAM_SRAM4_BDMA_ORIGIN@u;
+inline constexpr uint32_t kSram4BdmaSize     = @MM_RAM_SRAM4_BDMA_SIZE@u;
+
+inline constexpr uint32_t kHandoffAddress    = kSram4RetOrigin + @MM_HANDOFF_OFFSET@u;
+inline constexpr uint32_t kEccFlushAddress   = kSram4RetOrigin + @MM_ECC_FLUSH_OFFSET@u;
+
+static_assert((@MM_HANDOFF_OFFSET@u + sizeof(stm32_boot::HandoffBlock)) <= @MM_ECC_FLUSH_OFFSET@u);
+static_assert((@MM_ECC_FLUSH_OFFSET@u + sizeof(uint32_t)) <= kSram4RetSize);
+
+inline constexpr stm32_boot::MemoryRange kAppRamRanges[] = {
+    {kDtcmOrigin, kDtcmOrigin + kDtcmSize},
+    {kAxisramOrigin, kAxisramOrigin + kAxisramSize},
+};
+
+inline volatile stm32_boot::HandoffBlock* handoffBlock() {
+    return reinterpret_cast<volatile stm32_boot::HandoffBlock*>(kHandoffAddress);
+}
+
+inline volatile uint32_t* eccFlushWord() {
+    return reinterpret_cast<volatile uint32_t*>(kEccFlushAddress);
+}
+
+}  // namespace target_stm32h723::mem
