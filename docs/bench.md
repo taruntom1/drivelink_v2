@@ -456,10 +456,34 @@ target ([target README](../firmware/targets/stm32h723/README.md)):
 - **Power-cycle, fault & DFU persistence:**
   - USB unplug/replug confirms `HealthyHeartbeat` with no false crash code after
     POR (`SRAM4` ECC guard).
-  - Short K1 press (`50..1500 ms`) executes `UDF #0` -> 7-blink
+  - With an M6 app, short K1 press (`50..1500 ms`) executes `UDF #0` -> 7-blink
     `CrashUsageFault` shown for that boot and cleared on next `NRST`.
   - Long K1 hold (`>= 2 s`) enters ROM DFU and stays enumerated past the ~4 s
     `IWDG1` timeout (confirm `--read-option-bytes` succeeds after >= 5 s).
   - Leave the board running `HealthyHeartbeat` and log runs in
     [plans/hardware-log.md](../plans/hardware-log.md) and
     [plans/hardware-checklist.md](../plans/hardware-checklist.md).
+
+
+### M7a CDC and startup recovery
+
+Use the unloaded H723 bench and its existing approval and lock procedure.
+Flash both M7a images first. Confirm the normal firmware starts, and verify
+the Windows COM port's VID/PID, board product string and full 24-digit
+UID. Run `python firmware/test/uart_comm/smoke_h723_cdc.py --port COMn --uid
+<expected-uid>` under the H723 lock. Record all 100 pings and the RTT baseline.
+Repeat after a host-side bus reset. On the scope or OS capture, verify that
+a partial request and any pending reply at reset do not carry across it.
+DTR remains clear during the smoke test.
+
+Each injection lives in a separate CMake build directory. From ROM DFU,
+use `python tools/bench_fw.py h723 --app-only --erase --startup-test fault`
+and then repeat with `--startup-test hang`. Fault expects seven blinks
+(UsageFault). Hang expects eight (watchdog). Both must stop retrying after
+three attempts and hold. Confirm NRST starts another set of attempts and
+long K1 enters DFU from the hold. Use BOOT0 plus NRST to recover if needed.
+Finish by flashing `--app-only --erase` with the normal build, checking cold
+boot, then startup on USB power without a host and the CDC smoke after
+reconnecting. Record stack marks from the debug build's `runtime_stats`
+using SWD if available, or defer the measurement to M7c's structured reads.
+Record actual results in the hardware log.

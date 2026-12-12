@@ -59,7 +59,9 @@ struct alignas(4) HandoffBlock {
     uint32_t flags;
 
     // Reserved for M7/M9 additions (boot count, starved-task name, etc.).
-    uint32_t reserved[46];
+    uint32_t early_pending;
+    uint32_t early_failures;
+    uint32_t reserved[44];
 };
 
 static_assert(sizeof(HandoffBlock) == 256u);
@@ -67,9 +69,10 @@ static_assert((sizeof(HandoffBlock) % 4u) == 0u);
 static_assert(offsetof(HandoffBlock, dfu_request) == 16u);
 static_assert(offsetof(HandoffBlock, reset_flags) == 20u);
 static_assert(offsetof(HandoffBlock, crash_valid) == 24u);
-static_assert(offsetof(HandoffBlock, reserved) == 72u);
+static_assert(offsetof(HandoffBlock, early_pending) == 72u);
 
-inline constexpr uint32_t kHandoffV1Size = static_cast<uint32_t>(offsetof(HandoffBlock, reserved));
+inline constexpr uint32_t kHandoffV1Size = static_cast<uint32_t>(offsetof(HandoffBlock, early_pending));
+inline constexpr uint32_t kHandoffStartupSize = static_cast<uint32_t>(offsetof(HandoffBlock, reserved));
 inline constexpr uint32_t kHandoffMaxSize = static_cast<uint32_t>(sizeof(HandoffBlock));
 
 uint32_t computeHandoffCrc32(const HandoffBlock& block, uint32_t size_bytes);
@@ -94,6 +97,11 @@ bool decodeHandoff(const HandoffBlock& raw, HandoffBlock& out);
 bool isDfuRequested(const HandoffBlock& block);
 void setDfuRequest(HandoffBlock& block);
 void clearDfuRequest(HandoffBlock& block);
+
+inline constexpr uint32_t kEarlyFailureLimit = 3;
+bool countStartupFailure(HandoffBlock& block, bool crash_reset);
+void markStartupPending(HandoffBlock& block);
+void markStartupHealthy(HandoffBlock& block);
 
 void setResetFlags(HandoffBlock& block, uint32_t reset_flags);
 

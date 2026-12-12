@@ -65,6 +65,9 @@ public:
     /// @return false if the window was empty
     bool dropStale();
 
+    /// Forget the previous transport session without reallocating the window.
+    void clear() { m_head = m_len = m_pending = 0; }
+
     /// Bytes in the window that have not been consumed.
     size_t buffered() const { return m_len - m_head - m_pending; }
 

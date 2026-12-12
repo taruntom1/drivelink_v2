@@ -1,0 +1,14 @@
+#pragma once
+
+#define CFG_TUSB_MCU OPT_MCU_STM32H7
+#define CFG_TUSB_OS OPT_OS_FREERTOS
+#define CFG_TUD_ENABLED 1
+#define CFG_TUD_MAX_SPEED OPT_MODE_FULL_SPEED
+#define CFG_TUD_DWC2_DMA_ENABLE 0
+#define CFG_TUD_CDC 1
+#define CFG_TUD_CDC_RX_BUFSIZE 2048
+#define CFG_TUD_CDC_TX_BUFSIZE 2048
+#define CFG_TUD_CDC_TX_OVERWRITABLE_IF_NOT_CONNECTED 0
+#define CFG_TUD_TASK_QUEUE_SZ 32
+#define CFG_TUD_MEM_SECTION __attribute__((section(".dma_bss")))
+#define CFG_TUD_MEM_ALIGN __attribute__((aligned(32)))

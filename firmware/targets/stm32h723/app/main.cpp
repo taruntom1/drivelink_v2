@@ -1,3 +1,4 @@
+#include <atomic>
 #include <cstdint>
 
 #include "FreeRTOS.h"
@@ -8,6 +9,12 @@
 #include "stm32h7xx_ll_iwdg.h"
 
 #include "board_io.hpp"
+#include "core_os/memory.hpp"
+#include "drivelink/link.hpp"
+#include "drivelink/protocol/framing.hpp"
+#include "stm32_core_os/clock.hpp"
+#include "stoppable_task.hpp"
+#include "usb_cdc.hpp"
 #include "clocks.hpp"
 #include "drivelink/hwcaps/registry.hpp"
 #include "mpu_config.hpp"
@@ -43,7 +50,6 @@ constexpr uint32_t kTickPeriodMs = 1000u / configTICK_RATE_HZ;  // 10 ms at 100 
 constexpr uint32_t kShortPressMinMs = 50u;
 constexpr uint32_t kShortPressMaxMs = 1500u;
 constexpr uint32_t kDfuHoldMs = 2000u;
-constexpr uint32_t kIwdgReloadCount = 4000u;  // ~4 s at 32 kHz LSI / 32.
 
 stm32_boot::LedCode g_boot_led_code = stm32_boot::LedCode::HealthyHeartbeat;
 volatile uint32_t g_clock_fail_ticks_ms = 0u;
@@ -64,7 +70,7 @@ volatile uint32_t g_clock_fail_ticks_ms = 0u;
     }
 }
 
-stm32_boot::LedCode latchAndConsumeBootCode() noexcept {
+stm32_boot::LedCode bootLedCode() noexcept {
     stm32_boot::HandoffBlock raw{};
     stm32_boot::copyHandoffFromVolatile(*target_stm32h723::mem::handoffBlock(), raw);
     stm32_boot::HandoffBlock block{};
@@ -80,29 +86,14 @@ stm32_boot::LedCode latchAndConsumeBootCode() noexcept {
     stm32_boot::CrashInfo crash{};
     if (stm32_boot::readCrash(block, crash)) {
         code = stm32_boot::ledCodeForCrash(crash.reason);
-        // Crash code is shown for this boot only; consume immediately so NRST clears it.
-        stm32_boot::clearCrash(block);
-        stm32_cm7::writeHandoffBlock(*target_stm32h723::mem::handoffBlock(),
-                                     block,
-                                     target_stm32h723::mem::eccFlushWord());
+        // Retain the fault for diagnostics. A manual reset returns to the heartbeat.
+        if ((block.reset_flags & (RCC_RSR_SFTRSTF | RCC_RSR_IWDG1RSTF)) == 0u) {
+            return stm32_boot::LedCode::HealthyHeartbeat;
+        }
     } else if ((block.reset_flags & RCC_RSR_IWDG1RSTF) != 0u) {
         code = stm32_boot::LedCode::CrashWatchdog;
     }
     return code;
-}
-
-bool startSoftwareIwdg() noexcept {
-    LL_IWDG_Enable(IWDG1);
-    LL_IWDG_EnableWriteAccess(IWDG1);
-    LL_IWDG_SetPrescaler(IWDG1, LL_IWDG_PRESCALER_32);
-    LL_IWDG_SetReloadCounter(IWDG1, kIwdgReloadCount);
-    for (uint32_t i = 0u; i < 1'000'000u; ++i) {
-        if (LL_IWDG_IsReady(IWDG1) != 0u) {
-            LL_IWDG_ReloadCounter(IWDG1);
-            return true;
-        }
-    }
-    return false;
 }
 
 bool isPeripheralResetClean() noexcept {
@@ -158,13 +149,67 @@ bool isPeripheralResetClean() noexcept {
     }
 }
 
-void appTask(void* /*arg*/) {
+void markHealthy() {
+    stm32_boot::HandoffBlock raw{};
+    stm32_boot::HandoffBlock block{};
+    stm32_boot::copyHandoffFromVolatile(*target_stm32h723::mem::handoffBlock(), raw);
+    if (stm32_boot::decodeHandoff(raw, block)) {
+        stm32_boot::markStartupHealthy(block);
+        stm32_cm7::writeHandoffBlock(*target_stm32h723::mem::handoffBlock(),
+                                      block, target_stm32h723::mem::eccFlushWord());
+    }
+}
+
+// M7c will expose these through the structured diagnostics service.
+struct RuntimeStats {
+    uint32_t main_stack;
+    uint32_t idle_stack;
+    uint32_t usb_stack;
+    uint32_t rx_stack;
+    uint32_t tx_stack;
+    size_t free_heap;
+};
+volatile RuntimeStats runtime_stats{};
+std::atomic<uint32_t> bad_time_requests{0};
+std::atomic<uint32_t> dropped_time_replies{0};
+
+rtos_util::StoppableTask* main_task = nullptr;
+
+void appTask() {
+    namespace link = drivelink::link;
+    auto usb = target_stm32h723::startUsbCdc();
+    constexpr link::Config config{
+        drivelink::protocol::kMaxPayload, 8, 2,
+        {"link_rx", 3072, tskIDLE_PRIORITY + 2},
+        {"link_tx", 3072, tskIDLE_PRIORITY + 2},
+    };
+    // The setup task owns these for the lifetime of the firmware. Allocate
+    // once so the RX/TX workspaces and registrations survive in AXI SRAM.
+    link::Link cdc(std::move(usb), config);
+    link::CallbackRegistration time;
+    if (link::registerTimeResponder(cdc, time, [](link::TimeReplyError error) {
+            auto& counter = error == link::TimeReplyError::BadRequest ? bad_time_requests : dropped_time_replies;
+            counter.fetch_add(1, std::memory_order_relaxed);
+        }) != link::Result::Ok) {
+        __asm volatile("udf #0");
+    }
+    markHealthy();
+
     TickType_t last_wake = xTaskGetTickCount();
     uint32_t elapsed_ms = 0u;
     bool prev_pressed = false;
     uint32_t press_start_ms = 0u;
 
-    for (;;) {
+    while (!main_task->stopRequested()) {
+        if (elapsed_ms % 1000 == 0) {
+            const auto link_stack = cdc.stackHighWater();
+            runtime_stats.main_stack = uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t);
+            runtime_stats.idle_stack = uxTaskGetStackHighWaterMark(xTaskGetIdleTaskHandle()) * sizeof(StackType_t);
+            runtime_stats.usb_stack = target_stm32h723::usbStackFreeBytes();
+            runtime_stats.rx_stack = link_stack.rx_free;
+            runtime_stats.tx_stack = link_stack.tx_free;
+            runtime_stats.free_heap = core_os::freeInternalBytes();
+        }
         LL_IWDG_ReloadCounter(IWDG1);
 
         const bool pressed = target_stm32h723::keyPressed();
@@ -180,12 +225,6 @@ void appTask(void* /*arg*/) {
             }
             if (held_ms >= kShortPressMaxMs) {
                 display_code = stm32_boot::LedCode::DfuArming;
-            }
-        } else if (prev_pressed) {
-            const uint32_t held_ms = elapsed_ms - press_start_ms;
-            if ((held_ms >= kShortPressMinMs) && (held_ms < kShortPressMaxMs)) {
-                // Deliberate UsageFault for K1 short-press bench verification (7-blink code).
-                __asm volatile("udf #0");
             }
         }
         prev_pressed = pressed;
@@ -212,19 +251,25 @@ int main() {
         __asm volatile("udf #0");
     }
 
+#if defined(DRIVELINK_H723_BENCH_FAULT)
+    __asm volatile("udf #0");
+#elif defined(DRIVELINK_H723_BENCH_HANG)
+    for (;;) {
+        __NOP();
+    }
+#endif
     if (!target_stm32h723::initClocks()) {
         clockFailureLoop();
     }
 
-    g_boot_led_code = latchAndConsumeBootCode();
-
-    if (!startSoftwareIwdg()) {
+    g_boot_led_code = bootLedCode();
+    if (!stm32_core_os::startClock(target_stm32h723::queryClockRates().pclk1_hz * 2)) {
         __asm volatile("udf #0");
     }
 
-    const BaseType_t created =
-        xTaskCreate(&appTask, "h723_main", 512u, nullptr, tskIDLE_PRIORITY + 1u, nullptr);
-    if (created != pdPASS) {
+    rtos_util::StoppableTask task;
+    main_task = &task;
+    if (task.start("h723_main", 3072, tskIDLE_PRIORITY + 1, appTask) != 0) {
         __asm volatile("udf #0");
     }
 

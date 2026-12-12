@@ -68,18 +68,43 @@ public:
         return event;
     }
 
-    size_t read(std::span<uint8_t> out) override
+    link::Connection connection() const override { return m_connection.load(); }
+
+    void reconnect()
     {
         std::lock_guard lock(m_mutex);
+        ++m_connection;
+        m_input.clear();
+        m_events.push_back(link::ReceiveEvent::Wake);
+        m_changed.notify_all();
+    }
+
+    bool waitForInputDrain()
+    {
+        std::unique_lock lock(m_mutex);
+        return m_changed.wait_for(lock, 1s, [this] { return m_input.empty(); });
+    }
+
+    size_t read(std::span<uint8_t> out) override { return readFor(connection(), out); }
+
+    size_t readFor(link::Connection token, std::span<uint8_t> out) override
+    {
+        std::lock_guard lock(m_mutex);
+        if (token != connection()) {
+            return 0;
+        }
         const auto count = std::min(out.size(), m_input.size());
         for (size_t i = 0; i < count; ++i) {
             out[i] = m_input.front();
             m_input.pop_front();
         }
+        m_changed.notify_all();
         return count;
     }
 
-    bool write(std::span<const uint8_t> bytes) override
+    bool write(std::span<const uint8_t> bytes) override { return writeFor(connection(), bytes); }
+
+    bool writeFor(link::Connection token, std::span<const uint8_t> bytes) override
     {
         const auto handoff = static_cast<uint64_t>(core_os::nowUs());
         std::unique_lock lock(m_mutex);
@@ -88,6 +113,7 @@ public:
         if (!m_changed.wait_for(lock, 2s, [this] { return !m_hold_writes; })) {
             return false;
         }
+        if (token != connection()) { return false; }
         m_writes.push_back({{bytes.begin(), bytes.end()}, handoff});
         m_changed.notify_all();
         return true;
@@ -124,6 +150,7 @@ public:
 
 private:
     bool* m_destroyed;
+    std::atomic<link::Connection> m_connection{0};
     std::mutex m_mutex;
     std::condition_variable m_changed;
     std::deque<uint8_t> m_input;
@@ -262,4 +289,68 @@ TEST_CASE("Firmware link releases its transport if TX worker startup fails")
     link::Link comm(std::make_unique<FakeTransport>(&destroyed), config);
     CHECK_FALSE(comm.isValid());
     CHECK(destroyed);
+}
+
+TEST_CASE("Firmware link rejects old partial frames, replies and streams after reconnect")
+{
+    Rig rig;
+    REQUIRE(rig.comm.isValid());
+    const std::array<uint8_t, 1> old_payload{9};
+    const auto incoming = encode(kCommand, old_payload);
+    const auto stream = protocol::kStreamMin;
+    REQUIRE(rig.comm.openStream(stream, 1) == link::Result::Ok);
+    rig.io.holdWrites(true);
+    REQUIRE(rig.comm.sendCommand(kResponse, old_payload.data(), 1) == link::Result::Ok);
+    REQUIRE(rig.io.waitForWrite());
+    REQUIRE(rig.comm.sendCommand(kResponse, old_payload.data(), 1) == link::Result::Ok);
+    REQUIRE(rig.comm.sendData(stream, old_payload.data(), 1) == link::Result::Ok);
+
+    const auto old_connection = rig.io.connection();
+    // A complete frame confirms RX has consumed data from this connection.
+    rig.io.feed(incoming);
+    link::FrameBuffer<kPayloadLimit> rx{};
+    REQUIRE(rig.comm.receive(rx, 1000) == link::Result::Ok);
+    rig.io.feed(std::span(incoming).first(incoming.size() - 1));
+    REQUIRE(rig.io.waitForInputDrain());
+    rig.io.reconnect();
+    rig.io.feed(std::span(incoming).last(1));
+    const std::array<uint8_t, 1> new_payload{12};
+    rig.io.feed(encode(kCommand, new_payload));
+    REQUIRE(rig.comm.receive(rx, 1000) == link::Result::Ok);
+    CHECK(rx.header.connection != old_connection);
+    CHECK(rx.payload[0] == new_payload[0]);
+    CHECK(rig.comm.sendCommand(kResponse, old_payload.data(), 1, false, old_connection) == link::Result::Io);
+
+    rig.io.holdWrites(false);
+    REQUIRE(rig.comm.waitTxIdle(1000) == link::Result::Ok);
+    REQUIRE(rig.comm.sendCommand(kResponse, new_payload.data(), 1) == link::Result::Ok);
+    const auto writes = rig.io.writes(1);
+    REQUIRE(writes.size() == 1);
+    CHECK(writes[0].bytes == encode(kResponse, new_payload));
+}
+
+TEST_CASE("Firmware time responder keeps the production codec and malformed-request behavior")
+{
+    Rig rig;
+    link::CallbackRegistration registration;
+    REQUIRE(link::registerTimeResponder(rig.comm, registration, nullptr) == link::Result::Ok);
+    const std::array<uint8_t, 2> malformed{1, 0};
+    const std::array<uint8_t, 3> request{1, 0x32, 0x71};
+    rig.io.feed(encode(protocol::defs::msg::kTimeRequest, malformed));
+    rig.io.feed(encode(protocol::defs::msg::kTimeRequest, request));
+    const auto writes = rig.io.writes(1);
+    REQUIRE(writes.size() == 1);
+    protocol::Scanner scanner(kPayloadLimit);
+    size_t space = 0;
+    auto* dest = scanner.writable(space);
+    REQUIRE(space >= writes[0].bytes.size());
+    std::copy(writes[0].bytes.begin(), writes[0].bytes.end(), dest);
+    scanner.commit(writes[0].bytes.size());
+    protocol::Scanner::Frame frame;
+    REQUIRE(scanner.next(frame));
+    CHECK(frame.msg_type == protocol::defs::msg::kTimeResponse);
+    protocol::time_wire::Response reply;
+    REQUIRE(protocol::time_wire::decodeResponse(frame.payload, frame.len, reply));
+    CHECK(reply.id == 0x7132);
+    CHECK(reply.rx_us <= reply.tx_us);
 }

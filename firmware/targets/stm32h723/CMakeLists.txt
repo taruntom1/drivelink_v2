@@ -169,6 +169,62 @@ target_include_directories(stm32h723_freertos SYSTEM PUBLIC
 )
 target_link_libraries(stm32h723_freertos PUBLIC drivelink_stm32_cmsis)
 
+set(DRIVELINK_H723_BENCH_STARTUP "off" CACHE STRING "Inject an early fault or hang in the bare-board app")
+set_property(CACHE DRIVELINK_H723_BENCH_STARTUP PROPERTY STRINGS off fault hang)
+if(NOT DRIVELINK_H723_BENCH_STARTUP MATCHES "^(off|fault|hang)$")
+    message(FATAL_ERROR "DRIVELINK_H723_BENCH_STARTUP must be off, fault or hang")
+endif()
+option(DRIVELINK_H723_RELEASE_ARTIFACT "Build for distribution" OFF)
+if(DRIVELINK_H723_RELEASE_ARTIFACT)
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/config/usb_identity.h" _usb_vid
+         REGEX "^#define DRIVELINK_H723_USB_VID 0x[0-9a-fA-F]+$")
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/config/usb_identity.h" _usb_pid
+         REGEX "^#define DRIVELINK_H723_USB_PID 0x[0-9a-fA-F]+$")
+    string(REGEX REPLACE "^.+ " "" _usb_vid "${_usb_vid}")
+    string(REGEX REPLACE "^.+ " "" _usb_pid "${_usb_pid}")
+    math(EXPR _usb_vid "${_usb_vid}")
+    math(EXPR _usb_pid "${_usb_pid}")
+    if((_usb_vid EQUAL 4617 AND _usb_pid GREATER_EQUAL 1 AND _usb_pid LESS_EQUAL 16)
+       OR NOT DRIVELINK_H723_BENCH_STARTUP STREQUAL "off")
+        message(FATAL_ERROR "H723 production packaging requires an assigned USB PID and a normal app")
+    endif()
+endif()
+
+set(_components "${DRIVELINK_ROOT}/firmware/components")
+set(_stm32_core_os "${DRIVELINK_ROOT}/firmware/platforms/stm32/core_os")
+set(_freertos_os "${_components}/core_os/backend/freertos")
+add_subdirectory("${DRIVELINK_ROOT}/protocol" "${CMAKE_CURRENT_BINARY_DIR}/protocol" EXCLUDE_FROM_ALL)
+set_target_properties(drivelink_protocol PROPERTIES POSITION_INDEPENDENT_CODE OFF)
+add_library(drivelink_rtos_util STATIC
+    "${_freertos_os}/src/rtos_sync.cpp"
+    "${_freertos_os}/src/stoppable_task.cpp"
+    "${_stm32_core_os}/src/clock.cpp"
+    "${_stm32_core_os}/src/task_platform.cpp"
+)
+target_compile_features(drivelink_rtos_util PUBLIC cxx_std_20)
+target_compile_options(drivelink_rtos_util PRIVATE -Wall -Wextra -Werror)
+target_include_directories(drivelink_rtos_util PUBLIC
+    "${_components}/rtos_util/include"
+    "${_freertos_os}/include"
+    "${_stm32_core_os}/include"
+    "${_components}/core_os/include"
+)
+target_link_libraries(drivelink_rtos_util PUBLIC stm32h723_freertos PRIVATE drivelink_stm32_boot)
+add_subdirectory("${_components}/link" "${CMAKE_CURRENT_BINARY_DIR}/link")
+target_compile_options(drivelink_link PRIVATE -Wall -Wextra -Werror)
+
+set(_tinyusb "${DRIVELINK_ROOT}/vendor/tinyusb/src")
+add_library(stm32h723_tinyusb STATIC
+    "${_tinyusb}/tusb.c"
+    "${_tinyusb}/common/tusb_fifo.c"
+    "${_tinyusb}/device/usbd.c"
+    "${_tinyusb}/class/cdc/cdc_device.c"
+    "${_tinyusb}/portable/synopsys/dwc2/dcd_dwc2.c"
+    "${_tinyusb}/portable/synopsys/dwc2/dwc2_common.c"
+)
+target_include_directories(stm32h723_tinyusb SYSTEM PUBLIC "${_tinyusb}")
+target_link_libraries(stm32h723_tinyusb PUBLIC stm32h723_freertos)
+
 function(drivelink_h723_finalize_elf target_name linker_script)
     set_target_properties(${target_name} PROPERTIES
         OUTPUT_NAME "${target_name}"
@@ -217,6 +273,10 @@ drivelink_h723_finalize_elf(drivelink_h723_loader "${CMAKE_CURRENT_SOURCE_DIR}/l
 add_executable(drivelink_h723_app
     app/app_startup.s
     app/main.cpp
+    src/device_identity.cpp
+    src/usb_cdc.cpp
+    src/usb_descriptors.cpp
+    "${_stm32_core_os}/src/memory.cpp"
     src/startup_init.cpp
     src/mpu_config.cpp
     src/clocks.cpp
@@ -234,5 +294,18 @@ target_link_libraries(drivelink_h723_app PRIVATE
     stm32h723_sys_app
     stm32h723_ll
     stm32h723_freertos
+    stm32h723_tinyusb
+    drivelink_link
+    drivelink_rtos_util
+    drivelink::protocol
 )
+target_compile_definitions(drivelink_h723_app PRIVATE
+    DRIVELINK_H723_VERSION="${DRIVELINK_VERSION_FULL}"
+)
+if(DRIVELINK_H723_BENCH_STARTUP STREQUAL "fault")
+    target_compile_definitions(drivelink_h723_app PRIVATE DRIVELINK_H723_BENCH_FAULT)
+elseif(DRIVELINK_H723_BENCH_STARTUP STREQUAL "hang")
+    target_compile_definitions(drivelink_h723_app PRIVATE DRIVELINK_H723_BENCH_HANG)
+endif()
+target_link_options(drivelink_h723_app PRIVATE -Wl,--wrap=malloc,--wrap=free)
 drivelink_h723_finalize_elf(drivelink_h723_app "${CMAKE_CURRENT_SOURCE_DIR}/linker/app.ld")

@@ -41,6 +41,16 @@
       "dll_patterns": []
     },
     {
+      "name": "TinyUSB",
+      "version": "0.21.0",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2012-2026, hathach (tinyusb.org)",
+      "url": "https://github.com/hathach/tinyusb/tree/dae3f9a366bfcddbf9dcf1b48d7500286a849539",
+      "license_files": ["../../../../vendor/tinyusb/LICENSE"],
+      "note": "Full-speed USB CDC device stack and Synopsys DWC2 driver.",
+      "dll_patterns": []
+    },
+    {
       "name": "STM32_open_pin_data",
       "version": "STM32CubeMX-DB.6.0.190",
       "license": "BSD-3-Clause",

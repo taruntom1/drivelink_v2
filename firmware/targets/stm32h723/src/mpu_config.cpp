@@ -79,6 +79,13 @@ const stm32_cm7::MpuRegionConfig kH723MpuRegions[] = {
         ARM_MPU_RASR_EX(
             1U, ARM_MPU_AP_FULL, ARM_MPU_ACCESS_DEVICE(1U), 0x00U, ARM_MPU_REGION_SIZE_512MB),
     },
+    // Region 7: the 96-bit device UID in system memory, read only and XN.
+    {
+        7u,
+        UID_BASE,
+        ARM_MPU_RASR_EX(
+            1U, ARM_MPU_AP_RO, ARM_MPU_ACCESS_ORDERED, 0x00U, ARM_MPU_REGION_SIZE_32B),
+    },
     // Region 15 (highest on H723): Null-pointer guard (0x00000000, 32 B), No-Access,
     // Execute-Never. Placed in region 15 so lower-numbered ITCM/memory regions cannot override it.
     {

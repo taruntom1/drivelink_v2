@@ -1,6 +1,6 @@
 # M7a — STM32H723 runtime and USB bring-up
 
-Next: Implement the retained startup guard and loader watchdog.
+Next: Finish software validation and record bench deferrals.
 
 M7a lands independently before storage and full Core. The first-party size
 estimate is 3,000–4,000 lines with tests and docs. Outputs stay bare-board only.
@@ -25,15 +25,15 @@ estimate is 3,000–4,000 lines with tests and docs. Outputs stay bare-board onl
 
 ## Checklist
 
-- [ ] Add the versioned SRAM4 startup guard, preserve the crash record and
+- [x] Add the versioned SRAM4 startup guard, preserve the crash record and
   start IWDG before launch. Cover reset decisions in native tests.
-- [ ] Add the shared FreeRTOS adapters, AXI SRAM allocation and TIM6/DWT
+- [x] Add the shared FreeRTOS adapters, AXI SRAM allocation and TIM6/DWT
   monotonic clock. Test clock arithmetic and check the application map.
-- [ ] Extract the time responder and isolate Link traffic across sessions.
+- [x] Extract the time responder and isolate Link traffic across sessions.
   Extend native Link tests and run the S3 regressions.
-- [ ] Vendor TinyUSB 0.21.0. Add H723 full-speed CDC, UID identity, bounded
+- [x] Vendor TinyUSB 0.21.0. Add H723 full-speed CDC, UID identity, bounded
   transport and reset/suspend observation. Build both target images.
-- [ ] Add default-off bench injection builds and the direct protocol smoke.
+- [x] Add default-off bench injection builds and the direct protocol smoke.
   Validate tooling on Windows.
 - [ ] Run validation and permitted bench checks. Log results, document any
   deferred cases and open the phase PR.

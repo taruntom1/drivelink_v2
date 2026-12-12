@@ -32,6 +32,7 @@ struct StreamSlot {
     rtos_util::TimedMutex mutex;
     std::array<std::unique_ptr<uint8_t[]>, 2> buffers;
     std::array<size_t, 2> lengths{};
+    Connection connection = 0;
     int ready = -1;              // guarded by mutex
     std::atomic<int> sending{-1}; // TX sets under mutex and clears after writing
 };
@@ -39,6 +40,7 @@ struct StreamSlot {
 struct Command {
     size_t size = 0;
     bool stamp_time = false;
+    Connection connection = 0;
 };
 
 struct ReceiveCounters {
@@ -132,10 +134,11 @@ void Link::Impl::runRx()
 {
     auto last_byte = rtos_util::ticksNow();
     const auto stale_timeout = rtos_util::ticksForMs(kWorkerWaitMs);
-    const auto fill = [this, &last_byte] {
+    auto connection = transport->connection();
+    const auto fill = [this, &last_byte, &connection] {
         size_t space = 0;
         auto* data = scanner.writable(space);
-        const size_t count = space == 0 ? 0 : transport->read({data, space});
+        const size_t count = space == 0 ? 0 : transport->readFor(connection, {data, space});
         if (count != 0) {
             scanner.commit(count);
             last_byte = rtos_util::ticksNow();
@@ -156,7 +159,15 @@ void Link::Impl::runRx()
         }
 
         while (!rx_task.stopRequested()) {
+            const auto current = transport->connection();
+            if (current != connection) {
+                connection = current;
+                scanner.clear();
+            }
             (void)fill();
+            if (transport->connection() != connection) {
+                continue;
+            }
             protocol::Scanner::Frame frame;
             if (!scanner.next(frame)) {
                 if (fill() != 0) {
@@ -170,7 +181,7 @@ void Link::Impl::runRx()
                 break;
             }
 
-            const FrameHeader header{static_cast<uint16_t>(frame.len), frame.msg_type, 0};
+            const FrameHeader header{static_cast<uint16_t>(frame.len), frame.msg_type, 0, connection};
             auto* payload = rx_frame.get() + sizeof(header);
             std::memcpy(rx_frame.get(), &header, sizeof(header));
             if (frame.len != 0) {
@@ -179,11 +190,14 @@ void Link::Impl::runRx()
             publishCounters();
             {
                 std::lock_guard lock(callback_mutex);
+                if (transport->connection() != connection) {
+                    continue;
+                }
                 // Keep the callable alive if it unregisters itself. Copying
                 // the owner avoids copying and allocating for large captures.
                 const auto callback = callbacks[header.msg_type];
                 if (callback) {
-                    (*callback)({header.msg_type, header.len, payload, rx_frame.get()});
+                    (*callback)({header.msg_type, header.len, payload, rx_frame.get(), connection});
                     continue;
                 }
             }
@@ -203,7 +217,7 @@ void Link::Impl::runTx()
             auto* bytes = command_bytes.get() + static_cast<size_t>(index) * max_frame;
             if (!command.stamp_time || protocol::time_wire::stampFrame(
                     bytes, command.size, static_cast<uint64_t>(core_os::nowUs()))) {
-                (void)transport->write({bytes, command.size});
+                (void)transport->writeFor(command.connection, {bytes, command.size});
             }
             command.stamp_time = false;
             (void)free_commands.send(&index);
@@ -214,6 +228,7 @@ void Link::Impl::runTx()
             if (slot == nullptr || !slot->mutex.tryLock(worker_wait)) {
                 continue;
             }
+            const auto connection = slot->connection;
             const int taken = std::exchange(slot->ready, -1);
             if (taken >= 0) {
                 slot->sending.store(taken);
@@ -227,7 +242,7 @@ void Link::Impl::runTx()
             const size_t size = protocol::encodeFrame(tx_frame.get(), max_frame, channel,
                                                        slot->buffers[taken].get(), slot->lengths[taken]);
             if (size != 0) {
-                (void)transport->write({tx_frame.get(), size});
+                (void)transport->writeFor(connection, {tx_frame.get(), size});
             }
             slot->sending.store(-1);
         }
@@ -271,10 +286,15 @@ Link::~Link()
 bool Link::isValid() const { return m_impl && m_impl->valid; }
 size_t Link::maxPayload() const { return m_impl ? m_impl->max_payload : 0; }
 
-Result Link::sendCommand(uint8_t msg_type, const uint8_t* payload, size_t len, bool stamp_time)
+Result Link::sendCommand(uint8_t msg_type, const uint8_t* payload, size_t len, bool stamp_time,
+                         std::optional<Connection> connection)
 {
     if (!isValid()) {
         return Result::InvalidState;
+    }
+    const auto current = m_impl->transport->connection();
+    if (connection && *connection != current) {
+        return Result::Io;
     }
     if ((!protocol::isCommand(msg_type) && !protocol::isResponse(msg_type) && !protocol::isEvent(msg_type)) ||
         len > m_impl->max_payload || (payload == nullptr && len != 0)) {
@@ -298,7 +318,7 @@ Result Link::sendCommand(uint8_t msg_type, const uint8_t* payload, size_t len, b
         (void)m_impl->free_commands.send(&index);
         return Result::InvalidArgument;
     }
-    m_impl->commands[index] = {size, stamp_time};
+    m_impl->commands[index] = {size, stamp_time, current};
     // The ready queue can hold every command buffer.
     (void)m_impl->ready_commands.send(&index);
     m_impl->tx_task.notify();
@@ -310,6 +330,7 @@ Result Link::waitTxIdle(uint32_t timeout_ms)
     if (!isValid()) {
         return Result::InvalidState;
     }
+    const auto connection = m_impl->transport->connection();
     const auto start = rtos_util::ticksNow();
     const auto timeout = rtos_util::ticksForMs(timeout_ms);
     while (m_impl->free_commands.size() < m_impl->command_depth) {
@@ -319,7 +340,11 @@ Result Link::waitTxIdle(uint32_t timeout_ms)
         rtos_util::delayTicks(1);
     }
     const auto elapsed = rtos_util::ticksNow() - start;
-    return m_impl->transport->drain(elapsed < timeout ? rtos_util::msForTicks(timeout - elapsed) : 0);
+    if (m_impl->transport->connection() != connection) {
+        return Result::Io;
+    }
+    const auto result = m_impl->transport->drain(elapsed < timeout ? rtos_util::msForTicks(timeout - elapsed) : 0);
+    return m_impl->transport->connection() == connection ? result : Result::Io;
 }
 
 size_t Link::streamSlotBytes(size_t max_len) { return sizeof(StreamSlot) + 2U * max_len; }
@@ -361,6 +386,7 @@ Result Link::sendData(uint8_t channel, const uint8_t* payload, size_t len)
         m_impl->stream_skipped.fetch_add(1, std::memory_order_relaxed);
         return Result::Timeout;
     }
+    slot->connection = m_impl->transport->connection();
     const int target = slot->sending.load() == 0 ? 1 : 0;
     if (len != 0) {
         std::memcpy(slot->buffers[target].get(), payload, len);
@@ -402,7 +428,23 @@ Result Link::receiveStorage(void* frame, size_t capacity, uint32_t timeout_ms)
         return Result::InvalidArgument;
     }
     const auto timeout = timeout_ms == UINT32_MAX ? rtos_util::kWaitForever : rtos_util::ticksForMs(timeout_ms);
-    return m_impl->receive_queue.receive(frame, timeout) ? Result::Ok : Result::Timeout;
+    const auto start = rtos_util::ticksNow();
+    auto remaining = timeout;
+    while (m_impl->receive_queue.receive(frame, remaining)) {
+        FrameHeader header{};
+        std::memcpy(&header, frame, sizeof(header));
+        if (header.connection == m_impl->transport->connection()) {
+            return Result::Ok;
+        }
+        if (timeout != rtos_util::kWaitForever) {
+            const auto elapsed = rtos_util::ticksNow() - start;
+            if (elapsed > timeout) {
+                break;
+            }
+            remaining = timeout - elapsed;
+        }
+    }
+    return Result::Timeout;
 }
 
 ErrorCounters Link::getErrorCounters() const
@@ -452,6 +494,25 @@ void CallbackRegistration::reset()
         --m_impl->active_registrations;
         m_impl = nullptr;
     }
+}
+
+Result registerTimeResponder(Link& link, CallbackRegistration& registration,
+                             void (*report)(TimeReplyError))
+{
+    namespace msg = protocol::defs::msg;
+    return link.registerCallback(msg::kTimeRequest, [&link, report](const RxFrame& frame) {
+        const auto rx = static_cast<uint64_t>(core_os::nowUs());
+        uint16_t id = 0;
+        if (!protocol::time_wire::decodeRequest(frame.payload, frame.len, id)) {
+            if (report) { report(TimeReplyError::BadRequest); }
+            return;
+        }
+        std::array<uint8_t, protocol::time_wire::kResponseBytes> reply{};
+        const auto length = protocol::time_wire::response(reply.data(), reply.size(), {id, rx, 0});
+        if (link.sendCommand(msg::kTimeResponse, reply.data(), length, true, frame.connection) != Result::Ok) {
+            if (report) { report(TimeReplyError::ResponseDropped); }
+        }
+    }, registration);
 }
 
 } // namespace drivelink::link

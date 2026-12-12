@@ -11,10 +11,10 @@ sets a wall clock: every device timestamp is monotonic microseconds since boot.
 | Response | `version u8 = 1, id u16, esp_rx_us u64, esp_tx_us u64` | 19 bytes |
 
 `id` is chosen by the host and echoed without alteration. A valid request is
-answered directly in the UART RX callback, including while disarmed or in safe
+answered directly in the Link RX callback, including while disarmed or in safe
 mode, without entering the config queue. RX time is sampled at callback entry.
 TX time is patched into the queued reply by the TX task immediately before
-submission to the UART driver; the CRC16 is recomputed after the patch. Stream
+submission to the active byte transport; the CRC16 is recomputed after the patch. Stream
 and ordinary command frames never receive this patch.
 
 Malformed requests (including extra bytes and unsupported versions) are dropped
