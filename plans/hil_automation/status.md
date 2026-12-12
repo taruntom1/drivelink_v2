@@ -140,9 +140,11 @@ passed again from a clean tree: run `20261208-112614-04187c9` (`dirty: false`).
 
 - **Multi-controller support (planned 2026-12-10,
   [design](../multi_controller/design.md), [roadmap](../multi_controller/roadmap.md)).**
-  - Neither main MCU keeps a text console (D-38). Multi-controller M4c
-    moves the A3 stack gate and the loop-affinity smoke from COM4 onto
-    structured data read over the link, and M5 removes the S3 console.
+  - Neither main MCU keeps a text console (D-38). Multi-controller M4c moved
+    the A3 stack gate and the loop-affinity smoke onto structured data read
+    over the link (`GetTaskStats`), and M5 retired the S3 console and removed
+    `MainBoard.console` / the main `console` fixture (only `aux_console`
+    remains).
   - M8 changes the inventory to several main boards (the S3 and a WeAct
     STM32H723) with one lock per board, flashing per board kind, and the
     nightly covering both.
@@ -171,8 +173,8 @@ passed again from a clean tree: run `20261208-112614-04187c9` (`dirty: false`).
     command.
   - Status frames queue up on the CH343, so never time anything with host
     clocks.
-  - Close the COM4 capture before a cleanup reboot. Open it with DTR/RTS
-    inactive.
+  - Native USB DTR/RTS transitions can trigger `ESP_RST_USB` if opened. Open
+    any aux console capture (`COM5`) with DTR/RTS inactive.
 - **A2.** The host PC bugchecked (0xD1) once on the CH343. The runner's
   rerun-once rule covers it. Count reruns so a pattern shows.
 - **A3.** `wsl_serial.py run` takes COM3 away from Windows while it is lent.

@@ -38,7 +38,7 @@ New modules follow [the checklist](../../docs/adding-a-module.md).
   acknowledged pause. Their fixed buffers must not escape the call.
 - Diagnostic instance identity is the explicit instance argument, never a
   repurposed code arg. Keep actionable stage/cause/ID information in numeric
-  args when console text is off; use named, documented numbers and never renumber.
+  args (there is no console text); use named, documented numbers and never renumber.
   Module diag code 1 is `InitFailed`, reported instead of generic start failure.
 - Resolve/claim interfaces before loops start; never copy shared ownership in a
   tick. Bind before acquiring hardware. A forced actuator owns its MCPWM operator;

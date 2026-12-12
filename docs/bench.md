@@ -14,7 +14,8 @@ Build, flash and bench-build commands are in the [development guide](development
 
 - **COM3** is the CH343 adapter on UART0 (GPIO43/44). It carries the protocol and
   also flashes the board through DTR/RTS.
-- **COM4** is the native USB port, the console. The same cable carries [JTAG](#jtag).
+- **COM4** is the ESP32-S3 native USB port; the firmware console is disabled,
+  and the cable carries [JTAG](#jtag) and USB flashing.
 - **COM5** is the CH343 adapter of the second devkit (`1cdbd446eba8`), the
   aux for the aux controller's bring-up. It runs the
   [S3 aux target](../aux_controller/targets/esp32s3/README.md): flash it and
@@ -93,11 +94,9 @@ for a GUI on another machine than the agent.
   events late. Judge timing from device data (timestamps, overrun counts), as
   `motor_smoke.py --stall` does. Never time anything with host clocks over the
   CH343.
-- **Console and reboots.** Close a COM4 console capture before a cleanup reboot.
-  Native USB control-line transitions can reset the ESP (reset reason 11,
-  `ESP_RST_USB`). Configure DTR/RTS inactive before opening; after closing,
-  establish readiness with GET_INFO before cleanup mutations. The affinity
-  smoke does this explicitly; it never retries an uncertain mutation.
+- **Native USB and reboots.** Native USB (`USB-Serial-JTAG`) control-line
+  transitions can reset the ESP (reset reason 11, `ESP_RST_USB`). After any USB
+  flash/JTAG reset, establish readiness with GET_INFO before cleanup mutations.
 - The host PC bugchecked (0xD1) once during an F5a-2 run on the CH343; the rerun
   passed. Rerun once before suspecting the firmware.
 
@@ -223,7 +222,7 @@ Set `DRIVELINK_BENCH_LOCK` to the same absolute path for the service and all
 manual tools on the bench PC. Set `DRIVELINK_BENCH_INVENTORY` for the service
 to the verified inventory outside the source checkout. The service and manual
 operators need permission to use the shared lock and recovery directory.
-Verify the protocol and console USB identities, the board ID, the required
+Verify the protocol USB identity (and aux console if used), the board ID, the required
 GPIO roles and the unloaded equipment under the service account. Use the
 [inventory template](bench.example.toml) for the file format.
 
@@ -259,15 +258,14 @@ evidence. A matching public PR gets the SHA, counts, reruns and restore status.
 ## Auxiliary controller Phase 7
 
 The [Phase 7 checklist](../plans/hardware-checklist.md#aux-bus-bring-up-phase-5c-and-7)
-uses two S3 devkits and jumpers. Use the normal DriveLink image on COM3,
-its native USB console on COM4, and the
+uses two S3 devkits and jumpers. Use the normal DriveLink image on COM3 and the
 [S3 aux image](../aux_controller/targets/esp32s3/README.md) on COM5. Record
 the main and aux builds and the wiring. Obtain approval for the outputs
 before any flash or stimulus.
 
 1. Disconnect GPIO4–5 and GPIO10–15 on DriveLink and leave the driver supply
    off. Run `python host/test/aux_hil_bench.py --cli <cli> --case bare --out build/hil/bare`.
-   The runner checks both Phase 5c layouts and captures COM4 during each.
+   The runner checks both Phase 5c layouts and captures the COM5 aux console if passed.
    For an already confirmed disconnected board, `--confirm-bare-board`
    allows a run without an interactive terminal.
 2. Power down and verify continuity one line at a time in both directions,
@@ -324,11 +322,11 @@ full-telemetry reservation exceeds the half-period ARM budget at that rate.
 The smoke stays disarmed, checks gain acknowledgement, changes the aux
 rate from 500 Hz to 1 kHz and basic telemetry to full, then verifies a
 clean window of at least 10,000 exchanges at zero duty. Use a normal
-console-enabled DriveLink image. The runner sets `diag.stack_log_s` to one
-second and records COM4 stack marks and COM5 timing while COM3 carries the
-test protocol. The link loop needs more than 1 KiB free. The runner restores
-the saved layout and logging interval. Back up and restore the firmware
-images. The [Phase 12 powered gate](../plans/hardware-checklist.md#powered-closed-loop-acceptance-phase-12)
+DriveLink image. The runner reads main task stacks via `cli task-stats`
+(`GetTaskStats`) and records COM5 timing while COM3 carries the test protocol.
+The link loop needs more than 1 KiB free. The runner restores the saved layout.
+Back up and restore the firmware images. The
+[Phase 12 powered gate](../plans/hardware-checklist.md#powered-closed-loop-acceptance-phase-12)
 covers the remaining motion tests.
 
 ### Auxiliary controller Phase 12 and equipment follow-up

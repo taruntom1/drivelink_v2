@@ -8,7 +8,7 @@ current state in the [hardware checklist](../../../../plans/hardware-checklist.m
   core, CoreLink, then Reporter. The UART opens on the link `core::loadBoot()` chose,
   which marks a trial as used first; nothing may open it earlier. The Boot event has
   final instance counts/safe-mode state. Report partial failures
-  and leave the console usable; destructors tolerate partial setup.
+  through diag (the console is disabled); destructors tolerate partial setup.
   `app_main` never returns, including when UART fails. A trial that the core cannot
   end (no core, no UART) ends with main's own reboot at its longest time.
   The core starts through `core::bringUp()`: the crash counter goes up before
@@ -18,9 +18,9 @@ current state in the [hardware checklist](../../../../plans/hardware-checklist.m
   runs on the main task's small stack. Measure its high-water mark on hardware
   when a change could increase peak stack use or reduce the available stack.
   If hardware is unavailable, record the pending measurement in the hardware checklist.
-- Log loop stacks by configured id and other tasks by the explicit name list.
-  Never use `uxTaskGetSystemState()`: scanning stacks in its critical section
-  stalls the other core's control loop.
+- Stack reads (`GetTaskStats`) inspect registered handles rather than calling
+  `uxTaskGetSystemState()`: scanning stacks in its critical section stalls the
+  other core's control loop.
 - Keep bench options disabled in normal firmware. Follow the
   [guarded bench procedure](../../../../docs/development.md#guarded-bench-builds)
   for bench profiles, restoration and verification.

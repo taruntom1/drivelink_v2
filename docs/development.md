@@ -11,7 +11,7 @@ This is the operational reference; agent constraints stay in the scoped
 ```bash
 python tools/validate.py quick             # generator, native and aux native tests, this OS's host tests; no IDF
 python tools/validate.py full              # every check, as CI runs them (30 to 45 min; never required, CI is the gate)
-python tools/validate.py --only fw-nolog   # one check (--list names them)
+python tools/validate.py --only fw-s3     # one check (--list names them)
 ```
 
 It defaults locally to `--concurrency builds` (overlapping independent builds while keeping tests serial), skips a check whose code is unchanged since it passed, and writes per-check logs and a summary to `build/validate/`. See [Validation](#validation-toolsvalidatepy) below. The commands below are the ones it runs, for working on one build by hand.
@@ -30,16 +30,10 @@ $env:IDF_TOOLS_PATH = "$HOME\.espressif"; $env:PATH = "C:\Espressif\tools\idf-py
 
 ```bash
 idf.py -C firmware/targets/esp32s3 build                 # target esp32s3, from sdkconfig.defaults
-idf.py -C firmware/targets/esp32s3 build flash monitor
+idf.py -C firmware/targets/esp32s3 build flash
 idf.py -C firmware/targets/esp32s3 menuconfig            # every component tunable is under its Kconfig menu
 idf.py -C firmware/targets/esp32s3 fullclean             # when target or config changes leave the build inconsistent
 idf.py -C firmware/test/uart_comm build  # the HIL test app
-```
-
-The no-log variant (`CONFIG_DIAG_CONSOLE_LOG=n`) is the one build run from inside `firmware/targets/esp32s3/`, because `-C` with `-B` splits the variant's paths:
-
-```bash
-idf.py -B build_variant -D SDKCONFIG=build_variant/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.ci.nolog" build
 ```
 
 **ESP32-S3 aux target** (`aux_controller/targets/esp32s3`, [README](../aux_controller/targets/esp32s3/README.md)): one build per board file, each in its own directory, from inside the target as `aux-s3` builds them:
@@ -123,7 +117,7 @@ python smoke_protocol_firmware.py --port COM3                      # needs the m
 ```
 
 **Build traps:**
-- **Only what `main` requires is built.** `firmware/targets/esp32s3/CMakeLists.txt` sets `COMPONENTS main esp_vfs_console`, so an IDF component is compiled only when a `REQUIRES` or `PRIV_REQUIRES` chain from `main` reaches it. A missing requirement fails the build with a header that is not found. A component that is only linked in drops out without an error: `esp_vfs_console` is named because without it the console leaves the USB-Serial-JTAG driver for the ROM's output routine. After changing a requirement, compare `idf.py -C firmware/targets/esp32s3 size-components` with the output from before.
+- **Only what `main` requires is built.** `firmware/targets/esp32s3/CMakeLists.txt` sets `COMPONENTS main`, so an IDF component is compiled only when a `REQUIRES` or `PRIV_REQUIRES` chain from `main` reaches it. A missing requirement fails the build with a header that is not found; a component that is only linked in drops out without an error. After changing a requirement, compare `idf.py -C firmware/targets/esp32s3 size-components` with the output from before.
 - **A changed Kconfig default doesn't reach an existing `sdkconfig`.** After a pull that changes one, delete `firmware/targets/esp32s3/sdkconfig` and `firmware/test/uart_comm/sdkconfig` before building, or the old values stay.
 - **Restoring an older sdkconfig.** A copied backup may retain its old timestamp, so Ninja can leave the bench settings in generated headers. Run `idf.py -C firmware/targets/esp32s3 reconfigure build flash` when restoring normal firmware; check `firmware/targets/esp32s3/build/config/sdkconfig.h` and verify bench commands are refused on the board.
 - **Zero warnings.** The builds have none today, and CI fails on any.
@@ -257,7 +251,7 @@ One script holds the list of checks and their commands. CI calls it with `--only
 | `ros-jazzy` | The `ros` steps on ROS 2 Jazzy (Ubuntu 24.04, GCC 13) in Docker: `tools/ros.Dockerfile` builds `drivelink-ros:jazzy` (`ros:jazzy` plus `setup_linux.sh ros`, cached by Docker), then each phase runs with the checkout mounted read-only and the build in the `drivelink-ros-jazzy` volume | Needs Docker (Docker Desktop on Windows; the check names the fix when it is stopped). CI runs `ros` in `ros:jazzy` instead |
 | `ros-deb` | `tools/package_ros.py` stages the five ROS packages, runs Bloom and builds the Debian binaries. It checks the resulting names, versions and exact dependencies between the DriveLink ROS packages. Local packages go in `build/ros-debs/<distro>/` | Docker with the Lyrical and Jazzy images and the `ros-deb` profile. CI runs on the native amd64 and arm64 runners |
 | `ros-deb-install` | Builds the Ubuntu 24.04 CLI and agent packages, combines them with the Ubuntu 26.04 `deb` output and the two `ros-deb` outputs, and signs the repository with a test key. It then installs from the signed repo and runs the bringup launch against the installed agent and vdev in both distros | Docker with clean ROS images. Locally run `--only deb ros-deb ros-deb-install` from Ubuntu 26.04 or Windows with WSL set up for the `deb` check. CI tests from the signed `apt-repo` artifact on each architecture |
-| `fw-s3`, `fw-nolog`, `fw-s3-hil-app` | `idf.py build` of the firmware, its no-log variant and the HIL test app, each from inside its app, failing on any `warning:` | ESP-IDF: the caller's export if there is one. Otherwise, on Windows, `export.ps1` with the two fixes of this guide |
+| `fw-s3`, `fw-s3-hil-app` | `idf.py build` of the firmware and the HIL test app, each from inside its app, failing on any `warning:` | ESP-IDF: the caller's export if there is one. Otherwise, on Windows, `export.ps1` with the two fixes of this guide |
 | `aux-s3` | `idf.py build` of the ESP32-S3 aux target twice, its SPI and its I2C board file (`build/spi`, `build/i2c` inside the target), failing on any `warning:` | As `fw-s3` |
 | `fw-s3-package` | `idf.py reconfigure build` of the firmware (the version is read at configure time), then `tools/package_fw.py`: checks the app image's embedded version and project name, and writes `build/firmware/drivelink-firmware-<version>/` (a merged image for 0x0, the parts at their offsets, the OTA app, the ELF, `flash_args.json`, `README.txt`, `LICENSE.txt`, `NOTICE.txt`, `firmware/targets/esp32s3/notices/THIRD_PARTY_NOTICES.txt`, `SHA256SUMS`) | As `fw-s3` (esptool comes with ESP-IDF) |
 | `fw-h723` | Configures and builds `firmware/targets/stm32h723` (`drivelink_h723_loader` and `drivelink_h723_app`) with Ninja and `arm-none-eabi-gcc`, failing on any `warning:` | Arm GNU Toolchain `14.3.rel1` (`tools/setup_windows.py arm` / `tools/setup_linux.sh arm`), CMake and Ninja |
@@ -307,11 +301,11 @@ A change under `.github/`, `tools/validate.py`, `tools/validation/` or `tools/ci
 
 | What changes | Checks to iterate with besides `gen` and `native` |
 |---|---|
-| ESP32-S3 firmware | `fw-s3`, `fw-nolog` |
+| ESP32-S3 firmware | `fw-s3` |
 | `firmware/platforms/stm32/` | `fw-h723` and `native` |
 | `firmware/targets/stm32h723/` | `fw-h723` (and `gen` when `notices/` changes) |
 | `uart_comm`, Kconfig or sdkconfig fragments, the HIL app | also `fw-s3-hil-app` |
-| Definitions, generator output, `protocol/`, the wire | `fw-s3`, `fw-nolog`, `host-win` |
+| Definitions, generator output, `protocol/`, the wire | `fw-s3`, `host-win` |
 | `hwcaps/`, its generators, or `vendor/` | `native` (`hwcaps` tests), `aux-native` and `gen` (`vendor.py --check`, `hwcaps` generator); a change to `hwcaps/` itself also `fw-s3`, `fw-h723` and `host-win` (core, H723 and `libdrivelink` link it) |
 | Host library, CLI, vdev or GUI | `host-win`; `host-linux` for Linux, serial or PTY code |
 | Agent, or what it uses of the host library or wire | `agent` |
@@ -333,8 +327,8 @@ A change under `.github/`, `tools/validate.py`, `tools/validation/` or `tools/ci
 Install pytest and pyserial for the Windows host Python and build the host
 tools. Populate the untracked `bench.local.toml` using
 [the inventory template](bench.example.toml). Verify the ports and unloaded
-wiring before starting. For A3, COM4 provides stack evidence and the runner
-uses the main board only.
+wiring before starting. For A3, task stack headroom is queried via `GetTaskStats`
+(`cli task-stats`) over the protocol link and the runner uses the main board only.
 
     python tools/hil.py status
     python tools/hil.py affected origin/main --json
@@ -482,7 +476,7 @@ CI runs on every pull request (`opened`, `synchronize`, `reopened`, `labeled`, w
   - `linux-install`, `apt-install`, `release`, `apt-publish`, and `guide-deploy` keep stock images/runners so clean-system install checks remain authentic; `firmware`, `aux-s3`, and `firmware-package` keep `espressif/idf:v5.5.2`; `guide-preview` stays on stock `ubuntu-24.04` (where `setup_linux.sh guide` takes <1 s with Node cached, faster than a container pull).
   - Locally, `python tools/validate.py --affected origin/main` prints the same selection for the current branch's commits (`--full` shows the `ci:full` selection), and `python tools/validate.py --ci-images` prints the image refs.
 - **Compiler and FetchContent caches (`.github/actions/ccache`).** Every compiling CI job (`host-windows-tests`, `host-windows-package`, `host-linux-tests`, `agent`, `ros`, `linux-package`, `ros-deb`, `firmware`, `aux-s3`, `firmware-package`, `native-tests`) restores `ccache` via `.github/actions/ccache` (pinned Windows `ccache` through `tools/setup_windows.py ccache`, `ccache` from `tools/setup_linux.sh` on Linux/ROS, and `IDF_CCACHE_ENABLE=1` on IDF containers), exports `CCACHE_DIR`, `CCACHE_BASEDIR`, `CCACHE_NOHASHDIR=1`, `CCACHE_COMPILERCHECK=content`, and a per-job `CCACHE_MAXSIZE` (400–600 M under the 10 GB repository cache budget), and appends `ccache -s` to `$GITHUB_STEP_SUMMARY`. Cache keys stay separate per job, OS, architecture, and toolchain/config (including Debug vs Release). The seven FetchContent jobs (`host-windows-tests`, `host-windows-package`, `host-linux-tests`, `agent`, `ros`, `linux-package`, `ros-deb`) also restore `DRIVELINK_DEPS_CACHE`, keyed by `tools/validate.py --deps-key` from the `changes` job. Cache saving (`actions/cache/save@v4`) runs only on pushes to `main`; PRs only restore, and `v*` tag builds set `CCACHE_DISABLE=1`, skip compiler/`FetchContent` caches, and use stock Linux/ROS images so release builds compile from clean (while retaining the pinned `windows-qt` kit cache and `setup-node` npm cache).
-- `firmware` runs `fw-nolog` and `fw-s3-hil-app` in the `espressif/idf:v5.5.2` container; `aux-s3` (both S3 aux boards) runs in its own job in the same container; `firmware-package` runs `fw-s3-package` in the same container as the zero-warning main firmware build (git marked safe, so the version has its `+g<sha7>`) and uploads `drivelink-firmware`. (`fw-s3` remains in `tools/validate.py` for local iteration.)
+- `firmware` runs `fw-s3-hil-app` in the `espressif/idf:v5.5.2` container; `aux-s3` (both S3 aux boards) runs in its own job in the same container; `firmware-package` runs `fw-s3-package` in the same container as the zero-warning main firmware build (git marked safe, so the version has its `+g<sha7>`) and uploads `drivelink-firmware`. (`fw-s3` remains in `tools/validate.py` for local iteration.)
 - `fw-h723` runs `fw-h723` in the prebuilt `amd64`-only `arm` container (`ubuntu:26.04` + `tools/setup_linux.sh arm`, verified via `--check arm`).
 - `release` runs only on a pushed `v*` tag, after every other job (including `ros`, `aux-s3` and `fw-h723`) passed; it
   and `apt-publish` are the only jobs with `contents: write` (see "Version" for what it checks and
@@ -657,8 +651,8 @@ and [the OTA spec](protocol/ota.md).
 
 ## JTAG debugging (`tools/jtag.py`)
 
-OpenOCD and GDB over the ESP32-S3's built-in USB-JTAG: the native USB cable that
-also carries the console. The protocol UART stays free. Read the rules and traps
+OpenOCD and GDB over the ESP32-S3's built-in USB-JTAG on the native USB port
+(the firmware console is disabled). The protocol UART stays free. Read the rules and traps
 in [bench.md](bench.md#jtag) first. Setup, once:
 
 - OpenOCD, GDB and the ROM ELFs come with ESP-IDF's `install.ps1 esp32s3`; the
@@ -681,7 +675,7 @@ python tools/jtag.py break core::Loop::applyStaged --count 3 --dump xTickCount
 | `break LOC`, `watch EXPR` | Stop, dump backtrace, arguments and locals, run on. `--count` stops, `--timeout` seconds, `--dump EXPR` extra values. |
 | `server`, `stop` | Keep OpenOCD running for GDB or VS Code (GDB port 23333); end it. |
 | `gdb` | Interactive GDB, on a running server or its own. |
-| `decode [FILE]` | Source lines for a panic copied from the console. Needs no board. |
+| `decode [FILE]` | Source lines for a panic backtrace or `crash-record` addresses. Needs no board. |
 
 - **The ELF must match.** The tool reads the ELF SHA-256 from the running app and
   searches `firmware/targets/esp32s3/build*` and the older `firmware/build*`
@@ -726,15 +720,15 @@ using the host on Windows.
 ## Loop-affinity checks
 
 Bench builds record initial and first pinned post-callback affinity/CPU in
-fixed internal storage. Main prints `Bench affinity` snapshots (-1 means no
-affinity); loops never log them. Normal builds omit this observation.
+fixed internal storage and return them in `GetTaskStats` (`cli task-stats`;
+-1 means no affinity). Normal builds omit bench affinity fields.
 
 `smoke_safety_firmware.py --any-core` checks automatic initial placement and
 restores original placement. `host/test/loop_affinity_smoke.py --cli <cli>
---endpoint serial://COM3 --console COM4` checks discovered choices, Any-core
-default, pending edits, persistence, ticking mocks and stacks above 1 KiB, then
-restores a clean loops-only layout. Add `--bench` to require initial no-affinity
-and post-tick FPU pinning; restore normal afterward. Close console before cleanup
-reboots. Without console options the workflow runs on vdev in host integration.
+--endpoint serial://COM3` checks discovered choices, Any-core
+default, pending edits, persistence, ticking mocks, and stacks above 1 KiB via
+`cli task-stats`, then restores a clean loops-only layout. Add `--bench` to
+require initial no-affinity and post-tick FPU pinning; restore normal afterward.
+Without serial options the workflow runs on vdev in host integration.
 Native loop tests cover requested affinity, saved 0/1 values, missing params,
 invalid choices, DISCARD/REVERT and safe-mode edits.

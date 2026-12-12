@@ -25,9 +25,10 @@ Build/test commands, ESP-IDF setup, build traps and hardware commands are in
 - Link registrations are RAII: reset them first in destructors, before
   releasing callback state or the `Link`. Callbacks hand off work without blocking. Open stream slots
   at setup; `sendData` stays nonblocking and allocation-free.
-- Every task must retain more than 1 KB free; add new non-loop tasks to main's
-  stack-log list. An `RxFrame`/maximum payload is about 1 KB; check stack marks
-  before putting either on a task stack and account for queue storage.
+- Every task must retain more than 1 KB free; check stack marks through
+  `cli task-stats` or JTAG when adding a task. An `RxFrame`/maximum payload is
+  about 1 KB; check stack marks before putting either on a task stack and
+  account for queue storage.
 - Loops never wait for config. The staging/shadow ownership contract is in
   [core/README.md](components/core/README.md).
 
@@ -45,8 +46,9 @@ Build/test commands, ESP-IDF setup, build traps and hardware commands are in
 - Host-visible errors use `DIAG_ERROR`/`DIAG_WARN`; frequent events use
   `DIAG_COUNT`, latched conditions use `DIAG_RAISE`/`DIAG_CLEAR`. Report condition
   transitions once and clear on recovery/shutdown; real-time tasks count and
-  non-real-time tasks watch/report. `ESP_LOGx` is for info, programmer errors or
-  already-reported command refusals. Keep the no-console build warning-free.
+  non-real-time tasks watch/report. Do not add `ESP_LOGx` or `LINK_LOG*` calls in
+  main-controller firmware; the S3 console is disabled and diagnostics carry
+  actionable numeric codes and args.
 - NVS belongs to `core_os::KvStore`; flash writes stall both cores. Keep them
   off real-time paths; SAVE/FACTORY_RESET are refused while armed.
 - OTA/partition rules are in [ota.md](../docs/protocol/ota.md). Preserve NVS,

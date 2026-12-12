@@ -7,7 +7,7 @@ The C++ implementation is `protocol/` (`framing.hpp`, `crc.hpp`, `scanner.hpp`),
 ## Physical link
 
 - UART, 8N1, no flow control, **921600 baud** by default. The rate and the pins are [device settings](core.md#link-settings-and-trial) that a host changes with a trial. Both ends must use the same rate; a host can find it by trying.
-- On the board: UART0, TX GPIO43, RX GPIO44 by default. The console runs on USB-Serial-JTAG, so logs never mix with frames.
+- On the board: UART0, TX GPIO43, RX GPIO44 by default. USB-Serial-JTAG on the native USB port is reserved for JTAG and flashing (the firmware console is disabled), so nothing mixes with UART0 frames.
 
 ## Frame
 
